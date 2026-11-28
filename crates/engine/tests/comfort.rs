@@ -301,7 +301,9 @@ fn speed_can_change_while_playing() {
     let t = track(&sine_wav(dir.path(), "t.wav", 330.0, 4.0, 0), "A", 1, 4.0);
     let r = rig(3.0, EngineConfig::default());
     r.play(vec![t]);
-    let mut step = 0;
+    let speeds = [1.0, 2.0, 0.75, 1.0];
+    // Where in the song each speed started: about 1 s, 2 s and 3 s, later on a slow runner.
+    let mut starts = vec![0.0];
     r.until(Duration::from_secs(10), "the end", |ev| {
         {
             let position = r.engine.snapshot().position;
@@ -311,20 +313,25 @@ fn speed_can_change_while_playing() {
                 p if p > 1.0 => 2.0,
                 _ => 1.0,
             };
-            if want != [1.0, 2.0, 0.75, 1.0][step] {
-                step += 1;
+            if want != speeds[starts.len() - 1] {
+                starts.push(position);
                 r.engine.send(Command::SetSpeed(want));
             }
         }
         *ev == Event::QueueEnded
     });
-    assert_eq!(step, 3);
-    // 1 s at 1x, 1 s at 2x, 1 s at 0.75x, 1 s at 1x (the switches come a little late).
-    let heard = r.heard_secs();
-    let expect = 1.0 + 0.5 + 1.333 + 1.0;
+    assert_eq!(starts.len(), 4, "switched at {starts:?}");
+    // Each stretch of the song takes its length divided by its speed.
+    starts.push(4.0);
+    let expect: f64 = starts
+        .windows(2)
+        .zip(speeds)
+        .map(|(w, speed)| (w[1] - w[0]) / f64::from(speed))
+        .sum();
+    let heard = f64::from(r.heard_secs());
     assert!(
-        (heard - expect).abs() < 0.25,
-        "heard {heard} s, about {expect}"
+        (heard - expect).abs() < 0.15,
+        "heard {heard} s, about {expect} (switched at {starts:?})"
     );
     assert_smooth(&r.left(), 330.0, 6.0, 1.0, 0, "speed changes");
 }
