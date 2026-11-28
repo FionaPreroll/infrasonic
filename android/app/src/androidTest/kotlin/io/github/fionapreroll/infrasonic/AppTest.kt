@@ -214,10 +214,11 @@ class AppTest {
         val row = hasText(presetName(preset)) and hasClickAction() and !hasSetTextAction()
         compose.waitUntilAtLeastOneExists(row, 10_000)
         screenshot("7-preset-browser")
-        compose.onAllNodes(row).onFirst().performTouchInput { longClick() }
+        // TalkBack's long press: the emulator's small screen leaves the list little room beside the keyboard
+        compose.onAllNodes(row).onFirst().performSemanticsAction(SemanticsActions.OnLongClick)
         compose.waitUntilAtLeastOneExists(hasText("1 selected"), 10_000)
         compose.onNodeWithContentDescription("Add to list").tap()
-        compose.onNode(hasSetTextAction() and hasText("New list")).performTextReplacement("Evening")
+        field("New list").performTextReplacement("Evening")
         compose.onNodeWithText("Create").tap()
         compose.waitUntil(10_000) { Graph.presetLibrary.state.value.lists.any { it.name == "Evening" && it.presets == listOf(preset) } }
         compose.onNodeWithText("Lists").tap()

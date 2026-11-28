@@ -12,7 +12,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -94,7 +95,8 @@ fun PresetBrowserScreen() {
     BackHandler(edited != null) { editing = null }
     Screen(edited?.name ?: stringResource(R.string.visualizer_manage)) {
         val status = rememberVisualizer()
-        Box(Modifier.fillMaxWidth().height(200.dp).background(Color.Black).testTag("visualizer-preview")) {
+        // a quarter of the page, at most 200 dp, so that small screens keep room for the list
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.25f).heightIn(max = 200.dp).background(Color.Black).testTag("visualizer-preview")) {
             VisualizerSurfaceView(Modifier.fillMaxSize())
             Text(
                 presetLabel(status.preset),
