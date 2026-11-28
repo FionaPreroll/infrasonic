@@ -24,6 +24,7 @@ mod player;
 pub mod queue;
 pub mod scope;
 pub mod source;
+pub mod spectrum;
 pub mod tempo;
 
 pub use eq::Equalizer;

@@ -19,6 +19,8 @@ serde = ["dep:serde"]
 symphonia = { workspace = true, features = ["mp3", "flac", "vorbis", "aac", "alac", "isomp4", "ogg", "wav", "pcm", "aiff", "mkv", "adpcm", "id3v2", "ape"] }
 opus-decoder.workspace = true
 rubato.workspace = true
+# Already there through rubato; for the spectrum.
+realfft = "3.5"
 audioadapter-buffers = "5"
 rtrb.workspace = true
 crossbeam-channel.workspace = true

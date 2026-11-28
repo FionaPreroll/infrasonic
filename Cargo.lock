@@ -2393,6 +2393,7 @@ dependencies = [
  "parking_lot",
  "proptest",
  "rand 0.10.4",
+ "realfft",
  "rtrb",
  "rubato",
  "serde",

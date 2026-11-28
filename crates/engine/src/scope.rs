@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! A copy of the audio on its way to the output, for a visualizer.
+//! A copy of the audio on its way to the output, for the visualizer and the spectrum.
 //!
 //! [`ScopedOutputFactory`] wraps any [`OutputFactory`]: every stream it opens hands the samples it plays to a
 //! [`Scope`], at the moment the output callback takes them from the ring buffer (before volume and equalizer, so the
-//! picture does not follow the volume knob). A reader takes them with [`ScopeReader::read`]. The callback never
-//! waits: without a reader it does nothing, and what does not fit into the reader's ring is dropped.
+//! picture does not follow the volume knob). Each reader (the visualizer, the spectrum behind the equalizer curve)
+//! has a ring of its own and takes them with [`ScopeReader::read`]. The callback never waits: without a reader it
+//! does nothing, and what does not fit into a reader's ring is dropped.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -19,8 +20,8 @@ use crate::output::{AudioOutput, OutputFactory, OutputShared, OutputSpec};
 /// Where the output callback leaves its samples. Shared by the factory, every stream it opened and the reader.
 #[derive(Debug, Default)]
 pub struct Scope {
-    /// The ring of the current reader, with that reader's number.
-    producer: Mutex<Option<(u64, Producer<f32>)>>,
+    /// The ring of each reader, with that reader's number.
+    producers: Mutex<Vec<(u64, Producer<f32>)>>,
     /// Number of the last reader opened.
     readers: AtomicU64,
     /// A reader is attached: the callback copies samples.
@@ -28,7 +29,7 @@ pub struct Scope {
     /// Format of the stream that feeds the scope (0 = none opened yet).
     sample_rate: AtomicU32,
     channels: AtomicU32,
-    /// Samples the reader's ring had no room for.
+    /// Samples the readers' rings had no room for.
     dropped: AtomicU64,
 }
 
@@ -37,12 +38,12 @@ impl Scope {
         Arc::new(Self::default())
     }
 
-    /// Start copying samples into a ring of `capacity` samples for the returned reader. An earlier reader stops
-    /// receiving (and dropping it later does not stop the new one).
+    /// Start copying samples into a ring of `capacity` samples for the returned reader, besides the readers already
+    /// open.
     pub fn open(self: &Arc<Self>, capacity: usize) -> ScopeReader {
         let (producer, consumer) = RingBuffer::new(capacity.max(1));
         let id = self.readers.fetch_add(1, Ordering::Relaxed) + 1;
-        *self.producer.lock() = Some((id, producer));
+        self.producers.lock().push((id, producer));
         self.active.store(true, Ordering::Release);
         ScopeReader {
             consumer,
@@ -61,7 +62,7 @@ impl Scope {
         })
     }
 
-    /// Samples dropped because the reader fell behind.
+    /// Samples dropped because a reader fell behind.
     pub fn dropped(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)
     }
@@ -72,43 +73,40 @@ impl Scope {
             .store(u32::try_from(spec.channels).unwrap_or(0), Ordering::Release);
     }
 
-    /// The output callback's side: copy `samples` (interleaved, whole frames) if a reader is attached. Never
-    /// blocks: a busy lock (the reader is being replaced) or a full ring drops them.
+    /// The output callback's side: copy `samples` (interleaved, whole frames) to every reader. Never blocks: a busy
+    /// lock (a reader is being opened or closed) or a full ring drops them.
     pub(crate) fn feed(&self, samples: &[f32]) {
         if !self.active.load(Ordering::Acquire) {
             return;
         }
-        let Some(mut guard) = self.producer.try_lock() else {
+        let Some(mut producers) = self.producers.try_lock() else {
             return;
         };
-        let Some((_, producer)) = guard.as_mut() else {
-            return;
-        };
-        let n = producer.slots().min(samples.len());
-        if let Ok(mut chunk) = producer.write_chunk(n) {
-            let (a, b) = chunk.as_mut_slices();
-            let split = a.len();
-            a.copy_from_slice(&samples[..split]);
-            b.copy_from_slice(&samples[split..n]);
-            chunk.commit_all();
-        }
-        if n < samples.len() {
-            self.dropped
-                .fetch_add((samples.len() - n) as u64, Ordering::Relaxed);
+        for (_, producer) in producers.iter_mut() {
+            let n = producer.slots().min(samples.len());
+            if let Ok(mut chunk) = producer.write_chunk(n) {
+                let (a, b) = chunk.as_mut_slices();
+                let split = a.len();
+                a.copy_from_slice(&samples[..split]);
+                b.copy_from_slice(&samples[split..n]);
+                chunk.commit_all();
+            }
+            if n < samples.len() {
+                self.dropped
+                    .fetch_add((samples.len() - n) as u64, Ordering::Relaxed);
+            }
         }
     }
 
-    /// Reader `id` is gone; stop copying unless a newer reader took over.
+    /// Reader `id` is gone: stop copying for it.
     fn close(&self, id: u64) {
-        let mut producer = self.producer.lock();
-        if producer.as_ref().is_some_and(|(current, _)| *current == id) {
-            self.active.store(false, Ordering::Release);
-            *producer = None;
-        }
+        let mut producers = self.producers.lock();
+        producers.retain(|(reader, _)| *reader != id);
+        self.active.store(!producers.is_empty(), Ordering::Release);
     }
 }
 
-/// The reader of a [`Scope`]. Dropping it stops the copying.
+/// A reader of a [`Scope`]. Dropping it stops the copying for it.
 #[derive(Debug)]
 pub struct ScopeReader {
     consumer: Consumer<f32>,
@@ -204,20 +202,32 @@ mod tests {
         drop(reader);
         scope.feed(&[1.0; 4]);
         assert_eq!(scope.dropped(), 0);
-        assert!(scope.producer.lock().is_none());
+        assert!(scope.producers.lock().is_empty());
     }
 
     #[test]
-    fn an_old_reader_dropped_late_does_not_stop_the_new_one() {
+    fn every_reader_gets_every_sample_until_it_is_dropped() {
         let scope = Scope::new();
-        let old = scope.open(4);
-        let mut new = scope.open(4);
-        drop(old);
+        let mut first = scope.open(8);
+        let mut second = scope.open(6);
         scope.feed(&[1.0, 2.0]);
         let mut out = Vec::new();
-        assert_eq!(new.read(&mut out), 2);
-        drop(new);
-        assert!(scope.producer.lock().is_none());
+        assert_eq!(first.read(&mut out), 2);
+        out.clear();
+        assert_eq!(second.read(&mut out), 2);
+        assert_eq!(out, [1.0, 2.0]);
+        // A ring that is too small loses samples; the other reader gets them all.
+        scope.feed(&[3.0; 8]);
+        assert_eq!(first.read(&mut Vec::new()), 8);
+        assert_eq!(second.read(&mut Vec::new()), 6);
+        assert_eq!(scope.dropped(), 2);
+        drop(first);
+        scope.feed(&[4.0, 5.0]);
+        out.clear();
+        assert_eq!(second.read(&mut out), 2);
+        assert_eq!(out, [4.0, 5.0]);
+        drop(second);
+        assert!(scope.producers.lock().is_empty());
     }
 
     #[test]
