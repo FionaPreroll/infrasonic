@@ -56,7 +56,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -157,8 +156,32 @@ private val tabs = listOf(
     Tab(Routes.MORE, R.string.more, Icons.Default.MoreHoriz),
 )
 
-/** A tab was tapped while it was open (by route): its list goes back to the top. */
+/** A tab was tapped while its first page was open (by route): its list goes back to the top. */
 val reselect = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+/**
+ * The tab whose pages are open. The other tabs only open through [openTab], on top of the albums' first page, so the
+ * back stack holds that page and at most one other tab's.
+ */
+private fun NavHostController.currentTab(): String? =
+    tabs.lastOrNull { t -> runCatching { getBackStackEntry(t.route) }.isSuccess }?.route
+
+/**
+ * Opens [tab] as it was left. Tapping the open tab again goes back to its first page, and there to the top of its
+ * list (Search: to its field).
+ */
+fun NavHostController.openTab(tab: String) {
+    when {
+        currentTab() != tab -> navigate(tab) {
+            // Not the start destination: after the first setup that is the new server's page.
+            popUpTo(Routes.HOME) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+        currentDestination?.route == tab -> reselect.tryEmit(tab)
+        else -> popBackStack(tab, inclusive = false)
+    }
+}
 
 /** A route to open from outside the app's screens (launcher shortcuts). */
 val openRoute = MutableSharedFlow<String>(replay = 1)
@@ -179,11 +202,14 @@ fun AppRoot() {
         openRoute.collect { r ->
             @OptIn(ExperimentalCoroutinesApi::class)
             openRoute.resetReplayCache()
-            nav.navigate(r) { launchSingleTop = true }
-            // Search opens with its field ready.
             if (r == Routes.SEARCH) {
+                // Search opens on its first page, with its field ready.
+                nav.openTab(r)
+                nav.popBackStack(r, inclusive = false)
                 delay(300)
                 reselect.emit(r)
+            } else {
+                nav.navigate(r) { launchSingleTop = true }
             }
         }
     }
@@ -192,6 +218,7 @@ fun AppRoot() {
     CompositionLocalProvider(LocalNav provides nav) {
         val entry by nav.currentBackStackEntryAsState()
         val route = entry?.destination?.route ?: ""
+        val tab = remember(entry) { nav.currentTab() }
         val fullScreen = route == Routes.NOW || route.startsWith("server/")
         Scaffold(
             // The player's visualizer runs behind the status bar, or over the whole screen beside a display cutout
@@ -205,16 +232,8 @@ fun AppRoot() {
                         NavigationBar {
                             tabs.forEach { t ->
                                 NavigationBarItem(
-                                    selected = route == t.route,
-                                    onClick = {
-                                        // Tapping a tab again scrolls it to the top (Search: to its field).
-                                        if (route == t.route) reselect.tryEmit(t.route)
-                                        nav.navigate(t.route) {
-                                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
+                                    selected = t.route == tab,
+                                    onClick = { nav.openTab(t.route) },
                                     icon = { Icon(t.icon, null) },
                                     label = { Text(stringResource(t.label), maxLines = 1) },
                                 )

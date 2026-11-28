@@ -142,6 +142,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android: tapping the open tab again goes back to its first page, and there to the top of its
+  list; the tab stays marked on the pages opened from it. Right after the first setup, Back no
+  longer goes through every tab opened before.
 - Android: with the full preset collection installed, the app no longer offers to download it
   again at every start.
 - All players: a paused player stays paused when the output device goes away, and pause works
