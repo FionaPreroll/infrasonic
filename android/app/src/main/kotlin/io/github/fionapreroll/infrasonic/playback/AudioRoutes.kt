@@ -39,15 +39,17 @@ class AudioRoutes(context: Context, private val onChange: (OutputDevice) -> Unit
     }
 
     /** The output media plays through now. */
-    fun current(): OutputDevice {
+    fun current(): OutputDevice =
+        currentDevice()?.let { device(it.type, it.productName?.toString().orEmpty()) } ?: OutputDevice.SPEAKER
+
+    /** Android's description of the output media plays through now, if it has one. */
+    fun currentDevice(): AudioDeviceInfo? {
         val routed = if (Build.VERSION.SDK_INT >= 33) {
             runCatching { am.getAudioDevicesForAttributes(media) }.getOrNull()?.firstOrNull()
         } else {
             null
         }
-        val info = routed ?: am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.isSink }
-            .maxByOrNull { priority(it.type) }
-        return info?.let { device(it.type, it.productName?.toString().orEmpty()) } ?: OutputDevice.SPEAKER
+        return routed ?: am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.isSink }.maxByOrNull { priority(it.type) }
     }
 
     companion object {

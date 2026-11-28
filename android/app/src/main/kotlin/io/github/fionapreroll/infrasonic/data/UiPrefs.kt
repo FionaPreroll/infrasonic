@@ -96,4 +96,51 @@ class UiPrefs(context: Context) {
 
     /** Seconds a preset stays on screen, 0 = until swiped. */
     val visualizerSeconds = intPref("visualizer_seconds", 30)
+
+    /** Tenths of a second the blend into the next preset takes, 0 cuts. */
+    val visualizerBlend = intPref("visualizer_blend", 25)
+
+    /** A new preset with every new song. */
+    val visualizerNewOnSong = boolPref("visualizer_new_on_song", false)
+
+    /** The player shows the visualizer instead of the cover, at [visualizerSize] (a [VisualizerSize]); the last used. */
+    val visualizerShown = boolPref("visualizer_shown", false)
+    val visualizerSize = intPref("visualizer_size", 0)
+
+    /** What the player shows when it opens: 0 the last used, 1 the cover, 2–4 the visualizer in its sizes. */
+    val visualizerOnOpen = intPref("visualizer_on_open", 0)
+
+    /** Full screen while the phone lies on its side. */
+    val visualizerLandscapeFull = boolPref("visualizer_landscape_full", true)
+
+    /** The screen stays on while the visualizer shows. */
+    val visualizerKeepOn = boolPref("visualizer_keep_on", true)
+
+    /**
+     * The controls over the full-screen visualizer, in percent: how much they show after a while ([visualizerRest])
+     * and after a touch ([visualizerTouch]), the title and the visualizer bar apart from the buttons
+     * ([visualizerTitle]), and the shade behind them ([visualizerShade]); [visualizerTimeout] seconds after a touch.
+     */
+    val visualizerRest = intPref("visualizer_rest", 0)
+    val visualizerTouch = intPref("visualizer_touch", 100)
+    val visualizerTitle = intPref("visualizer_title", 100)
+    val visualizerShade = intPref("visualizer_shade", 40)
+    val visualizerTimeout = intPref("visualizer_timeout", 4)
+
+    /** A tap on invisible controls only shows them. */
+    val visualizerFirstTouchShows = boolPref("visualizer_first_touch_shows", true)
+
+    /** A small cover beside the title in full screen. */
+    val visualizerCover = boolPref("visualizer_cover", false)
+
+    /** Full screen hides the status and navigation bars. */
+    val visualizerHideBars = boolPref("visualizer_hide_bars", true)
+
+    /** The phone's battery in full screen: 0 never, 1 below 20 %, 2 always; and the Bluetooth device's. */
+    val visualizerBattery = intPref("visualizer_battery", 1)
+    val visualizerBluetoothBattery = boolPref("visualizer_bluetooth_battery", false)
+
+    /** Render at the display's full resolution instead of at most 1280 pixels; 30 or 60 frames a second. */
+    val visualizerHd = boolPref("visualizer_hd", false)
+    val visualizerFps = intPref("visualizer_fps", 30)
 }

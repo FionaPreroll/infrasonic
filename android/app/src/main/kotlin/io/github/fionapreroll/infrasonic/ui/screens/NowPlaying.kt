@@ -3,6 +3,48 @@
 
 package io.github.fionapreroll.infrasonic.ui.screens
 
+import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.plus
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntOffset
+import io.github.fionapreroll.infrasonic.ui.OverlayLook
+import io.github.fionapreroll.infrasonic.ui.PlayerView
+import io.github.fionapreroll.infrasonic.ui.VisualizerSize
+import io.github.fionapreroll.infrasonic.ui.components.BatteryIndicator
+import io.github.fionapreroll.infrasonic.ui.components.OnChange
+import io.github.fionapreroll.infrasonic.ui.components.batteryShown
+import io.github.fionapreroll.infrasonic.ui.components.rememberBluetoothBattery
+import io.github.fionapreroll.infrasonic.ui.components.rememberPhoneBattery
+import kotlin.math.roundToInt
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,7 +118,6 @@ import io.github.fionapreroll.infrasonic.core.Song
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
-import io.github.fionapreroll.infrasonic.ui.Screen
 import io.github.fionapreroll.infrasonic.ui.components.Cover
 import io.github.fionapreroll.infrasonic.ui.components.Empty
 import io.github.fionapreroll.infrasonic.ui.components.FastScroll
@@ -107,51 +148,273 @@ import io.github.fionapreroll.infrasonic.ui.currentLyricsLine
 import io.github.fionapreroll.infrasonic.ui.dropTarget
 import kotlinx.coroutines.delay
 
-private enum class Pane { Cover, Lyrics, Queue }
+private enum class Pane { Main, Lyrics, Queue }
 
+private val PlayerViewSaver = listSaver<PlayerView, Any>(
+    save = { listOf(it.visualizer, it.size.ordinal, it.sideways) },
+    restore = { PlayerView(it[0] as Boolean, PlayerView.size(it[1] as Int), it[2] as Boolean) },
+)
+
+/** Colours of the controls over the full-screen visualizer: secondary texts and icons. */
+private val LocalDim = staticCompositionLocalOf<Color?> { null }
+
+@Composable
+private fun dim(): Color = LocalDim.current ?: MaterialTheme.colorScheme.onSurfaceVariant
+
+/**
+ * The player: the cover or the visualizer (in the cover, large or full screen), the lyrics or the queue, and the
+ * song's controls below.
+ */
 @Composable
 fun NowPlayingScreen() {
     val st by Graph.player.state.collectAsState()
-    var pane by rememberSaveable { mutableStateOf(Pane.Cover) }
     val item = st?.current
-    val nav = LocalNav.current
-    val eq by Graph.equalizer.state.collectAsState()
-    Screen(stringResource(R.string.now_playing), actions = {
-        IconButton(onClick = { nav.navigate(Routes.VISUALIZER) }) {
-            Icon(Icons.Default.AutoAwesome, stringResource(R.string.visualizer))
+    val prefs = Graph.prefs
+    var pane by rememberSaveable { mutableStateOf(Pane.Main) }
+    var view by rememberSaveable(stateSaver = PlayerViewSaver) {
+        mutableStateOf(PlayerView.opening(prefs.visualizerOnOpen.value, prefs.visualizerShown.value, prefs.visualizerSize.value))
+    }
+
+    // The player keeps what the user chose, also over a restart.
+    fun change(v: PlayerView) {
+        view = v
+        prefs.visualizerShown.value = v.visualizer
+        prefs.visualizerSize.value = v.size.ordinal
+    }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val auto by prefs.visualizerLandscapeFull.flow.collectAsState()
+    var wasLandscape by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(landscape) {
+        if (wasLandscape != landscape) {
+            wasLandscape = landscape
+            view = view.turned(landscape, auto)
         }
-        IconButton(onClick = { nav.navigate(Routes.EQUALIZER) }) {
-            Icon(
-                Icons.Default.GraphicEq,
-                stringResource(R.string.equalizer),
-                tint = if (eq.current.enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-            )
-        }
-        IconToggleButton(pane == Pane.Lyrics, { pane = if (it) Pane.Lyrics else Pane.Cover }) {
-            Icon(Icons.Default.Lyrics, stringResource(R.string.lyrics))
-        }
-        IconToggleButton(pane == Pane.Queue, { pane = if (it) Pane.Queue else Pane.Cover }) {
-            Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.queue_short))
-        }
-    }) {
-        Column(Modifier.fillMaxSize().navBarPadding()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    pane == Pane.Queue -> QueuePane()
-                    item == null -> Empty(stringResource(R.string.nothing_playing))
-                    pane == Pane.Lyrics -> LyricsPane(item.song)
-                    else -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                        Cover(item.song.coverArt, Modifier.widthIn(max = 480.dp).fillMaxWidth().aspectRatio(1f), size = 800, corner = 12.dp)
-                    }
+    }
+
+    val showing = view.visualizer && pane == Pane.Main
+    val size = view.shown
+    val full = showing && size == VisualizerSize.Full
+    val large = showing && size == VisualizerSize.Large
+    BackHandler(showing && size != VisualizerSize.InCover) { view.smaller()?.let(::change) }
+    val awake = rememberAwake()
+    val look = rememberOverlayLook()
+    val firstTouch by prefs.visualizerFirstTouchShows.flow.collectAsState()
+    val blocked = look.tapOnlyShows(awake.on, firstTouch)
+    val controls by animateFloatAsState(look.controls(awake.on), tween(400), label = "controls")
+    val hideBars by prefs.visualizerHideBars.flow.collectAsState()
+    HideSystemBars(full && hideBars)
+    LightStatusIcons(full || large)
+    val newOnSong by prefs.visualizerNewOnSong.flow.collectAsState()
+    OnChange(item?.uid) { if (showing && newOnSong) Graph.core.visualizerNext() }
+
+    // Where the cover is and where the controls start, for the visualizer below them.
+    var screen by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var cover by remember { mutableStateOf<Rect?>(null) }
+    var top by remember { mutableFloatStateOf(0f) }
+    fun Modifier.measured(set: (Rect) -> Unit) = onGloballyPositioned { c -> screen?.let { set(it.localBoundingBoxOf(c)) } }
+
+    Box(Modifier.fillMaxSize().onGloballyPositioned { screen = it }) {
+        if (showing) {
+            KeepScreenOn()
+            val (preset, error) = rememberVisualizer()
+            val density = LocalDensity.current
+            val place = when {
+                full -> Modifier.fillMaxSize()
+                large && top > 0f -> Modifier.fillMaxWidth().height(with(density) { top.toDp() })
+                !large && cover != null -> cover!!.let { r ->
+                    Modifier.offset { IntOffset(r.left.roundToInt(), r.top.roundToInt()) }
+                        .size(with(density) { DpSize(r.width.toDp(), r.height.toDp()) })
+                }
+                else -> Modifier.fillMaxSize()
+            }
+            VisualizerFrame(
+                place,
+                awake,
+                onPinch = { if (it > 0) change(view.bigger()) else view.smaller()?.let(::change) },
+                corner = if (size == VisualizerSize.InCover) COVER_CORNER else 0.dp,
+                behind = MaterialTheme.colorScheme.background,
+                shade = if (large) 120.dp else 0.dp,
+            ) {
+                VisualizerError(error)
+                PresetArrows(controls, blocked, awake)
+                if (!full) {
+                    VisualizerBar(
+                        preset,
+                        size,
+                        controls * look.title,
+                        blocked,
+                        awake,
+                        onSize = { change(view.bigger()) },
+                        Modifier.align(Alignment.BottomCenter).padding(12.dp),
+                    )
                 }
             }
-            if (item != null) Controls(item.song)
+            if (full) {
+                FullScreenControls(item?.song, preset, awake, look, controls, blocked, hideBars) { change(view.leaveFull()) }
+            }
+        }
+        if (!full) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).navBarPadding()) {
+                PlayerTopBar(over = large) {
+                    IconToggleButton(showing, { on ->
+                        pane = Pane.Main
+                        change(view.copy(visualizer = on).turned(landscape, auto))
+                    }) {
+                        Icon(Icons.Default.AutoAwesome, stringResource(R.string.visualizer))
+                    }
+                    EqualizerButton()
+                    IconToggleButton(pane == Pane.Lyrics, { pane = if (it) Pane.Lyrics else Pane.Main }) {
+                        Icon(Icons.Default.Lyrics, stringResource(R.string.lyrics))
+                    }
+                    IconToggleButton(pane == Pane.Queue, { pane = if (it) Pane.Queue else Pane.Main }) {
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.queue_short))
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth().measured { top = it.bottom }) {
+                    when {
+                        pane == Pane.Queue -> QueuePane()
+                        pane == Pane.Lyrics && item != null -> LyricsPane(item.song)
+                        showing && size == VisualizerSize.Large -> {}
+                        item == null && !showing -> Empty(stringResource(R.string.nothing_playing))
+                        else -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                            val square = Modifier.widthIn(max = 480.dp).fillMaxWidth().aspectRatio(1f)
+                            if (showing) {
+                                Box(square.measured { cover = it })
+                            } else {
+                                Cover(item?.song?.coverArt, square, size = 800, corner = COVER_CORNER)
+                            }
+                        }
+                    }
+                }
+                if (item != null) Controls(item.song)
+            }
         }
     }
 }
 
+private val COVER_CORNER = 12.dp
+
+/** The title bar of the player, over the picture of the large visualizer ([over]). */
 @Composable
-private fun Controls(song: Song) {
+private fun PlayerTopBar(over: Boolean, actions: @Composable RowScope.() -> Unit) {
+    val nav = LocalNav.current
+    TopAppBar(
+        title = { Text(stringResource(R.string.now_playing), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        navigationIcon = {
+            IconButton(onClick = { nav.popBackStack() }) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+            }
+        },
+        actions = actions,
+        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
+        colors = if (over) {
+            TopAppBarDefaults.topAppBarColors(
+                containerColor = Color.Transparent,
+                titleContentColor = Color.White,
+                navigationIconContentColor = Color.White,
+                actionIconContentColor = Color.White,
+            )
+        } else {
+            TopAppBarDefaults.topAppBarColors()
+        },
+    )
+}
+
+@Composable
+private fun EqualizerButton() {
+    val nav = LocalNav.current
+    val eq by Graph.equalizer.state.collectAsState()
+    IconButton(onClick = { nav.navigate(Routes.EQUALIZER) }) {
+        Icon(
+            Icons.Default.GraphicEq,
+            stringResource(R.string.equalizer),
+            tint = if (eq.current.enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+        )
+    }
+}
+
+/** How the controls over the full-screen visualizer show, from the settings. */
+@Composable
+fun rememberOverlayLook(): OverlayLook {
+    val prefs = Graph.prefs
+    val rest by prefs.visualizerRest.flow.collectAsState()
+    val touch by prefs.visualizerTouch.flow.collectAsState()
+    val title by prefs.visualizerTitle.flow.collectAsState()
+    val shade by prefs.visualizerShade.flow.collectAsState()
+    return OverlayLook(rest / 100f, touch / 100f, title / 100f, shade / 100f)
+}
+
+/**
+ * The controls over the full-screen visualizer: ⤡ and the batteries at the top, the visualizer bar and the song's
+ * controls at the bottom on a shade, [alpha] as the settings and the last touch say.
+ */
+@Composable
+fun FullScreenControls(
+    song: Song?,
+    preset: String?,
+    awake: Awake,
+    look: OverlayLook,
+    alpha: Float,
+    blocked: Boolean,
+    barsHidden: Boolean,
+    onLeave: () -> Unit,
+) {
+    val cover by Graph.prefs.visualizerCover.flow.collectAsState()
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.6f)
+                .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = look.shade * alpha))),
+        )
+        Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Guarded(blocked, awake, Modifier.alpha(alpha)) { SizeButton(full = true, onLeave) }
+            Spacer(Modifier.weight(1f))
+            Batteries(awake.on, barsHidden)
+        }
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+        ) {
+            VisualizerBar(preset, VisualizerSize.Full, alpha * look.title, blocked, awake, onLeave, Modifier.padding(horizontal = 16.dp))
+            if (song != null) {
+                Guarded(blocked, awake) {
+                    CompositionLocalProvider(LocalContentColor provides Color.White, LocalDim provides Color.White.copy(alpha = 0.8f)) {
+                        Controls(song, OnPicture(alpha * look.title, alpha, cover))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The batteries at the top right of the full-screen visualizer, a little dimmed while the controls rest. */
+@Composable
+private fun Batteries(awake: Boolean, barsHidden: Boolean) {
+    val prefs = Graph.prefs
+    val setting by prefs.visualizerBattery.flow.collectAsState()
+    val bluetooth by prefs.visualizerBluetoothBattery.flow.collectAsState()
+    // With the status bar, Android shows the phone's battery itself.
+    val phone = if (setting > 0 && barsHidden) rememberPhoneBattery() else null
+    val device = if (bluetooth) rememberBluetoothBattery() else null
+    Row(Modifier.alpha(if (awake) 1f else 0.7f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The Bluetooth device's battery warns below 20 % also when the phone's is off.
+        val other = device?.takeIf { batteryShown(if (setting == 2) 2 else 1, it.first.percent) }
+        other?.let { BatteryIndicator(it.first, kind = it.second) }
+        phone?.takeIf { batteryShown(setting, it.percent) }?.let {
+            if (other != null) Spacer(Modifier.width(12.dp))
+            BatteryIndicator(it)
+        }
+    }
+}
+
+/** The song's controls over the visualizer: how much the title and the buttons show, and the cover beside the title. */
+private class OnPicture(val title: Float, val buttons: Float, val cover: Boolean)
+
+@Composable
+private fun Controls(song: Song, onPicture: OnPicture? = null) {
     val nav = LocalNav.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -160,8 +423,12 @@ private fun Controls(song: Song) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     var starred by remember(song.id) { mutableStateOf(song.starred) }
     val duration = st?.duration ?: song.duration?.toDouble() ?: 0.0
+    val buttons = Modifier.alpha(onPicture?.buttons ?: 1f)
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.alpha(onPicture?.title ?: 1f), verticalAlignment = Alignment.CenterVertically) {
+            if (onPicture?.cover == true) {
+                Cover(song.coverArt, Modifier.padding(end = 12.dp).size(56.dp), size = 160, corner = 6.dp)
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     song.title,
@@ -173,7 +440,7 @@ private fun Controls(song: Song) {
                 Text(
                     song.artist,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = dim(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clickable(enabled = song.artistId != null) { song.artistId?.let { nav.navigate(Routes.artist(it)) } },
@@ -201,11 +468,12 @@ private fun Controls(song: Song) {
                 Icon(
                     if (starred) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     stringResource(if (starred) R.string.unstar else R.string.star),
-                    tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (starred) MaterialTheme.colorScheme.primary else dim(),
                 )
             }
         }
         Slider(
+            modifier = buttons,
             value = dragging ?: position.toFloat().coerceIn(0f, duration.toFloat().coerceAtLeast(0f)),
             onValueChange = { dragging = it },
             onValueChangeFinished = {
@@ -214,7 +482,7 @@ private fun Controls(song: Song) {
             },
             valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
         )
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(buttons.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(formatTime(dragging?.toDouble() ?: position), style = MaterialTheme.typography.bodySmall)
             Box(Modifier.weight(1f))
             SpeedButton()
@@ -222,7 +490,7 @@ private fun Controls(song: Song) {
             Box(Modifier.weight(1f))
             Text(formatTime(duration), style = MaterialTheme.typography.bodySmall)
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        Row(buttons.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { Graph.player.command(PlayerCommand.Shuffle) }) {
                 Icon(Icons.Default.Shuffle, stringResource(R.string.shuffle))
             }
@@ -442,7 +710,7 @@ private fun SpeedButton() {
     TextButton(onClick = { open = true }) {
         Text(
             speedLabel(speed),
-            color = if (speed != 1f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (speed != 1f) MaterialTheme.colorScheme.primary else dim(),
         )
     }
     if (open) {
@@ -488,7 +756,7 @@ private fun SleepButton() {
             Icons.Default.Bedtime,
             stringResource(R.string.sleep_timer),
             Modifier.size(18.dp),
-            tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (active) MaterialTheme.colorScheme.primary else dim(),
         )
         when {
             mode == SleepMode.EndOfSong -> Text(stringResource(R.string.sleep_end_of_song_short), Modifier.padding(start = 4.dp))

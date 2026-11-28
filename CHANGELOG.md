@@ -87,6 +87,17 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   peaks held if wanted (the "Spectrum" chip above the graph).
 - Android: the visualizer also has an oscilloscope and a spectrum waterfall of its own, between
   the presets.
+- Android: the visualizer shows in the player instead of the cover, in three sizes: in the cover,
+  large from the top of the screen down to the controls, and full screen beside the notch with the
+  controls floating over it. The size button, two fingers apart or together, Back and turning the
+  phone on its side change the size; swiping on the picture changes the preset, and the player
+  remembers the cover or the visualizer and its size.
+- Android: Settings › Visualizer, with a live preview: what the player opens with, how much the
+  full-screen controls show at rest and after a touch, the title and bar apart from the buttons, a
+  shade behind them, how long they stay, a small cover, hiding the system bars, a battery
+  indicator (below 20 % by default) and the battery of the Bluetooth headphones or speaker (off by
+  default; asks for the permission for nearby devices), the blend between presets, a new preset
+  with every song, HD and 60 frames a second.
 
 ### Changed
 

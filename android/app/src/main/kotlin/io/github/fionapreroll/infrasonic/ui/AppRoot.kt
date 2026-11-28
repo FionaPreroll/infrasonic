@@ -90,7 +90,7 @@ import io.github.fionapreroll.infrasonic.ui.screens.ServersScreen
 import io.github.fionapreroll.infrasonic.ui.screens.SettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.EqualizerScreen
 import io.github.fionapreroll.infrasonic.ui.screens.PresetBundleDialog
-import io.github.fionapreroll.infrasonic.ui.screens.VisualizerScreen
+import io.github.fionapreroll.infrasonic.ui.screens.VisualizerSettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.SharesScreen
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
@@ -133,7 +133,7 @@ object Routes {
     const val JUKEBOX = "jukebox"
     const val SETTINGS = "settings"
     const val EQUALIZER = "equalizer"
-    const val VISUALIZER = "visualizer"
+    const val VISUALIZER_SETTINGS = "settings/visualizer"
     const val NEW_SERVER = "new"
     private fun e(s: String) = Uri.encode(s)
     fun server(id: String) = "server/${e(id)}"
@@ -190,11 +190,11 @@ fun AppRoot() {
     CompositionLocalProvider(LocalNav provides nav) {
         val entry by nav.currentBackStackEntryAsState()
         val route = entry?.destination?.route ?: ""
-        val fullScreen = route == Routes.NOW || route == Routes.VISUALIZER || route.startsWith("server/")
+        val fullScreen = route == Routes.NOW || route.startsWith("server/")
         Scaffold(
-            // The visualizer hides the system bars and fills the whole screen, the area beside a display cutout
-            // (notch, camera hole) too; its own texts and buttons keep clear of the cutout.
-            contentWindowInsets = if (route == Routes.VISUALIZER) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+            // The player's visualizer runs behind the status bar, or over the whole screen beside a display cutout
+            // (notch, camera hole) too; the player keeps its texts and buttons clear of the bars and the cutout.
+            contentWindowInsets = if (route == Routes.NOW) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
             snackbarHost = { SnackbarHost(snackbar) },
             bottomBar = {
                 if (!fullScreen) {
@@ -254,7 +254,7 @@ fun AppRoot() {
                     composable(Routes.JUKEBOX) { JukeboxScreen() }
                     composable(Routes.SETTINGS) { SettingsScreen() }
                     composable(Routes.EQUALIZER) { EqualizerScreen() }
-                    composable(Routes.VISUALIZER) { VisualizerScreen() }
+                    composable(Routes.VISUALIZER_SETTINGS) { VisualizerSettingsScreen() }
                 }
             }
         }

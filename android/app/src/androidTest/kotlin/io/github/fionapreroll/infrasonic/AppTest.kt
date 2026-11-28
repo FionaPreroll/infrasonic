@@ -8,6 +8,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.printToLog
@@ -83,6 +84,8 @@ class AppTest {
     /** Click without a touch: the keyboard may cover buttons below text fields. */
     private fun SemanticsNodeInteraction.tap() = performSemanticsAction(SemanticsActions.OnClick)
 
+    private fun back() = compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+
     private fun screenshot(name: String) {
         runCatching { compose.waitForIdle() }
         val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
@@ -138,18 +141,31 @@ class AppTest {
         screenshot("4-now-playing")
         compose.onAllNodesWithText("Now playing")[0].assertExists()
 
-        // The visualizer renders the starter presets into its Surface (Rust, wgpu on the emulator's GPU).
+        // The visualizer renders the starter presets into its Surface (Rust, wgpu on the emulator's GPU), in the
+        // cover, large and full screen; Back makes it smaller again.
         compose.onNodeWithContentDescription("Visualizer").tap()
         compose.waitUntil(60_000) { Graph.core.visualizerPreset() != null || Graph.core.visualizerError() != null }
         assertNull("visualizer error", Graph.core.visualizerError())
         screenshot("4b-visualizer")
-        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithContentDescription("Larger").tap()
+        screenshot("4c-visualizer-large")
+        compose.onNodeWithContentDescription("Larger").tap()
+        compose.waitUntilDoesNotExist(hasText("Now playing"), 10_000)
+        screenshot("4d-visualizer-full")
+        back()
+        back()
+        compose.onNodeWithContentDescription("Visualizer").tap()
         compose.waitUntilAtLeastOneExists(hasText("Now playing"), 10_000)
 
-        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        back()
         compose.onAllNodesWithText("More")[0].performClick()
         compose.onNodeWithText("Settings").performScrollTo().tap()
         compose.waitUntilAtLeastOneExists(hasText("Theme"), 10_000)
         screenshot("5-settings")
+        // Settings › Visualizer, with the live preview at the top.
+        compose.onNodeWithText("Visualizer").performScrollTo().tap()
+        compose.waitUntilAtLeastOneExists(hasTestTag("visualizer-preview"), 10_000)
+        compose.waitUntil(30_000) { Graph.core.visualizerPreset() != null }
+        screenshot("6-visualizer-settings")
     }
 }
