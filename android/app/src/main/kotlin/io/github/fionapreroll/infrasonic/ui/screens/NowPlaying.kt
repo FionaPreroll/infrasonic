@@ -205,7 +205,8 @@ fun NowPlayingScreen() {
     HideSystemBars(full && hideBars)
     LightStatusIcons(full || large)
     val newOnSong by prefs.visualizerNewOnSong.flow.collectAsState()
-    OnChange(item?.uid) { if (showing && newOnSong && !Graph.core.visualizerHeld()) Graph.core.visualizerNext() }
+    // On a second screen, that one changes it.
+    OnChange(item?.uid) { if (showing && onSecondScreen.value == null && newOnSong && !Graph.core.visualizerHeld()) Graph.core.visualizerNext() }
 
     // Where the cover is and where the controls start, for the visualizer below them.
     var screen by remember { mutableStateOf<LayoutCoordinates?>(null) }

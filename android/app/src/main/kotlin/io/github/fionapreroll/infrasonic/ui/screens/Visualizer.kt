@@ -2,6 +2,7 @@
 package io.github.fionapreroll.infrasonic.ui.screens
 
 import android.app.Activity
+import android.content.Context
 import android.view.SurfaceView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -261,21 +263,49 @@ fun LightStatusIcons(dark: Boolean) {
     }
 }
 
-/** The Surface the visualizer renders into, at most [MAX_SIDE] pixels on its longest side unless HD is on. */
+/**
+ * The Surface the visualizer renders into, at most [MAX_SIDE] pixels on its longest side unless HD is on; while the
+ * visualizer shows on a second screen, where it went instead.
+ */
 @Composable
 fun VisualizerSurfaceView(modifier: Modifier = Modifier) {
     val hd by Graph.prefs.visualizerHd.flow.collectAsState()
     val full by rememberUpdatedState(hd)
+    val screen by onSecondScreen.collectAsState()
+    screen?.let {
+        OnSecondScreen(it, modifier)
+        return
+    }
     AndroidView(
-        factory = { ctx ->
-            SurfaceView(ctx).apply {
-                holder.addCallback(VisualizerSurface)
-                addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ -> fit(v as SurfaceView, r - l, b - t, full) }
-            }
-        },
+        factory = { ctx -> visualizerSurface(ctx) { full } },
         update = { fit(it, it.width, it.height, hd) },
         modifier = modifier,
     )
+}
+
+/** A view for the visualizer's picture, at most [MAX_SIDE] pixels on its longest side unless [hd]. */
+fun visualizerSurface(context: Context, hd: () -> Boolean) = SurfaceView(context).apply {
+    holder.addCallback(VisualizerSurface)
+    addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ -> fit(v as SurfaceView, r - l, b - t, hd()) }
+}
+
+/** In place of the picture: the name of the [screen] that shows it. */
+@Composable
+private fun OnSecondScreen(screen: String, modifier: Modifier) {
+    Column(
+        modifier.background(Color.Black).padding(8.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(Icons.Default.Tv, null, Modifier.size(40.dp), tint = Color.White.copy(alpha = 0.7f))
+        Text(
+            stringResource(R.string.visualizer_shown_on, screen),
+            Modifier.padding(top = 8.dp),
+            color = Color.White.copy(alpha = 0.7f),
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center,
+        )
+    }
 }
 
 private fun fit(view: SurfaceView, w: Int, h: Int, hd: Boolean) {

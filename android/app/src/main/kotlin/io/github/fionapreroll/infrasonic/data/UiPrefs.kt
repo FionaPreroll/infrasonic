@@ -117,6 +117,9 @@ class UiPrefs(context: Context) {
     /** The screen stays on while the visualizer shows. */
     val visualizerKeepOn = boolPref("visualizer_keep_on", true)
 
+    /** A second screen (a TV by cable or screen mirroring) shows the visualizer while the app is open. */
+    val visualizerSecondScreen = boolPref("visualizer_second_screen", true)
+
     /**
      * The controls over the full-screen visualizer, in percent: how much they show after a while ([visualizerRest])
      * and after a touch ([visualizerTouch]), the title and the visualizer bar apart from the buttons

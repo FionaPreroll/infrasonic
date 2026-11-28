@@ -85,6 +85,7 @@ fun VisualizerSettingsScreen() {
             }
             PrefToggle(prefs.visualizerLandscapeFull, R.string.visualizer_landscape)
             PrefToggle(prefs.visualizerKeepOn, R.string.visualizer_keep_on, R.string.visualizer_keep_on_hint)
+            PrefToggle(prefs.visualizerSecondScreen, R.string.visualizer_second_screen, R.string.visualizer_second_screen_hint)
 
             HorizontalDivider()
             SectionTitle(stringResource(R.string.visualizer_controls))

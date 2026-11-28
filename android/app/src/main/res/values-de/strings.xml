@@ -373,6 +373,9 @@
     <string name="visualizer_landscape">Querformat schaltet auf Vollbild</string>
     <string name="visualizer_keep_on">Bildschirm anlassen</string>
     <string name="visualizer_keep_on_hint">Solange der Visualizer zu sehen ist</string>
+    <string name="visualizer_second_screen">Auf Fernseher oder zweitem Bildschirm</string>
+    <string name="visualizer_second_screen_hint">Ein Bildschirm per Kabel oder Bildschirmübertragung (Miracast) zeigt nur den Visualizer, solange die App offen ist; das Handy bleibt der Player</string>
+    <string name="visualizer_shown_on">Läuft auf „%1$s“</string>
     <string name="visualizer_controls">Bedienelemente im Vollbild</string>
     <string name="visualizer_rest">Bedienelemente in Ruhe</string>
     <string name="visualizer_rest_hint">0 %: ganz weg, 100 %: immer voll da</string>

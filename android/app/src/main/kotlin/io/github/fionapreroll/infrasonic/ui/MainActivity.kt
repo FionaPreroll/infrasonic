@@ -31,6 +31,7 @@ import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.playback.PlaybackService
 import io.github.fionapreroll.infrasonic.playback.reason
 import io.github.fionapreroll.infrasonic.playback.songsForQuery
+import io.github.fionapreroll.infrasonic.ui.screens.SecondScreenVisualizer
 import io.github.fionapreroll.infrasonic.update.AppUpdates
 import io.github.fionapreroll.infrasonic.visualizer.Presets
 import kotlinx.coroutines.launch
@@ -59,7 +60,10 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val theme by Graph.prefs.theme.flow.collectAsState()
             val dynamic by Graph.prefs.dynamicColor.flow.collectAsState()
-            InfrasonicTheme(theme, dynamic) { AppRoot() }
+            InfrasonicTheme(theme, dynamic) {
+                AppRoot()
+                SecondScreenVisualizer()
+            }
         }
     }
 

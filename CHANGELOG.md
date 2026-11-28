@@ -119,6 +119,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   and ⊘, and select several with a long press to add them to a list, mark or skip them; all lists
   with their counts and order, new lists, and your own lists to play, rename, delete and edit by
   dragging and removing presets.
+- Android: the visualizer on a TV or second screen: while one is connected by cable or by screen
+  mirroring (Miracast) and the app is open, it shows only the visualizer, full screen. The phone
+  stays the player, and swiping, ★, ⊘ and the preset sheet on it change what the TV shows.
+  Settings › Visualizer › On a TV or second screen turns it off.
 
 ### Changed
 

@@ -412,6 +412,12 @@ S = {
     "visualizer_landscape": ("Landscape switches to full screen", "Querformat schaltet auf Vollbild"),
     "visualizer_keep_on": ("Keep the screen on", "Bildschirm anlassen"),
     "visualizer_keep_on_hint": ("While the visualizer shows", "Solange der Visualizer zu sehen ist"),
+    "visualizer_second_screen": ("On a TV or second screen", "Auf Fernseher oder zweitem Bildschirm"),
+    "visualizer_second_screen_hint": (
+        "A screen connected by cable or screen mirroring (Miracast) shows only the visualizer while the app is open; the phone stays the player",
+        "Ein Bildschirm per Kabel oder Bildschirmübertragung (Miracast) zeigt nur den Visualizer, solange die App offen ist; das Handy bleibt der Player",
+    ),
+    "visualizer_shown_on": ("Showing on “%1$s”", "Läuft auf „%1$s“"),
     "visualizer_controls": ("Controls in full screen", "Bedienelemente im Vollbild"),
     "visualizer_rest": ("Controls at rest", "Bedienelemente in Ruhe"),
     "visualizer_rest_hint": ("0 %: gone, 100 %: always fully there", "0 %: ganz weg, 100 %: immer voll da"),
