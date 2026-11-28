@@ -72,6 +72,15 @@ class UiPrefs(context: Context) {
         { sp.getStringSet("auto_pinned", emptySet())?.toSet().orEmpty() },
     ) { v -> sp.edit { putStringSet("auto_pinned", v) } }
 
+    /**
+     * The spectrum behind the equalizer curve: shown, also before the equalizer, its smoothing
+     * (0 fast, 1 medium, 2 slow) and whether it holds peaks.
+     */
+    val eqSpectrum = boolPref("eq_spectrum", true)
+    val eqSpectrumBefore = boolPref("eq_spectrum_before", false)
+    val eqSpectrumSpeed = intPref("eq_spectrum_speed", 1)
+    val eqSpectrumPeaks = boolPref("eq_spectrum_peaks", false)
+
     /** Limit of the cover cache on disk in MiB. */
     val coverCacheMb = intPref("cover_cache_mb", 250)
 

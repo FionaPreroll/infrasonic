@@ -217,6 +217,16 @@
     <string name="eq_bands">Bänder</string>
     <string name="eq_curve">Frequenzgang</string>
     <string name="eq_curve_description">Frequenzgang; den Punkt eines Bands nach oben oder unten ziehen</string>
+    <string name="eq_spectrum">Spektrum</string>
+    <string name="eq_spectrum_show">Spektrum zeigen</string>
+    <string name="eq_spectrum_show_hint">Was gerade spielt, hinter der Kurve</string>
+    <string name="eq_spectrum_after">Nach dem EQ</string>
+    <string name="eq_spectrum_both">Vor und nach dem EQ</string>
+    <string name="eq_spectrum_speed">Glättung</string>
+    <string name="eq_spectrum_fast">Schnell</string>
+    <string name="eq_spectrum_medium">Mittel</string>
+    <string name="eq_spectrum_slow">Langsam</string>
+    <string name="eq_spectrum_peaks">Spitzen halten</string>
     <string name="eq_tone">Klang</string>
     <string name="eq_tone_bass">Tiefen</string>
     <string name="eq_tone_mid">Mitten</string>

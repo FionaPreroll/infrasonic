@@ -175,11 +175,29 @@ fn library_and_playback() {
         assert!(starred.songs.iter().any(|x| x.id == song.id), "{}", s.name);
         block(a.set_starred(ItemKind::Song, song.id.clone(), false)).expect("unstar");
 
-        // Play the album to the end at 20× speed.
+        // Play the album to the end at 20× speed, with the spectrum listening.
+        let loudest = Mutex::new((f32::MIN, 0));
+        a.spectrum(64, SpectrumSpeed::Fast);
         a.play(album.songs.clone(), 0).expect("play");
         rec.wait("queue end", Duration::from_secs(60), |ev| {
+            let spectrum = a.spectrum(64, SpectrumSpeed::Fast);
+            let mut loudest = loudest.lock();
+            for (band, &peak) in spectrum.peaks.iter().enumerate() {
+                if peak > loudest.0 {
+                    *loudest = (peak, band);
+                }
+            }
             ev.contains(&PlayerEvent::QueueEnded)
         });
+        a.spectrum_stop();
+        // The tones are 220 to 1320 Hz at -30 dBFS in mono.
+        let (level, band) = *loudest.lock();
+        let freq = 20.0 * 1000f32.powf((band as f32 + 0.5) / 64.0);
+        assert!(
+            level > -40.0 && (200.0..1500.0).contains(&freq),
+            "{}: loudest {level} dB at {freq} Hz",
+            s.name
+        );
         let titles: Vec<String> = rec
             .0
             .lock()

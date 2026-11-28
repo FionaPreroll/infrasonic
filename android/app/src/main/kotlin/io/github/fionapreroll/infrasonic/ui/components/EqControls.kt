@@ -124,7 +124,8 @@ private class Plot(val left: Float, val top: Float, val right: Float, val bottom
 /**
  * The frequency response of [gains] with a point per band. Dragging a point up or down sets its
  * band; touches anywhere else go to the page. [active] is the band being set (also by its
- * slider), [highlight] the bands a tone control moves right now.
+ * slider), [highlight] the bands a tone control moves right now. Behind the curve runs the
+ * [spectrum] of what plays, if given.
  */
 @Composable
 fun EqGraph(
@@ -136,11 +137,18 @@ fun EqGraph(
     onGain: (Int, Float) -> Unit,
     description: String,
     modifier: Modifier = Modifier,
+    spectrum: GraphSpectrum? = null,
 ) {
     val colors = eqColors(enabled)
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall
     val response = remember(gains) { EqResponse(gains) }
+    // What the equalizer does at each band of the spectrum.
+    val bands = spectrum?.levels?.size ?: 0
+    val preamp = if (enabled) spectrum?.preamp ?: 0f else 0f
+    val eqDb = remember(response, enabled, preamp, bands) {
+        FloatArray(bands) { if (enabled) preamp + response.db(SpectrumScale.freq(it, bands)).toFloat() else 0f }
+    }
     val current by rememberUpdatedState(gains)
     val setGain by rememberUpdatedState(onGain)
     val setActive by rememberUpdatedState(onActive)
@@ -242,6 +250,7 @@ fun EqGraph(
             close()
         }
         clipRect(p.left, 0f, p.right, size.height - axis) {
+            if (spectrum != null) drawSpectrum(spectrum, eqDb, p, colors)
             drawPath(
                 fill,
                 Brush.verticalGradient(
@@ -270,6 +279,46 @@ fun EqGraph(
         }
         active?.let { i -> bubble(dbText(gains[i]), Offset(p.x(i), p.y(gains[i])), colors, measurer, labelStyle, p) }
     }
+}
+
+/**
+ * The spectrum behind the curve: after the equalizer as an area, before it as a dashed line, its
+ * peaks as a thin line.
+ */
+private fun DrawScope.drawSpectrum(s: GraphSpectrum, eqDb: FloatArray, p: Plot, colors: EqColors) {
+    val n = s.levels.size
+    if (n == 0 || s.alpha <= 0f) return
+    fun line(levels: List<Float>, withEq: Boolean) = Path().apply {
+        for (i in 0 until minOf(n, levels.size)) {
+            val f = SpectrumScale.freq(i, n)
+            val x = p.xOfFreq(f)
+            val y = p.top + SpectrumScale.depth(levels[i] + if (withEq) eqDb[i] else 0f, f) * (p.bottom - p.top)
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
+    }
+    val a = s.alpha
+    val after = line(s.levels, true)
+    val area = Path().apply {
+        addPath(after)
+        lineTo(p.xOfFreq(SpectrumScale.freq(n - 1, n)), p.bottom)
+        lineTo(p.xOfFreq(SpectrumScale.freq(0, n)), p.bottom)
+        close()
+    }
+    drawPath(
+        area,
+        Brush.verticalGradient(
+            0f to colors.accent.copy(alpha = 0.32f * a),
+            1f to colors.accent.copy(alpha = 0.06f * a),
+            startY = p.top,
+            endY = p.bottom,
+        ),
+    )
+    drawPath(after, colors.accent.copy(alpha = 0.5f * a), style = Stroke(1.dp.toPx(), join = StrokeJoin.Round))
+    if (s.before) {
+        val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+        drawPath(line(s.levels, false), colors.text.copy(alpha = colors.text.alpha * 0.8f * a), style = Stroke(1.dp.toPx(), pathEffect = dash))
+    }
+    s.peaks?.let { drawPath(line(it, true), colors.accent.copy(alpha = 0.75f * a), style = Stroke(1.dp.toPx(), join = StrokeJoin.Round)) }
 }
 
 /** The level of the band being dragged, above its point (below it near the top). */

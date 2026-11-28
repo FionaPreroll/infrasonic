@@ -9,7 +9,8 @@ use infrasonic_core::cache::AudioCache;
 use infrasonic_core::{Session, SessionEvent};
 use infrasonic_engine::Command;
 use infrasonic_engine::output::{CpalOutputFactory, NullOutputFactory, OutputFactory, OutputSpec};
-use infrasonic_engine::scope::{Scope, ScopedOutputFactory};
+use infrasonic_engine::scope::{Scope, ScopeReader, ScopedOutputFactory};
+use infrasonic_engine::spectrum::{Ballistics, Spectrum};
 use infrasonic_subsonic::{self as ss, Client, SearchOptions, StarTarget};
 use infrasonic_visualizer::Visualizer;
 use parking_lot::{Mutex, RwLock};
@@ -141,9 +142,68 @@ pub struct Infrasonic {
     speed: Mutex<f32>,
     /// Resume points of the current server.
     resume: Arc<Mutex<Option<ResumeStore>>>,
-    /// What every session's output plays, for the visualizer.
+    /// What every session's output plays, for the visualizer and the spectrum.
     scope: Arc<Scope>,
     visualizer: Arc<Visualizer>,
+    /// The spectrum behind the equalizer curve, while the app shows it.
+    meter: Mutex<Option<Meter>>,
+}
+
+/// A reader of the scope and the analysis of what it read.
+struct Meter {
+    reader: ScopeReader,
+    spec: OutputSpec,
+    spectrum: Spectrum,
+    ballistics: Ballistics,
+    pcm: Vec<f32>,
+    levels: Vec<f32>,
+    last: std::time::Instant,
+}
+
+/// Audio the meter's ring holds; it is read every frame, so a quarter second is plenty.
+const METER_SECONDS: f64 = 0.25;
+
+impl Meter {
+    fn new(scope: &Arc<Scope>, bands: usize) -> Self {
+        let spec = scope.format().unwrap_or(OutputSpec {
+            sample_rate: 48_000,
+            channels: 2,
+        });
+        let capacity = (f64::from(spec.sample_rate) * METER_SECONDS) as usize * spec.channels;
+        Self {
+            reader: scope.open(capacity),
+            spec,
+            spectrum: Spectrum::new(spec.sample_rate, bands),
+            ballistics: Ballistics::default(),
+            pcm: Vec::new(),
+            levels: Vec::new(),
+            last: std::time::Instant::now(),
+        }
+    }
+
+    fn read(&mut self, speed: SpectrumSpeed) -> SpectrumLevels {
+        self.pcm.clear();
+        self.reader.read(&mut self.pcm);
+        if let Some(spec) = self.reader.format()
+            && spec != self.spec
+        {
+            // A new output format: what was read so far belongs to the old one.
+            self.spec = spec;
+            self.spectrum = Spectrum::new(spec.sample_rate, self.spectrum.bands());
+            self.pcm.clear();
+        }
+        self.spectrum.push(&self.pcm, self.spec.channels);
+        self.spectrum.analyze(&mut self.levels);
+        let now = std::time::Instant::now();
+        let seconds = now.duration_since(self.last).as_secs_f32();
+        self.last = now;
+        self.ballistics
+            .update(&self.levels, seconds, speed.seconds());
+        SpectrumLevels {
+            levels: self.ballistics.levels().to_vec(),
+            peaks: self.ballistics.peaks().to_vec(),
+        }
+    }
 }
 
 impl std::fmt::Debug for Infrasonic {
@@ -223,6 +283,7 @@ impl Infrasonic {
                 v
             },
             scope,
+            meter: Mutex::new(None),
         }))
     }
 
@@ -1278,6 +1339,29 @@ impl Infrasonic {
             })?;
         }
         Ok(())
+    }
+}
+
+/// The spectrum behind the equalizer curve.
+#[uniffi::export]
+impl Infrasonic {
+    /// The spectrum of what plays now, in `bands` bands (at most 4096), following the music at `speed`. The first
+    /// call starts listening to the output and [`Self::spectrum_stop`] ends it; call it once a frame while the
+    /// spectrum is shown.
+    pub fn spectrum(&self, bands: u32, speed: SpectrumSpeed) -> SpectrumLevels {
+        let bands = (bands as usize).clamp(1, infrasonic_engine::spectrum::MAX_BANDS);
+        let mut meter = self.meter.lock();
+        if meter.as_ref().is_some_and(|m| m.spectrum.bands() != bands) {
+            *meter = None;
+        }
+        meter
+            .get_or_insert_with(|| Meter::new(&self.scope, bands))
+            .read(speed)
+    }
+
+    /// Stop listening for the spectrum.
+    pub fn spectrum_stop(&self) {
+        *self.meter.lock() = None;
     }
 }
 

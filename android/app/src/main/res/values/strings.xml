@@ -218,6 +218,16 @@
     <string name="eq_bands">Bands</string>
     <string name="eq_curve">Frequency response</string>
     <string name="eq_curve_description">Frequency response; drag a band\'s point up or down</string>
+    <string name="eq_spectrum">Spectrum</string>
+    <string name="eq_spectrum_show">Show the spectrum</string>
+    <string name="eq_spectrum_show_hint">What is playing, behind the curve</string>
+    <string name="eq_spectrum_after">After the EQ</string>
+    <string name="eq_spectrum_both">Before and after</string>
+    <string name="eq_spectrum_speed">Smoothing</string>
+    <string name="eq_spectrum_fast">Fast</string>
+    <string name="eq_spectrum_medium">Medium</string>
+    <string name="eq_spectrum_slow">Slow</string>
+    <string name="eq_spectrum_peaks">Hold peaks</string>
     <string name="eq_tone">Tone</string>
     <string name="eq_tone_bass">Bass</string>
     <string name="eq_tone_mid">Mids</string>

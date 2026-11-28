@@ -82,6 +82,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   plays, without the microphone permission. 24 presets come with the app; the full Cream of
   the Crop collection (about 9,000 presets, 31 MB) is downloaded only on request in Settings ›
   Visualizer, where a check for newer collections can also be switched on.
+- Android: the equalizer shows the spectrum of what plays behind its curve, as in studio
+  equalizers: after the equalizer, or before and after it, smoothed fast, medium or slow, with
+  peaks held if wanted (the "Spectrum" chip above the graph).
 
 ### Changed
 

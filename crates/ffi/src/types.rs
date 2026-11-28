@@ -1042,6 +1042,33 @@ pub fn equalizer_headroom_db(settings: EqualizerSettings) -> f32 {
     settings.to_engine().headroom_db()
 }
 
+/// How quickly the spectrum behind the equalizer curve follows the music.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SpectrumSpeed {
+    Fast,
+    Medium,
+    Slow,
+}
+
+impl SpectrumSpeed {
+    /// Time constant of the levels' fall, in seconds (they rise four times as fast).
+    pub(crate) fn seconds(self) -> f32 {
+        match self {
+            Self::Fast => 0.06,
+            Self::Medium => 0.18,
+            Self::Slow => 0.5,
+        }
+    }
+}
+
+/// The spectrum of what plays: levels in dBFS for bands spaced evenly on a logarithmic scale from 20 Hz to 20 kHz,
+/// before the equalizer (the app adds its curve for the sound after it), and the peaks they reached.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SpectrumLevels {
+    pub levels: Vec<f32>,
+    pub peaks: Vec<f32>,
+}
+
 /// How the visualizer renders.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct VisualizerSettings {

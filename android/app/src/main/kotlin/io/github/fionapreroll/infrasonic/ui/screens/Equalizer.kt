@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.fionapreroll.infrasonic.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -17,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.BluetoothAudio
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Headphones
@@ -31,7 +33,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -42,13 +49,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import io.github.fionapreroll.infrasonic.R
+import io.github.fionapreroll.infrasonic.core.PlayState
+import io.github.fionapreroll.infrasonic.core.SpectrumLevels
+import io.github.fionapreroll.infrasonic.core.SpectrumSpeed
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.playback.EqPreset
 import io.github.fionapreroll.infrasonic.playback.EqualizerManager
@@ -62,8 +77,12 @@ import io.github.fionapreroll.infrasonic.ui.components.EQ_BAND_LABELS
 import io.github.fionapreroll.infrasonic.ui.components.EqGraph
 import io.github.fionapreroll.infrasonic.ui.components.EqKnob
 import io.github.fionapreroll.infrasonic.ui.components.EqSlider
+import io.github.fionapreroll.infrasonic.ui.components.GraphSpectrum
+import io.github.fionapreroll.infrasonic.ui.components.SPECTRUM_BANDS
 import io.github.fionapreroll.infrasonic.ui.components.TextInputDialog
 import io.github.fionapreroll.infrasonic.ui.components.dbText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun presetName(p: EqPreset): String = if (!p.builtIn) {
@@ -116,9 +135,9 @@ private fun toneLabel(t: Tone): String = stringResource(
     },
 )
 
-/** A rounded panel of the equalizer screen, with an optional title. */
+/** A rounded panel of the equalizer screen, with an optional title and an [action] beside it. */
 @Composable
-private fun Panel(title: String?, content: @Composable ColumnScope.() -> Unit) {
+private fun Panel(title: String?, action: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         shape = RoundedCornerShape(24.dp),
@@ -126,14 +145,95 @@ private fun Panel(title: String?, content: @Composable ColumnScope.() -> Unit) {
     ) {
         Column(Modifier.padding(vertical = 12.dp)) {
             if (title != null) {
-                Text(
-                    title,
-                    Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(Modifier.padding(start = 20.dp, end = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    action?.invoke()
+                }
             }
             content()
+        }
+    }
+}
+
+private val SPECTRUM_SPEEDS = listOf(SpectrumSpeed.FAST, SpectrumSpeed.MEDIUM, SpectrumSpeed.SLOW)
+
+/**
+ * The spectrum of what plays, read once a frame while [on]; null before the first reading. The
+ * core stops listening when [on] turns false or the screen goes.
+ */
+@Composable
+private fun rememberSpectrum(on: Boolean, speed: SpectrumSpeed): SpectrumLevels? {
+    var levels by remember { mutableStateOf<SpectrumLevels?>(null) }
+    LaunchedEffect(on, speed) {
+        if (!on) return@LaunchedEffect
+        try {
+            while (true) {
+                withFrameNanos {}
+                levels = withContext(Dispatchers.Default) { Graph.core.spectrum(SPECTRUM_BANDS.toUInt(), speed) }
+            }
+        } finally {
+            Graph.core.spectrumStop()
+        }
+    }
+    return levels
+}
+
+/** The spectrum's options: shown or not, also before the equalizer, smoothing, peaks. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpectrumSheet(onDismiss: () -> Unit) {
+    val prefs = Graph.prefs
+    val show by prefs.eqSpectrum.flow.collectAsState()
+    val before by prefs.eqSpectrumBefore.flow.collectAsState()
+    val speed by prefs.eqSpectrumSpeed.flow.collectAsState()
+    val peaks by prefs.eqSpectrumPeaks.flow.collectAsState()
+    val itemColors = ListItemDefaults.colors(containerColor = Color.Transparent)
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(bottom = 24.dp)) {
+            ListItem(
+                modifier = Modifier.clickable { prefs.eqSpectrum.value = !show },
+                colors = itemColors,
+                headlineContent = { Text(stringResource(R.string.eq_spectrum_show)) },
+                supportingContent = { Text(stringResource(R.string.eq_spectrum_show_hint)) },
+                trailingContent = { Switch(show, { prefs.eqSpectrum.value = it }) },
+            )
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                listOf(R.string.eq_spectrum_after to false, R.string.eq_spectrum_both to true).forEachIndexed { i, (label, value) ->
+                    SegmentedButton(
+                        selected = before == value,
+                        onClick = { prefs.eqSpectrumBefore.value = value },
+                        shape = SegmentedButtonDefaults.itemShape(i, 2),
+                        enabled = show,
+                    ) { Text(stringResource(label)) }
+                }
+            }
+            Text(
+                stringResource(R.string.eq_spectrum_speed),
+                Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                listOf(R.string.eq_spectrum_fast, R.string.eq_spectrum_medium, R.string.eq_spectrum_slow).forEachIndexed { i, label ->
+                    SegmentedButton(
+                        selected = speed == i,
+                        onClick = { prefs.eqSpectrumSpeed.value = i },
+                        shape = SegmentedButtonDefaults.itemShape(i, 3),
+                        enabled = show,
+                    ) { Text(stringResource(label)) }
+                }
+            }
+            ListItem(
+                modifier = Modifier.clickable(enabled = show) { prefs.eqSpectrumPeaks.value = !peaks },
+                colors = itemColors,
+                headlineContent = { Text(stringResource(R.string.eq_spectrum_peaks)) },
+                trailingContent = { Switch(peaks, { prefs.eqSpectrumPeaks.value = it }, enabled = show) },
+            )
         }
     }
 }
@@ -152,6 +252,18 @@ fun EqualizerScreen(eq: EqualizerManager = Graph.equalizer) {
     var toneStart by remember { mutableStateOf<Pair<List<Float>, Float>?>(null) }
     val preset = st.preset
     val itemColors = ListItemDefaults.colors(containerColor = Color.Transparent)
+    // The spectrum runs while it is shown, music plays and the screen is in front.
+    val prefs = Graph.prefs
+    val showSpectrum by prefs.eqSpectrum.flow.collectAsState()
+    val spectrumBefore by prefs.eqSpectrumBefore.flow.collectAsState()
+    val spectrumSpeed by prefs.eqSpectrumSpeed.flow.collectAsState()
+    val spectrumPeaks by prefs.eqSpectrumPeaks.flow.collectAsState()
+    val playing = Graph.player.state.collectAsState().value?.state == PlayState.PLAYING
+    val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    val listening = showSpectrum && playing && resumed
+    val spectrum = rememberSpectrum(listening, SPECTRUM_SPEEDS[spectrumSpeed.coerceIn(0, 2)])
+    val spectrumAlpha by animateFloatAsState(if (listening && spectrum != null) 1f else 0f, label = "spectrum")
+    var spectrumSheet by remember { mutableStateOf(false) }
 
     Screen(stringResource(R.string.equalizer), actions = {
         IconButton(onClick = { eq.selectPreset(FLAT) }) { Icon(Icons.Default.RestartAlt, stringResource(R.string.eq_reset)) }
@@ -188,7 +300,17 @@ fun EqualizerScreen(eq: EqualizerManager = Graph.equalizer) {
                 )
             }
 
-            Panel(stringResource(R.string.eq_curve)) {
+            Panel(
+                stringResource(R.string.eq_curve),
+                action = {
+                    FilterChip(
+                        selected = showSpectrum,
+                        onClick = { spectrumSheet = true },
+                        label = { Text(stringResource(R.string.eq_spectrum)) },
+                        trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
+                    )
+                },
+            ) {
                 EqGraph(
                     gains = gains,
                     enabled = cur.enabled,
@@ -198,6 +320,9 @@ fun EqualizerScreen(eq: EqualizerManager = Graph.equalizer) {
                     onGain = { band, v -> eq.setGain(band, v) },
                     description = stringResource(R.string.eq_curve_description),
                     modifier = Modifier.padding(horizontal = 12.dp),
+                    spectrum = spectrum?.let {
+                        GraphSpectrum(it.levels, it.peaks.takeIf { spectrumPeaks }, spectrumBefore, cur.levels.preamp, spectrumAlpha)
+                    },
                 )
                 // Presets in a row; the selected one (or "Custom") is scrolled into view.
                 val chips = remember(st.presets, cur.preset) { (if (cur.preset == null) listOf(null) else emptyList()) + st.presets }
@@ -282,6 +407,7 @@ fun EqualizerScreen(eq: EqualizerManager = Graph.equalizer) {
         }
     }
 
+    if (spectrumSheet) SpectrumSheet { spectrumSheet = false }
     if (saving) {
         TextInputDialog(
             stringResource(R.string.eq_save_preset),
