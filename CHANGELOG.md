@@ -98,6 +98,12 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   indicator (below 20 % by default) and the battery of the Bluetooth headphones or speaker (off by
   default; asks for the permission for nearby devices), the blend between presets, a new preset
   with every song, HD and 60 frames a second.
+- Android: the visualizer shows each preset once, in random order, before one comes again, and
+  goes on with the preset it showed when the player opens again. A long press on the picture
+  holds the preset until you swipe to another one; a lock in the visualizer bar shows it.
+- Android: the visualizer's picture waits for the sound of each output so that it matches what
+  you hear: 200 ms over Bluetooth from the start, 0 to 500 ms for each output in Settings ›
+  Visualizer.
 
 ### Changed
 

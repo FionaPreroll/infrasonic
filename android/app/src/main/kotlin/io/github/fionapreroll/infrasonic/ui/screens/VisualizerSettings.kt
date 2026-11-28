@@ -53,7 +53,10 @@ import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
 import io.github.fionapreroll.infrasonic.ui.components.SectionTitle
 import io.github.fionapreroll.infrasonic.ui.components.mayReadBluetooth
 import io.github.fionapreroll.infrasonic.visualizer.BundleState
+import io.github.fionapreroll.infrasonic.visualizer.MAX_DELAY_MS
 import io.github.fionapreroll.infrasonic.visualizer.Presets
+import io.github.fionapreroll.infrasonic.visualizer.visualizerDelay
+import io.github.fionapreroll.infrasonic.visualizer.withVisualizerDelay
 import kotlin.math.roundToInt
 
 /** Settings › Visualizer: a live preview at the top, then display, the full-screen controls, changing, collections. */
@@ -125,6 +128,7 @@ fun VisualizerSettingsScreen() {
             Choice(stringResource(R.string.visualizer_fps), listOf(30, 60), fps, { stringResource(R.string.visualizer_fps_value, it) }) {
                 prefs.visualizerFps.value = it
             }
+            Delay()
 
             HorizontalDivider()
             Collections()
@@ -142,7 +146,7 @@ private fun percent(value: Int) = stringResource(R.string.percent, value)
 @Composable
 private fun Preview(awake: Awake) {
     val st by Graph.player.state.collectAsState()
-    val (preset, _) = rememberVisualizer()
+    val status = rememberVisualizer()
     val look = rememberOverlayLook()
     val hideBars by Graph.prefs.visualizerHideBars.flow.collectAsState()
     val window = LocalWindowInfo.current.containerSize
@@ -164,7 +168,7 @@ private fun Preview(awake: Awake) {
                     scaleY = scale
                 },
             ) {
-                FullScreenControls(st?.current?.song, preset, awake, look, look.controls(awake.on), false, hideBars) {}
+                FullScreenControls(st?.current?.song, status, awake, look, look.controls(awake.on), false, hideBars) {}
             }
             // Only a look: a tap touches it as a whole.
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { awake.toggle() } })
@@ -199,26 +203,55 @@ private fun PrefSlider(
     onChange: () -> Unit = {},
 ) {
     val value by pref.flow.collectAsState()
+    SliderRow(stringResource(title), hint?.let { stringResource(it) }, value, range, step, label) {
+        pref.value = it
+        onChange()
+    }
+}
+
+@Composable
+private fun SliderRow(
+    title: String,
+    hint: String?,
+    value: Int,
+    range: IntRange,
+    step: Int,
+    label: @Composable (Int) -> String,
+    onValue: (Int) -> Unit,
+) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(stringResource(title), style = MaterialTheme.typography.bodyLarge)
+                Text(title, style = MaterialTheme.typography.bodyLarge)
                 hint?.let {
-                    Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Text(label(value), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
         }
         Slider(
             value.toFloat(),
-            {
-                pref.value = ((it / step).roundToInt() * step).coerceIn(range)
-                onChange()
-            },
+            { onValue(((it / step).roundToInt() * step).coerceIn(range)) },
             valueRange = range.first.toFloat()..range.last.toFloat(),
             steps = (range.last - range.first) / step - 1,
         )
     }
+}
+
+/** How long the picture waits for the sound, set for the output that plays now; each output keeps its own. */
+@Composable
+private fun Delay() {
+    val pref = Graph.prefs.visualizerDelays
+    val saved by pref.flow.collectAsState()
+    val device = Graph.equalizer.state.collectAsState().value.device
+    SliderRow(
+        stringResource(R.string.visualizer_delay, deviceLabel(device)),
+        stringResource(R.string.visualizer_delay_hint),
+        visualizerDelay(saved, device),
+        0..MAX_DELAY_MS,
+        10,
+        { stringResource(R.string.milliseconds_value, it) },
+    ) { pref.value = withVisualizerDelay(saved, device, it) }
 }
 
 /** The Bluetooth device's battery; switching it on asks for the permission for nearby devices first. */

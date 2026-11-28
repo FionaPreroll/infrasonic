@@ -143,4 +143,7 @@ class UiPrefs(context: Context) {
     /** Render at the display's full resolution instead of at most 1280 pixels; 30 or 60 frames a second. */
     val visualizerHd = boolPref("visualizer_hd", false)
     val visualizerFps = intPref("visualizer_fps", 30)
+
+    /** How long the picture waits for the sound on each output, as visualizer/Delays.kt keeps it. */
+    val visualizerDelays = stringPref("visualizer_delays", "")
 }

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The render thread: a wgpu device on the attached window, the Lactea engine, the preset playlist and the audio
-//! from the scope.
+//! The render thread: a wgpu device on the attached window, the Lactea engine, the presets of the order and the
+//! audio from the scope.
 
+use std::collections::VecDeque;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -9,13 +11,13 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::Receiver;
 use infrasonic_engine::output::OutputSpec;
 use infrasonic_engine::scope::{Scope, ScopeReader};
-use lactea::{Engine, EngineConfig, FrameClock, Playlist, Transition};
+use lactea::{Engine, EngineConfig, FrameClock, Transition};
 use parking_lot::Mutex;
 use wgpu::rwh::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle};
 
-use crate::builtin::{OSCILLOSCOPE, Scene, Scenes, WATERFALL};
+use crate::builtin::{Scene, Scenes};
 use crate::playlist::{MAX_PRESET_BYTES, preset_name};
-use crate::{Collections, Limits, Request, Settings, Shared};
+use crate::{Collections, Limits, MAX_DELAY_MS, Request, Settings, Shared};
 
 /// Audio kept for the next frame at most; anything older is dropped (the reader fell behind, e.g. after a stall).
 const MAX_PCM_SECONDS: f64 = 0.25;
@@ -23,8 +25,8 @@ const MAX_PCM_SECONDS: f64 = 0.25;
 const SCOPE_SECONDS: f64 = 1.0;
 /// Sample rate assumed until the first output stream is opened.
 const DEFAULT_RATE: u32 = 48_000;
-/// Presets tried in a row before the playlist gives up on a switch (projectM's default is 3; broken presets are
-/// rare in the curated collections).
+/// Presets tried in a row before a switch gives up (projectM's default is 3; broken presets are rare in the curated
+/// collections).
 const LOAD_RETRIES: u32 = 8;
 
 /// The display handle of the window, for the instance (GLES needs it to present).
@@ -185,7 +187,11 @@ struct Session {
     spec: OutputSpec,
     reader: ScopeReader,
     pcm: Vec<f32>,
-    playlist: Playlist,
+    /// Audio held back for [`Settings::delay_ms`].
+    delayed: VecDeque<f32>,
+    /// Id of the preset on screen.
+    on_screen: Option<String>,
+    held: bool,
     generation: u64,
     settings: Settings,
     limits: Limits,
@@ -231,7 +237,9 @@ impl Session {
             spec,
             reader,
             pcm: Vec::new(),
-            playlist: new_playlist(&collections),
+            delayed: VecDeque::new(),
+            on_screen: None,
+            held: false,
             generation,
             settings,
             limits,
@@ -243,7 +251,7 @@ impl Session {
             scene: None,
             scenes: None,
         };
-        session.switch(Switch::Next, true, shared);
+        session.resume(shared);
         Ok(session)
     }
 
@@ -265,6 +273,7 @@ impl Session {
                     }
                     Request::Next => self.switch(Switch::Next, false, shared),
                     Request::Previous => self.switch(Switch::Previous, false, shared),
+                    Request::Show(id) => self.switch(Switch::Show(id), false, shared),
                 }
             }
             if self.gpu.lost.load(Ordering::Acquire) {
@@ -272,10 +281,13 @@ impl Session {
             }
             self.follow_shared(shared)?;
             let preset_seconds = f64::from(self.settings.preset_seconds);
-            if preset_seconds > 0.0 && self.shown_since.elapsed().as_secs_f64() >= preset_seconds {
+            if preset_seconds > 0.0
+                && !self.held
+                && self.shown_since.elapsed().as_secs_f64() >= preset_seconds
+            {
                 self.switch(Switch::Next, false, shared);
             }
-            self.feed_audio()?;
+            self.feed_audio(shared)?;
             if let Some(frame) = self.gpu.acquire() {
                 let view = frame.texture.create_view(&Default::default());
                 let mut enc = self.gpu.device.create_command_encoder(&Default::default());
@@ -312,10 +324,12 @@ impl Session {
         }
     }
 
-    /// Take up changes the host made: collections and limits rebuild the engine, settings apply at once.
+    /// Take up changes the host made: collections and limits rebuild the engine, settings apply at once, and a
+    /// preset the order no longer plays makes way for the next.
     fn follow_shared(&mut self, shared: &Mutex<Shared>) -> Result<(), String> {
-        let (collections, settings, limits, generation) = {
+        let (collections, settings, limits, generation, standing) = {
             let s = shared.lock();
+            self.held = s.held;
             if s.generation == self.generation {
                 return Ok(());
             }
@@ -324,6 +338,7 @@ impl Session {
                 s.settings.clone(),
                 s.limits,
                 s.generation,
+                s.sequence.current().is_some(),
             )
         };
         self.generation = generation;
@@ -339,15 +354,16 @@ impl Session {
                 &self.limits,
                 &self.collections,
             )?;
-            self.playlist = new_playlist(&self.collections);
-            self.switch(Switch::Next, true, shared);
+            self.resume(shared);
+        } else if !standing {
+            self.switch(Switch::Next, false, shared);
         }
         Ok(())
     }
 
-    /// Hand the audio that was played since the last frame to the engine; a new stream format rebuilds it (the
-    /// analysis depends on the sample rate).
-    fn feed_audio(&mut self) -> Result<(), String> {
+    /// Hand the audio that was played since the last frame, less what is held back, to the engine; a new stream
+    /// format rebuilds it (the analysis depends on the sample rate).
+    fn feed_audio(&mut self, shared: &Mutex<Shared>) -> Result<(), String> {
         self.pcm.clear();
         self.reader.read(&mut self.pcm);
         if let Some(spec) = self.reader.format()
@@ -356,6 +372,7 @@ impl Session {
         {
             self.spec = spec;
             self.pcm.clear();
+            self.delayed.clear();
             self.engine = new_engine(
                 self.gpu.target(),
                 spec,
@@ -363,10 +380,13 @@ impl Session {
                 &self.limits,
                 &self.collections,
             )?;
-            self.reload_current();
+            self.resume(shared);
             return Ok(());
         }
         let channels = self.spec.channels.max(1);
+        let delay_ms = self.settings.delay_ms.min(MAX_DELAY_MS);
+        let delay = (u64::from(self.spec.sample_rate) * u64::from(delay_ms) / 1000) as usize;
+        hold_back(&mut self.delayed, &mut self.pcm, delay * channels, channels);
         let keep = (f64::from(self.spec.sample_rate) * MAX_PCM_SECONDS) as usize * channels;
         let frames_start = self.pcm.len().saturating_sub(keep) / channels * channels;
         if self.pcm.len() > frames_start {
@@ -386,18 +406,15 @@ impl Session {
         Ok(())
     }
 
-    fn reload_current(&mut self) {
-        let position = self.playlist.position();
-        let (engine, scene) = (&mut self.engine, &mut self.scene);
-        self.playlist.set_position(position, true, |req| {
-            load_item(engine, scene, req.filename, Transition::Cut)
-        });
+    /// Show the preset the order stands at again (on a new engine), or the next one.
+    fn resume(&mut self, shared: &Mutex<Shared>) {
+        self.on_screen = None;
+        let standing = shared.lock().sequence.current().map(str::to_owned);
+        self.switch(standing.map_or(Switch::Next, Switch::Show), true, shared);
     }
 
-    fn switch(&mut self, to: Switch, cut: bool, shared: &Mutex<Shared>) {
-        if self.playlist.is_empty() {
-            return;
-        }
+    /// Move the order and show the preset it moves to; one that fails to load is passed over.
+    fn switch(&mut self, mut to: Switch, cut: bool, shared: &Mutex<Shared>) {
         let transition = if cut || self.settings.transition_seconds <= 0.0 {
             Transition::Cut
         } else {
@@ -405,29 +422,69 @@ impl Session {
                 seconds: f64::from(self.settings.transition_seconds),
             }
         };
-        let (engine, scene) = (&mut self.engine, &mut self.scene);
-        let loader =
-            |req: lactea::LoadRequest<'_>| load_item(engine, scene, req.filename, transition);
-        match to {
-            Switch::Next => self.playlist.play_next(cut, loader),
-            Switch::Previous => self.playlist.play_last(cut, loader),
-        };
-        self.shown_since = Instant::now();
-        let current = self
-            .playlist
-            .item(self.playlist.position())
-            .map(|p| preset_name(std::path::Path::new(p)));
-        if let Some(mut s) = self::current(shared, self.session) {
-            s.current = current;
-            s.preset_count = self.playlist.len() as usize;
+        for _ in 0..LOAD_RETRIES {
+            let next = {
+                let Some(mut guard) = current(shared, self.session) else {
+                    return;
+                };
+                let s = &mut *guard;
+                let id = match &to {
+                    Switch::Next => s.sequence.next(),
+                    Switch::Previous => s.sequence.previous(),
+                    Switch::Show(id) => s.sequence.show(id, &s.collections),
+                };
+                id.map(|id| {
+                    let path = s.collections.path(&id).map(Path::to_path_buf);
+                    (id, path)
+                })
+            };
+            let Some((id, path)) = next else { return };
+            self.shown_since = Instant::now();
+            if self.on_screen.as_ref() == Some(&id) {
+                return;
+            }
+            match load_item(
+                &mut self.engine,
+                &mut self.scene,
+                &id,
+                path.as_deref(),
+                transition,
+            ) {
+                Ok(()) => {
+                    if let Some(mut s) = current(shared, self.session) {
+                        s.current = Some(id.clone());
+                    }
+                    self.on_screen = Some(id);
+                    return;
+                }
+                Err(e) => {
+                    tracing::warn!("cannot show preset {id}: {e}");
+                    if let Some(mut s) = current(shared, self.session) {
+                        s.sequence.failed(&id);
+                    }
+                    if matches!(to, Switch::Show(_)) {
+                        to = Switch::Next;
+                    }
+                }
+            }
         }
     }
 }
 
-#[derive(Clone, Copy)]
 enum Switch {
     Next,
     Previous,
+    Show(String),
+}
+
+/// Move the audio in `pcm` behind what `delayed` holds, and give back to `pcm` all but the last `delay` samples.
+fn hold_back(delayed: &mut VecDeque<f32>, pcm: &mut Vec<f32>, delay: usize, channels: usize) {
+    if delay == 0 && delayed.is_empty() {
+        return;
+    }
+    delayed.extend(pcm.drain(..));
+    let ready = delayed.len().saturating_sub(delay) / channels * channels;
+    pcm.extend(delayed.drain(..ready));
 }
 
 /// The GPU state of the scenes, made the first time one is shown.
@@ -435,14 +492,15 @@ fn scenes<'a>(scenes: &'a mut Option<Scenes>, target: &Target<'_>) -> &'a mut Sc
     scenes.get_or_insert_with(|| Scenes::new(target))
 }
 
-/// Show playlist item `name`: a scene of the visualizer's own, or a preset loaded into the engine.
+/// Show preset `id`: a scene of the visualizer's own, or the file `path` loaded into the engine.
 fn load_item(
     engine: &mut Engine,
     scene: &mut Option<Scene>,
-    name: &str,
+    id: &str,
+    path: Option<&Path>,
     transition: Transition,
 ) -> Result<(), String> {
-    if let Some(s) = Scene::from_name(name) {
+    if let Some(s) = Scene::from_name(id) {
         *scene = Some(s);
         return Ok(());
     }
@@ -452,21 +510,21 @@ fn load_item(
     } else {
         transition
     };
-    load(engine, name, transition)?;
+    load(engine, path.ok_or("no such preset")?, transition)?;
     *scene = None;
     Ok(())
 }
 
-pub(crate) fn load(engine: &mut Engine, path: &str, transition: Transition) -> Result<(), String> {
-    let bytes = read_preset(std::path::Path::new(path))?;
-    let name = preset_name(std::path::Path::new(path));
+pub(crate) fn load(engine: &mut Engine, path: &Path, transition: Transition) -> Result<(), String> {
+    let bytes = read_preset(path)?;
+    let name = preset_name(path);
     engine
         .load_preset(&bytes, &name, transition)
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
 
-fn read_preset(path: &std::path::Path) -> Result<Vec<u8>, String> {
+fn read_preset(path: &Path) -> Result<Vec<u8>, String> {
     use std::io::Read;
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
@@ -529,23 +587,6 @@ pub(crate) fn new_engine(
     Ok(engine)
 }
 
-fn new_playlist(collections: &Collections) -> Playlist {
-    let seed = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(1, |d| d.as_nanos() as u64);
-    let mut playlist = Playlist::new(seed);
-    let names: Vec<String> = collections
-        .presets()
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .chain([OSCILLOSCOPE.into(), WATERFALL.into()])
-        .collect();
-    playlist.add_presets(&names, false);
-    playlist.set_shuffle(true);
-    playlist.set_retry_count(LOAD_RETRIES);
-    playlist
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -554,6 +595,30 @@ mod tests {
     const PRESET: &str = "[preset00]\nMILKDROP_PRESET_VERSION=201\nPSVERSION=2\nPSVERSION_WARP=2\nPSVERSION_COMP=2\n\
         zoom=1.01\nwave_r=1\nwave_g=0.5\nwave_b=0.2\nwave_a=1\nper_frame_1=wave_r = 0.5 + 0.5*sin(time);\n\
         comp_1=`shader_body { ret = tex2D(sampler_main, uv).xyz + float3(0.2, 0.1, 0.3); }\n";
+
+    #[test]
+    fn audio_is_held_back_by_the_delay() {
+        let (mut delayed, mut pcm) = (VecDeque::new(), Vec::new());
+        // stereo, a delay of three frames
+        for (played, given) in [
+            (vec![1.0, 1.0, 2.0, 2.0], vec![]),
+            (vec![3.0, 3.0, 4.0, 4.0], vec![1.0, 1.0]),
+            (vec![], vec![]),
+            (vec![5.0, 5.0], vec![2.0, 2.0]),
+        ] {
+            pcm.clone_from(&played);
+            hold_back(&mut delayed, &mut pcm, 6, 2);
+            assert_eq!(pcm, given);
+        }
+        // a shorter delay lets the rest go at once, none passes everything
+        pcm.clear();
+        hold_back(&mut delayed, &mut pcm, 2, 2);
+        assert_eq!(pcm, [3.0, 3.0, 4.0, 4.0]);
+        pcm = vec![6.0, 6.0];
+        hold_back(&mut delayed, &mut pcm, 0, 2);
+        assert_eq!(pcm, [5.0, 5.0, 6.0, 6.0]);
+        assert!(delayed.is_empty());
+    }
 
     #[test]
     fn renders_a_collection_preset_within_the_phone_limits() {
@@ -566,7 +631,7 @@ mod tests {
         let path = dir.path().join("presets/Test/glow.milk");
         std::fs::write(&path, PRESET).expect("write");
         let collections = Collections::scan(&[dir.path().into()]);
-        assert_eq!(collections.presets().len(), 1);
+        assert_eq!(collections.path("Test/glow.milk"), Some(path.as_path()));
         let (w, h) = (64, 36);
         let texture = picture(&device, w, h);
         let view = texture.create_view(&Default::default());
@@ -589,7 +654,7 @@ mod tests {
             &collections,
         )
         .expect("engine");
-        load(&mut engine, &path.to_string_lossy(), Transition::Cut).expect("load");
+        load(&mut engine, &path, Transition::Cut).expect("load");
         let pcm: Vec<f32> = (0..1600 * 2)
             .map(|i| ((i as f32) * 0.03).sin() * 0.5)
             .collect();

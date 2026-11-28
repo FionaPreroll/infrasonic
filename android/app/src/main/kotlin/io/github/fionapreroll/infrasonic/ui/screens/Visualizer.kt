@@ -6,6 +6,7 @@ import android.view.SurfaceView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,15 +54,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -75,8 +81,12 @@ import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.ui.VisualizerSize
 import io.github.fionapreroll.infrasonic.ui.swipeStep
 import io.github.fionapreroll.infrasonic.visualizer.BundleState
+import io.github.fionapreroll.infrasonic.visualizer.OSCILLOSCOPE
 import io.github.fionapreroll.infrasonic.visualizer.Presets
 import io.github.fionapreroll.infrasonic.visualizer.VisualizerSurface
+import io.github.fionapreroll.infrasonic.visualizer.WATERFALL
+import io.github.fionapreroll.infrasonic.visualizer.presetName
+import io.github.fionapreroll.infrasonic.visualizer.visualizerDelay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -143,30 +153,35 @@ fun Guarded(blocked: Boolean, awake: Awake, modifier: Modifier = Modifier, conte
     }
 }
 
-/** The preset on screen and why the visualizer cannot run, if it cannot; with its settings applied. */
+/** The id of the preset on screen, why the visualizer cannot run if it cannot, and whether the preset is held. */
+data class VisualizerStatus(val preset: String? = null, val error: String? = null, val held: Boolean = false)
+
+/** What the visualizer shows, with its settings applied (the delay of the output that plays). */
 @Composable
-fun rememberVisualizer(): Pair<String?, String?> {
+fun rememberVisualizer(): VisualizerStatus {
     val context = LocalContext.current
     val prefs = Graph.prefs
     val seconds by prefs.visualizerSeconds.flow.collectAsState()
     val blend by prefs.visualizerBlend.flow.collectAsState()
     val fps by prefs.visualizerFps.flow.collectAsState()
-    var preset by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val delays by prefs.visualizerDelays.flow.collectAsState()
+    val eq by Graph.equalizer.state.collectAsState()
+    val delayMs = visualizerDelay(delays, eq.device)
+    var status by remember { mutableStateOf(VisualizerStatus()) }
     LaunchedEffect(Unit) { Presets.prepare(context.applicationContext) }
-    LaunchedEffect(seconds, blend, fps) {
+    LaunchedEffect(seconds, blend, fps, delayMs) {
         withContext(Dispatchers.IO) {
-            Graph.core.visualizerSetSettings(VisualizerSettings(fps.toUInt(), seconds.toFloat(), blend / 10f))
+            Graph.core.visualizerSetSettings(VisualizerSettings(fps.toUInt(), seconds.toFloat(), blend / 10f, delayMs.toUInt()))
         }
     }
     LaunchedEffect(Unit) {
         while (true) {
-            preset = Graph.core.visualizerPreset()
-            error = Graph.core.visualizerError()
+            val core = Graph.core
+            status = VisualizerStatus(core.visualizerPreset(), core.visualizerError(), core.visualizerHeld())
             delay(500)
         }
     }
-    return preset to error
+    return status
 }
 
 /** Keeps the screen on while shown, if the setting says so. */
@@ -235,10 +250,15 @@ private fun fit(view: SurfaceView, w: Int, h: Int, hd: Boolean) {
 }
 
 /**
- * The gestures on the picture: a tap ([onTap]), a swipe to the left or right (+1 next, −1 previous, [onSwipe]), and
- * two fingers apart or together (+1 bigger, −1 smaller, [onPinch]).
+ * The gestures on the picture: a tap ([onTap]), a long press ([onLongPress]), a swipe to the left or right (+1 next,
+ * −1 previous, [onSwipe]), and two fingers apart or together (+1 bigger, −1 smaller, [onPinch]).
  */
-fun Modifier.visualizerGestures(onTap: () -> Unit, onSwipe: (Int) -> Unit, onPinch: (Int) -> Unit): Modifier = pointerInput(Unit) {
+fun Modifier.visualizerGestures(
+    onTap: () -> Unit,
+    onLongPress: () -> Unit,
+    onSwipe: (Int) -> Unit,
+    onPinch: (Int) -> Unit,
+): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         val velocity = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
@@ -247,8 +267,18 @@ fun Modifier.visualizerGestures(onTap: () -> Unit, onSwipe: (Int) -> Unit, onPin
         var spread = 0f
         var pinch = 0
         var fingers = 1
+        var now = down.uptimeMillis
+        var long = false
         while (true) {
-            val event = awaitPointerEvent()
+            val still = !long && fingers == 1 && travelled <= viewConfiguration.touchSlop
+            val wait = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis - now
+            val event = if (still) withTimeoutOrNull(wait.coerceAtLeast(0)) { awaitPointerEvent() } else awaitPointerEvent()
+            if (event == null) {
+                long = true
+                onLongPress()
+                continue
+            }
+            now = event.changes.firstOrNull()?.uptimeMillis ?: now
             val pressed = event.changes.filter { it.pressed }
             if (pressed.isEmpty()) break
             fingers = max(fingers, pressed.size)
@@ -268,6 +298,7 @@ fun Modifier.visualizerGestures(onTap: () -> Unit, onSwipe: (Int) -> Unit, onPin
             event.changes.forEach { if (it.positionChange() != Offset.Zero) it.consume() }
         }
         when {
+            long -> {}
             pinch != 0 -> onPinch(pinch)
             fingers > 1 -> {}
             travelled > viewConfiguration.touchSlop -> {
@@ -284,18 +315,27 @@ private const val PINCH = 1.3f
 
 /**
  * The visualizer's picture with its gestures; [corner] rounds it on a background of [behind] (in the cover), [shade]
- * darkens its top behind the status and title bars (large). [content] goes on top: arrows and the visualizer bar.
+ * darkens its top behind the status and title bars (large). [content] goes on top: arrows and the visualizer bar. A
+ * long press holds the preset ([held]) or lets it go.
  */
 @Composable
 fun VisualizerFrame(
     modifier: Modifier,
     awake: Awake,
+    held: Boolean,
     onPinch: (Int) -> Unit,
     corner: Dp = 0.dp,
     behind: Color = Color.Black,
     shade: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
+    val toggleHold = {
+        Graph.core.visualizerHold(!Graph.core.visualizerHeld())
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        awake.wake()
+    }
+    val holdLabel = stringResource(if (held) R.string.visualizer_release else R.string.visualizer_hold)
     Box(modifier.background(Color.Black).testTag("visualizer")) {
         VisualizerSurfaceView(Modifier.fillMaxSize())
         Box(
@@ -314,8 +354,15 @@ fun VisualizerFrame(
                         drawPath(mask, behind)
                     }
                 }
+                .semantics {
+                    onLongClick(holdLabel) {
+                        toggleHold()
+                        true
+                    }
+                }
                 .visualizerGestures(
                     onTap = awake::toggle,
+                    onLongPress = toggleHold,
                     onSwipe = {
                         if (it > 0) Graph.core.visualizerNext() else Graph.core.visualizerPrevious()
                         awake.wake()
@@ -347,24 +394,42 @@ fun BoxScope.PresetArrows(alpha: Float, blocked: Boolean, awake: Awake) {
     Arrow(next = true)
 }
 
-/** The visualizer bar: the preset's name and the size button (⤢, in full screen ⤡). */
+/** The visualizer bar: the preset's name, a lock while it is held, and the size button (⤢, in full screen ⤡). */
 @Composable
-fun VisualizerBar(preset: String?, size: VisualizerSize, alpha: Float, blocked: Boolean, awake: Awake, onSize: () -> Unit, modifier: Modifier = Modifier) {
+fun VisualizerBar(
+    status: VisualizerStatus,
+    size: VisualizerSize,
+    alpha: Float,
+    blocked: Boolean,
+    awake: Awake,
+    onSize: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Guarded(blocked, awake, modifier.alpha(alpha)) {
         Row(
             Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f), CircleShape).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Spacer(Modifier.size(48.dp))
-            Text(
-                presetLabel(preset),
-                Modifier.weight(1f),
-                color = Color.White,
-                style = MaterialTheme.typography.titleSmall,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                if (status.held) {
+                    Icon(
+                        Icons.Default.Lock,
+                        stringResource(R.string.visualizer_held),
+                        Modifier.padding(end = 4.dp).size(16.dp),
+                        tint = Color.White,
+                    )
+                }
+                Text(
+                    presetLabel(status.preset),
+                    Modifier.weight(1f, fill = false),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleSmall,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             SizeButton(size == VisualizerSize.Full, onSize)
         }
     }
@@ -399,9 +464,9 @@ fun BoxScope.VisualizerError(error: String?) {
 @Composable
 fun presetLabel(preset: String?): String = when (preset) {
     null -> stringResource(R.string.visualizer)
-    "builtin:oscilloscope" -> stringResource(R.string.visualizer_oscilloscope)
-    "builtin:waterfall" -> stringResource(R.string.visualizer_waterfall)
-    else -> preset
+    OSCILLOSCOPE -> stringResource(R.string.visualizer_oscilloscope)
+    WATERFALL -> stringResource(R.string.visualizer_waterfall)
+    else -> presetName(preset)
 }
 
 

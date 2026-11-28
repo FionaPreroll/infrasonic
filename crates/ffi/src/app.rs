@@ -1375,7 +1375,7 @@ impl Infrasonic {
     pub fn visualizer_set_collections(&self, roots: Vec<String>) -> u32 {
         let roots: Vec<PathBuf> = roots.into_iter().map(PathBuf::from).collect();
         let collections = infrasonic_visualizer::Collections::scan(&roots);
-        let n = u32::try_from(collections.presets().len()).unwrap_or(u32::MAX);
+        let n = u32::try_from(collections.len()).unwrap_or(u32::MAX);
         self.visualizer.set_collections(collections);
         n
     }
@@ -1384,7 +1384,12 @@ impl Infrasonic {
         self.visualizer.set_settings(settings.to_visualizer());
     }
 
-    /// Blend to the next (random) preset.
+    /// Which presets to play, and how; a preset on screen that it skips makes way for the next.
+    pub fn visualizer_set_order(&self, order: VisualizerOrder) {
+        self.visualizer.set_order(order.into());
+    }
+
+    /// Blend to the next preset of the order.
     pub fn visualizer_next(&self) {
         self.visualizer.next();
     }
@@ -1394,9 +1399,28 @@ impl Infrasonic {
         self.visualizer.previous();
     }
 
-    /// Name of the preset on screen.
+    /// Blend to preset `id`, in the order or not; the order goes on after it.
+    pub fn visualizer_show(&self, id: String) {
+        self.visualizer.show(&id);
+    }
+
+    /// Keep the preset on screen until another one is chosen, or no longer.
+    pub fn visualizer_hold(&self, on: bool) {
+        self.visualizer.hold(on);
+    }
+
+    pub fn visualizer_held(&self) -> bool {
+        self.visualizer.held()
+    }
+
+    /// Id of the preset on screen.
     pub fn visualizer_preset(&self) -> Option<String> {
         self.visualizer.current_preset()
+    }
+
+    /// Ids of all presets: of the collections, sorted, and the scenes.
+    pub fn visualizer_presets(&self) -> Vec<String> {
+        self.visualizer.presets()
     }
 
     /// Why the visualizer stopped or could not start (no usable graphics device, ...).

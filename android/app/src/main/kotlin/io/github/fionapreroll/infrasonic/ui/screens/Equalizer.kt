@@ -109,7 +109,7 @@ fun presetName(p: EqPreset): String = if (!p.builtIn) {
 }
 
 @Composable
-private fun deviceLabel(d: OutputDevice): String = when (d.kind) {
+fun deviceLabel(d: OutputDevice): String = when (d.kind) {
     OutputKind.Speaker -> stringResource(R.string.eq_device_speaker)
     OutputKind.Wired -> stringResource(R.string.eq_device_wired)
     OutputKind.Hdmi -> stringResource(R.string.eq_device_hdmi)

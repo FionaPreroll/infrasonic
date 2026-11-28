@@ -303,6 +303,9 @@
     <string name="visualizer_previous">Voriges Preset</string>
     <string name="visualizer_bigger">Größer</string>
     <string name="visualizer_smaller">Kleiner</string>
+    <string name="visualizer_hold">Preset festhalten</string>
+    <string name="visualizer_release">Preset loslassen</string>
+    <string name="visualizer_held">Preset festgehalten</string>
     <string name="battery_level">Akku %1$d %%</string>
     <string name="visualizer_settings_hint">Darstellung, Bedienelemente, Wechsel, Sammlungen</string>
     <string name="visualizer_preview">Live-Vorschau: zum Berühren antippen</string>
@@ -344,9 +347,12 @@
     <string name="visualizer_hd_hint">Volle Bildschirmauflösung, braucht mehr Akku</string>
     <string name="visualizer_fps">Bildrate</string>
     <string name="visualizer_fps_value">%1$d fps</string>
+    <string name="visualizer_delay">Bildverzögerung für %1$s</string>
+    <string name="visualizer_delay_hint">Damit das Bild zum Ton passt; jede Ausgabe behält ihre eigene, Bluetooth beginnt mit 200 ms.</string>
     <string name="visualizer_collections">Sammlungen</string>
     <string name="percent">%1$d %%</string>
     <string name="seconds_value">%1$s s</string>
+    <string name="milliseconds_value">%1$d ms</string>
     <plurals name="albums_count">
         <item quantity="one">%d Album</item>
         <item quantity="other">%d Alben</item>

@@ -334,6 +334,9 @@ S = {
     "visualizer_previous": ("Previous preset", "Voriges Preset"),
     "visualizer_bigger": ("Larger", "Größer"),
     "visualizer_smaller": ("Smaller", "Kleiner"),
+    "visualizer_hold": ("Hold preset", "Preset festhalten"),
+    "visualizer_release": ("Let the preset go", "Preset loslassen"),
+    "visualizer_held": ("Preset held", "Preset festgehalten"),
     "battery_level": ("Battery %1$d %%", "Akku %1$d %%"),
     # settings › visualizer
     "visualizer_settings_hint": ("Display, controls, changing presets, collections", "Darstellung, Bedienelemente, Wechsel, Sammlungen"),
@@ -379,9 +382,15 @@ S = {
     "visualizer_hd_hint": ("Full screen resolution, uses more battery", "Volle Bildschirmauflösung, braucht mehr Akku"),
     "visualizer_fps": ("Frame rate", "Bildrate"),
     "visualizer_fps_value": ("%1$d fps", "%1$d fps"),
+    "visualizer_delay": ("Picture delay for %1$s", "Bildverzögerung für %1$s"),
+    "visualizer_delay_hint": (
+        "So that the picture matches what you hear; each output keeps its own, Bluetooth starts at 200 ms.",
+        "Damit das Bild zum Ton passt; jede Ausgabe behält ihre eigene, Bluetooth beginnt mit 200 ms.",
+    ),
     "visualizer_collections": ("Collections", "Sammlungen"),
     "percent": ("%1$d %%", "%1$d %%"),
     "seconds_value": ("%1$s s", "%1$s s"),
+    "milliseconds_value": ("%1$d ms", "%1$d ms"),
 }
 
 P = {

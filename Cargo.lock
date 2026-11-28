@@ -2477,6 +2477,7 @@ dependencies = [
  "lactea-host",
  "parking_lot",
  "pollster",
+ "rand 0.10.4",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",

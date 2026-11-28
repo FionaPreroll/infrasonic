@@ -1078,6 +1078,8 @@ pub struct VisualizerSettings {
     pub preset_seconds: f32,
     /// Seconds the blend takes; 0 cuts.
     pub transition_seconds: f32,
+    /// Milliseconds the picture waits for the sound (up to 1000), for outputs heard late such as Bluetooth.
+    pub delay_ms: u32,
 }
 
 impl VisualizerSettings {
@@ -1093,7 +1095,32 @@ impl VisualizerSettings {
             fps: self.fps.clamp(1, 120),
             preset_seconds: finite(self.preset_seconds, 3600.0),
             transition_seconds: finite(self.transition_seconds, 30.0),
+            delay_ms: self.delay_ms,
             ..Default::default()
+        }
+    }
+}
+
+/// Which presets the visualizer plays, and how. Presets are named by their path in the collection, such as
+/// `Fractal/Name.milk`, or `builtin:oscilloscope` and `builtin:waterfall`.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct VisualizerOrder {
+    /// The presets to play, in their order; `None` plays all, sorted, and the scenes after them if `scenes_in_all`.
+    pub list: Option<Vec<String>>,
+    /// Each preset once, in random order, before one comes again.
+    pub shuffle: bool,
+    /// Presets left out of every list.
+    pub skipped: Vec<String>,
+    pub scenes_in_all: bool,
+}
+
+impl From<VisualizerOrder> for infrasonic_visualizer::Order {
+    fn from(o: VisualizerOrder) -> Self {
+        Self {
+            list: o.list,
+            shuffle: o.shuffle,
+            skipped: o.skipped,
+            scenes_in_all: o.scenes_in_all,
         }
     }
 }

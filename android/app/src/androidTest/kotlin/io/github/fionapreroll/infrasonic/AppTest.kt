@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isRoot
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -22,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
@@ -147,6 +150,12 @@ class AppTest {
         compose.waitUntil(60_000) { Graph.core.visualizerPreset() != null || Graph.core.visualizerError() != null }
         assertNull("visualizer error", Graph.core.visualizerError())
         screenshot("4b-visualizer")
+        // A long press holds the preset, with a lock in the visualizer bar; another one lets it go.
+        compose.onNodeWithTag("visualizer").performTouchInput { longClick() }
+        compose.waitUntil(10_000) { Graph.core.visualizerHeld() }
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Preset held"), 10_000)
+        compose.onNodeWithTag("visualizer").performTouchInput { longClick() }
+        compose.waitUntilDoesNotExist(hasContentDescription("Preset held"), 10_000)
         compose.onNodeWithContentDescription("Larger").tap()
         screenshot("4c-visualizer-large")
         compose.onNodeWithContentDescription("Larger").tap()

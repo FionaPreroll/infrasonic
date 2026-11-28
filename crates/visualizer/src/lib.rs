@@ -8,14 +8,16 @@
 //! directories ([`Visualizer::set_collections`]): the starter presets the app ships and an optional downloaded
 //! bundle.
 //!
-//! Beside the presets, the playlist holds two scenes of the visualizer's own: an oscilloscope and a spectrum
-//! waterfall ([`OscilloscopeSettings`], [`WaterfallSettings`]).
+//! Beside the presets stand two scenes of the visualizer's own: an oscilloscope and a spectrum waterfall
+//! ([`OscilloscopeSettings`], [`WaterfallSettings`]). Which of them all it plays, in which order, and which ones it
+//! leaves out, the host says with an [`Order`].
 //!
 //! Presets are code. The Lactea fork bounds what one can do (nesting depth, expression loops and memory, shader
 //! loops, image decodes); [`Limits::phone`] tightens those bounds for phones, and a preset that fails to load or
 //! exceeds them is skipped.
 
 mod builtin;
+mod order;
 mod playlist;
 mod render;
 
@@ -27,6 +29,7 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use infrasonic_engine::scope::Scope;
+pub use order::Order;
 use parking_lot::Mutex;
 pub use playlist::Collections;
 use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
@@ -40,6 +43,9 @@ pub struct Settings {
     pub preset_seconds: f32,
     /// Seconds the blend into the next preset takes; 0 cuts.
     pub transition_seconds: f32,
+    /// Milliseconds the picture waits for the sound, up to [`MAX_DELAY_MS`]: over Bluetooth it is heard 150 to 300
+    /// ms after it is played.
+    pub delay_ms: u32,
     pub oscilloscope: OscilloscopeSettings,
     pub waterfall: WaterfallSettings,
 }
@@ -50,11 +56,15 @@ impl Default for Settings {
             fps: 30,
             preset_seconds: 30.0,
             transition_seconds: 2.5,
+            delay_ms: 0,
             oscilloscope: OscilloscopeSettings::default(),
             waterfall: WaterfallSettings::default(),
         }
     }
 }
+
+/// The longest [`Settings::delay_ms`].
+pub const MAX_DELAY_MS: u32 = 1000;
 
 /// Colours of the oscilloscope and the waterfall, from quiet (dark) to loud (bright).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,12 +185,13 @@ pub(crate) struct Shared {
     pub(crate) collections: Collections,
     pub(crate) settings: Settings,
     pub(crate) limits: Limits,
+    pub(crate) sequence: order::Sequence,
     /// Bumped on every change of the fields above; the render thread picks changes up between frames.
     pub(crate) generation: u64,
-    /// Name of the preset on screen.
+    /// No change of preset after [`Settings::preset_seconds`].
+    pub(crate) held: bool,
+    /// Id of the preset on screen.
     pub(crate) current: Option<String>,
-    /// Presets the collections hold.
-    pub(crate) preset_count: usize,
     /// Why the last attach could not render, if it could not.
     pub(crate) error: Option<String>,
     /// Bumped on every attach and detach: only the render thread of the current attach reports here, not one that
@@ -194,6 +205,7 @@ pub(crate) enum Request {
     Resize(u32, u32),
     Next,
     Previous,
+    Show(String),
     Stop,
 }
 
@@ -234,11 +246,24 @@ impl Visualizer {
         }
     }
 
-    /// Read presets (and their textures) from these collections. Takes effect with the next preset.
+    /// Read presets (and their textures) from these collections.
     pub fn set_collections(&self, collections: Collections) {
-        let mut s = self.shared.lock();
-        s.preset_count = collections.presets().len();
+        let mut guard = self.shared.lock();
+        let s = &mut *guard;
         s.collections = collections;
+        s.sequence.update(&s.collections);
+        s.generation += 1;
+    }
+
+    /// Play the presets of `order`. A preset on screen that it skips makes way for the next one.
+    pub fn set_order(&self, order: Order) {
+        let mut guard = self.shared.lock();
+        let s = &mut *guard;
+        let shown = s.sequence.current().is_some();
+        s.sequence.set_order(order, &s.collections);
+        if shown && s.sequence.current().is_none() {
+            s.held = false;
+        }
         s.generation += 1;
     }
 
@@ -338,30 +363,55 @@ impl Visualizer {
         }
     }
 
-    /// Blend to the next preset (a random one, unless it was gone back to before).
+    /// Blend to the next preset of the [`Order`].
     pub fn next(&self) {
-        self.request(Request::Next);
+        self.choose(Request::Next);
     }
 
-    /// Back to the preset shown before.
+    /// Back to the preset before.
     pub fn previous(&self) {
-        self.request(Request::Previous);
+        self.choose(Request::Previous);
     }
 
-    /// Name of the preset on screen: its file name without extension, or `builtin:oscilloscope` or
-    /// `builtin:waterfall`.
+    /// Blend to preset `id`, whether the order holds it or not; the order goes on after it.
+    pub fn show(&self, id: &str) {
+        self.choose(Request::Show(id.to_owned()));
+    }
+
+    /// Keep the preset on screen, or no longer: held, it stays until another one is chosen ([`Self::next`],
+    /// [`Self::previous`], [`Self::show`]).
+    pub fn hold(&self, on: bool) {
+        self.shared.lock().held = on;
+    }
+
+    pub fn held(&self) -> bool {
+        self.shared.lock().held
+    }
+
+    /// Id of the preset on screen (see [`Order`]).
     pub fn current_preset(&self) -> Option<String> {
         self.shared.lock().current.clone()
     }
 
-    /// Presets in the collections.
-    pub fn preset_count(&self) -> usize {
-        self.shared.lock().preset_count
+    /// Ids of all presets: those of the collections, sorted, and the scenes.
+    pub fn presets(&self) -> Vec<String> {
+        let s = self.shared.lock();
+        s.collections
+            .ids()
+            .chain([builtin::OSCILLOSCOPE, builtin::WATERFALL])
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Why rendering stopped or could not start, if it did.
     pub fn error(&self) -> Option<String> {
         self.shared.lock().error.clone()
+    }
+
+    /// A preset chosen ends holding.
+    fn choose(&self, r: Request) {
+        self.shared.lock().held = false;
+        self.request(r);
     }
 
     fn request(&self, r: Request) {
@@ -517,6 +567,23 @@ mod tests {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn holding_ends_when_a_preset_is_chosen_or_the_held_one_is_skipped() {
+        let v = Visualizer::new(Scope::new());
+        v.set_collections(Collections::of(&["A/1.milk", "A/2.milk"]));
+        assert_eq!(v.presets().len(), 4);
+        v.hold(true);
+        v.next();
+        assert!(!v.held());
+        let shown = v.shared.lock().sequence.next().expect("a preset");
+        v.hold(true);
+        v.set_order(Order {
+            skipped: vec!["A/1.milk".into()],
+            ..Order::default()
+        });
+        assert_eq!(v.held(), shown != "A/1.milk");
     }
 
     #[test]

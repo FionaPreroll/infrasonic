@@ -205,7 +205,7 @@ fun NowPlayingScreen() {
     HideSystemBars(full && hideBars)
     LightStatusIcons(full || large)
     val newOnSong by prefs.visualizerNewOnSong.flow.collectAsState()
-    OnChange(item?.uid) { if (showing && newOnSong) Graph.core.visualizerNext() }
+    OnChange(item?.uid) { if (showing && newOnSong && !Graph.core.visualizerHeld()) Graph.core.visualizerNext() }
 
     // Where the cover is and where the controls start, for the visualizer below them.
     var screen by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -216,7 +216,7 @@ fun NowPlayingScreen() {
     Box(Modifier.fillMaxSize().onGloballyPositioned { screen = it }) {
         if (showing) {
             KeepScreenOn()
-            val (preset, error) = rememberVisualizer()
+            val status = rememberVisualizer()
             val density = LocalDensity.current
             val place = when {
                 full -> Modifier.fillMaxSize()
@@ -230,16 +230,17 @@ fun NowPlayingScreen() {
             VisualizerFrame(
                 place,
                 awake,
+                status.held,
                 onPinch = { if (it > 0) change(view.bigger()) else view.smaller()?.let(::change) },
                 corner = if (size == VisualizerSize.InCover) COVER_CORNER else 0.dp,
                 behind = MaterialTheme.colorScheme.background,
                 shade = if (large) 120.dp else 0.dp,
             ) {
-                VisualizerError(error)
+                VisualizerError(status.error)
                 PresetArrows(controls, blocked, awake)
                 if (!full) {
                     VisualizerBar(
-                        preset,
+                        status,
                         size,
                         controls * look.title,
                         blocked,
@@ -250,7 +251,7 @@ fun NowPlayingScreen() {
                 }
             }
             if (full) {
-                FullScreenControls(item?.song, preset, awake, look, controls, blocked, hideBars) { change(view.leaveFull()) }
+                FullScreenControls(item?.song, status, awake, look, controls, blocked, hideBars) { change(view.leaveFull()) }
             }
         }
         if (!full) {
@@ -351,7 +352,7 @@ fun rememberOverlayLook(): OverlayLook {
 @Composable
 fun FullScreenControls(
     song: Song?,
-    preset: String?,
+    status: VisualizerStatus,
     awake: Awake,
     look: OverlayLook,
     alpha: Float,
@@ -378,7 +379,7 @@ fun FullScreenControls(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
         ) {
-            VisualizerBar(preset, VisualizerSize.Full, alpha * look.title, blocked, awake, onLeave, Modifier.padding(horizontal = 16.dp))
+            VisualizerBar(status, VisualizerSize.Full, alpha * look.title, blocked, awake, onLeave, Modifier.padding(horizontal = 16.dp))
             if (song != null) {
                 Guarded(blocked, awake) {
                     CompositionLocalProvider(LocalContentColor provides Color.White, LocalDim provides Color.White.copy(alpha = 0.8f)) {
