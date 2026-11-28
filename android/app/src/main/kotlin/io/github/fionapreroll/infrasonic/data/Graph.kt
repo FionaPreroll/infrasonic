@@ -19,10 +19,12 @@ import io.github.fionapreroll.infrasonic.playback.SleepPlayer
 import io.github.fionapreroll.infrasonic.playback.SleepTimer
 import io.github.fionapreroll.infrasonic.playback.SpeedPolicy
 import io.github.fionapreroll.infrasonic.playback.isSpoken
+import io.github.fionapreroll.infrasonic.visualizer.PresetLibraryStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** The app's long-lived objects. */
 object Graph {
@@ -52,6 +54,9 @@ object Graph {
         private set
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** Favourite and skipped presets of the visualizer and the user's preset lists. */
+    val presetLibrary by lazy { PresetLibraryStore(File(app.filesDir, "visualizer/library.json"), scope) }
 
     @Volatile
     private var ready = false

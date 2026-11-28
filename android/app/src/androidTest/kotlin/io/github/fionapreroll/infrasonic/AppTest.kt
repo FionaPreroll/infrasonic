@@ -6,7 +6,10 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -28,9 +31,11 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
+import androidx.test.uiautomator.UiDevice
 import io.github.fionapreroll.infrasonic.core.PlayState
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.ui.MainActivity
+import io.github.fionapreroll.infrasonic.visualizer.FAVORITES
 import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -86,6 +91,10 @@ class AppTest {
 
     /** Click without a touch: the keyboard may cover buttons below text fields. */
     private fun SemanticsNodeInteraction.tap() = performSemanticsAction(SemanticsActions.OnClick)
+
+    private fun hasClickLabel(label: String) = SemanticsMatcher("click label $label") {
+        it.config.getOrNull(SemanticsActions.OnClick)?.label == label
+    }
 
     private fun back() = compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
@@ -154,8 +163,25 @@ class AppTest {
         compose.onNodeWithTag("visualizer").performTouchInput { longClick() }
         compose.waitUntil(10_000) { Graph.core.visualizerHeld() }
         compose.waitUntilAtLeastOneExists(hasContentDescription("Preset held"), 10_000)
-        compose.onNodeWithTag("visualizer").performTouchInput { longClick() }
-        compose.waitUntilDoesNotExist(hasContentDescription("Preset held"), 10_000)
+        // While it is held: a double tap makes it a favourite; its name opens the preset sheet, which picks the list
+        // that plays; ⊘ skips it (which lets it go), and Undo brings it back.
+        val shown = Graph.core.visualizerPreset()!!
+        compose.onNodeWithTag("visualizer").performTouchInput { doubleClick() }
+        compose.waitUntil(10_000) { shown in Graph.presetLibrary.state.value.favorites }
+        compose.onNode(hasClickLabel("Show presets")).tap()
+        compose.waitUntilAtLeastOneExists(hasText("Plays from"), 10_000)
+        screenshot("4e-preset-sheet")
+        compose.onNodeWithText("Favorites").tap()
+        compose.waitUntil(10_000) { Graph.presetLibrary.state.value.playing == FAVORITES }
+        compose.onNodeWithText("All").tap()
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        compose.waitUntilDoesNotExist(hasText("Plays from"), 10_000)
+        compose.onNodeWithContentDescription("Skip").tap()
+        compose.waitUntil(10_000) { shown in Graph.presetLibrary.state.value.skipped }
+        compose.waitUntil(10_000) { Graph.core.visualizerPreset() != shown && !Graph.core.visualizerHeld() }
+        compose.waitUntilAtLeastOneExists(hasText("Undo"), 10_000)
+        compose.onNodeWithText("Undo").tap()
+        compose.waitUntil(10_000) { shown !in Graph.presetLibrary.state.value.skipped && Graph.core.visualizerPreset() == shown }
         compose.onNodeWithContentDescription("Larger").tap()
         screenshot("4c-visualizer-large")
         compose.onNodeWithContentDescription("Larger").tap()

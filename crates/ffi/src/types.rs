@@ -1080,6 +1080,87 @@ pub struct VisualizerSettings {
     pub transition_seconds: f32,
     /// Milliseconds the picture waits for the sound (up to 1000), for outputs heard late such as Bluetooth.
     pub delay_ms: u32,
+    pub oscilloscope: OscilloscopeSettings,
+    pub waterfall: WaterfallSettings,
+}
+
+/// Colours of the oscilloscope and the waterfall, from quiet (dark) to loud (bright).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum VisualizerScheme {
+    Phosphor,
+    Amber,
+    Ice,
+    Fire,
+    Magma,
+    Viridis,
+    Rainbow,
+    Gray,
+    /// Two colours of the cover that plays, as 0xRRGGBB.
+    Cover {
+        dark: u32,
+        bright: u32,
+    },
+}
+
+/// What the oscilloscope shows: the middle of both channels, left above right, or left against right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum OscilloscopeView {
+    Wave,
+    Stereo,
+    Xy,
+}
+
+/// How long the oscilloscope's trace glows after.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Afterglow {
+    Off,
+    Short,
+    Long,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct OscilloscopeSettings {
+    pub view: OscilloscopeView,
+    pub afterglow: Afterglow,
+    pub grid: bool,
+    /// A thicker trace.
+    pub bold: bool,
+    pub scheme: VisualizerScheme,
+}
+
+/// The spectrum waterfall: frequency across, time running down (on a wide screen, from right to left).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct WaterfallSettings {
+    /// Seconds the picture shows (1–60).
+    pub seconds: f32,
+    pub scheme: VisualizerScheme,
+}
+
+/// The colours of `scheme` from quiet to loud: 256 times red, green, blue and alpha.
+#[uniffi::export]
+pub fn visualizer_scheme_colours(scheme: VisualizerScheme) -> Vec<u8> {
+    infrasonic_visualizer::scheme_colours(scheme.into())
+}
+
+impl From<VisualizerScheme> for infrasonic_visualizer::Scheme {
+    fn from(s: VisualizerScheme) -> Self {
+        use infrasonic_visualizer::Scheme as S;
+        let rgb = |c: u32| [(c >> 16) as u8, (c >> 8) as u8, c as u8];
+        match s {
+            VisualizerScheme::Phosphor => S::Phosphor,
+            VisualizerScheme::Amber => S::Amber,
+            VisualizerScheme::Ice => S::Ice,
+            VisualizerScheme::Fire => S::Fire,
+            VisualizerScheme::Magma => S::Magma,
+            VisualizerScheme::Viridis => S::Viridis,
+            VisualizerScheme::Rainbow => S::Rainbow,
+            VisualizerScheme::Gray => S::Gray,
+            VisualizerScheme::Cover { dark, bright } => S::Cover {
+                dark: rgb(dark),
+                bright: rgb(bright),
+            },
+        }
+    }
 }
 
 impl VisualizerSettings {
@@ -1096,7 +1177,25 @@ impl VisualizerSettings {
             preset_seconds: finite(self.preset_seconds, 3600.0),
             transition_seconds: finite(self.transition_seconds, 30.0),
             delay_ms: self.delay_ms,
-            ..Default::default()
+            oscilloscope: infrasonic_visualizer::OscilloscopeSettings {
+                view: match self.oscilloscope.view {
+                    OscilloscopeView::Wave => infrasonic_visualizer::ScopeView::Wave,
+                    OscilloscopeView::Stereo => infrasonic_visualizer::ScopeView::Stereo,
+                    OscilloscopeView::Xy => infrasonic_visualizer::ScopeView::Xy,
+                },
+                afterglow: match self.oscilloscope.afterglow {
+                    Afterglow::Off => infrasonic_visualizer::Afterglow::Off,
+                    Afterglow::Short => infrasonic_visualizer::Afterglow::Short,
+                    Afterglow::Long => infrasonic_visualizer::Afterglow::Long,
+                },
+                grid: self.oscilloscope.grid,
+                bold: self.oscilloscope.bold,
+                scheme: self.oscilloscope.scheme.into(),
+            },
+            waterfall: infrasonic_visualizer::WaterfallSettings {
+                seconds: finite(self.waterfall.seconds, 60.0).max(1.0),
+                scheme: self.waterfall.scheme.into(),
+            },
         }
     }
 }

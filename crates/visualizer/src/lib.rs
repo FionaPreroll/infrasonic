@@ -427,6 +427,11 @@ impl Drop for Visualizer {
     }
 }
 
+/// The colour table of `scheme`: 256 RGBA colours from quiet to loud, for showing the scheme.
+pub fn scheme_colours(scheme: Scheme) -> Vec<u8> {
+    builtin::colours(scheme)
+}
+
 /// A collection directory: `presets/` with `.milk` files (in subfolders too) and an optional `textures/`.
 pub fn collection_dirs(root: impl Into<PathBuf>) -> (PathBuf, PathBuf) {
     let root = root.into();

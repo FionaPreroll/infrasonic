@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -146,6 +147,7 @@ import io.github.fionapreroll.infrasonic.playback.SleepMode
 import io.github.fionapreroll.infrasonic.playback.speedLabel
 import io.github.fionapreroll.infrasonic.ui.currentLyricsLine
 import io.github.fionapreroll.infrasonic.ui.dropTarget
+import io.github.fionapreroll.infrasonic.visualizer.WATERFALL
 import kotlinx.coroutines.delay
 
 private enum class Pane { Main, Lyrics, Queue }
@@ -227,16 +229,23 @@ fun NowPlayingScreen() {
                 }
                 else -> Modifier.fillMaxSize()
             }
+            val actions = rememberPresetActions()
             VisualizerFrame(
                 place,
                 awake,
                 status.held,
+                actions,
                 onPinch = { if (it > 0) change(view.bigger()) else view.smaller()?.let(::change) },
                 corner = if (size == VisualizerSize.InCover) COVER_CORNER else 0.dp,
                 behind = MaterialTheme.colorScheme.background,
                 shade = if (large) 120.dp else 0.dp,
             ) {
                 VisualizerError(status.error)
+                if (status.preset == WATERFALL && prefs.visualizerFallLabels.flow.collectAsState().value) {
+                    // below the title bar (large) or the size button (full screen)
+                    val bars = if (size == VisualizerSize.InCover) 0.dp else WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 64.dp
+                    WaterfallLabels(bars + 4.dp)
+                }
                 PresetArrows(controls, blocked, awake)
                 if (!full) {
                     VisualizerBar(
@@ -245,14 +254,16 @@ fun NowPlayingScreen() {
                         controls * look.title,
                         blocked,
                         awake,
+                        actions,
                         onSize = { change(view.bigger()) },
                         Modifier.align(Alignment.BottomCenter).padding(12.dp),
                     )
                 }
             }
             if (full) {
-                FullScreenControls(item?.song, status, awake, look, controls, blocked, hideBars) { change(view.leaveFull()) }
+                FullScreenControls(item?.song, status, awake, actions, look, controls, blocked, hideBars) { change(view.leaveFull()) }
             }
+            if (actions.sheet) PresetSheet(status, actions) { actions.sheet = false }
         }
         if (!full) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).navBarPadding()) {
@@ -354,6 +365,7 @@ fun FullScreenControls(
     song: Song?,
     status: VisualizerStatus,
     awake: Awake,
+    actions: PresetActions,
     look: OverlayLook,
     alpha: Float,
     blocked: Boolean,
@@ -379,7 +391,7 @@ fun FullScreenControls(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
         ) {
-            VisualizerBar(status, VisualizerSize.Full, alpha * look.title, blocked, awake, onLeave, Modifier.padding(horizontal = 16.dp))
+            VisualizerBar(status, VisualizerSize.Full, alpha * look.title, blocked, awake, actions, onLeave, Modifier.padding(horizontal = 16.dp))
             if (song != null) {
                 Guarded(blocked, awake) {
                     CompositionLocalProvider(LocalContentColor provides Color.White, LocalDim provides Color.White.copy(alpha = 0.8f)) {

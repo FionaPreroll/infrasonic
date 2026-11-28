@@ -168,7 +168,7 @@ private fun Preview(awake: Awake) {
                     scaleY = scale
                 },
             ) {
-                FullScreenControls(st?.current?.song, status, awake, look, look.controls(awake.on), false, hideBars) {}
+                FullScreenControls(st?.current?.song, status, awake, rememberPresetActions(), look, look.controls(awake.on), false, hideBars) {}
             }
             // Only a look: a tap touches it as a whole.
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { awake.toggle() } })
@@ -304,6 +304,7 @@ private fun Collections() {
             headlineContent = { Text(stringResource(R.string.visualizer_remove)) },
         )
     }
+    PrefToggle(prefs.visualizerScenesInAll, R.string.visualizer_scenes_in_all, R.string.visualizer_scenes_in_all_hint)
     Toggle(stringResource(R.string.visualizer_updates), stringResource(R.string.visualizer_updates_hint), updates) {
         prefs.visualizerUpdates.value = it
         if (it) Presets.check(context, manual = false)

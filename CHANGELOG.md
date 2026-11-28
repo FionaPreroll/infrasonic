@@ -104,6 +104,16 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 - Android: the visualizer's picture waits for the sound of each output so that it matches what
   you hear: 200 ms over Bluetooth from the start, 0 to 500 ms for each output in Settings ›
   Visualizer.
+- Android: favorite and skipped presets. The visualizer bar has ⊘ to skip the preset on screen
+  (with Undo), its name to open the preset sheet and ★ for a favorite; a double tap on the
+  picture makes a favorite too. Skipped presets never come up again, also not in your own lists.
+- Android: the preset sheet: the preset with favorite, skip, add to a list and hold; the list the
+  visualizer plays from (all, favorites, built-in, a category of the collection or a list of your
+  own) in order or shuffled, and its presets to pick one.
+- Android: settings for the oscilloscope (wave, stereo or X-Y, afterglow, grid, bold line) and the
+  waterfall (speed, frequency labels) in the preset sheet, each with nine color schemes, one of
+  them from the colors of the cover; whether the built-in presets come up among all presets in
+  Settings › Visualizer.
 
 ### Changed
 

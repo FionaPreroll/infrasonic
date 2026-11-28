@@ -3,6 +3,7 @@ package io.github.fionapreroll.infrasonic.data
 
 import android.content.Context
 import androidx.core.content.edit
+import io.github.fionapreroll.infrasonic.visualizer.SceneScheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -146,4 +147,19 @@ class UiPrefs(context: Context) {
 
     /** How long the picture waits for the sound on each output, as visualizer/Delays.kt keeps it. */
     val visualizerDelays = stringPref("visualizer_delays", "")
+
+    /** The oscilloscope: view (wave, stereo, XY), afterglow (off, short, long), grid, bold trace, colour scheme. */
+    val visualizerScopeView = intPref("visualizer_scope_view", 0)
+    val visualizerAfterglow = intPref("visualizer_afterglow", 1)
+    val visualizerGrid = boolPref("visualizer_grid", false)
+    val visualizerBold = boolPref("visualizer_bold", false)
+    val visualizerScopeScheme = intPref("visualizer_scope_scheme", SceneScheme.Phosphor.ordinal)
+
+    /** The waterfall: seconds on screen (20, 10, 5), colour scheme, frequency labels. */
+    val visualizerFallSeconds = intPref("visualizer_fall_seconds", 10)
+    val visualizerFallScheme = intPref("visualizer_fall_scheme", SceneScheme.Magma.ordinal)
+    val visualizerFallLabels = boolPref("visualizer_fall_labels", true)
+
+    /** The oscilloscope and the waterfall come up between the presets of "All". */
+    val visualizerScenesInAll = boolPref("visualizer_scenes_in_all", true)
 }

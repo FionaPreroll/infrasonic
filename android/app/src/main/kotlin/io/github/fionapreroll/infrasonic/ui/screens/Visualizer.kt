@@ -3,32 +3,47 @@ package io.github.fionapreroll.infrasonic.ui.screens
 
 import android.app.Activity
 import android.view.SurfaceView
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -54,13 +70,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -69,6 +88,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -83,13 +103,16 @@ import io.github.fionapreroll.infrasonic.ui.swipeStep
 import io.github.fionapreroll.infrasonic.visualizer.BundleState
 import io.github.fionapreroll.infrasonic.visualizer.OSCILLOSCOPE
 import io.github.fionapreroll.infrasonic.visualizer.Presets
+import io.github.fionapreroll.infrasonic.visualizer.SceneScheme
 import io.github.fionapreroll.infrasonic.visualizer.VisualizerSurface
 import io.github.fionapreroll.infrasonic.visualizer.WATERFALL
 import io.github.fionapreroll.infrasonic.visualizer.presetName
+import io.github.fionapreroll.infrasonic.visualizer.sceneSettings
 import io.github.fionapreroll.infrasonic.visualizer.visualizerDelay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -167,12 +190,27 @@ fun rememberVisualizer(): VisualizerStatus {
     val delays by prefs.visualizerDelays.flow.collectAsState()
     val eq by Graph.equalizer.state.collectAsState()
     val delayMs = visualizerDelay(delays, eq.device)
+    // The scenes' settings, with the colours of the cover that plays if a scheme takes them.
+    val schemes = listOf(prefs.visualizerScopeScheme, prefs.visualizerFallScheme).map { it.flow.collectAsState().value }
+    val scene = schemes + listOf(prefs.visualizerScopeView, prefs.visualizerAfterglow, prefs.visualizerFallSeconds, prefs.visualizerGrid, prefs.visualizerBold)
+        .map { it.flow.collectAsState().value }
+    val cover = rememberCoverColours(SceneScheme.Cover.ordinal in schemes)
     var status by remember { mutableStateOf(VisualizerStatus()) }
     LaunchedEffect(Unit) { Presets.prepare(context.applicationContext) }
-    LaunchedEffect(seconds, blend, fps, delayMs) {
+    LaunchedEffect(seconds, blend, fps, delayMs, scene, cover) {
+        val (oscilloscope, waterfall) = sceneSettings(prefs, cover)
         withContext(Dispatchers.IO) {
-            Graph.core.visualizerSetSettings(VisualizerSettings(fps.toUInt(), seconds.toFloat(), blend / 10f, delayMs.toUInt()))
+            Graph.core.visualizerSetSettings(
+                VisualizerSettings(fps.toUInt(), seconds.toFloat(), blend / 10f, delayMs.toUInt(), oscilloscope, waterfall),
+            )
         }
+    }
+    // What plays: the list of the preset library.
+    val library by Graph.presetLibrary.state.collectAsState()
+    val ids by Presets.ids.collectAsState()
+    val scenesInAll by prefs.visualizerScenesInAll.flow.collectAsState()
+    LaunchedEffect(library, ids, scenesInAll) {
+        withContext(Dispatchers.IO) { Graph.core.visualizerSetOrder(library.order(ids, scenesInAll)) }
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -250,11 +288,13 @@ private fun fit(view: SurfaceView, w: Int, h: Int, hd: Boolean) {
 }
 
 /**
- * The gestures on the picture: a tap ([onTap]), a long press ([onLongPress]), a swipe to the left or right (+1 next,
- * −1 previous, [onSwipe]), and two fingers apart or together (+1 bigger, −1 smaller, [onPinch]).
+ * The gestures on the picture: a tap ([onTap]), a double tap ([onDoubleTap]), a long press ([onLongPress]), a swipe to
+ * the left or right (+1 next, −1 previous, [onSwipe]), and two fingers apart or together (+1 bigger, −1 smaller,
+ * [onPinch]).
  */
 fun Modifier.visualizerGestures(
     onTap: () -> Unit,
+    onDoubleTap: () -> Unit,
     onLongPress: () -> Unit,
     onSwipe: (Int) -> Unit,
     onPinch: (Int) -> Unit,
@@ -305,7 +345,10 @@ fun Modifier.visualizerGestures(
                 val step = swipeStep(dx, size.width.toFloat(), velocity.calculateVelocity().x)
                 if (step != 0) onSwipe(step)
             }
-            else -> onTap()
+            else -> {
+                val again = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) { awaitFirstDown(requireUnconsumed = false) }
+                if (again != null && waitForUpOrCancellation() != null) onDoubleTap() else onTap()
+            }
         }
     }
 }
@@ -316,13 +359,14 @@ private const val PINCH = 1.3f
 /**
  * The visualizer's picture with its gestures; [corner] rounds it on a background of [behind] (in the cover), [shade]
  * darkens its top behind the status and title bars (large). [content] goes on top: arrows and the visualizer bar. A
- * long press holds the preset ([held]) or lets it go.
+ * long press holds the preset ([held]) or lets it go, a double tap makes it a favourite or no longer one.
  */
 @Composable
 fun VisualizerFrame(
     modifier: Modifier,
     awake: Awake,
     held: Boolean,
+    actions: PresetActions,
     onPinch: (Int) -> Unit,
     corner: Dp = 0.dp,
     behind: Color = Color.Black,
@@ -362,6 +406,7 @@ fun VisualizerFrame(
                 }
                 .visualizerGestures(
                     onTap = awake::toggle,
+                    onDoubleTap = actions::favoriteShown,
                     onLongPress = toggleHold,
                     onSwipe = {
                         if (it > 0) Graph.core.visualizerNext() else Graph.core.visualizerPrevious()
@@ -370,7 +415,70 @@ fun VisualizerFrame(
                     onPinch = onPinch,
                 ),
         )
+        StarFlash(actions)
         content()
+        SnackbarHost(actions.snackbar, Modifier.align(Alignment.Center))
+    }
+}
+
+/** The star in the middle of the picture after a double tap: filled for a new favourite, hollow for one no more. */
+@Composable
+private fun BoxScope.StarFlash(actions: PresetActions) {
+    val fade = remember { Animatable(0f) }
+    LaunchedEffect(actions.flashes) {
+        if (actions.flashes > 0) {
+            fade.snapTo(1f)
+            fade.animateTo(0f, tween(900))
+        }
+    }
+    Icon(
+        if (actions.starred) Icons.Default.Star else Icons.Default.StarBorder,
+        null,
+        Modifier.align(Alignment.Center).size(96.dp).graphicsLayer {
+            alpha = fade.value
+            scaleX = 1.4f - 0.4f * fade.value
+            scaleY = scaleX
+        },
+        tint = Color.White,
+    )
+}
+
+/** Where the waterfall's frequency labels go, as a share of its width (upright) or height (across), 20 Hz to 20 kHz. */
+fun frequencyAt(hz: Int): Float = (ln(hz / 20.0) / ln(1000.0)).toFloat()
+
+private val LABELS = listOf(50, 100, 200, 500, 1000, 2000, 5000, 10_000)
+
+/**
+ * The frequencies along the waterfall: across the top when it stands upright, [top] down so that the bars over it
+ * leave them free; up its left side, low ones at the bottom, when it lies across (wider than high).
+ */
+@Composable
+fun BoxScope.WaterfallLabels(top: Dp) {
+    val start = WindowInsets.safeDrawing.only(WindowInsetsSides.Start).asPaddingValues().calculateStartPadding(LocalLayoutDirection.current)
+    Layout(
+        content = {
+            LABELS.forEach { hz ->
+                Text(
+                    if (hz >= 1000) "${hz / 1000}k" else hz.toString(),
+                    color = Color.White.copy(alpha = 0.75f),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        },
+        modifier = Modifier.matchParentSize(),
+    ) { measurables, constraints ->
+        val labels = measurables.map { it.measure(Constraints()) }
+        val (w, h) = constraints.maxWidth to constraints.maxHeight
+        layout(w, h) {
+            labels.forEachIndexed { i, label ->
+                val at = frequencyAt(LABELS[i])
+                if (w > h) {
+                    label.place(start.roundToPx() + 4.dp.roundToPx(), ((1 - at) * h).roundToInt() - label.height / 2)
+                } else {
+                    label.place((at * w).roundToInt() - label.width / 2, top.roundToPx())
+                }
+            }
+        }
     }
 }
 
@@ -394,7 +502,10 @@ fun BoxScope.PresetArrows(alpha: Float, blocked: Boolean, awake: Awake) {
     Arrow(next = true)
 }
 
-/** The visualizer bar: the preset's name, a lock while it is held, and the size button (⤢, in full screen ⤡). */
+/**
+ * The visualizer bar: ⊘ to skip the preset, its name (with a lock while it is held) to open the preset sheet, ★ to make
+ * it a favourite, and the size button (⤢, in full screen ⤡).
+ */
 @Composable
 fun VisualizerBar(
     status: VisualizerStatus,
@@ -402,16 +513,28 @@ fun VisualizerBar(
     alpha: Float,
     blocked: Boolean,
     awake: Awake,
+    actions: PresetActions,
     onSize: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val library by Graph.presetLibrary.state.collectAsState()
+    val id = status.preset
+    val favorite = id != null && id in library.favorites
     Guarded(blocked, awake, modifier.alpha(alpha)) {
         Row(
             Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f), CircleShape).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Spacer(Modifier.size(48.dp))
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { id?.let(actions::skip) }, enabled = id != null) {
+                Icon(Icons.Default.Block, stringResource(R.string.visualizer_skip), tint = Color.White)
+            }
+            Row(
+                Modifier.weight(1f).clip(CircleShape)
+                    .clickable(onClickLabel = stringResource(R.string.visualizer_presets_open)) { actions.sheet = true }
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (status.held) {
                     Icon(
                         Icons.Default.Lock,
@@ -421,13 +544,21 @@ fun VisualizerBar(
                     )
                 }
                 Text(
-                    presetLabel(status.preset),
+                    presetLabel(id),
                     Modifier.weight(1f, fill = false),
                     color = Color.White,
                     style = MaterialTheme.typography.titleSmall,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+                Icon(Icons.Default.ArrowDropDown, null, tint = Color.White)
+            }
+            IconButton(onClick = { id?.let(actions::favorite) }, enabled = id != null) {
+                Icon(
+                    if (favorite) Icons.Default.Star else Icons.Default.StarBorder,
+                    stringResource(if (favorite) R.string.unstar else R.string.star),
+                    tint = Color.White,
                 )
             }
             SizeButton(size == VisualizerSize.Full, onSize)

@@ -49,6 +49,9 @@ object Presets {
     private val _count = MutableStateFlow(0)
     /** Presets the visualizer reads. */
     val count: StateFlow<Int> = _count.asStateFlow()
+    private val _ids = MutableStateFlow(listOf(OSCILLOSCOPE, WATERFALL))
+    /** Ids of all presets: those of the collections, sorted, and the visualizer's own scenes. */
+    val ids: StateFlow<List<String>> = _ids.asStateFlow()
     private var job: Job? = null
 
     private fun root(context: Context) = File(context.filesDir, "visualizer")
@@ -135,6 +138,7 @@ object Presets {
             _installed.value.takeIf { it > 0 }?.let { bundleDir(context, it).path },
         )
         _count.value = Graph.core.visualizerSetCollections(roots).toInt()
+        _ids.value = Graph.core.visualizerPresets()
     }
 
     /** Copy the shipped starters into files/visualizer/starter (once per starter set). */
