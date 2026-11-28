@@ -6,6 +6,9 @@
 //! picture does not follow the volume knob). Each reader (the visualizer, the spectrum behind the equalizer curve)
 //! has a ring of its own and takes them with [`ScopeReader::read`]. The callback never waits: without a reader it
 //! does nothing, and what does not fit into a reader's ring is dropped.
+//!
+//! A host whose audio arrives some other way (the web player's visualizer runs in a worker of its own and gets the
+//! samples over a message port) feeds a scope of its own with [`Scope::set_format`] and [`Scope::feed`].
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -67,15 +70,16 @@ impl Scope {
         self.dropped.load(Ordering::Relaxed)
     }
 
-    fn set_format(&self, spec: OutputSpec) {
+    /// The format of the samples [`Self::feed`] gets from now on.
+    pub fn set_format(&self, spec: OutputSpec) {
         self.sample_rate.store(spec.sample_rate, Ordering::Release);
         self.channels
             .store(u32::try_from(spec.channels).unwrap_or(0), Ordering::Release);
     }
 
-    /// The output callback's side: copy `samples` (interleaved, whole frames) to every reader. Never blocks: a busy
-    /// lock (a reader is being opened or closed) or a full ring drops them.
-    pub(crate) fn feed(&self, samples: &[f32]) {
+    /// The output's side: copy `samples` (interleaved, whole frames) to every reader. Never blocks: a busy lock (a
+    /// reader is being opened or closed) or a full ring drops them.
+    pub fn feed(&self, samples: &[f32]) {
         if !self.active.load(Ordering::Acquire) {
             return;
         }
@@ -253,6 +257,52 @@ mod tests {
             (out[3] - 0.2).abs() < 1e-6,
             "the output still gets the volume: {out:?}"
         );
+    }
+
+    #[test]
+    fn the_pull_output_feeds_what_the_host_takes_before_volume() {
+        let scope = Scope::new();
+        let spec = OutputSpec {
+            sample_rate: 44_100,
+            channels: 2,
+        };
+        let (pull, handle) = crate::output::PullOutputFactory::new(spec);
+        let factory = ScopedOutputFactory::new(pull, scope.clone());
+        let shared = Arc::new(OutputShared::default());
+        shared.set_gain(0.5);
+        let (_output, mut producer) = factory
+            .open(Arc::clone(&shared), Duration::from_millis(100))
+            .expect("open");
+        assert_eq!(scope.format(), Some(spec));
+        let mut reader = scope.open(64);
+        for s in [0.1f32, 0.2, 0.3, 0.4, 0.5, 0.6] {
+            producer.push(s).expect("room");
+        }
+        let mut out = [0.0f32; 4];
+        assert_eq!(handle.pull(&mut out), 2);
+        let mut seen = Vec::new();
+        reader.read(&mut seen);
+        assert_eq!(seen, [0.1, 0.2, 0.3, 0.4]);
+        assert!(
+            (out[3] - 0.2).abs() < 1e-6,
+            "the host still gets the volume: {out:?}"
+        );
+    }
+
+    #[test]
+    fn a_host_feeds_a_scope_of_its_own() {
+        let scope = Scope::new();
+        assert_eq!(scope.format(), None);
+        let spec = OutputSpec {
+            sample_rate: 48_000,
+            channels: 2,
+        };
+        scope.set_format(spec);
+        let mut reader = scope.open(8);
+        scope.feed(&[0.5, -0.5]);
+        let mut out = Vec::new();
+        reader.read(&mut out);
+        assert_eq!((reader.format(), out), (Some(spec), vec![0.5, -0.5]));
     }
 
     #[test]

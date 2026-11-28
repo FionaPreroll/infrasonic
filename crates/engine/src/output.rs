@@ -409,7 +409,9 @@ fn ring(spec: OutputSpec, buffer: Duration) -> (Producer<f32>, Consumer<f32>) {
 
 /// An output for hosts that fetch the audio themselves, such as a browser page feeding an
 /// `AudioWorklet`. The engine writes into the ring buffer as usual; the host takes samples
-/// with [`PullHandle::pull`] and reports how much of that it has not played yet.
+/// with [`PullHandle::pull`] and reports how much of that it has not played yet. Wrapped in a
+/// [`crate::scope::ScopedOutputFactory`], what the host takes also goes to the scope, ahead of
+/// hearing by what the host still queues.
 #[derive(Debug, Clone)]
 pub struct PullOutputFactory {
     pub spec: OutputSpec,
@@ -485,13 +487,19 @@ impl PullHandle {
         if n == 0 {
             return 0;
         }
-        let gain = shared.gain();
         if let Ok(chunk) = consumer.read_chunk(n) {
             let (a, b) = chunk.as_slices();
-            for (o, s) in out.iter_mut().zip(a.iter().chain(b.iter())) {
-                *o = *s * gain;
-            }
+            out[..a.len()].copy_from_slice(a);
+            out[a.len()..n].copy_from_slice(b);
             chunk.commit_all();
+        }
+        // The scope gets the samples before the volume, as from `render`.
+        if let Some(scope) = shared.scope.get() {
+            scope.feed(&out[..n]);
+        }
+        let gain = shared.gain();
+        if gain != 1.0 {
+            out[..n].iter_mut().for_each(|s| *s *= gain);
         }
         shared
             .played_frames
