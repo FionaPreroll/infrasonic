@@ -142,6 +142,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android: with the full preset collection installed, the app no longer offers to download it
+  again at every start.
 - All players: a paused player stays paused when the output device goes away, and pause works
   again at once; the Android app no longer hangs on "buffering" when a Bluetooth speaker is
   switched off.

@@ -91,6 +91,14 @@ class PresetBundleTest {
     private val bundle = PresetBundle(2, "unused", sha, 1000, 5000, 2)
 
     @Test
+    fun theInstalledBundleIsTheSavedOneIfItIsThere() {
+        assertEquals(0, installedBundle(tmp.root, 2))
+        File(tmp.root, "bundle-2").mkdirs()
+        assertEquals(2, installedBundle(tmp.root, 2))
+        assertEquals(0, installedBundle(tmp.root, 0))
+    }
+
+    @Test
     fun installsAVerifiedBundle() {
         val dest = File(tmp.root, "bundle-2")
         PresetBundle.install(archive(good), bundle, dest)

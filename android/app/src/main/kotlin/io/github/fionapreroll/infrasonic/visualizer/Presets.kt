@@ -61,7 +61,7 @@ object Presets {
     /** Install the starters if needed and point the visualizer at the collections. Call off the main thread. */
     suspend fun prepare(context: Context) = withContext(Dispatchers.IO) {
         installStarters(context)
-        _installed.value = Graph.prefs.visualizerBundle.value.takeIf { bundleDir(context, it).isDirectory } ?: 0
+        _installed.value = installedBundle(root(context), Graph.prefs.visualizerBundle.value)
         apply(context)
     }
 
@@ -75,6 +75,8 @@ object Presets {
         if (_state.value != BundleState.Idle && _state.value != BundleState.Failed) return
         _state.value = BundleState.Checking
         job = Graph.scope.launch {
+            // At the app's start the visualizer has not looked at what is installed yet.
+            _installed.value = withContext(Dispatchers.IO) { installedBundle(root(context), Graph.prefs.visualizerBundle.value) }
             val bundle = latest()
             _state.value = when {
                 bundle == null -> if (manual) BundleState.Failed else BundleState.Idle
@@ -227,3 +229,6 @@ object Presets {
         disconnect()
     }
 }
+
+/** The version of the bundle in [root] that was [saved] as installed, if it is there; 0 = only the starters. */
+internal fun installedBundle(root: File, saved: Int): Int = saved.takeIf { it > 0 && File(root, "bundle-$it").isDirectory } ?: 0
