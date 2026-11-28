@@ -8,10 +8,14 @@
 //! directories ([`Visualizer::set_collections`]): the starter presets the app ships and an optional downloaded
 //! bundle.
 //!
+//! Beside the presets, the playlist holds two scenes of the visualizer's own: an oscilloscope and a spectrum
+//! waterfall ([`OscilloscopeSettings`], [`WaterfallSettings`]).
+//!
 //! Presets are code. The Lactea fork bounds what one can do (nesting depth, expression loops and memory, shader
 //! loops, image decodes); [`Limits::phone`] tightens those bounds for phones, and a preset that fails to load or
 //! exceeds them is skipped.
 
+mod builtin;
 mod playlist;
 mod render;
 
@@ -36,6 +40,8 @@ pub struct Settings {
     pub preset_seconds: f32,
     /// Seconds the blend into the next preset takes; 0 cuts.
     pub transition_seconds: f32,
+    pub oscilloscope: OscilloscopeSettings,
+    pub waterfall: WaterfallSettings,
 }
 
 impl Default for Settings {
@@ -44,6 +50,88 @@ impl Default for Settings {
             fps: 30,
             preset_seconds: 30.0,
             transition_seconds: 2.5,
+            oscilloscope: OscilloscopeSettings::default(),
+            waterfall: WaterfallSettings::default(),
+        }
+    }
+}
+
+/// Colours of the oscilloscope and the waterfall, from quiet (dark) to loud (bright).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scheme {
+    /// Green, like a cathode-ray oscilloscope.
+    Phosphor,
+    Amber,
+    /// Black over blue to white.
+    Ice,
+    /// Black over red and yellow to white.
+    Fire,
+    Magma,
+    /// Readable with colour blindness too.
+    Viridis,
+    Rainbow,
+    Gray,
+    /// From two colours of the cover that plays.
+    Cover {
+        dark: [u8; 3],
+        bright: [u8; 3],
+    },
+}
+
+/// What the oscilloscope shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScopeView {
+    /// The middle of both channels.
+    Wave,
+    /// The left channel above the right one.
+    Stereo,
+    /// Left against right (Lissajous): mono is an upright line, the wider the stereo the rounder.
+    Xy,
+}
+
+/// How long the oscilloscope's trace glows after.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Afterglow {
+    Off,
+    Short,
+    Long,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OscilloscopeSettings {
+    pub view: ScopeView,
+    pub afterglow: Afterglow,
+    pub grid: bool,
+    /// A thicker trace.
+    pub bold: bool,
+    pub scheme: Scheme,
+}
+
+impl Default for OscilloscopeSettings {
+    fn default() -> Self {
+        Self {
+            view: ScopeView::Wave,
+            afterglow: Afterglow::Short,
+            grid: false,
+            bold: false,
+            scheme: Scheme::Phosphor,
+        }
+    }
+}
+
+/// The spectrum waterfall: frequency across, time running down (on a wide window, from right to left).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WaterfallSettings {
+    /// Seconds the window shows (1–60).
+    pub seconds: f32,
+    pub scheme: Scheme,
+}
+
+impl Default for WaterfallSettings {
+    fn default() -> Self {
+        Self {
+            seconds: 10.0,
+            scheme: Scheme::Magma,
         }
     }
 }
@@ -260,7 +348,8 @@ impl Visualizer {
         self.request(Request::Previous);
     }
 
-    /// Name of the preset on screen (its file name without extension).
+    /// Name of the preset on screen: its file name without extension, or `builtin:oscilloscope` or
+    /// `builtin:waterfall`.
     pub fn current_preset(&self) -> Option<String> {
         self.shared.lock().current.clone()
     }
@@ -292,6 +381,77 @@ impl Drop for Visualizer {
 pub fn collection_dirs(root: impl Into<PathBuf>) -> (PathBuf, PathBuf) {
     let root = root.into();
     (root.join("presets"), root.join("textures"))
+}
+
+/// Rendering without a window, for the tests: on lavapipe on Linux, skipped where there is no adapter.
+#[cfg(test)]
+pub(crate) mod testing {
+    /// A headless device, or `None` (no adapter: the test is skipped).
+    pub(crate) fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+        let instance = wgpu::Instance::default();
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .ok()?;
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()
+    }
+
+    /// A picture of `width` x `height` pixels to render into.
+    pub(crate) fn picture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        })
+    }
+
+    /// The pixels of `texture` (from [`picture`]), RGBA by rows.
+    pub(crate) fn pixels(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture: &wgpu::Texture,
+    ) -> Vec<[u8; 4]> {
+        let (w, h) = (texture.width(), texture.height());
+        let row = (w * 4).div_ceil(256) * 256;
+        let buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(row * h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: None,
+                },
+            },
+            texture.size(),
+        );
+        queue.submit(Some(enc.finish()));
+        buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let data = buf.slice(..).get_mapped_range().expect("mapped");
+        data.chunks(row as usize)
+            .flat_map(|r| {
+                r[..(w * 4) as usize]
+                    .chunks(4)
+                    .map(|p| [p[0], p[1], p[2], p[3]])
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]

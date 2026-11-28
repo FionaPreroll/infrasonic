@@ -153,7 +153,7 @@ fun VisualizerScreen() {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back), tint = Color.White)
                     }
                     Text(
-                        preset ?: stringResource(R.string.visualizer),
+                        presetLabel(preset),
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -179,6 +179,15 @@ fun VisualizerScreen() {
             }
         }
     }
+}
+
+/** What the preset on screen is called: the visualizer's own scenes by their names, presets by their file names. */
+@Composable
+private fun presetLabel(preset: String?): String = when (preset) {
+    null -> stringResource(R.string.visualizer)
+    "builtin:oscilloscope" -> stringResource(R.string.visualizer_oscilloscope)
+    "builtin:waterfall" -> stringResource(R.string.visualizer_waterfall)
+    else -> preset
 }
 
 /** The offer of a preset collection and its download (see [Presets]). */

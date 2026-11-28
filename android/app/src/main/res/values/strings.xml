@@ -299,6 +299,8 @@
     <string name="visualizer_by_hand">By hand</string>
     <string name="visualizer_unavailable">The visualizer cannot run: %1$s</string>
     <string name="visualizer_hint">Swipe for the next preset</string>
+    <string name="visualizer_oscilloscope">Oscilloscope</string>
+    <string name="visualizer_waterfall">Spectrum waterfall</string>
     <plurals name="albums_count">
         <item quantity="one">%d album</item>
         <item quantity="other">%d albums</item>

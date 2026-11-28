@@ -1093,6 +1093,7 @@ impl VisualizerSettings {
             fps: self.fps.clamp(1, 120),
             preset_seconds: finite(self.preset_seconds, 3600.0),
             transition_seconds: finite(self.transition_seconds, 30.0),
+            ..Default::default()
         }
     }
 }

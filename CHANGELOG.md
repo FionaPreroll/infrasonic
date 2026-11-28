@@ -85,6 +85,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 - Android: the equalizer shows the spectrum of what plays behind its curve, as in studio
   equalizers: after the equalizer, or before and after it, smoothed fast, medium or slow, with
   peaks held if wanted (the "Spectrum" chip above the graph).
+- Android: the visualizer also has an oscilloscope and a spectrum waterfall of its own, between
+  the presets.
 
 ### Changed
 

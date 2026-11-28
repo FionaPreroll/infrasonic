@@ -329,6 +329,8 @@ S = {
     "visualizer_by_hand": ("By hand", "Von Hand"),
     "visualizer_unavailable": ("The visualizer cannot run: %1$s", "Der Visualizer kann nicht laufen: %1$s"),
     "visualizer_hint": ("Swipe for the next preset", "Wischen für das nächste Preset"),
+    "visualizer_oscilloscope": ("Oscilloscope", "Oszilloskop"),
+    "visualizer_waterfall": ("Spectrum waterfall", "Spektrum-Wasserfall"),
 }
 
 P = {

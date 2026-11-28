@@ -298,6 +298,8 @@
     <string name="visualizer_by_hand">Von Hand</string>
     <string name="visualizer_unavailable">Der Visualizer kann nicht laufen: %1$s</string>
     <string name="visualizer_hint">Wischen für das nächste Preset</string>
+    <string name="visualizer_oscilloscope">Oszilloskop</string>
+    <string name="visualizer_waterfall">Spektrum-Wasserfall</string>
     <plurals name="albums_count">
         <item quantity="one">%d Album</item>
         <item quantity="other">%d Alben</item>

@@ -13,6 +13,7 @@ use lactea::{Engine, EngineConfig, FrameClock, Playlist, Transition};
 use parking_lot::Mutex;
 use wgpu::rwh::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle};
 
+use crate::builtin::{OSCILLOSCOPE, Scene, Scenes, WATERFALL};
 use crate::playlist::{MAX_PRESET_BYTES, preset_name};
 use crate::{Collections, Limits, Request, Settings, Shared};
 
@@ -194,6 +195,9 @@ struct Session {
     shown_since: Instant,
     /// The attach this session renders for ([`Shared::session`]).
     session: u64,
+    /// A scene of the visualizer's own on screen instead of the engine's preset, and their GPU state.
+    scene: Option<Scene>,
+    scenes: Option<Scenes>,
 }
 
 impl Session {
@@ -236,6 +240,8 @@ impl Session {
             frame: 0,
             shown_since: now,
             session,
+            scene: None,
+            scenes: None,
         };
         session.switch(Switch::Next, true, shared);
         Ok(session)
@@ -252,6 +258,9 @@ impl Session {
                             self.engine
                                 .resize(w, h)
                                 .map_err(|e| format!("cannot resize: {e}"))?;
+                            if let Some(scenes) = &mut self.scenes {
+                                scenes.resize(&self.gpu.target());
+                            }
                         }
                     }
                     Request::Next => self.switch(Switch::Next, false, shared),
@@ -274,7 +283,19 @@ impl Session {
                     time: self.start.elapsed().as_secs_f64(),
                     frame: self.frame,
                 };
-                self.engine.render(&mut enc, &view, clock);
+                match self.scene {
+                    Some(scene) => {
+                        let target = self.gpu.target();
+                        scenes(&mut self.scenes, &target).render(
+                            scene,
+                            &target,
+                            &mut enc,
+                            &view,
+                            &self.settings,
+                        );
+                    }
+                    None => self.engine.render(&mut enc, &view, clock),
+                }
                 self.gpu.queue.submit(Some(enc.finish()));
                 self.gpu.queue.present(frame);
                 self.frame = self.frame.wrapping_add(1);
@@ -352,14 +373,24 @@ impl Session {
             self.engine
                 .push_pcm_f32(&self.pcm[frames_start..], channels);
         }
+        if let Some(scene) = self.scene {
+            let target = self.gpu.target();
+            scenes(&mut self.scenes, &target).push(
+                scene,
+                &target,
+                &self.pcm[frames_start..],
+                self.spec,
+                &self.settings,
+            );
+        }
         Ok(())
     }
 
     fn reload_current(&mut self) {
         let position = self.playlist.position();
-        let engine = &mut self.engine;
+        let (engine, scene) = (&mut self.engine, &mut self.scene);
         self.playlist.set_position(position, true, |req| {
-            load(engine, req.filename, Transition::Cut)
+            load_item(engine, scene, req.filename, Transition::Cut)
         });
     }
 
@@ -374,8 +405,9 @@ impl Session {
                 seconds: f64::from(self.settings.transition_seconds),
             }
         };
-        let engine = &mut self.engine;
-        let loader = |req: lactea::LoadRequest<'_>| load(engine, req.filename, transition);
+        let (engine, scene) = (&mut self.engine, &mut self.scene);
+        let loader =
+            |req: lactea::LoadRequest<'_>| load_item(engine, scene, req.filename, transition);
         match to {
             Switch::Next => self.playlist.play_next(cut, loader),
             Switch::Previous => self.playlist.play_last(cut, loader),
@@ -396,6 +428,33 @@ impl Session {
 enum Switch {
     Next,
     Previous,
+}
+
+/// The GPU state of the scenes, made the first time one is shown.
+fn scenes<'a>(scenes: &'a mut Option<Scenes>, target: &Target<'_>) -> &'a mut Scenes {
+    scenes.get_or_insert_with(|| Scenes::new(target))
+}
+
+/// Show playlist item `name`: a scene of the visualizer's own, or a preset loaded into the engine.
+fn load_item(
+    engine: &mut Engine,
+    scene: &mut Option<Scene>,
+    name: &str,
+    transition: Transition,
+) -> Result<(), String> {
+    if let Some(s) = Scene::from_name(name) {
+        *scene = Some(s);
+        return Ok(());
+    }
+    // After a scene, a blend would start from a preset that is no longer on screen.
+    let transition = if scene.is_some() {
+        Transition::Cut
+    } else {
+        transition
+    };
+    load(engine, name, transition)?;
+    *scene = None;
+    Ok(())
 }
 
 pub(crate) fn load(engine: &mut Engine, path: &str, transition: Transition) -> Result<(), String> {
@@ -479,6 +538,7 @@ fn new_playlist(collections: &Collections) -> Playlist {
         .presets()
         .iter()
         .map(|p| p.to_string_lossy().into_owned())
+        .chain([OSCILLOSCOPE.into(), WATERFALL.into()])
         .collect();
     playlist.add_presets(&names, false);
     playlist.set_shuffle(true);
@@ -489,15 +549,7 @@ fn new_playlist(collections: &Collections) -> Playlist {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A headless device, or `None` (no adapter: the test is skipped).
-    fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-        let instance = wgpu::Instance::default();
-        let adapter =
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-                .ok()?;
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()
-    }
+    use crate::testing::{device, picture, pixels};
 
     const PRESET: &str = "[preset00]\nMILKDROP_PRESET_VERSION=201\nPSVERSION=2\nPSVERSION_WARP=2\nPSVERSION_COMP=2\n\
         zoom=1.01\nwave_r=1\nwave_g=0.5\nwave_b=0.2\nwave_a=1\nper_frame_1=wave_r = 0.5 + 0.5*sin(time);\n\
@@ -516,20 +568,7 @@ mod tests {
         let collections = Collections::scan(&[dir.path().into()]);
         assert_eq!(collections.presets().len(), 1);
         let (w, h) = (64, 36);
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+        let texture = picture(&device, w, h);
         let view = texture.create_view(&Default::default());
         let target = Target {
             device: &device,
@@ -568,32 +607,10 @@ mod tests {
             queue.submit(Some(enc.finish()));
         }
         // read the last frame back: the composite shader adds a colour, so it is not black
-        let row = (w * 4).div_ceil(256) * 256;
-        let buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(row * h),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = device.create_command_encoder(&Default::default());
-        enc.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: None,
-                },
-            },
-            texture.size(),
-        );
-        queue.submit(Some(enc.finish()));
-        buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        let _ = device.poll(wgpu::PollType::wait_indefinitely());
-        let data = buf.slice(..).get_mapped_range().expect("mapped");
         assert!(
-            data.chunks(4).any(|px| px[0] > 30 && px[2] > 50),
+            pixels(&device, &queue, &texture)
+                .iter()
+                .any(|px| px[0] > 30 && px[2] > 50),
             "the frame is black"
         );
         let usage = engine.expression_usage().expect("usage");
