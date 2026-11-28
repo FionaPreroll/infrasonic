@@ -176,7 +176,7 @@ class VisualizerSizesTest {
     }
 
     @Test
-    fun theSizeButtonGrowsItAndBackShrinksIt() {
+    fun theSizeButtonGrowsItAndBackLeavesFullScreenThenThePlayer() {
         open(VisualizerSize.InCover)
         compose.waitUntil("the visualizer in the cover", 30_000) { geometry()?.let { it.width < it.rootWidth } == true }
         compose.onNodeWithContentDescription("Larger").performSemanticsAction(SemanticsActions.OnClick)
@@ -185,8 +185,7 @@ class VisualizerSizesTest {
         compose.waitUntil("full screen", 10_000) { geometry()?.let { it.height == it.rootHeight && !it.statusBar } == true }
         back()
         compose.waitUntil("large again", 10_000) { geometry()?.let { it.top == 0 && it.height < it.rootHeight && it.statusBar } == true }
-        back()
-        compose.waitUntil("in the cover again", 10_000) { geometry()?.let { it.width < it.rootWidth } == true }
+        // out of full screen, Back leaves the player, back to where it was opened from
         back()
         compose.waitUntil("the player closed", 10_000) { geometry() == null }
     }

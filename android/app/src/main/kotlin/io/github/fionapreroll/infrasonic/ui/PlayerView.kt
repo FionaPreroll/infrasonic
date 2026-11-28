@@ -19,14 +19,14 @@ data class PlayerView(val visualizer: Boolean, val size: VisualizerSize, val sid
         VisualizerSize.Full -> this
     }
 
-    /** One size smaller (two fingers together, Back), or null in the cover, where Back leaves the player. */
+    /** One size smaller (two fingers together), or null in the cover. */
     fun smaller(): PlayerView? = when (shown) {
         VisualizerSize.InCover -> null
         VisualizerSize.Large -> copy(size = VisualizerSize.InCover)
         VisualizerSize.Full -> copy(size = VisualizerSize.Large, sideways = false)
     }
 
-    /** Out of full screen, back to the size before (⤡). */
+    /** Out of full screen, back to the size before (⤡, Back). */
     fun leaveFull(): PlayerView = when {
         sideways && size != VisualizerSize.Full -> copy(sideways = false)
         else -> copy(size = VisualizerSize.Large, sideways = false)

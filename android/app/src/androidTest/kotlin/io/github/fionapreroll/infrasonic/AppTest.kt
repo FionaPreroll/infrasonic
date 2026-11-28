@@ -159,7 +159,7 @@ class AppTest {
         compose.onAllNodesWithText("Now playing")[0].assertExists()
 
         // The visualizer renders the starter presets into its Surface (Rust, wgpu on the emulator's GPU), in the
-        // cover, large and full screen; Back makes it smaller again.
+        // cover, large and full screen; Back leaves full screen.
         compose.onNodeWithContentDescription("Visualizer").tap()
         compose.waitUntil(60_000) { Graph.core.visualizerPreset() != null || Graph.core.visualizerError() != null }
         assertNull("visualizer error", Graph.core.visualizerError())
@@ -192,8 +192,9 @@ class AppTest {
         compose.onNodeWithContentDescription("Larger").tap()
         compose.waitUntilDoesNotExist(hasText("Now playing"), 10_000)
         screenshot("4d-visualizer-full")
+        // Back leaves full screen, to the large visualizer
         back()
-        back()
+        compose.waitUntilAtLeastOneExists(hasText("Now playing"), 10_000)
         compose.onNodeWithContentDescription("Visualizer").tap()
         compose.waitUntilAtLeastOneExists(hasText("Now playing"), 10_000)
 

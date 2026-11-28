@@ -20,7 +20,7 @@ class PlayerViewTest {
         assertEquals(Full, inCover.bigger().bigger().bigger().shown)
         assertEquals(Large, PlayerView(true, Full).smaller()?.shown)
         assertEquals(InCover, PlayerView(true, Large).smaller()?.shown)
-        // Back leaves the player from the cover.
+        // Nothing is smaller than the cover.
         assertNull(inCover.smaller())
     }
 

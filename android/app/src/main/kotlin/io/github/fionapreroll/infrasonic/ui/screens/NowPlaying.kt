@@ -194,7 +194,8 @@ fun NowPlayingScreen() {
     val size = view.shown
     val full = showing && size == VisualizerSize.Full
     val large = showing && size == VisualizerSize.Large
-    BackHandler(showing && size != VisualizerSize.InCover) { view.smaller()?.let(::change) }
+    // Back leaves full screen, as in videos; otherwise it leaves the player, back to the queue or the album.
+    BackHandler(full) { change(view.leaveFull()) }
     val awake = rememberAwake()
     val look = rememberOverlayLook()
     val firstTouch by prefs.visualizerFirstTouchShows.flow.collectAsState()
