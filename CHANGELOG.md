@@ -114,6 +114,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   waterfall (speed, frequency labels) in the preset sheet, each with nine color schemes, one of
   them from the colors of the cover; whether the built-in presets come up among all presets in
   Settings › Visualizer.
+- Android: the preset browser (from the preset sheet or Settings › Visualizer), with a live
+  preview: search the presets, filter them by favorites, skipped or category, mark them with ★
+  and ⊘, and select several with a long press to add them to a list, mark or skip them; all lists
+  with their counts and order, new lists, and your own lists to play, rename, delete and edit by
+  dragging and removing presets.
 
 ### Changed
 

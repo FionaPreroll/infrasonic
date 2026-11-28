@@ -50,6 +50,8 @@ import io.github.fionapreroll.infrasonic.data.UiPrefs
 import io.github.fionapreroll.infrasonic.ui.Screen
 import io.github.fionapreroll.infrasonic.ui.components.BLUETOOTH_PERMISSION
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
+import io.github.fionapreroll.infrasonic.ui.LocalNav
+import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.components.SectionTitle
 import io.github.fionapreroll.infrasonic.ui.components.mayReadBluetooth
 import io.github.fionapreroll.infrasonic.visualizer.BundleState
@@ -305,6 +307,11 @@ private fun Collections() {
         )
     }
     PrefToggle(prefs.visualizerScenesInAll, R.string.visualizer_scenes_in_all, R.string.visualizer_scenes_in_all_hint)
+    val nav = LocalNav.current
+    ListItem(
+        modifier = Modifier.clickable { nav.navigate(Routes.PRESET_BROWSER) },
+        headlineContent = { Text(stringResource(R.string.visualizer_manage_button)) },
+    )
     Toggle(stringResource(R.string.visualizer_updates), stringResource(R.string.visualizer_updates_hint), updates) {
         prefs.visualizerUpdates.value = it
         if (it) Presets.check(context, manual = false)

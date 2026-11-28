@@ -28,6 +28,9 @@ class PresetLibraryTest {
         assertEquals(listOf("Dancer/Lasers/a.milk"), l.playable(CATEGORY + "Dancer", all, scenesInAll = true))
         assertEquals(listOf("Dancer/Lasers/a.milk", "Fractal/c.milk", "d.milk"), l.playable(ALL, all, scenesInAll = false))
         assertEquals(6 - 1, l.playable(ALL, all, scenesInAll = true).size)
+        // the browser shows the skipped ones, to bring them back; nothing plays from them
+        assertEquals(listOf("Dancer/b.milk"), l.presets(SKIPPED, all))
+        assertEquals(emptyList<String>(), l.playable(SKIPPED, all, scenesInAll = true))
         assertEquals("Dancer › Lasers", presetCategory("Dancer/Lasers/a.milk"))
         assertNull(presetCategory(OSCILLOSCOPE))
     }

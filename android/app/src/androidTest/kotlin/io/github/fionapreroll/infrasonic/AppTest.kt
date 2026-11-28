@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -36,6 +37,8 @@ import io.github.fionapreroll.infrasonic.core.PlayState
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.ui.MainActivity
 import io.github.fionapreroll.infrasonic.visualizer.FAVORITES
+import io.github.fionapreroll.infrasonic.visualizer.Presets
+import io.github.fionapreroll.infrasonic.visualizer.presetName
 import org.junit.Assert.assertNull
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -202,5 +205,24 @@ class AppTest {
         compose.waitUntilAtLeastOneExists(hasTestTag("visualizer-preview"), 10_000)
         compose.waitUntil(30_000) { Graph.core.visualizerPreset() != null }
         screenshot("6-visualizer-settings")
+        // The preset browser: a preset found by its name goes into a new list of one's own by a long press, and the
+        // list opens to be edited.
+        compose.onNodeWithText("Manage presets and lists").performScrollTo().tap()
+        compose.waitUntilAtLeastOneExists(hasText("Presets and lists"), 10_000)
+        val preset = Presets.ids.value.first { !it.startsWith("builtin:") }
+        compose.onNode(hasSetTextAction()).performTextReplacement(presetName(preset))
+        val row = hasText(presetName(preset)) and hasClickAction() and !hasSetTextAction()
+        compose.waitUntilAtLeastOneExists(row, 10_000)
+        screenshot("7-preset-browser")
+        compose.onAllNodes(row).onFirst().performTouchInput { longClick() }
+        compose.waitUntilAtLeastOneExists(hasText("1 selected"), 10_000)
+        compose.onNodeWithContentDescription("Add to list").tap()
+        compose.onNode(hasSetTextAction() and hasText("New list")).performTextReplacement("Evening")
+        compose.onNodeWithText("Create").tap()
+        compose.waitUntil(10_000) { Graph.presetLibrary.state.value.lists.any { it.name == "Evening" && it.presets == listOf(preset) } }
+        compose.onNodeWithText("Lists").tap()
+        compose.onNodeWithText("Evening").tap()
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Drag to move"), 10_000)
+        screenshot("7b-preset-list")
     }
 }

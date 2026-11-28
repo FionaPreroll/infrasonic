@@ -69,6 +69,8 @@ import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.visualizerSchemeColours
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.data.UiPrefs
+import io.github.fionapreroll.infrasonic.ui.LocalNav
+import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.visualizer.ALL
 import io.github.fionapreroll.infrasonic.visualizer.BUILTIN
 import io.github.fionapreroll.infrasonic.visualizer.CATEGORY
@@ -155,7 +157,7 @@ fun listKeys(library: PresetLibrary, ids: List<String>): List<String> =
 /**
  * The preset sheet, opened from the preset's name in the visualizer bar: the preset with ★, ⊘, "+ List" and hold;
  * the oscilloscope's or the waterfall's settings; the list the visualizer plays from and its order; and the presets of
- * that list, one tap shows one. The picture goes on above it.
+ * that list, one tap shows one; and the way to the preset browser. The picture goes on above it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -166,6 +168,7 @@ fun PresetSheet(status: VisualizerStatus, actions: PresetActions, onDismiss: () 
     val shown = remember(library, ids, scenesInAll) { library.playable(library.playing, ids, scenesInAll) }
     var adding by remember { mutableStateOf<List<String>?>(null) }
     val id = status.preset
+    val nav = LocalNav.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (id != null) {
@@ -175,7 +178,16 @@ fun PresetSheet(status: VisualizerStatus, actions: PresetActions, onDismiss: () 
             }
             item { Column { PlaysFrom(library, ids) } }
             items(shown, key = { it }) { p ->
-                PresetRow(p, playing = p == id, favorite = p in library.favorites) { Graph.core.visualizerShow(p) }
+                PresetRow(p, playing = p == id, favorite = p in library.favorites, Modifier.clickable { Graph.core.visualizerShow(p) })
+            }
+            item {
+                TextButton(
+                    {
+                        onDismiss()
+                        nav.navigate(Routes.PRESET_BROWSER)
+                    },
+                    Modifier.padding(horizontal = 8.dp),
+                ) { Text(stringResource(R.string.visualizer_manage_button)) }
             }
         }
     }
@@ -235,15 +247,22 @@ fun OrderButtons(shuffled: Boolean, modifier: Modifier = Modifier, onShuffle: (B
     }
 }
 
-/** A preset in a list: name, place and ★; the one on screen marked. */
+/** A preset in a list: name, place and ★ (or [trailing]); the one on screen marked, unless [leading] takes its place. */
 @Composable
-fun PresetRow(id: String, playing: Boolean, favorite: Boolean, trailing: @Composable (() -> Unit)? = null, onClick: () -> Unit) {
+fun PresetRow(
+    id: String,
+    playing: Boolean,
+    favorite: Boolean,
+    modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = modifier,
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(presetLabel(id), color = if (playing) MaterialTheme.colorScheme.primary else Color.Unspecified) },
         supportingContent = { Text(presetPlace(id)) },
-        leadingContent = if (playing) {
+        leadingContent = leading ?: if (playing) {
             { Icon(Icons.Default.GraphicEq, stringResource(R.string.visualizer_on_screen), tint = MaterialTheme.colorScheme.primary) }
         } else {
             null

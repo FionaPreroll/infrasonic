@@ -22,10 +22,12 @@ data class PresetList(val id: String, val name: String, val presets: List<String
 
 /*
  * The lists the visualizer can play from, by key: all presets, the favourites, the visualizer's own scenes, a
- * category of the collection ("category:Fractal") or a list of the user's own ("list:<id>").
+ * category of the collection ("category:Fractal") or a list of the user's own ("list:<id>"); the skipped presets only
+ * for the preset browser.
  */
 const val ALL = "all"
 const val FAVORITES = "favorites"
+const val SKIPPED = "skipped"
 const val BUILTIN = "builtin"
 const val CATEGORY = "category:"
 const val LIST = "list:"
@@ -107,6 +109,7 @@ data class PresetLibrary(
     fun presets(key: String, all: List<String>): List<String> = when {
         key == ALL -> all
         key == FAVORITES -> all.filter { it in favorites }
+        key == SKIPPED -> all.filter { it in skipped }
         key == BUILTIN -> listOf(OSCILLOSCOPE, WATERFALL)
         key.startsWith(CATEGORY) -> key.removePrefix(CATEGORY).let { c -> all.filter { topCategory(it) == c } }
         else -> list(key)?.presets.orEmpty()

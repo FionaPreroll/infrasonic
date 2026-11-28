@@ -89,6 +89,7 @@ import io.github.fionapreroll.infrasonic.ui.screens.ServerEditScreen
 import io.github.fionapreroll.infrasonic.ui.screens.ServersScreen
 import io.github.fionapreroll.infrasonic.ui.screens.SettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.EqualizerScreen
+import io.github.fionapreroll.infrasonic.ui.screens.PresetBrowserScreen
 import io.github.fionapreroll.infrasonic.ui.screens.PresetBundleDialog
 import io.github.fionapreroll.infrasonic.ui.screens.VisualizerSettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.SharesScreen
@@ -134,6 +135,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val EQUALIZER = "equalizer"
     const val VISUALIZER_SETTINGS = "settings/visualizer"
+    const val PRESET_BROWSER = "settings/visualizer/presets"
     const val NEW_SERVER = "new"
     private fun e(s: String) = Uri.encode(s)
     fun server(id: String) = "server/${e(id)}"
@@ -255,6 +257,7 @@ fun AppRoot() {
                     composable(Routes.SETTINGS) { SettingsScreen() }
                     composable(Routes.EQUALIZER) { EqualizerScreen() }
                     composable(Routes.VISUALIZER_SETTINGS) { VisualizerSettingsScreen() }
+                    composable(Routes.PRESET_BROWSER) { PresetBrowserScreen() }
                 }
             }
         }

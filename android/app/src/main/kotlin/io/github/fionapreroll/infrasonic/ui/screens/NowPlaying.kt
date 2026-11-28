@@ -45,6 +45,9 @@ import io.github.fionapreroll.infrasonic.ui.components.OnChange
 import io.github.fionapreroll.infrasonic.ui.components.batteryShown
 import io.github.fionapreroll.infrasonic.ui.components.rememberBluetoothBattery
 import io.github.fionapreroll.infrasonic.ui.components.rememberPhoneBattery
+import io.github.fionapreroll.infrasonic.ui.components.dragHandle
+import io.github.fionapreroll.infrasonic.ui.components.rememberReorder
+import io.github.fionapreroll.infrasonic.ui.components.reorderRow
 import kotlin.math.roundToInt
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -132,11 +135,6 @@ import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -146,7 +144,6 @@ import io.github.fionapreroll.infrasonic.playback.SPEEDS
 import io.github.fionapreroll.infrasonic.playback.SleepMode
 import io.github.fionapreroll.infrasonic.playback.speedLabel
 import io.github.fionapreroll.infrasonic.ui.currentLyricsLine
-import io.github.fionapreroll.infrasonic.ui.dropTarget
 import io.github.fionapreroll.infrasonic.visualizer.WATERFALL
 import kotlinx.coroutines.delay
 
@@ -617,33 +614,15 @@ private fun QueuePane() {
             Empty(stringResource(R.string.queue_empty))
             return@Column
         }
-        var dragged by remember { mutableStateOf<Int?>(null) }
-        var dragOffset by remember { mutableFloatStateOf(0f) }
-        var rowHeight by remember { mutableFloatStateOf(1f) }
-        val target = dragged?.let { dropTarget(it, dragOffset, rowHeight, queue.size) }
+        val reorder = rememberReorder(queue.size) { from, to -> Graph.player.command(PlayerCommand.Move(from.toUInt(), to.toUInt())) }
         FastScroll(list) {
             LazyColumn(Modifier.fillMaxSize(), state = list) {
                 itemsIndexed(queue, key = { _, q -> q.uid.toLong() }) { i, q ->
                     val current = st?.index?.toInt() == i
-                    val d = dragged
-                    // The dragged row follows the finger; the rows it passes make room.
-                    val shift = when {
-                        d == null || target == null -> 0f
-                        i == d -> dragOffset
-                        d < target && i in d + 1..target -> -rowHeight
-                        target < d && i in target until d -> rowHeight
-                        else -> 0f
-                    }
                     val moveUp = stringResource(R.string.move_up)
                     val moveDown = stringResource(R.string.move_down)
                     ListItem(
-                        modifier = Modifier
-                            .onSizeChanged { rowHeight = it.height.toFloat() }
-                            .zIndex(if (i == d) 1f else 0f)
-                            .graphicsLayer {
-                                translationY = shift
-                                shadowElevation = if (i == d) 8f else 0f
-                            }
+                        modifier = Modifier.reorderRow(reorder, i)
                             .semantics {
                                 customActions = listOfNotNull(
                                     CustomAccessibilityAction(moveUp) {
@@ -671,30 +650,7 @@ private fun QueuePane() {
                                 Icon(
                                     Icons.Default.DragHandle,
                                     stringResource(R.string.drag_to_move),
-                                    Modifier.padding(8.dp).testTag("drag-$i").pointerInput(q.uid) {
-                                        detectDragGestures(
-                                            onDragStart = {
-                                                dragged = queue.indexOfFirst { it.uid == q.uid }
-                                                dragOffset = 0f
-                                            },
-                                            onDragEnd = {
-                                                val from = dragged
-                                                if (from != null) {
-                                                    val to = dropTarget(from, dragOffset, rowHeight, queue.size)
-                                                    if (to != from) Graph.player.command(PlayerCommand.Move(from.toUInt(), to.toUInt()))
-                                                }
-                                                dragged = null
-                                                dragOffset = 0f
-                                            },
-                                            onDragCancel = {
-                                                dragged = null
-                                                dragOffset = 0f
-                                            },
-                                        ) { change, amount ->
-                                            change.consume()
-                                            dragOffset += amount.y
-                                        }
-                                    },
+                                    Modifier.padding(8.dp).testTag("drag-$i").dragHandle(reorder, q.uid) { queue.indexOfFirst { it.uid == q.uid } },
                                 )
                             }
                         },
