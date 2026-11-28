@@ -11,6 +11,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isRoot
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -222,6 +224,7 @@ class AppTest {
         compose.onNodeWithText("Create").tap()
         compose.waitUntil(10_000) { Graph.presetLibrary.state.value.lists.any { it.name == "Evening" && it.presets == listOf(preset) } }
         compose.onNodeWithText("Lists").tap()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Evening"))
         compose.onNodeWithText("Evening").tap()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Drag to move"), 10_000)
         screenshot("7b-preset-list")
