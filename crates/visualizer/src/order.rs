@@ -68,8 +68,7 @@ impl Sequence {
     pub(crate) fn update(&mut self, collections: &Collections) {
         let skipped: HashSet<&str> = self.order.skipped.iter().map(String::as_str).collect();
         let playable = |id: &str| {
-            !skipped.contains(id)
-                && (collections.path(id).is_some() || Scene::from_name(id).is_some())
+            !skipped.contains(id) && (collections.contains(id) || Scene::from_name(id).is_some())
         };
         self.items = match &self.order.list {
             Some(list) => list.iter().filter(|id| playable(id)).cloned().collect(),
@@ -126,7 +125,7 @@ impl Sequence {
 
     /// Move to preset `id`, of the list or not, if the collections hold it; the list goes on after it.
     pub(crate) fn show(&mut self, id: &str, collections: &Collections) -> Option<String> {
-        if collections.path(id).is_none() && Scene::from_name(id).is_none() {
+        if !collections.contains(id) && Scene::from_name(id).is_none() {
             return None;
         }
         if let Some(i) = self.items.iter().position(|x| x == id) {

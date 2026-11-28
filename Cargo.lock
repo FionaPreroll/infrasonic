@@ -2471,16 +2471,20 @@ dependencies = [
 name = "infrasonic-visualizer"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "crossbeam-channel",
  "infrasonic-engine",
  "lactea",
  "lactea-host",
+ "miniz_oxide 0.8.9",
  "parking_lot",
  "pollster",
  "rand 0.10.4",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+ "web-sys",
+ "web-time",
  "wgpu",
 ]
 

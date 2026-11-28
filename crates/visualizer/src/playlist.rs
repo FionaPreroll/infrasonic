@@ -1,16 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The presets of the collections the visualizer reads.
+//! The presets of the collections the visualizer reads, and their textures.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-/// Preset collections: each a directory with `presets/` (`.milk` files, subfolders too) and `textures/`. A preset is
-/// known by its path below `presets/`, such as `Fractal/Name.milk`, so that favourites and lists outlast an update of
-/// the collection. Later collections win when two hold a preset or a texture of the same name.
+use lactea::{Image, TextureProvider};
+
+use crate::archive::Archive;
+
+/// Preset collections: directories with `presets/` (`.milk` files, subfolders too) and `textures/`, or ZIP archives
+/// laid out the same way (or holding just `.milk` files). A preset is known by its path below `presets/`, such as
+/// `Fractal/Name.milk`, so that favourites and lists outlast an update of the collection. Later collections win when
+/// two hold a preset or a texture of the same name.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Collections {
-    roots: Vec<PathBuf>,
-    /// Preset ids and their files, sorted by id.
-    presets: Vec<(String, PathBuf)>,
+    roots: Vec<Root>,
+    /// Preset ids and where they are, sorted by id.
+    presets: Vec<(String, Location)>,
+}
+
+#[derive(Debug, Clone)]
+enum Root {
+    Dir(PathBuf),
+    Archive(Arc<Archive>),
+}
+
+impl PartialEq for Root {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Dir(a), Self::Dir(b)) => a == b,
+            (Self::Archive(a), Self::Archive(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Root {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Location {
+    File(PathBuf),
+    /// Entry `.1` of the archive `roots[.0]`.
+    Entry(usize, usize),
 }
 
 /// Presets one collection may hold: the bundles hold about 9,000.
@@ -19,22 +50,42 @@ const MAX_PRESETS: usize = 50_000;
 const MAX_DEPTH: usize = 4;
 /// Largest preset file read; the largest of the Cream of the Crop collection has 120 KB.
 pub(crate) const MAX_PRESET_BYTES: u64 = 1 << 20;
+/// Extensions of the textures presets name (projectM's list).
+const TEXTURE_EXTENSIONS: [&str; 7] = ["jpg", "jpeg", "dds", "png", "tga", "bmp", "dib"];
 
 impl Collections {
-    /// Find the presets of `roots` now; directories that do not exist are skipped.
+    /// Find the presets of the directories `roots` now; directories that do not exist are skipped.
     pub fn scan(roots: &[PathBuf]) -> Self {
+        Self::of_roots(roots.iter().cloned().map(Root::Dir).collect())
+    }
+
+    /// The presets of these archives (see [`Archive::open`]).
+    pub fn archives(archives: Vec<Arc<Archive>>) -> Self {
+        Self::of_roots(archives.into_iter().map(Root::Archive).collect())
+    }
+
+    fn of_roots(roots: Vec<Root>) -> Self {
         let mut presets = Vec::new();
-        for root in roots.iter().rev() {
-            find_presets(&root.join("presets"), "", 0, &mut presets);
+        for (i, root) in roots.iter().enumerate().rev() {
+            match root {
+                Root::Dir(dir) => find_presets(&dir.join("presets"), "", 0, &mut presets),
+                Root::Archive(a) => {
+                    for (entry, name) in a.names().enumerate() {
+                        if let Some(id) = archive_preset_id(name) {
+                            presets.push((id.to_owned(), Location::Entry(i, entry)));
+                        }
+                    }
+                }
+            }
+            if presets.len() >= MAX_PRESETS {
+                break;
+            }
         }
         // stable: of two with the same id, the one of the later collection stays
         presets.sort_by(|a, b| a.0.cmp(&b.0));
         presets.dedup_by(|a, b| a.0 == b.0);
         presets.truncate(MAX_PRESETS);
-        Self {
-            roots: roots.to_vec(),
-            presets,
-        }
+        Self { roots, presets }
     }
 
     /// Ids of the presets, sorted.
@@ -50,8 +101,11 @@ impl Collections {
         self.presets.is_empty()
     }
 
-    /// The file of preset `id`.
-    pub(crate) fn path(&self, id: &str) -> Option<&Path> {
+    pub fn contains(&self, id: &str) -> bool {
+        self.find(id).is_some()
+    }
+
+    fn find(&self, id: &str) -> Option<&Location> {
         let i = self
             .presets
             .binary_search_by(|(p, _)| p.as_str().cmp(id))
@@ -59,33 +113,116 @@ impl Collections {
         Some(&self.presets[i].1)
     }
 
+    /// The text of preset `id`.
+    pub(crate) fn read(&self, id: &str) -> Result<Vec<u8>, String> {
+        match self.find(id).ok_or("no such preset")? {
+            Location::File(path) => read_preset(path),
+            Location::Entry(root, entry) => match &self.roots[*root] {
+                Root::Archive(a) => a.read(*entry, MAX_PRESET_BYTES),
+                Root::Dir(_) => Err("no such preset".into()),
+            },
+        }
+    }
+
     /// Collections that hold presets of these ids, for the tests.
     #[cfg(test)]
     pub(crate) fn of(ids: &[&str]) -> Self {
         let mut presets: Vec<_> = ids
             .iter()
-            .map(|id| ((*id).to_owned(), PathBuf::from(id)))
+            .map(|id| ((*id).to_owned(), Location::File(PathBuf::from(id))))
             .collect();
-        presets.sort();
+        presets.sort_by(|a, b| a.0.cmp(&b.0));
         Self {
             roots: Vec::new(),
             presets,
         }
     }
 
-    /// Texture directories, the one that wins first.
-    pub fn texture_dirs(&self) -> Vec<PathBuf> {
-        self.roots
+    /// The textures of the collections, for the engine; none decodes to more than `limit` bytes.
+    pub(crate) fn textures(&self, limit: u64) -> Box<dyn TextureProvider> {
+        let dirs: Vec<PathBuf> = self
+            .roots
             .iter()
             .rev()
-            .map(|r| r.join("textures"))
-            .filter(|d| d.is_dir())
-            .collect()
+            .filter_map(|r| match r {
+                Root::Dir(d) => Some(d.join("textures")).filter(|d| d.is_dir()),
+                Root::Archive(_) => None,
+            })
+            .collect();
+        let mut files = Vec::new();
+        for root in self.roots.iter().rev() {
+            if let Root::Archive(a) = root {
+                for (entry, name) in a.names().enumerate() {
+                    if let Some(key) = texture_key(name) {
+                        files.push((key, Arc::clone(a), entry));
+                    }
+                }
+            }
+        }
+        let mut pool: Vec<String> = files.iter().map(|f| f.0.clone()).collect();
+        let dirs = lactea_host::DirTextures::new(&dirs).with_decode_limit(limit);
+        pool.extend(dirs.random_pool());
+        pool.sort();
+        Box::new(Textures {
+            files,
+            dirs,
+            pool,
+            limit,
+        })
     }
 }
 
+/// Textures of archives by name, before those of directories.
+struct Textures {
+    /// (lowercase name without extension, archive, entry), the later collection first.
+    files: Vec<(String, Arc<Archive>, usize)>,
+    dirs: lactea_host::DirTextures,
+    pool: Vec<String>,
+    limit: u64,
+}
+
+impl TextureProvider for Textures {
+    fn load(&mut self, name: &str) -> Option<Image> {
+        let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        let key = texture_key(base).unwrap_or_else(|| base.to_ascii_lowercase());
+        self.files
+            .iter()
+            .filter(|(n, _, _)| *n == key)
+            .find_map(|(_, a, entry)| {
+                let bytes = a.read(*entry, self.limit).ok()?;
+                lactea_host::decode_image_with_limit(&bytes, self.limit).ok()
+            })
+            .or_else(|| self.dirs.load(name))
+    }
+
+    fn random_pool(&self) -> Vec<String> {
+        self.pool.clone()
+    }
+}
+
+/// The id of an archive entry that is a preset: its path less a leading `presets/`.
+fn archive_preset_id(name: &str) -> Option<&str> {
+    let id = name.strip_prefix("presets/").unwrap_or(name);
+    let ok = id
+        .rsplit_once('.')
+        .is_some_and(|(_, x)| x.eq_ignore_ascii_case("milk"))
+        && id.split('/').count() <= MAX_DEPTH + 1
+        && !id.split('/').any(|p| p.is_empty() || p == "." || p == "..");
+    ok.then_some(id)
+}
+
+/// The name presets know an archive's texture by: the file name, lowercase, without its extension.
+fn texture_key(name: &str) -> Option<String> {
+    let base = name.rsplit(['/', '\\']).next()?.to_ascii_lowercase();
+    let (stem, ext) = base.rsplit_once('.')?;
+    TEXTURE_EXTENSIONS
+        .contains(&ext)
+        .then(|| stem.to_owned())
+        .filter(|s| !s.is_empty())
+}
+
 /// Add the presets in `dir` to `out`, with ids that start with `prefix`.
-fn find_presets(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<(String, PathBuf)>) {
+fn find_presets(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<(String, Location)>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -105,21 +242,34 @@ fn find_presets(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<(String, P
                 .is_some_and(|x| x.eq_ignore_ascii_case("milk"))
             && e.metadata().is_ok_and(|m| m.len() <= MAX_PRESET_BYTES)
         {
-            out.push((id, path));
+            out.push((id, Location::File(path)));
         }
     }
 }
 
+fn read_preset(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_PRESET_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_PRESET_BYTES {
+        return Err("preset file too large".into());
+    }
+    Ok(bytes)
+}
+
 /// Display name of a preset: the file name without `.milk`.
-pub(crate) fn preset_name(path: &Path) -> String {
-    path.file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default()
+pub(crate) fn preset_name(id: &str) -> &str {
+    let base = id.rsplit('/').next().unwrap_or(id);
+    base.rsplit_once('.').map_or(base, |(stem, _)| stem)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::archive::zip;
 
     fn touch(p: &Path, bytes: usize) {
         std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
@@ -139,17 +289,38 @@ mod tests {
             &b.path().join("presets/huge.milk"),
             MAX_PRESET_BYTES as usize + 1,
         );
-        std::fs::create_dir_all(b.path().join("textures")).expect("mkdir");
         let c = Collections::scan(&[a.path().into(), b.path().into(), "/nonexistent".into()]);
         let ids: Vec<&str> = c.ids().collect();
         assert_eq!(ids, ["Dancer/three.milk", "Fractal/two.MILK", "one.milk"]);
         // the later collection wins
-        assert_eq!(
-            c.path("Dancer/three.milk"),
-            Some(b.path().join("presets/Dancer/three.milk").as_path())
-        );
-        assert_eq!(c.path("Dancer/four.milk"), None);
-        // only b has textures; the last collection comes first
-        assert_eq!(c.texture_dirs(), vec![b.path().join("textures")]);
+        assert_eq!(c.read("Dancer/three.milk").expect("read").len(), 20);
+        assert!(!c.contains("Dancer/four.milk"));
+        assert_eq!(preset_name("Dancer/three.milk"), "three");
+    }
+
+    #[test]
+    fn archives_hold_presets_with_or_without_the_presets_folder() {
+        let bundle = Archive::open(Box::new(zip(&[
+            ("NOTICE.md", b"notes"),
+            ("presets/", b""),
+            ("presets/Dancer/one.milk", b"[preset00]\n"),
+            ("presets/Dancer/two.milk", b"[preset00]\nzoom=1\n"),
+            ("textures/Clouds.JPG", b"not decoded here"),
+        ])))
+        .expect("bundle");
+        let own = Archive::open(Box::new(zip(&[
+            ("Dancer/two.milk", b"mine"),
+            ("loose.milk", b"loose"),
+            ("../evil.milk", b"no"),
+        ])))
+        .expect("own");
+        let c = Collections::archives(vec![Arc::new(bundle), Arc::new(own)]);
+        let ids: Vec<&str> = c.ids().collect();
+        assert_eq!(ids, ["Dancer/one.milk", "Dancer/two.milk", "loose.milk"]);
+        assert_eq!(c.read("Dancer/two.milk").expect("read"), b"mine");
+        assert_eq!(c.read("Dancer/one.milk").expect("read"), b"[preset00]\n");
+        assert_eq!(c.textures(1 << 20).random_pool(), ["clouds"]);
+        assert_eq!(c, c.clone());
+        assert_ne!(c, Collections::default());
     }
 }

@@ -5,7 +5,7 @@
 //! levels over time), which a last pass colours through the scheme's colour table onto the window. They stand in the
 //! playlist under the names [`OSCILLOSCOPE`] and [`WATERFALL`].
 
-use std::time::Instant;
+use web_time::Instant;
 
 use infrasonic_engine::output::OutputSpec;
 use infrasonic_engine::spectrum::Spectrum;

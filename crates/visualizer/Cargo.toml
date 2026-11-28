@@ -15,12 +15,23 @@ infrasonic-engine = { workspace = true }
 lactea = { git = "https://github.com/FionaPreroll/lactea", rev = "263d0a52036164e6b135c99f4700bb41a3df1e21" }
 lactea-host = { git = "https://github.com/FionaPreroll/lactea", rev = "263d0a52036164e6b135c99f4700bb41a3df1e21" }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl"] }
-pollster = "1"
+web-time = "1"
+# ZIP archives (src/archive.rs); both are in the tree already.
+miniz_oxide = "0.8"
+crc32fast = "1.5"
 parking_lot.workspace = true
 crossbeam-channel.workspace = true
 rand.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = "1"
+
+# WebGPU on a canvas handed to a worker.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["webgpu"] }
+web-sys = { version = "0.3", features = ["OffscreenCanvas"] }
 
 # Vulkan where the device has it, OpenGL ES 3 otherwise.
 [target.'cfg(target_os = "android")'.dependencies]

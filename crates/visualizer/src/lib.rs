@@ -4,9 +4,10 @@
 //!
 //! The samples come from the playback engine's [`Scope`] (no microphone, no screen capture), so the picture follows
 //! exactly what is heard. A [`Visualizer`] renders on a thread of its own into a window the host hands over with
-//! [`Visualizer::attach`] (an Android `Surface`), and stops when it is detached. Presets are read from collection
-//! directories ([`Visualizer::set_collections`]): the starter presets the app ships and an optional downloaded
-//! bundle.
+//! [`Visualizer::attach`] (an Android `Surface`), and stops when it is detached. In the browser it renders with
+//! WebGPU into a canvas ([`Visualizer::attach_canvas`]), a frame whenever the host calls [`Visualizer::frame`].
+//! Presets are read from collections ([`Visualizer::set_collections`]): directories or ZIP archives with the starter
+//! presets, the full collection and the user's own.
 //!
 //! Beside the presets stand two scenes of the visualizer's own: an oscilloscope and a spectrum waterfall
 //! ([`OscilloscopeSettings`], [`WaterfallSettings`]). Which of them all it plays, in which order, and which ones it
@@ -16,23 +17,21 @@
 //! loops, image decodes); [`Limits::phone`] tightens those bounds for phones, and a preset that fails to load or
 //! exceeds them is skipped.
 
+pub mod archive;
 mod builtin;
 mod order;
 mod playlist;
 mod render;
 
-use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::thread::JoinHandle;
-use std::time::Duration;
 
-use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
+pub use archive::{Archive, ReadAt};
+use crossbeam_channel::Sender;
 use infrasonic_engine::scope::Scope;
 pub use order::Order;
 use parking_lot::Mutex;
 pub use playlist::Collections;
-use wgpu::rwh::{HasDisplayHandle, HasWindowHandle};
 
 /// How the visualizer renders.
 #[derive(Debug, Clone, PartialEq)]
@@ -65,6 +64,9 @@ impl Default for Settings {
 
 /// The longest [`Settings::delay_ms`].
 pub const MAX_DELAY_MS: u32 = 1000;
+
+/// The longest latency a host can report ([`Visualizer::set_latency`]).
+pub const MAX_LATENCY_MS: u32 = 2000;
 
 /// Colours of the oscilloscope and the waterfall, from quiet (dark) to loud (bright).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,6 +198,8 @@ pub(crate) struct Shared {
     pub(crate) fps: f32,
     /// Why the last attach could not render, if it could not.
     pub(crate) error: Option<String>,
+    /// How much later than the scope gets it the audio is heard ([`Visualizer::set_latency`]).
+    pub(crate) latency_ms: u32,
     /// Bumped on every attach and detach: only the render thread of the current attach reports here, not one that
     /// outlived its detach (see [`DETACH_WAIT`]).
     pub(crate) session: u64,
@@ -208,6 +212,10 @@ pub(crate) enum Request {
     Next,
     Previous,
     Show(String),
+    /// The audio the scope holds will not be heard.
+    Flush,
+    /// Ends the render thread (in the browser, the host drops the renderer instead).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Stop,
 }
 
@@ -222,13 +230,41 @@ pub struct Visualizer {
 #[derive(Debug)]
 struct Running {
     requests: Sender<Request>,
-    thread: JoinHandle<()>,
+    #[cfg(not(target_arch = "wasm32"))]
+    thread: std::thread::JoinHandle<()>,
     /// Disconnects when the render thread ends (its sender is dropped, on a panic too).
-    done: Receiver<()>,
+    #[cfg(not(target_arch = "wasm32"))]
+    done: crossbeam_channel::Receiver<()>,
+    /// The renderer the host drives frame by frame, once its device is open.
+    #[cfg(target_arch = "wasm32")]
+    runner: Option<render::Runner>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Running {
+    /// Stop the render thread; wait for it at most [`DETACH_WAIT`].
+    fn stop(self) {
+        use crossbeam_channel::RecvTimeoutError;
+        let _ = self.requests.send(Request::Stop);
+        match self.done.recv_timeout(DETACH_WAIT) {
+            Err(RecvTimeoutError::Disconnected) | Ok(()) => {
+                if self.thread.join().is_err() {
+                    tracing::error!("visualizer thread panicked");
+                }
+            }
+            // Left to stop on its own: it holds its own window reference and no longer reports.
+            Err(RecvTimeoutError::Timeout) => {
+                tracing::warn!(
+                    "visualizer thread still busy after {DETACH_WAIT:?}; it stops on its own"
+                )
+            }
+        }
+    }
 }
 
 /// Stack of the render thread. Lactea's limits keep preset loading and evaluation within 1 MiB; the rest is margin
 /// for the GPU driver.
+#[cfg(not(target_arch = "wasm32"))]
 const RENDER_STACK: usize = 8 << 20;
 
 /// How long [`Visualizer::detach`] waits for the render thread. Android calls it on the main thread right before the
@@ -236,7 +272,8 @@ const RENDER_STACK: usize = 8 << 20;
 /// once it has gone: waiting longer would freeze the app. A thread that is still running afterwards keeps its own
 /// reference to the window, finds the Surface abandoned (an error, not undefined behaviour) and stops at its next
 /// frame.
-const DETACH_WAIT: Duration = Duration::from_secs(1);
+#[cfg(not(target_arch = "wasm32"))]
+const DETACH_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 impl Visualizer {
     /// A visualizer fed from `scope` (see [`infrasonic_engine::scope::ScopedOutputFactory`]).
@@ -281,10 +318,28 @@ impl Visualizer {
         s.generation += 1;
     }
 
+    /// How much later than the scope gets it the audio is heard, in milliseconds (up to [`MAX_LATENCY_MS`]): the
+    /// web player's worker takes the audio ahead of the browser playing it. The picture waits for it, besides
+    /// [`Settings::delay_ms`].
+    pub fn set_latency(&self, ms: u32) {
+        self.shared.lock().latency_ms = ms.min(MAX_LATENCY_MS);
+    }
+
+    /// The audio the scope got so far will not be heard (the host dropped it, for a seek): the picture forgets it.
+    pub fn flush(&self) {
+        self.request(Request::Flush);
+    }
+
     /// Start rendering into `window`, `width` x `height` pixels; a window attached before is detached first.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn attach<W>(&self, window: W, width: u32, height: u32)
     where
-        W: HasWindowHandle + HasDisplayHandle + std::fmt::Debug + Send + Sync + 'static,
+        W: wgpu::rwh::HasWindowHandle
+            + wgpu::rwh::HasDisplayHandle
+            + std::fmt::Debug
+            + Send
+            + Sync
+            + 'static,
     {
         self.detach();
         let (tx, rx) = crossbeam_channel::unbounded();
@@ -304,7 +359,7 @@ impl Visualizer {
                 let report = Arc::clone(&shared);
                 // wgpu panics on some driver and handle failures; that must end in an error the app shows, not in a
                 // thread that is silently gone.
-                let run = AssertUnwindSafe(|| {
+                let run = std::panic::AssertUnwindSafe(|| {
                     render::run(window, width, height, scope, shared, session, rx)
                 });
                 if let Err(panic) = std::panic::catch_unwind(run) {
@@ -339,31 +394,75 @@ impl Visualizer {
         self.request(Request::Resize(width, height));
     }
 
-    /// Stop rendering and let go of the window. Waits for the render thread to stop, at most [`DETACH_WAIT`].
+    /// Start rendering into `canvas`, an `OffscreenCanvas` the page handed to the worker this runs in, `width` x
+    /// `height` pixels; a canvas attached before is detached first. Rendering starts once the graphics device is open;
+    /// [`Self::error`] says why if it does not.
+    #[cfg(target_arch = "wasm32")]
+    pub async fn attach_canvas(&self, canvas: web_sys::OffscreenCanvas, width: u32, height: u32) {
+        self.detach();
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let session = {
+            let mut s = self.shared.lock();
+            s.session += 1;
+            s.session
+        };
+        *self.running.lock() = Some(Running {
+            requests: tx,
+            runner: None,
+        });
+        render::starting(&self.shared, session);
+        let opened = render::Gpu::canvas(canvas, width, height)
+            .await
+            .and_then(|gpu| render::Runner::new(gpu, &self.scope, &self.shared, session, rx));
+        // Detached (or attached again) while the device opened: this one is no longer wanted.
+        if self.shared.lock().session != session {
+            return;
+        }
+        match opened {
+            Ok(runner) => {
+                if let Some(r) = self.running.lock().as_mut() {
+                    r.runner = Some(runner);
+                }
+            }
+            Err(e) => {
+                *self.running.lock() = None;
+                render::stopped(&self.shared, session, Err(e));
+            }
+        }
+    }
+
+    /// Render a frame into the attached canvas if one is due: the host calls it for every frame of the display
+    /// (`requestAnimationFrame`).
+    #[cfg(target_arch = "wasm32")]
+    pub fn frame(&self) {
+        let mut running = self.running.lock();
+        let Some(runner) = running.as_mut().and_then(|r| r.runner.as_mut()) else {
+            return;
+        };
+        let outcome = runner.turn(&self.shared);
+        if !matches!(outcome, Ok(true)) {
+            *running = None;
+            let session = self.shared.lock().session;
+            render::stopped(&self.shared, session, outcome.map(|_| ()));
+        }
+    }
+
+    /// Stop rendering and let go of the window (natively, after waiting for the render thread a moment).
     pub fn detach(&self) {
         let running = self.running.lock().take();
         let Some(r) = running else { return };
         {
-            // The thread no longer reports, even if it ends only after the wait below.
+            // The renderer no longer reports, even if it ends only later.
             let mut s = self.shared.lock();
             s.session += 1;
             s.current = None;
             s.fps = 0.0;
         }
-        let _ = r.requests.send(Request::Stop);
-        match r.done.recv_timeout(DETACH_WAIT) {
-            Err(RecvTimeoutError::Disconnected) | Ok(()) => {
-                if r.thread.join().is_err() {
-                    tracing::error!("visualizer thread panicked");
-                }
-            }
-            // Left to stop on its own: it holds its own window reference and no longer reports.
-            Err(RecvTimeoutError::Timeout) => {
-                tracing::warn!(
-                    "visualizer thread still busy after {DETACH_WAIT:?}; it stops on its own"
-                )
-            }
-        }
+        #[cfg(not(target_arch = "wasm32"))]
+        r.stop();
+        // In the browser the renderer and its surface go with it.
+        #[cfg(target_arch = "wasm32")]
+        drop(r);
     }
 
     /// Blend to the next preset of the [`Order`].
@@ -530,7 +629,10 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Instant;
 
-    use wgpu::rwh::{DisplayHandle, HandleError, WindowHandle};
+    use std::time::Duration;
+
+    use crossbeam_channel::Receiver;
+    use wgpu::rwh::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle};
 
     use super::*;
 

@@ -19,6 +19,9 @@ lactea-abi = { git = "https://github.com/FionaPreroll/lactea", rev = "263d0a5203
 lactea-eel = { git = "https://github.com/FionaPreroll/lactea", rev = "263d0a52036164e6b135c99f4700bb41a3df1e21" }
 lactea-hlsl = { git = "https://github.com/FionaPreroll/lactea", rev = "263d0a52036164e6b135c99f4700bb41a3df1e21" }
 lactea-preset = { git = "https://github.com/FionaPreroll/lactea", rev = "263d0a52036164e6b135c99f4700bb41a3df1e21" }
+# What crates/visualizer/src/archive.rs needs (fuzz_targets/archive.rs includes it).
+miniz_oxide = "0.8"
+crc32fast = "1.5"
 
 # Not part of the main workspace: cargo-fuzz needs nightly and sanitizer flags.
 [workspace]
@@ -68,6 +71,13 @@ bench = false
 [[bin]]
 name = "preset"
 path = "fuzz_targets/preset.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "archive"
+path = "fuzz_targets/archive.rs"
 test = false
 doc = false
 bench = false

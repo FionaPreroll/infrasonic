@@ -1,27 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The render thread: a wgpu device on the attached window, the Lactea engine, the presets of the order and the
-//! audio from the scope.
+//! Rendering: a wgpu device on the attached window (or, in the browser, canvas), the Lactea engine, the presets of
+//! the order and the audio from the scope.
+//!
+//! A [`Runner`] renders one frame per [`Runner::turn`]: natively a thread of its own calls it and sleeps between
+//! frames ([`run`]), in the browser the host calls it for every frame of the display.
 
 use std::collections::VecDeque;
-use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crossbeam_channel::Receiver;
 use infrasonic_engine::output::OutputSpec;
 use infrasonic_engine::scope::{Scope, ScopeReader};
 use lactea::{Engine, EngineConfig, FrameClock, Transition};
 use parking_lot::Mutex;
-use wgpu::rwh::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle};
+use web_time::Instant;
 
 use crate::builtin::{Scene, Scenes};
-use crate::playlist::{MAX_PRESET_BYTES, preset_name};
+use crate::playlist::preset_name;
 use crate::{Collections, Limits, MAX_DELAY_MS, Request, Settings, Shared};
 
 /// Audio kept for the next frame at most; anything older is dropped (the reader fell behind, e.g. after a stall).
 const MAX_PCM_SECONDS: f64 = 0.25;
-/// Ring between the output callback and this thread.
+/// Ring between the output callback and the renderer.
 const SCOPE_SECONDS: f64 = 1.0;
 /// Sample rate assumed until the first output stream is opened.
 const DEFAULT_RATE: u32 = 48_000;
@@ -29,16 +31,8 @@ const DEFAULT_RATE: u32 = 48_000;
 /// collections).
 const LOAD_RETRIES: u32 = 8;
 
-/// The display handle of the window, for the instance (GLES needs it to present).
-#[derive(Debug)]
-struct DisplayOf<W>(Arc<W>);
-
-impl<W: HasDisplayHandle> HasDisplayHandle for DisplayOf<W> {
-    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
-        self.0.display_handle()
-    }
-}
-
+/// Run the visualizer on the attached `window` until it is stopped: on the render thread.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn run<W>(
     window: W,
     width: u32,
@@ -48,21 +42,41 @@ pub(crate) fn run<W>(
     session: u64,
     requests: Receiver<Request>,
 ) where
-    W: HasWindowHandle + HasDisplayHandle + std::fmt::Debug + Send + Sync + 'static,
+    W: wgpu::rwh::HasWindowHandle
+        + wgpu::rwh::HasDisplayHandle
+        + std::fmt::Debug
+        + Send
+        + Sync
+        + 'static,
 {
-    if let Some(mut s) = current(&shared, session) {
+    starting(&shared, session);
+    let result = Gpu::new(Arc::new(window), width, height)
+        .and_then(|gpu| Runner::new(gpu, &scope, &shared, session, requests));
+    let outcome = result.and_then(|mut r| {
+        while r.turn(&shared)? {
+            let now = Instant::now();
+            if r.next > now {
+                std::thread::sleep(r.next - now);
+            }
+        }
+        Ok(())
+    });
+    stopped(&shared, session, outcome);
+}
+
+/// A new attach renders: no error from before stands.
+pub(crate) fn starting(shared: &Mutex<Shared>, session: u64) {
+    if let Some(mut s) = current(shared, session) {
         s.error = None;
     }
-    let result = Gpu::new(Arc::new(window), width, height)
-        .and_then(|gpu| Session::new(gpu, &scope, &shared, session));
-    let outcome = match result {
-        Ok(mut s) => s.run(&shared, &requests),
-        Err(e) => Err(e),
-    };
+}
+
+/// The renderer of `session` stopped, for `outcome`'s reason.
+pub(crate) fn stopped(shared: &Mutex<Shared>, session: u64, outcome: Result<(), String>) {
     if let Err(e) = &outcome {
         tracing::warn!("visualizer stopped: {e}");
     }
-    let Some(mut s) = current(&shared, session) else {
+    let Some(mut s) = current(shared, session) else {
         return;
     };
     s.current = None;
@@ -71,13 +85,13 @@ pub(crate) fn run<W>(
     }
 }
 
-/// The shared state, if `session` is still the latest attach (an older render thread no longer reports).
+/// The shared state, if `session` is still the latest attach (an older renderer no longer reports).
 fn current(shared: &Mutex<Shared>, session: u64) -> Option<parking_lot::MutexGuard<'_, Shared>> {
     let s = shared.lock();
     (s.session == session).then_some(s)
 }
 
-struct Gpu {
+pub(crate) struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     surface: wgpu::Surface<'static>,
@@ -85,10 +99,28 @@ struct Gpu {
     lost: Arc<AtomicBool>,
 }
 
+/// The display handle of the window, for the instance (GLES needs it to present).
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+struct DisplayOf<W>(Arc<W>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<W: wgpu::rwh::HasDisplayHandle> wgpu::rwh::HasDisplayHandle for DisplayOf<W> {
+    fn display_handle(&self) -> Result<wgpu::rwh::DisplayHandle<'_>, wgpu::rwh::HandleError> {
+        self.0.display_handle()
+    }
+}
+
 impl Gpu {
+    #[cfg(not(target_arch = "wasm32"))]
     fn new<W>(window: Arc<W>, width: u32, height: u32) -> Result<Self, String>
     where
-        W: HasWindowHandle + HasDisplayHandle + std::fmt::Debug + Send + Sync + 'static,
+        W: wgpu::rwh::HasWindowHandle
+            + wgpu::rwh::HasDisplayHandle
+            + std::fmt::Debug
+            + Send
+            + Sync
+            + 'static,
     {
         let mut desc = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(DisplayOf(
             Arc::clone(&window),
@@ -103,22 +135,51 @@ impl Gpu {
         let surface = instance
             .create_surface(window)
             .map_err(|e| format!("cannot create the surface: {e}"))?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::LowPower,
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        }))
-        .map_err(|e| format!("no graphics adapter: {e}"))?;
+        pollster::block_on(Self::open(instance, surface, width, height))
+    }
+
+    /// WebGPU on `canvas`, a canvas the page handed over to the worker this runs in.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) async fn canvas(
+        canvas: web_sys::OffscreenCanvas,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, String> {
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+        desc.backends = wgpu::Backends::BROWSER_WEBGPU;
+        let instance = wgpu::Instance::new(desc);
+        let surface = instance
+            .create_surface(wgpu::SurfaceTarget::OffscreenCanvas(canvas))
+            .map_err(|e| format!("cannot create the surface: {e}"))?;
+        Self::open(instance, surface, width, height).await
+    }
+
+    async fn open(
+        instance: wgpu::Instance,
+        surface: wgpu::Surface<'static>,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, String> {
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::LowPower,
+                compatible_surface: Some(&surface),
+                ..Default::default()
+            })
+            .await
+            .map_err(|e| format!("no graphics adapter: {e}"))?;
         let info = adapter.get_info();
         tracing::info!("visualizer: {} ({:?})", info.name, info.backend);
         // What the adapter has: GLES devices do not reach WebGPU's default limits, and the engine checks sizes
         // against these.
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("infrasonic visualizer"),
-            required_limits: adapter.limits(),
-            ..Default::default()
-        }))
-        .map_err(|e| format!("cannot open the graphics device: {e}"))?;
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("infrasonic visualizer"),
+                required_limits: adapter.limits(),
+                ..Default::default()
+            })
+            .await
+            .map_err(|e| format!("cannot open the graphics device: {e}"))?;
         // A validation error must not abort the app; the engine checks presets with error scopes of its own.
         device.on_uncaptured_error(Arc::new(|e| tracing::error!("wgpu: {e}")));
         let lost = Arc::new(AtomicBool::new(false));
@@ -179,6 +240,68 @@ impl Gpu {
             }
         }
     }
+
+    fn target(&self) -> Target<'_> {
+        Target {
+            device: &self.device,
+            queue: &self.queue,
+            width: self.config.width,
+            height: self.config.height,
+            format: self.config.format,
+        }
+    }
+}
+
+/// A session and the requests of its host, rendering when a frame is due.
+pub(crate) struct Runner {
+    session: Session,
+    requests: Receiver<Request>,
+    /// When the next frame is due.
+    pub(crate) next: Instant,
+}
+
+impl std::fmt::Debug for Runner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Runner")
+            .field("on_screen", &self.session.on_screen)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Runner {
+    pub(crate) fn new(
+        gpu: Gpu,
+        scope: &Arc<Scope>,
+        shared: &Mutex<Shared>,
+        session: u64,
+        requests: Receiver<Request>,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            session: Session::new(gpu, scope, shared, session)?,
+            requests,
+            next: Instant::now(),
+        })
+    }
+
+    /// Take up the host's requests and render a frame if one is due; `Ok(false)` once stopped.
+    pub(crate) fn turn(&mut self, shared: &Mutex<Shared>) -> Result<bool, String> {
+        while let Ok(r) = self.requests.try_recv() {
+            if !self.session.handle(r, shared)? {
+                return Ok(false);
+            }
+        }
+        let now = Instant::now();
+        let period =
+            Duration::from_secs_f64(1.0 / f64::from(self.session.settings.fps.clamp(1, 120)));
+        // Due a quarter of a frame early: the display's frames come with some jitter.
+        if now + period / 4 < self.next {
+            return Ok(true);
+        }
+        self.session.frame(shared)?;
+        // Fifo presents at the display's rate; a lower `fps` waits for its own frame time.
+        self.next = (self.next + period).max(now);
+        Ok(true)
+    }
 }
 
 struct Session {
@@ -187,8 +310,10 @@ struct Session {
     spec: OutputSpec,
     reader: ScopeReader,
     pcm: Vec<f32>,
-    /// Audio held back for [`Settings::delay_ms`].
-    delayed: VecDeque<f32>,
+    /// Audio on its way to the picture.
+    pacer: Pacer,
+    /// How much later than the scope gets it the audio is heard ([`Shared::latency_ms`]).
+    latency: Duration,
     /// Id of the preset on screen.
     on_screen: Option<String>,
     held: bool,
@@ -238,7 +363,8 @@ impl Session {
             spec,
             reader,
             pcm: Vec::new(),
-            delayed: VecDeque::new(),
+            pacer: Pacer::new(spec),
+            latency: Duration::ZERO,
             on_screen: None,
             held: false,
             generation,
@@ -257,78 +383,77 @@ impl Session {
         Ok(session)
     }
 
-    fn run(&mut self, shared: &Mutex<Shared>, requests: &Receiver<Request>) -> Result<(), String> {
-        let mut next_frame = Instant::now();
-        loop {
-            while let Ok(r) = requests.try_recv() {
-                match r {
-                    Request::Stop => return Ok(()),
-                    Request::Resize(w, h) => {
-                        if self.gpu.resize(w, h) {
-                            self.engine
-                                .resize(w, h)
-                                .map_err(|e| format!("cannot resize: {e}"))?;
-                            if let Some(scenes) = &mut self.scenes {
-                                scenes.resize(&self.gpu.target());
-                            }
-                        }
+    /// Do what the host asks; `Ok(false)` to stop.
+    fn handle(&mut self, r: Request, shared: &Mutex<Shared>) -> Result<bool, String> {
+        match r {
+            Request::Stop => return Ok(false),
+            Request::Resize(w, h) => {
+                if self.gpu.resize(w, h) {
+                    self.engine
+                        .resize(w, h)
+                        .map_err(|e| format!("cannot resize: {e}"))?;
+                    if let Some(scenes) = &mut self.scenes {
+                        scenes.resize(&self.gpu.target());
                     }
-                    Request::Next => self.switch(Switch::Next, false, shared),
-                    Request::Previous => self.switch(Switch::Previous, false, shared),
-                    Request::Show(id) => self.switch(Switch::Show(id), false, shared),
                 }
             }
-            if self.gpu.lost.load(Ordering::Acquire) {
-                return Err("the graphics device was lost".into());
-            }
-            self.follow_shared(shared)?;
-            let preset_seconds = f64::from(self.settings.preset_seconds);
-            if preset_seconds > 0.0
-                && !self.held
-                && self.shown_since.elapsed().as_secs_f64() >= preset_seconds
-            {
-                self.switch(Switch::Next, false, shared);
-            }
-            self.feed_audio(shared)?;
-            if let Some(frame) = self.gpu.acquire() {
-                let view = frame.texture.create_view(&Default::default());
-                let mut enc = self.gpu.device.create_command_encoder(&Default::default());
-                let clock = FrameClock {
-                    time: self.start.elapsed().as_secs_f64(),
-                    frame: self.frame,
-                };
-                match self.scene {
-                    Some(scene) => {
-                        let target = self.gpu.target();
-                        scenes(&mut self.scenes, &target).render(
-                            scene,
-                            &target,
-                            &mut enc,
-                            &view,
-                            &self.settings,
-                        );
-                    }
-                    None => self.engine.render(&mut enc, &view, clock),
-                }
-                self.gpu.queue.submit(Some(enc.finish()));
-                self.gpu.queue.present(frame);
-                self.frame = self.frame.wrapping_add(1);
-                if let Some(fps) = self.rate.frame(Instant::now())
-                    && let Some(mut s) = current(shared, self.session)
-                {
-                    s.fps = fps;
-                }
-            }
-            // Fifo presents at the display's rate; a lower `fps` waits for its own frame time.
-            let period = Duration::from_secs_f64(1.0 / f64::from(self.settings.fps.clamp(1, 120)));
-            next_frame += period;
-            let now = Instant::now();
-            if next_frame > now {
-                std::thread::sleep(next_frame - now);
-            } else {
-                next_frame = now;
+            Request::Next => self.switch(Switch::Next, false, shared),
+            Request::Previous => self.switch(Switch::Previous, false, shared),
+            Request::Show(id) => self.switch(Switch::Show(id), false, shared),
+            Request::Flush => {
+                self.pcm.clear();
+                self.reader.read(&mut self.pcm);
+                self.pcm.clear();
+                self.pacer.clear();
             }
         }
+        Ok(true)
+    }
+
+    fn frame(&mut self, shared: &Mutex<Shared>) -> Result<(), String> {
+        if self.gpu.lost.load(Ordering::Acquire) {
+            return Err("the graphics device was lost".into());
+        }
+        self.follow_shared(shared)?;
+        let preset_seconds = f64::from(self.settings.preset_seconds);
+        if preset_seconds > 0.0
+            && !self.held
+            && self.shown_since.elapsed().as_secs_f64() >= preset_seconds
+        {
+            self.switch(Switch::Next, false, shared);
+        }
+        self.feed_audio(shared)?;
+        let Some(frame) = self.gpu.acquire() else {
+            return Ok(());
+        };
+        let view = frame.texture.create_view(&Default::default());
+        let mut enc = self.gpu.device.create_command_encoder(&Default::default());
+        let clock = FrameClock {
+            time: self.start.elapsed().as_secs_f64(),
+            frame: self.frame,
+        };
+        match self.scene {
+            Some(scene) => {
+                let target = self.gpu.target();
+                scenes(&mut self.scenes, &target).render(
+                    scene,
+                    &target,
+                    &mut enc,
+                    &view,
+                    &self.settings,
+                );
+            }
+            None => self.engine.render(&mut enc, &view, clock),
+        }
+        self.gpu.queue.submit(Some(enc.finish()));
+        self.gpu.queue.present(frame);
+        self.frame = self.frame.wrapping_add(1);
+        if let Some(fps) = self.rate.frame(Instant::now())
+            && let Some(mut s) = current(shared, self.session)
+        {
+            s.fps = fps;
+        }
+        Ok(())
     }
 
     /// Take up changes the host made: collections and limits rebuild the engine, settings apply at once, and a
@@ -337,6 +462,7 @@ impl Session {
         let (collections, settings, limits, generation, standing) = {
             let s = shared.lock();
             self.held = s.held;
+            self.latency = Duration::from_millis(u64::from(s.latency_ms));
             if s.generation == self.generation {
                 return Ok(());
             }
@@ -368,8 +494,8 @@ impl Session {
         Ok(())
     }
 
-    /// Hand the audio that was played since the last frame, less what is held back, to the engine; a new stream
-    /// format rebuilds it (the analysis depends on the sample rate).
+    /// Hand the audio that is heard by now, less the delay, to the engine; a new stream format rebuilds it (the
+    /// analysis depends on the sample rate).
     fn feed_audio(&mut self, shared: &Mutex<Shared>) -> Result<(), String> {
         self.pcm.clear();
         self.reader.read(&mut self.pcm);
@@ -379,7 +505,7 @@ impl Session {
         {
             self.spec = spec;
             self.pcm.clear();
-            self.delayed.clear();
+            self.pacer = Pacer::new(spec);
             self.engine = new_engine(
                 self.gpu.target(),
                 spec,
@@ -390,10 +516,12 @@ impl Session {
             self.resume(shared);
             return Ok(());
         }
+        let now = Instant::now();
+        self.pacer.push(&self.pcm, now, self.latency);
+        self.pcm.clear();
+        let delay = Duration::from_millis(u64::from(self.settings.delay_ms.min(MAX_DELAY_MS)));
+        self.pacer.take(now, delay, &mut self.pcm);
         let channels = self.spec.channels.max(1);
-        let delay_ms = self.settings.delay_ms.min(MAX_DELAY_MS);
-        let delay = (u64::from(self.spec.sample_rate) * u64::from(delay_ms) / 1000) as usize;
-        hold_back(&mut self.delayed, &mut self.pcm, delay * channels, channels);
         let keep = (f64::from(self.spec.sample_rate) * MAX_PCM_SECONDS) as usize * channels;
         let frames_start = self.pcm.len().saturating_sub(keep) / channels * channels;
         if self.pcm.len() > frames_start {
@@ -435,17 +563,13 @@ impl Session {
                     return;
                 };
                 let s = &mut *guard;
-                let id = match &to {
+                match &to {
                     Switch::Next => s.sequence.next(),
                     Switch::Previous => s.sequence.previous(),
                     Switch::Show(id) => s.sequence.show(id, &s.collections),
-                };
-                id.map(|id| {
-                    let path = s.collections.path(&id).map(Path::to_path_buf);
-                    (id, path)
-                })
+                }
             };
-            let Some((id, path)) = next else { return };
+            let Some(id) = next else { return };
             self.shown_since = Instant::now();
             if self.on_screen.as_ref() == Some(&id) {
                 return;
@@ -453,8 +577,8 @@ impl Session {
             match load_item(
                 &mut self.engine,
                 &mut self.scene,
+                &self.collections,
                 &id,
-                path.as_deref(),
                 transition,
             ) {
                 Ok(()) => {
@@ -512,14 +636,92 @@ enum Switch {
     Show(String),
 }
 
-/// Move the audio in `pcm` behind what `delayed` holds, and give back to `pcm` all but the last `delay` samples.
-fn hold_back(delayed: &mut VecDeque<f32>, pcm: &mut Vec<f32>, delay: usize, channels: usize) {
-    if delay == 0 && delayed.is_empty() {
-        return;
+/// Audio on its way to the picture. Every sample is stamped with when it is heard: what the scope gives is heard
+/// up to the moment it is read, plus the host's latency. It is given out once that moment, plus the delay, has come.
+/// So the picture moves evenly even where the audio arrives in large blocks (the web player's worker sends 43 ms at
+/// a time) and follows the sound where it is heard later than played.
+#[derive(Debug)]
+struct Pacer {
+    pending: VecDeque<f32>,
+    /// When the first pending frame is heard, or (nothing pending) the frame after the last one given out.
+    first: Option<Instant>,
+    rate: u64,
+    channels: usize,
+}
+
+/// Audio held back at most: the longest delay and latency, with room.
+const MAX_PENDING_SECONDS: u64 = 3;
+/// Stamps may be this far from when the audio is heard before they are corrected: more than the jitter of the
+/// blocks, less than one notices.
+const SLACK: Duration = Duration::from_millis(40);
+
+impl Pacer {
+    fn new(spec: OutputSpec) -> Self {
+        Self {
+            pending: VecDeque::new(),
+            first: None,
+            rate: u64::from(spec.sample_rate.max(1)),
+            channels: spec.channels.max(1),
+        }
     }
-    delayed.extend(pcm.drain(..));
-    let ready = delayed.len().saturating_sub(delay) / channels * channels;
-    pcm.extend(delayed.drain(..ready));
+
+    fn time(&self, frames: usize) -> Duration {
+        Duration::from_nanos(frames as u64 * 1_000_000_000 / self.rate)
+    }
+
+    fn clear(&mut self) {
+        self.pending.clear();
+        self.first = None;
+    }
+
+    /// Take `pcm`, read from the scope at `now`, heard `latency` later.
+    fn push(&mut self, pcm: &[f32], now: Instant, latency: Duration) {
+        let frames = pcm.len() / self.channels;
+        if frames == 0 {
+            return;
+        }
+        let start = (now + latency)
+            .checked_sub(self.time(frames))
+            .unwrap_or(now);
+        let first = match self.first {
+            None => start,
+            // never before what was given out
+            Some(f) if self.pending.is_empty() => f.max(start),
+            // after what is pending, unless that drifted away from the clock
+            Some(f) => {
+                let end = f + self.time(self.pending.len() / self.channels);
+                if end > start + SLACK {
+                    f.checked_sub(end - start).unwrap_or(f)
+                } else if start > end + SLACK {
+                    f + (start - end)
+                } else {
+                    f
+                }
+            }
+        };
+        self.first = Some(first);
+        self.pending.extend(&pcm[..frames * self.channels]);
+        let max = (self.rate * MAX_PENDING_SECONDS) as usize * self.channels;
+        if self.pending.len() > max {
+            let drop = (self.pending.len() - max) / self.channels;
+            self.pending.drain(..drop * self.channels);
+            self.first = Some(first + self.time(drop));
+        }
+    }
+
+    /// Move to `out` the audio heard by `now` less `delay`.
+    fn take(&mut self, now: Instant, delay: Duration, out: &mut Vec<f32>) {
+        let (Some(first), Some(due)) = (self.first, now.checked_sub(delay)) else {
+            return;
+        };
+        if due <= first {
+            return;
+        }
+        let frames = ((due - first).as_secs_f64() * self.rate as f64).round() as usize;
+        let frames = frames.min(self.pending.len() / self.channels);
+        out.extend(self.pending.drain(..frames * self.channels));
+        self.first = Some(first + self.time(frames));
+    }
 }
 
 /// The GPU state of the scenes, made the first time one is shown.
@@ -527,12 +729,12 @@ fn scenes<'a>(scenes: &'a mut Option<Scenes>, target: &Target<'_>) -> &'a mut Sc
     scenes.get_or_insert_with(|| Scenes::new(target))
 }
 
-/// Show preset `id`: a scene of the visualizer's own, or the file `path` loaded into the engine.
+/// Show preset `id`: a scene of the visualizer's own, or a preset of the collections loaded into the engine.
 fn load_item(
     engine: &mut Engine,
     scene: &mut Option<Scene>,
+    collections: &Collections,
     id: &str,
-    path: Option<&Path>,
     transition: Transition,
 ) -> Result<(), String> {
     if let Some(s) = Scene::from_name(id) {
@@ -545,31 +747,22 @@ fn load_item(
     } else {
         transition
     };
-    load(engine, path.ok_or("no such preset")?, transition)?;
+    load(engine, collections, id, transition)?;
     *scene = None;
     Ok(())
 }
 
-pub(crate) fn load(engine: &mut Engine, path: &Path, transition: Transition) -> Result<(), String> {
-    let bytes = read_preset(path)?;
-    let name = preset_name(path);
+pub(crate) fn load(
+    engine: &mut Engine,
+    collections: &Collections,
+    id: &str,
+    transition: Transition,
+) -> Result<(), String> {
+    let bytes = collections.read(id)?;
     engine
-        .load_preset(&bytes, &name, transition)
+        .load_preset(&bytes, preset_name(id), transition)
         .map(|_| ())
         .map_err(|e| e.to_string())
-}
-
-fn read_preset(path: &Path) -> Result<Vec<u8>, String> {
-    use std::io::Read;
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let mut bytes = Vec::new();
-    file.take(MAX_PRESET_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_PRESET_BYTES {
-        return Err("preset file too large".into());
-    }
-    Ok(bytes)
 }
 
 /// The target an engine renders into: device, queue, size and format.
@@ -579,18 +772,6 @@ pub(crate) struct Target<'a> {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) format: wgpu::TextureFormat,
-}
-
-impl Gpu {
-    fn target(&self) -> Target<'_> {
-        Target {
-            device: &self.device,
-            queue: &self.queue,
-            width: self.config.width,
-            height: self.config.height,
-            format: self.config.format,
-        }
-    }
 }
 
 pub(crate) fn new_engine(
@@ -616,9 +797,7 @@ pub(crate) fn new_engine(
     };
     let mut engine = Engine::new(target.device, target.queue, cfg)
         .map_err(|e| format!("cannot start the engine: {e}"))?;
-    let textures = lactea_host::DirTextures::new(&collections.texture_dirs())
-        .with_decode_limit(limits.texture_bytes);
-    engine.set_texture_provider(Box::new(textures));
+    engine.set_texture_provider(collections.textures(limits.texture_bytes));
     Ok(engine)
 }
 
@@ -630,6 +809,10 @@ mod tests {
     const PRESET: &str = "[preset00]\nMILKDROP_PRESET_VERSION=201\nPSVERSION=2\nPSVERSION_WARP=2\nPSVERSION_COMP=2\n\
         zoom=1.01\nwave_r=1\nwave_g=0.5\nwave_b=0.2\nwave_a=1\nper_frame_1=wave_r = 0.5 + 0.5*sin(time);\n\
         comp_1=`shader_body { ret = tex2D(sampler_main, uv).xyz + float3(0.2, 0.1, 0.3); }\n";
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
 
     #[test]
     fn the_frame_rate_counts_the_frames_of_each_second() {
@@ -649,27 +832,80 @@ mod tests {
     }
 
     #[test]
-    fn audio_is_held_back_by_the_delay() {
-        let (mut delayed, mut pcm) = (VecDeque::new(), Vec::new());
-        // stereo, a delay of three frames
-        for (played, given) in [
-            (vec![1.0, 1.0, 2.0, 2.0], vec![]),
-            (vec![3.0, 3.0, 4.0, 4.0], vec![1.0, 1.0]),
-            (vec![], vec![]),
-            (vec![5.0, 5.0], vec![2.0, 2.0]),
-        ] {
-            pcm.clone_from(&played);
-            hold_back(&mut delayed, &mut pcm, 6, 2);
-            assert_eq!(pcm, given);
+    fn audio_is_given_out_when_it_is_heard_less_the_delay() {
+        // mono at 1 kHz: a frame a millisecond
+        let mut p = Pacer::new(OutputSpec {
+            sample_rate: 1000,
+            channels: 1,
+        });
+        let t = Instant::now();
+        let block = |from: usize| (from..from + 100).map(|i| i as f32).collect::<Vec<_>>();
+        let mut out = Vec::new();
+        // Read as it is heard, no delay: all of it at once, as before there was a pacer.
+        p.push(&block(0), t, Duration::ZERO);
+        p.take(t, Duration::ZERO, &mut out);
+        assert_eq!(out, block(0));
+        // A delay of 50 ms gives out half of the next block now, the rest 50 ms later.
+        out.clear();
+        p.push(&block(100), t + ms(100), Duration::ZERO);
+        p.take(t + ms(100), ms(50), &mut out);
+        assert_eq!(out, block(100)[..50]);
+        out.clear();
+        p.take(t + ms(150), ms(50), &mut out);
+        assert_eq!(out, block(100)[50..]);
+        // A block heard 300 ms after it arrives comes out evenly over those 300 ms.
+        let mut p = Pacer::new(OutputSpec {
+            sample_rate: 1000,
+            channels: 1,
+        });
+        let big: Vec<f32> = (0..300).map(|i| i as f32).collect();
+        p.push(&big, t, ms(300));
+        for (at, until) in [(0, 0), (100, 100), (250, 250), (400, 300)] {
+            out.clear();
+            p.take(t + ms(at), Duration::ZERO, &mut out);
+            let given = out.last().map_or(0, |s| *s as usize + 1);
+            assert_eq!(given, until, "at {at} ms");
         }
-        // a shorter delay lets the rest go at once, none passes everything
-        pcm.clear();
-        hold_back(&mut delayed, &mut pcm, 2, 2);
-        assert_eq!(pcm, [3.0, 3.0, 4.0, 4.0]);
-        pcm = vec![6.0, 6.0];
-        hold_back(&mut delayed, &mut pcm, 0, 2);
-        assert_eq!(pcm, [5.0, 5.0, 6.0, 6.0]);
-        assert!(delayed.is_empty());
+    }
+
+    #[test]
+    fn stamps_that_drift_from_the_clock_are_corrected() {
+        let spec = OutputSpec {
+            sample_rate: 1000,
+            channels: 2,
+        };
+        let t = Instant::now();
+        let mut out = Vec::new();
+        // 300 ms pending, heard from t on. The next block is heard 420 ms later than they end: all of it moves.
+        let mut p = Pacer::new(spec);
+        p.push(&[0.0; 600], t, ms(300));
+        p.push(&[1.0; 200], t + ms(10), ms(810));
+        p.take(t + ms(400), Duration::ZERO, &mut out);
+        assert!(out.is_empty());
+        p.take(t + ms(720), Duration::ZERO, &mut out);
+        assert_eq!(out, [0.0; 600]);
+        out.clear();
+        p.take(t + ms(820), Duration::ZERO, &mut out);
+        assert_eq!(out, [1.0; 200]);
+        // Heard earlier than they end: what is pending moves forward.
+        let mut p = Pacer::new(spec);
+        p.push(&[0.0; 600], t, ms(300));
+        p.push(&[1.0; 200], t, ms(200));
+        out.clear();
+        p.take(t, Duration::ZERO, &mut out);
+        assert_eq!(out, [0.0; 400]);
+        // Within the slack nothing moves.
+        let mut p = Pacer::new(spec);
+        p.push(&[0.0; 600], t, ms(300));
+        p.push(&[1.0; 200], t, ms(420));
+        out.clear();
+        p.take(t + ms(300), Duration::ZERO, &mut out);
+        assert_eq!(out, [0.0; 600]);
+        // After a flush nothing old comes out.
+        p.clear();
+        out.clear();
+        p.take(t + ms(2000), Duration::ZERO, &mut out);
+        assert!(out.is_empty());
     }
 
     #[test]
@@ -680,10 +916,9 @@ mod tests {
         };
         let dir = tempfile::tempdir().expect("tmp");
         std::fs::create_dir_all(dir.path().join("presets/Test")).expect("mkdir");
-        let path = dir.path().join("presets/Test/glow.milk");
-        std::fs::write(&path, PRESET).expect("write");
+        std::fs::write(dir.path().join("presets/Test/glow.milk"), PRESET).expect("write");
         let collections = Collections::scan(&[dir.path().into()]);
-        assert_eq!(collections.path("Test/glow.milk"), Some(path.as_path()));
+        assert!(collections.contains("Test/glow.milk"));
         let (w, h) = (64, 36);
         let texture = picture(&device, w, h);
         let view = texture.create_view(&Default::default());
@@ -706,7 +941,7 @@ mod tests {
             &collections,
         )
         .expect("engine");
-        load(&mut engine, &path, Transition::Cut).expect("load");
+        load(&mut engine, &collections, "Test/glow.milk", Transition::Cut).expect("load");
         let pcm: Vec<f32> = (0..1600 * 2)
             .map(|i| ((i as f32) * 0.03).sin() * 0.5)
             .collect();
