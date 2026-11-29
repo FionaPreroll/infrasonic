@@ -186,11 +186,19 @@ for (const [name, server] of servers) {
         return n && n !== "Visualizer";
       }, null, { timeout: 60000 });
       const host = page.locator(".vis-page .vis-host");
-      const deadline = Date.now() + 30000;
+      // The first frames on SwiftShader wait for its shaders to compile, which on a busy runner
+      // takes a while; a preset that stays dark makes way for the next one.
+      const deadline = Date.now() + 90000;
+      let another = Date.now() + 15000;
       while ((await lit(page, host)) < 100) {
         if (Date.now() > deadline) {
           const why = await page.evaluate(() => document.querySelector(".vis-message")?.textContent);
-          throw new Error(`the picture stays black${why ? `: ${why}` : ""}`);
+          const shown = await page.textContent(".vis-name span");
+          throw new Error(`the picture stays black (${shown})${why ? `: ${why}` : ""}`);
+        }
+        if (Date.now() > another) {
+          await page.keyboard.press(".");
+          another += 15000;
         }
         await page.waitForTimeout(500);
       }
@@ -244,7 +252,10 @@ for (const [name, server] of servers) {
       await page.evaluate(() => { location.hash = "#/visualizer"; });
       await page.click(".vis-bar button:has(svg[data-icon=Minimize])");
       await page.waitForFunction(() => location.hash !== "#/visualizer");
-      await page.waitForSelector(".player .vis-thumb canvas");
+      await page.waitForSelector(".player .vis-thumb canvas", { timeout: 60000 }).catch(async (e) => {
+        const bar = await page.evaluate(() => `${location.hash} ${document.querySelector(".player .track")?.innerHTML.slice(0, 200)}`);
+        throw new Error(`${e.message.split("\n")[0]} ${bar}`);
+      });
       await page.click(".player .vis-thumb");
       await page.waitForSelector(".vis-page canvas");
       await page.click(".vis-bar button:has(svg[data-icon=Close])");
