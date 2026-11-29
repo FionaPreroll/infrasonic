@@ -11,6 +11,8 @@ use crate::builtin::{OSCILLOSCOPE, Scene, WATERFALL};
 /// Which presets the visualizer plays, and how. Presets are named by their id: the path in the collection, such as
 /// `Fractal/Name.milk`, or `builtin:oscilloscope` and `builtin:waterfall` for the scenes.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct Order {
     /// The presets to play, in their order; `None` plays all presets of the collections, sorted by id, and after
     /// them the scenes if `scenes_in_all`. Presets the collections do not hold are left out.
@@ -68,8 +70,7 @@ impl Sequence {
     pub(crate) fn update(&mut self, collections: &Collections) {
         let skipped: HashSet<&str> = self.order.skipped.iter().map(String::as_str).collect();
         let playable = |id: &str| {
-            !skipped.contains(id)
-                && (collections.path(id).is_some() || Scene::from_name(id).is_some())
+            !skipped.contains(id) && (collections.contains(id) || Scene::from_name(id).is_some())
         };
         self.items = match &self.order.list {
             Some(list) => list.iter().filter(|id| playable(id)).cloned().collect(),
@@ -126,7 +127,7 @@ impl Sequence {
 
     /// Move to preset `id`, of the list or not, if the collections hold it; the list goes on after it.
     pub(crate) fn show(&mut self, id: &str, collections: &Collections) -> Option<String> {
-        if collections.path(id).is_none() && Scene::from_name(id).is_none() {
+        if !collections.contains(id) && Scene::from_name(id).is_none() {
             return None;
         }
         if let Some(i) = self.items.iter().position(|x| x == id) {

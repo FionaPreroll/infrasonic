@@ -52,6 +52,12 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 - Web player: the mouse wheel over the volume slider changes the volume, and the speaker icon
   mutes; one set of icons that looks the same in every browser.
 - Web player: a double click on a song in a list or in the queue plays it right away.
+- Web player: a MilkDrop visualizer (WebGPU, in Chrome, Edge, Safari 26 and Firefox on Windows
+  and macOS) from what the player plays: in the cover of the player bar, on a page of its own
+  and in full screen, with the oscilloscope and spectrum waterfall, favorite and skipped
+  presets, preset lists and a preset browser, the settings of the Android app's visualizer,
+  the 24 starter presets, the full Cream of the Crop collection from the player's own site if
+  asked for (kept in the browser, checked file by file) and ZIP files of presets of your own.
 - Android: the app, with the library (album lists, artists, genres, folders, search, favorites,
   ratings, playlists, lyrics, podcasts, bookmarks, shares, the server jukebox and library scan),
   playback through the Rust engine with notification, lock screen, Bluetooth resume, Android

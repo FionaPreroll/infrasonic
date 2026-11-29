@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The audio worker: runs the engine in pump mode, downloads songs and feeds the AudioWorklet
 //! through a `MessagePort`. Reports from the worklet (about every 20 ms) drive the pump, so
-//! playback keeps going in background tabs where timers are throttled.
+//! playback keeps going in background tabs where timers are throttled. While the page shows the
+//! visualizer, what goes to the worklet also goes to the visualizer worker, with how long until
+//! it is heard.
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
 use infrasonic_engine::output::{OutputSpec, PullHandle, PullOutputFactory};
+use infrasonic_engine::scope::{Scope, ScopeReader, ScopedOutputFactory};
 use infrasonic_engine::{Engine, EngineConfig, Event, PlayState, Pump};
 use js_sys::{Array, Float32Array, Object, Reflect, Uint8Array};
 use wasm_bindgen::JsCast;
@@ -38,11 +41,20 @@ struct State {
     scheduled: bool,
     last_status: f64,
     buf: Vec<f32>,
+    /// What the worklet gets, for the visualizer: its port, and a reader while it shows.
+    scope: Arc<Scope>,
+    vis_port: Option<MessagePort>,
+    vis_reader: Option<ScopeReader>,
+    /// Milliseconds from the worklet to the speakers.
+    output_latency_ms: u32,
+    vis_buf: Vec<f32>,
 }
 
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
     static PENDING: RefCell<Vec<ToWorker>> = const { RefCell::new(Vec::new()) };
+    /// The visualizer's port, if it came before the engine started.
+    static VIS_PORT: RefCell<Option<MessagePort>> = const { RefCell::new(None) };
 }
 
 fn scope() -> DedicatedWorkerGlobalScope {
@@ -86,6 +98,11 @@ pub fn start() {
                 },
                 Some(port),
             ) => init(sample_rate, volume, replay_gain, port),
+            (ToWorker::VisualizerPort, Some(port)) => {
+                if with_state(|s| s.vis_port = Some(port.clone())).is_none() {
+                    VIS_PORT.with(|p| *p.borrow_mut() = Some(port));
+                }
+            }
             (m, _) => handle(m),
         }
     });
@@ -103,6 +120,8 @@ fn init(
         sample_rate: rate,
         channels: 2,
     });
+    let scope = Scope::new();
+    let factory = ScopedOutputFactory::new(factory, Arc::clone(&scope));
     let sources = Arc::new(Sources::default());
     let config = EngineConfig {
         volume,
@@ -146,6 +165,11 @@ fn init(
             scheduled: false,
             last_status: 0.0,
             buf: vec![0.0; BLOCK],
+            scope,
+            vis_port: VIS_PORT.with(|p| p.borrow_mut().take()),
+            vis_reader: None,
+            output_latency_ms: 0,
+            vis_buf: Vec::new(),
         })
     });
     for m in PENDING.with(|p| std::mem::take(&mut *p.borrow_mut())) {
@@ -160,9 +184,21 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 
 fn handle(m: ToWorker) {
     let handled = with_state(|s| match m.clone() {
-        ToWorker::Init { .. } => {}
+        ToWorker::Init { .. } | ToWorker::VisualizerPort => {}
         ToWorker::Urls { urls } => s.sources.set_urls(urls),
         ToWorker::Command { cmd } => s.engine.send(cmd),
+        ToWorker::Visualize {
+            on,
+            output_latency_ms,
+        } => {
+            s.output_latency_ms = output_latency_ms;
+            if !on {
+                s.vis_reader = None;
+            } else if s.vis_reader.is_none() {
+                // A second of stereo: more than a tick ever takes.
+                s.vis_reader = Some(s.scope.open(s.rate as usize * 2));
+            }
+        }
     });
     if handled.is_none() {
         PENDING.with(|p| p.borrow_mut().push(m));
@@ -226,6 +262,9 @@ fn feed(s: &mut State) {
             &obj(&[("t", "flush".into()), ("gen", s.generation.into())]),
             None,
         );
+        if let (Some(port), Some(_)) = (&s.vis_port, &s.vis_reader) {
+            let _ = port.post_message(&obj(&[("t", "flush".into())]));
+        }
     }
     let paused = s.out.is_paused();
     if paused != s.paused {
@@ -235,6 +274,11 @@ fn feed(s: &mut State) {
             &obj(&[("t", "pause".into()), ("v", paused.into())]),
             None,
         );
+        // The worklet holds what it queued until playback goes on; the picture should not
+        // play it out meanwhile.
+        if let (true, Some(port), Some(_)) = (paused, &s.vis_port, &s.vis_reader) {
+            let _ = port.post_message(&obj(&[("t", "flush".into())]));
+        }
     }
     let target = (AHEAD * f64::from(s.rate)) as u64;
     while s.posted.saturating_sub(s.heard) < target {
@@ -252,6 +296,32 @@ fn feed(s: &mut State) {
         s.posted += n as u64;
     }
     s.out.set_queued(s.posted.saturating_sub(s.heard));
+    feed_visualizer(s);
+}
+
+/// Send what the worklet got since the last time to the visualizer worker, with the
+/// milliseconds until its end is heard.
+fn feed_visualizer(s: &mut State) {
+    let (Some(port), Some(reader)) = (&s.vis_port, &mut s.vis_reader) else {
+        return;
+    };
+    s.vis_buf.clear();
+    if reader.read(&mut s.vis_buf) == 0 {
+        return;
+    }
+    let queued = s.posted.saturating_sub(s.heard) as f64;
+    let latency = queued * 1000.0 / f64::from(s.rate.max(1)) + f64::from(s.output_latency_ms);
+    let block = Float32Array::from(&s.vis_buf[..]);
+    let buffer = block.buffer();
+    let msg = obj(&[
+        ("t", "pcm".into()),
+        ("data", block.into()),
+        ("rate", s.rate.into()),
+        ("latency", latency.into()),
+    ]);
+    if let Err(e) = port.post_message_with_transferable(&msg, &Array::of1(&buffer)) {
+        web_sys::console::warn_1(&e);
+    }
 }
 
 fn start_downloads(s: &mut State) {

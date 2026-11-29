@@ -5,7 +5,7 @@
 //! levels over time), which a last pass colours through the scheme's colour table onto the window. They stand in the
 //! playlist under the names [`OSCILLOSCOPE`] and [`WATERFALL`].
 
-use std::time::Instant;
+use web_time::Instant;
 
 use infrasonic_engine::output::OutputSpec;
 use infrasonic_engine::spectrum::Spectrum;
@@ -13,9 +13,9 @@ use infrasonic_engine::spectrum::Spectrum;
 use crate::render::Target;
 use crate::{Afterglow, OscilloscopeSettings, Scheme, ScopeView, Settings};
 
-/// Playlist names of the scenes.
-pub(crate) const OSCILLOSCOPE: &str = "builtin:oscilloscope";
-pub(crate) const WATERFALL: &str = "builtin:waterfall";
+/// Ids of the scenes, as an [`crate::Order`] names them.
+pub const OSCILLOSCOPE: &str = "builtin:oscilloscope";
+pub const WATERFALL: &str = "builtin:waterfall";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scene {

@@ -19,7 +19,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
     AudioContext, AudioWorkletNode, AudioWorkletNodeOptions, HtmlAudioElement, MessageChannel,
-    MessageEvent, Worker, WorkerOptions, WorkerType,
+    MessageEvent, MessagePort, Worker, WorkerOptions, WorkerType,
 };
 
 use crate::protocol::{FromWorker, ToWorker, parse};
@@ -81,6 +81,10 @@ pub struct Player {
     client: StoredValue<Option<Client>, LocalStorage>,
     engine: StoredValue<Option<EngineBackend>, LocalStorage>,
     element: StoredValue<Option<ElementBackend>, LocalStorage>,
+    /// The audio worker's end of the visualizer's port, until the worker has it, and whether
+    /// the visualizer wants the audio.
+    vis_port: StoredValue<Option<MessagePort>, LocalStorage>,
+    vis_on: StoredValue<bool>,
 }
 
 struct EngineBackend {
@@ -163,6 +167,63 @@ impl Player {
             client: StoredValue::new_local(None),
             engine: StoredValue::new_local(None),
             element: StoredValue::new_local(None),
+            vis_port: StoredValue::new_local(None),
+            vis_on: StoredValue::new(false),
+        }
+    }
+
+    /// Connect the audio worker to the visualizer worker through `port`; it goes over once the
+    /// engine runs.
+    pub fn connect_visualizer(&self, port: MessagePort) {
+        self.vis_port.set_value(Some(port));
+        self.send_vis_port();
+    }
+
+    /// Send what plays to the visualizer, or no longer.
+    pub fn visualize(&self, on: bool) {
+        self.vis_on.set_value(on);
+        if self.engine.with_value(|e| e.is_some()) {
+            self.engine_send(self.visualize_message());
+        }
+    }
+
+    fn visualize_message(&self) -> ToWorker {
+        // How long the browser takes from the worklet to the speakers (Safari has it from 18.4).
+        let latency = self.engine.with_value(|e| {
+            e.as_ref().map_or(0.0, |e| {
+                ["outputLatency", "baseLatency"]
+                    .iter()
+                    .filter_map(|k| Reflect::get(&e.ctx, &(*k).into()).ok()?.as_f64())
+                    .find(|v| v.is_finite() && *v > 0.0)
+                    .unwrap_or(0.0)
+            })
+        });
+        ToWorker::Visualize {
+            on: self.vis_on.get_value(),
+            output_latency_ms: (latency * 1000.0).clamp(0.0, 1000.0) as u32,
+        }
+    }
+
+    fn send_vis_port(&self) {
+        let Some(port) = self.vis_port.with_value(Clone::clone) else {
+            return;
+        };
+        let sent = self.engine.with_value(|e| {
+            e.as_ref().is_some_and(|e| {
+                let msg = Object::new();
+                let _ = Reflect::set(
+                    &msg,
+                    &"msg".into(),
+                    &ToWorker::VisualizerPort.to_json().into(),
+                );
+                let _ = Reflect::set(&msg, &"port".into(), &port);
+                e.worker
+                    .post_message_with_transfer(&msg, &Array::of1(&port))
+                    .is_ok()
+            })
+        });
+        if sent {
+            self.vis_port.set_value(None);
         }
     }
 
@@ -381,9 +442,13 @@ impl Player {
             _on_message: on_message,
         }));
         let settings = self.settings.get_untracked();
+        self.send_vis_port();
         wasm_bindgen_futures::spawn_local(async move {
             if let Err(e) = me.connect_worklet(ctx, volume, settings.replay_gain).await {
                 me.message.set(Some(format!("audio: {e}")));
+            }
+            if me.vis_on.get_value() {
+                me.engine_send(me.visualize_message());
             }
         });
     }

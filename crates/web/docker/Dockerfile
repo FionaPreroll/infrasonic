@@ -16,7 +16,8 @@ RUN v=$(sed -n '/^name = "wasm-bindgen"$/{n;s/version = "\(.*\)"/\1/p}' Cargo.lo
  && cargo install wasm-bindgen-cli --version "$v" --locked
 COPY . .
 ARG VERSION=dev
-RUN OUT=/site VERSION=$VERSION scripts/web.sh \
+# The image offers the visualizer's full preset collection (31 MB).
+RUN OUT=/site VERSION=$VERSION INFRASONIC_PRESETS=1 scripts/web.sh \
  && find /site -type f ! -name config.js \( -name '*.wasm' -o -name '*.js' -o -name '*.css' \
       -o -name '*.html' -o -name '*.svg' -o -name '*.webmanifest' \) -exec gzip -9 -k {} +
 

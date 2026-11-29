@@ -15,8 +15,9 @@ const SHELL = [
   'pkg/infrasonic-web.js',
   'pkg/infrasonic-web_bg.wasm',
 ];
-// The audio worker is cached when it first loads (on the first song), not at install, so
-// that the first visit stays small.
+// The audio worker is cached when it first loads (on the first song), the visualizer when it
+// first shows, not at install, so that the first visit stays small. The full preset collection
+// is never cached here: the visualizer keeps it in the browser's storage if the user asks.
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -32,7 +33,8 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== self.location.origin) {
+  if (e.request.method !== 'GET' || url.origin !== self.location.origin
+      || /\/visualizer\/lactea-presets-\d+\.zip$/.test(url.pathname)) {
     return;
   }
   // The network first, so that deployments show up; the cache when offline.

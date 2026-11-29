@@ -2471,16 +2471,21 @@ dependencies = [
 name = "infrasonic-visualizer"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "crossbeam-channel",
  "infrasonic-engine",
  "lactea",
  "lactea-host",
+ "miniz_oxide 0.8.9",
  "parking_lot",
  "pollster",
  "rand 0.10.4",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+ "web-sys",
+ "web-time",
  "wgpu",
 ]
 
@@ -2492,11 +2497,13 @@ dependencies = [
  "futures",
  "infrasonic-engine",
  "infrasonic-subsonic",
+ "infrasonic-visualizer",
  "js-sys",
  "leptos",
  "parking_lot",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
