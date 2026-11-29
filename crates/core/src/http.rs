@@ -2,7 +2,7 @@
 //! Streams tracks from the Subsonic server into the engine.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use infrasonic_engine::source::{StreamWriter, stream_pair};
@@ -25,6 +25,8 @@ pub struct HttpSourceProvider {
     cache: Arc<RwLock<Option<Arc<AudioCache>>>>,
     /// Bumped for each prefetch chain; an older chain stops when it sees a newer one.
     chain: Arc<AtomicU64>,
+    /// Songs downloading for playback now (streamed or prefetched); pins wait for them.
+    playing: Arc<AtomicUsize>,
 }
 
 /// Cache variant name for stream options: the original file or a transcoding.
@@ -47,6 +49,7 @@ impl HttpSourceProvider {
             pin_options: Arc::new(RwLock::new(None)),
             cache: Arc::new(RwLock::new(None)),
             chain: Arc::new(AtomicU64::new(0)),
+            playing: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -106,7 +109,8 @@ impl HttpSourceProvider {
                     continue;
                 };
                 let url = this.client.stream_url(&id, &opts);
-                if let Err(e) = download_file(&this.http, &url, w).await {
+                let _playing = Playing::new(&this.playing);
+                if let Err(e) = download_file(&this.http, &url, w, || false).await {
                     tracing::debug!("background download failed: {e}");
                 }
             }
@@ -114,7 +118,8 @@ impl HttpSourceProvider {
     }
 
     /// Download a song into the pinned store. Resolves when the file is in place; dropping the
-    /// future stops the download.
+    /// future stops the download. Playback goes first: while a song is streamed or prefetched,
+    /// the download waits.
     pub async fn pin(&self, id: &str) -> Result<(), Failure> {
         let cache = self
             .cache()
@@ -130,7 +135,9 @@ impl HttpSourceProvider {
             .read()
             .clone()
             .unwrap_or_else(|| self.options.read().clone());
-        download_file(&self.http, &self.client.stream_url(id, &opts), w).await
+        let playing = self.playing.clone();
+        let hold = move || playing.load(Ordering::SeqCst) > 0;
+        download_file(&self.http, &self.client.stream_url(id, &opts), w, hold).await
     }
 
     /// Bit rate / format for songs pinned from now on (`None`: same as streaming).
@@ -164,8 +171,28 @@ impl SourceProvider for HttpSourceProvider {
         let (writer, reader) = stream_pair(None);
         let http = self.http.clone();
         let tee = cache.and_then(|c| c.begin(&track.id, &v, false));
-        self.handle.spawn(download(http, url, writer, tee));
+        let playing = Playing::new(&self.playing);
+        self.handle.spawn(async move {
+            let _playing = playing;
+            download(http, url, writer, tee).await;
+        });
         Ok(Box::new(reader))
+    }
+}
+
+/// Counts a download for playback while it runs.
+struct Playing(Arc<AtomicUsize>);
+
+impl Playing {
+    fn new(count: &Arc<AtomicUsize>) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(count.clone())
+    }
+}
+
+impl Drop for Playing {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -253,20 +280,25 @@ enum Fetched {
 
 /// Download `url`, going on with a range request where the connection broke. `on_len` hears
 /// the total length once it is known, `on_data` gets every byte once and in order and returns
-/// false to stop. Gives up after [`GIVE_UP_AFTER`] without progress ([`Failure::Again`]) or on
-/// a refusal.
+/// false to stop. While `hold` says so, nothing is asked or read (a connection that times out
+/// meanwhile goes on with a range). Gives up after [`GIVE_UP_AFTER`] without progress
+/// ([`Failure::Again`]) or on a refusal.
 async fn fetch(
     http: &reqwest::Client,
     url: &url::Url,
     mut on_len: impl FnMut(u64),
     mut on_data: impl FnMut(&[u8]) -> bool,
     cancelled: impl Fn() -> bool,
+    hold: impl Fn() -> bool,
 ) -> Result<Fetched, Failure> {
     let mut received = 0u64;
     let mut total = None;
     let mut delay = FIRST_RETRY;
     let mut progress = tokio::time::Instant::now();
     loop {
+        if wait_while(&hold).await {
+            progress = tokio::time::Instant::now();
+        }
         let error = match request(http, url, received).await {
             Ok(None) => return Ok(Fetched::Complete(total)),
             Err(Failure::Again(e)) => e,
@@ -280,6 +312,9 @@ async fn fetch(
                     on_len(len);
                 }
                 loop {
+                    if wait_while(&hold).await {
+                        progress = tokio::time::Instant::now();
+                    }
                     match resp.chunk().await {
                         Ok(Some(bytes)) => {
                             let drop = skip.min(bytes.len() as u64);
@@ -313,11 +348,22 @@ async fn fetch(
     }
 }
 
-/// Download straight into the cache or the pinned store.
+/// Wait while `hold()` is true; returns whether it was.
+async fn wait_while(hold: &impl Fn() -> bool) -> bool {
+    let mut waited = false;
+    while hold() {
+        waited = true;
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    waited
+}
+
+/// Download straight into the cache or the pinned store, waiting while `hold` says so.
 async fn download_file(
     http: &reqwest::Client,
     url: &url::Url,
     mut file: CacheWriter,
+    hold: impl Fn() -> bool,
 ) -> Result<(), Failure> {
     let fetched = fetch(
         http,
@@ -328,6 +374,7 @@ async fn download_file(
             true
         },
         || false,
+        hold,
     )
     .await?;
     let Fetched::Complete(len) = fetched else {
@@ -355,6 +402,7 @@ async fn download(
             writer.push(bytes)
         },
         || writer.is_cancelled(),
+        || false,
     )
     .await;
     match fetched {
@@ -373,6 +421,7 @@ async fn download(
 mod tests {
     use super::*;
     use std::sync::Mutex;
+    use std::sync::atomic::AtomicBool;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -438,6 +487,7 @@ mod tests {
                 true
             },
             || false,
+            || false,
         )
         .await;
         (r, got, len)
@@ -466,6 +516,123 @@ mod tests {
         let (r, got, _) = get(&url).await;
         assert!(matches!(r, Ok(Fetched::Complete(_))));
         assert!(got == body(), "got {} bytes, not the same", got.len());
+    }
+
+    #[tokio::test]
+    async fn held_download_waits_between_chunks() {
+        let (url, _) = flaky_server(body(), 200_000, true).await;
+        let hold = Arc::new(AtomicBool::new(false));
+        let (held, got) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let task = tokio::spawn({
+            let (hold, held, got) = (hold.clone(), held.clone(), got.clone());
+            async move {
+                let http = reqwest::Client::new();
+                fetch(
+                    &http,
+                    &url,
+                    |_| {},
+                    // Playback starts after the first chunk.
+                    |b| {
+                        if got.fetch_add(b.len(), Ordering::SeqCst) == 0 {
+                            hold.store(true, Ordering::SeqCst);
+                        }
+                        true
+                    },
+                    || false,
+                    || {
+                        let h = hold.load(Ordering::SeqCst);
+                        if h {
+                            held.fetch_add(1, Ordering::SeqCst);
+                        }
+                        h
+                    },
+                )
+                .await
+            }
+        });
+        while held.load(Ordering::SeqCst) < 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let first = got.load(Ordering::SeqCst);
+        while held.load(Ordering::SeqCst) < 3 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(got.load(Ordering::SeqCst), first);
+        assert!(!task.is_finished());
+        hold.store(false, Ordering::SeqCst);
+        assert!(matches!(task.await.unwrap(), Ok(Fetched::Complete(_))));
+        assert_eq!(got.load(Ordering::SeqCst), 200_000);
+    }
+
+    /// A server that answers every song with [`body`], the song "played" slowly, and logs
+    /// which song was asked for and when "played" ends.
+    async fn song_server() -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let events = log.clone();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let events = events.clone();
+                tokio::spawn(async move {
+                    let mut req = vec![0u8; 4096];
+                    let n = sock.read(&mut req).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&req[..n]).to_string();
+                    let path = req.split_whitespace().nth(1).unwrap_or_default();
+                    let url = url::Url::parse(&format!("http://server{path}")).unwrap();
+                    let id = url
+                        .query_pairs()
+                        .find(|(k, _)| k == "id")
+                        .map(|(_, v)| v.to_string())
+                        .unwrap_or_default();
+                    events.lock().unwrap().push(format!("{id} asked"));
+                    let body = body();
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: audio/flac\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = sock.write_all(head.as_bytes()).await;
+                    let parts = if id == "played" { 20 } else { 1 };
+                    for (i, part) in body.chunks(body.len() / parts).enumerate() {
+                        if i + 1 == parts {
+                            events.lock().unwrap().push(format!("{id} ends"));
+                        } else {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                        let _ = sock.write_all(part).await;
+                    }
+                    let _ = sock.shutdown().await;
+                });
+            }
+        });
+        (format!("http://{addr}/"), log)
+    }
+
+    #[tokio::test]
+    async fn pins_make_way_for_a_song_streamed() {
+        let (base, log) = song_server().await;
+        let auth = infrasonic_subsonic::Auth::ApiKey { key: "k".into() };
+        let client = Client::builder(&base, auth).build().unwrap();
+        let provider = HttpSourceProvider::new(
+            client,
+            tokio::runtime::Handle::current(),
+            StreamOptions::default(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Arc::new(AudioCache::new(dir.path(), dir.path(), "server", 0));
+        provider.set_cache(Some(cache.clone()));
+        let track = Track {
+            id: "played".into(),
+            ..Track::default()
+        };
+        let playing = provider.open(&track).unwrap();
+        provider.pin("pinned").await.unwrap();
+        drop(playing);
+        assert_eq!(
+            *log.lock().unwrap(),
+            ["played asked", "played ends", "pinned asked", "pinned ends"]
+        );
+        assert!(cache.lookup("pinned", "pinned").is_some());
     }
 
     #[tokio::test]

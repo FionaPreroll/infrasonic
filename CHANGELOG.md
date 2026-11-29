@@ -176,6 +176,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   are counted in one notification instead of a message each.
 - Android: a new message replaces the one shown, with a button to close it, instead of waiting
   behind it.
+- Terminal player and Android: downloads for offline use pause while a song is loaded for
+  playback, so that songs not downloaded yet play without waiting behind them.
 - Android: tapping the open tab again goes back to its first page, and there to the top of its
   list; the tab stays marked on the pages opened from it. Right after the first setup, Back no
   longer goes through every tab opened before.
