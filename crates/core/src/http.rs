@@ -365,20 +365,10 @@ async fn download_file(
     mut file: CacheWriter,
     hold: impl Fn() -> bool,
 ) -> Result<(), Failure> {
-    let fetched = fetch(
-        http,
-        url,
-        |_| {},
-        |bytes| {
-            file.write(bytes);
-            true
-        },
-        || false,
-        hold,
-    )
-    .await?;
+    let fetched = fetch(http, url, |_| {}, |bytes| file.write(bytes), || false, hold).await?;
+    // Only the file stops it: a write failed or the song is too large.
     let Fetched::Complete(len) = fetched else {
-        return Err(Failure::Final("download cancelled".into()));
+        return Err(Failure::Final("could not store the song".into()));
     };
     file.commit(len)
         .map(|_| ())
@@ -412,7 +402,8 @@ async fn download(
                 t.commit(len);
             }
         }
-        Ok(Fetched::Stopped) => tracing::debug!("stream reader gone, stopping download"),
+        // The reader is gone, or the song outgrew the stream (the reader hears why).
+        Ok(Fetched::Stopped) => tracing::debug!("stopping the download"),
         Err(e) => writer.fail(e.to_string()),
     }
 }

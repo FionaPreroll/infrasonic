@@ -178,6 +178,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   behind it.
 - Terminal player and Android: downloads for offline use pause while a song is loaded for
   playback, so that songs not downloaded yet play without waiting behind them.
+- All players: a song that does not end, or one larger than 2 GB (512 MB on 32-bit phones), stops
+  with an error instead of filling the memory until the player is killed; a cached or pinned
+  download stops there too instead of filling the disk.
 - Android: tapping the open tab again goes back to its first page, and there to the top of its
   list; the tab stays marked on the pages opened from it. Right after the first setup, Back no
   longer goes through every tab opened before.
