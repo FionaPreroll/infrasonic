@@ -306,12 +306,19 @@
     <string name="visualizer_hold">Preset festhalten</string>
     <string name="visualizer_release">Preset loslassen</string>
     <string name="visualizer_held">Preset festgehalten</string>
+    <string name="visualizer_song_preset">Das Preset dieses Songs</string>
+    <string name="visualizer_brightness">Helligkeit %1$d %%</string>
+    <string name="visualizer_saver">Energie sparen</string>
+    <string name="visualizer_saver_off">Energiesparen beenden</string>
+    <string name="visualizer_saver_on_message">Energie sparen: 15 fps, halbe Auflösung</string>
+    <string name="visualizer_saver_off_message">Wieder deine Bildeinstellungen</string>
     <string name="visualizer_skip">Überspringen</string>
     <string name="visualizer_skipped">Preset übersprungen</string>
     <string name="visualizer_undo">Rückgängig</string>
     <string name="visualizer_favorite">Favorit</string>
     <string name="visualizer_presets_open">Presets zeigen</string>
     <string name="visualizer_hold_chip">Festhalten</string>
+    <string name="visualizer_for_song">Für diesen Song</string>
     <string name="visualizer_add_to_list">Zur Liste</string>
     <string name="visualizer_new_list">Neue Liste</string>
     <string name="visualizer_plays_from">Spielt aus</string>
@@ -349,6 +356,7 @@
     <string name="visualizer_manage_button">Presets und Listen verwalten</string>
     <string name="visualizer_lists">Listen</string>
     <string name="visualizer_search">Presets suchen</string>
+    <string name="clear_search">Suche löschen</string>
     <string name="visualizer_skipped_filter">Übersprungen</string>
     <string name="visualizer_unskip">Nicht mehr überspringen</string>
     <string name="visualizer_category">Kategorie</string>
@@ -404,6 +412,9 @@
     <string name="visualizer_hd_hint">Volle Bildschirmauflösung, braucht mehr Akku</string>
     <string name="visualizer_fps">Bildrate</string>
     <string name="visualizer_fps_value">%1$d fps</string>
+    <string name="visualizer_show_fps">Bildrate anzeigen</string>
+    <string name="visualizer_show_fps_hint">Im Vollbild neben dem Akku</string>
+    <string name="visualizer_saver_hint">15 fps bei halber Auflösung. Das Blatt im Vollbild schaltet es ein und aus.</string>
     <string name="visualizer_delay">Bildverzögerung für %1$s</string>
     <string name="visualizer_delay_hint">Damit das Bild zum Ton passt; jede Ausgabe behält ihre eigene, Bluetooth beginnt mit 200 ms.</string>
     <string name="visualizer_collections">Sammlungen</string>

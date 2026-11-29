@@ -32,7 +32,7 @@ const val BUILTIN = "builtin"
 const val CATEGORY = "category:"
 const val LIST = "list:"
 
-/** Lists of the user's own, presets in one, and presets marked as favourite or skipped, at most. */
+/** Lists of the user's own, presets in one, and presets marked as favourite or skipped or given to a song, at most. */
 const val MAX_LISTS = 200
 const val MAX_LIST_PRESETS = 2_000
 const val MAX_MARKED = 50_000
@@ -45,8 +45,9 @@ fun presetCategory(id: String): String? = id.substringBeforeLast('/', "").takeIf
 fun topCategory(id: String): String? = id.substringBefore('/', "").takeIf { it.isNotEmpty() }
 
 /**
- * Favourites, skipped presets and the user's preset lists, and which list plays. A favourite is never skipped and a
- * skipped preset never a favourite; skipped presets are left out of every list, the user's own too.
+ * Favourites, skipped presets and the user's preset lists, which list plays, and the presets given to songs (by song
+ * id). A favourite is never skipped and a skipped preset never a favourite; skipped presets are left out of every
+ * list, the user's own too.
  */
 data class PresetLibrary(
     val favorites: Set<String> = emptySet(),
@@ -55,6 +56,7 @@ data class PresetLibrary(
     val playing: String = ALL,
     /** Lists (by key) played in their order; the others are shuffled. */
     val inOrder: Set<String> = emptySet(),
+    val songs: Map<String, String> = emptyMap(),
 ) {
     fun favorite(id: String, on: Boolean): PresetLibrary = when {
         on && favorites.size >= MAX_MARKED -> this
@@ -66,6 +68,13 @@ data class PresetLibrary(
         on && skipped.size >= MAX_MARKED -> this
         on -> copy(skipped = skipped + id, favorites = favorites - id)
         else -> copy(skipped = skipped - id)
+    }
+
+    /** Give [song] the preset [id], or (null) none. */
+    fun forSong(song: String, id: String?): PresetLibrary = when {
+        id == null -> copy(songs = songs - song)
+        song !in songs && songs.size >= MAX_MARKED -> this
+        else -> copy(songs = songs + (song to id))
     }
 
     fun list(key: String): PresetList? = lists.firstOrNull { LIST + it.id == key }
@@ -136,6 +145,7 @@ data class PresetLibrary(
         .put("lists", JSONArray(lists.map { JSONObject().put("id", it.id).put("name", it.name).put("presets", JSONArray(it.presets)) }))
         .put("playing", playing)
         .put("inOrder", JSONArray(inOrder.toList()))
+        .put("songs", JSONObject(songs))
         .toString()
 
     companion object {
@@ -144,6 +154,7 @@ data class PresetLibrary(
             val o = JSONObject(json)
             fun strings(a: JSONArray?, max: Int) = (0 until minOf(a?.length() ?: 0, max)).mapNotNull { a?.optString(it)?.takeIf(String::isNotEmpty) }
             val lists = o.optJSONArray("lists")
+            val songs = o.optJSONObject("songs")
             PresetLibrary(
                 favorites = strings(o.optJSONArray("favorites"), MAX_MARKED).toSet(),
                 skipped = strings(o.optJSONArray("skipped"), MAX_MARKED).toSet(),
@@ -153,6 +164,8 @@ data class PresetLibrary(
                 },
                 playing = o.optString("playing", ALL),
                 inOrder = strings(o.optJSONArray("inOrder"), MAX_LISTS + 64).toSet(),
+                songs = songs?.keys()?.asSequence()?.take(MAX_MARKED)
+                    ?.mapNotNull { song -> songs.optString(song).takeIf(String::isNotEmpty)?.let { song to it } }?.toMap().orEmpty(),
             )
         }.getOrDefault(PresetLibrary())
     }

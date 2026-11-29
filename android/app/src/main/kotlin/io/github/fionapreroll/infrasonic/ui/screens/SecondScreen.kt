@@ -22,7 +22,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import io.github.fionapreroll.infrasonic.data.Graph
-import io.github.fionapreroll.infrasonic.ui.components.OnChange
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** The name of the second screen the visualizer shows on, null while it shows on the phone. */
@@ -49,16 +48,14 @@ fun SecondScreenVisualizer() {
         if (keepOn) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
-    val song = Graph.player.state.collectAsState().value?.current?.uid
-    val newOnSong by prefs.visualizerNewOnSong.flow.collectAsState()
-    OnChange(song) { if (newOnSong && !Graph.core.visualizerHeld()) Graph.core.visualizerNext() }
+    FollowSongs(true)
 
-    val hd by prefs.visualizerHd.flow.collectAsState()
+    val side = rememberRendering().side
     // Android ends a presentation itself when the screen changes its resolution: then it starts again.
     var restarts by remember { mutableIntStateOf(0) }
-    DisposableEffect(display.displayId, hd, restarts) {
+    DisposableEffect(display.displayId, side, restarts) {
         val presentation = Presentation(activity, display)
-        presentation.setContentView(visualizerSurface(presentation.context) { hd })
+        presentation.setContentView(visualizerSurface(presentation.context) { side })
         // Only a picture: the phone keeps the focus and the touches.
         presentation.window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
         var leaving = false

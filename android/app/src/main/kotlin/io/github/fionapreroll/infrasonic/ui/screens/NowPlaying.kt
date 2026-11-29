@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package io.github.fionapreroll.infrasonic.ui.screens
 
@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -19,8 +20,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.plus
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -41,7 +44,6 @@ import io.github.fionapreroll.infrasonic.ui.OverlayLook
 import io.github.fionapreroll.infrasonic.ui.PlayerView
 import io.github.fionapreroll.infrasonic.ui.VisualizerSize
 import io.github.fionapreroll.infrasonic.ui.components.BatteryIndicator
-import io.github.fionapreroll.infrasonic.ui.components.OnChange
 import io.github.fionapreroll.infrasonic.ui.components.batteryShown
 import io.github.fionapreroll.infrasonic.ui.components.rememberBluetoothBattery
 import io.github.fionapreroll.infrasonic.ui.components.rememberPhoneBattery
@@ -204,9 +206,8 @@ fun NowPlayingScreen() {
     val hideBars by prefs.visualizerHideBars.flow.collectAsState()
     HideSystemBars(full && hideBars)
     LightStatusIcons(full || large)
-    val newOnSong by prefs.visualizerNewOnSong.flow.collectAsState()
     // On a second screen, that one changes it.
-    OnChange(item?.uid) { if (showing && onSecondScreen.value == null && newOnSong && !Graph.core.visualizerHeld()) Graph.core.visualizerNext() }
+    FollowSongs(showing && onSecondScreen.collectAsState().value == null)
 
     // Where the cover is and where the controls start, for the visualizer below them.
     var screen by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -238,6 +239,7 @@ fun NowPlayingScreen() {
                 corner = if (size == VisualizerSize.InCover) COVER_CORNER else 0.dp,
                 behind = MaterialTheme.colorScheme.background,
                 shade = if (large) 120.dp else 0.dp,
+                brightness = if (full) rememberBrightness() else null,
             ) {
                 VisualizerError(status.error)
                 if (status.preset == WATERFALL && prefs.visualizerFallLabels.flow.collectAsState().value) {
@@ -356,8 +358,9 @@ fun rememberOverlayLook(): OverlayLook {
 }
 
 /**
- * The controls over the full-screen visualizer: ⤡ and the batteries at the top, the visualizer bar and the song's
- * controls at the bottom on a shade, [alpha] as the settings and the last touch say.
+ * The controls over the full-screen visualizer: ⤡ and 🍃 at the top, the frame rate and the batteries at its edge
+ * beside the notch (below the status bar while it shows), the visualizer bar and the song's controls at the bottom on
+ * a shade, [alpha] as the settings and the last touch say.
  */
 @Composable
 fun FullScreenControls(
@@ -377,6 +380,14 @@ fun FullScreenControls(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.6f)
                 .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = look.shade * alpha))),
         )
+        if (barsHidden) {
+            // where the status bar would be
+            Box(
+                Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBarsIgnoringVisibility)
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(horizontal = 16.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) { Status(status.fps, awake.on, barsHidden) }
+        }
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -384,7 +395,8 @@ fun FullScreenControls(
         ) {
             Guarded(blocked, awake, Modifier.alpha(alpha)) { SizeButton(full = true, onLeave) }
             Spacer(Modifier.weight(1f))
-            Batteries(awake.on, barsHidden)
+            if (!barsHidden) Status(status.fps, awake.on, barsHidden)
+            Guarded(blocked, awake, Modifier.alpha(alpha)) { SaverButton(actions) }
         }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -402,23 +414,27 @@ fun FullScreenControls(
     }
 }
 
-/** The batteries at the top right of the full-screen visualizer, a little dimmed while the controls rest. */
+/** The frame rate and the batteries at the top right of the full-screen visualizer, a little dimmed while the controls rest. */
 @Composable
-private fun Batteries(awake: Boolean, barsHidden: Boolean) {
+private fun Status(fps: Float, awake: Boolean, barsHidden: Boolean) {
     val prefs = Graph.prefs
+    val showFps by prefs.visualizerShowFps.flow.collectAsState()
     val setting by prefs.visualizerBattery.flow.collectAsState()
     val bluetooth by prefs.visualizerBluetoothBattery.flow.collectAsState()
     // With the status bar, Android shows the phone's battery itself.
     val phone = if (setting > 0 && barsHidden) rememberPhoneBattery() else null
     val device = if (bluetooth) rememberBluetoothBattery() else null
-    Row(Modifier.alpha(if (awake) 1f else 0.7f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        // The Bluetooth device's battery warns below 20 % also when the phone's is off.
-        val other = device?.takeIf { batteryShown(if (setting == 2) 2 else 1, it.first.percent) }
-        other?.let { BatteryIndicator(it.first, kind = it.second) }
-        phone?.takeIf { batteryShown(setting, it.percent) }?.let {
-            if (other != null) Spacer(Modifier.width(12.dp))
-            BatteryIndicator(it)
+    Row(
+        Modifier.alpha(if (awake) 1f else 0.7f).padding(end = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showFps) {
+            Text(stringResource(R.string.visualizer_fps_value, fps.roundToInt()), color = Color.White, style = MaterialTheme.typography.labelMedium)
         }
+        // The Bluetooth device's battery warns below 20 % also when the phone's is off.
+        device?.takeIf { batteryShown(if (setting == 2) 2 else 1, it.first.percent) }?.let { BatteryIndicator(it.first, kind = it.second) }
+        phone?.takeIf { batteryShown(setting, it.percent) }?.let { BatteryIndicator(it) }
     }
 }
 

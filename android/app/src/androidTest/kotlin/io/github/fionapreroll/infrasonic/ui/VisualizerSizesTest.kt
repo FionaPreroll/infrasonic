@@ -10,11 +10,18 @@ import android.view.Display
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.core.content.getSystemService
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -38,7 +45,8 @@ private const val TALL_NOTCH = "com.android.internal.display.cutout.emulation.ta
 
 /**
  * The visualizer in the player in its three sizes on a phone with a notch: in the cover's square, large from the top
- * of the screen behind the status bar, and full screen beside the notch; its buttons keep clear of the notch.
+ * of the screen behind the status bar, and full screen beside the notch; its buttons keep clear of the notch, the
+ * battery and the frame rate sit beside it at the edge. In full screen, sliding at the right edge sets the brightness.
  */
 @SdkSuppress(minSdkVersion = 30)
 @RunWith(AndroidJUnit4::class)
@@ -130,6 +138,8 @@ class VisualizerSizesTest {
         Graph.prefs.visualizerOnOpen.value = 0
         Graph.prefs.visualizerShown.value = false
         Graph.prefs.visualizerSize.value = 0
+        Graph.prefs.visualizerBattery.value = 1
+        Graph.prefs.visualizerShowFps.value = false
     }
 
     private fun screenshot(name: String) {
@@ -139,6 +149,8 @@ class VisualizerSizesTest {
 
     @Test
     fun fullScreenFillsTheScreenBesideTheNotch() {
+        Graph.prefs.visualizerBattery.value = 2
+        Graph.prefs.visualizerShowFps.value = true
         open(VisualizerSize.Full)
         compose.waitUntil("the visualizer fills the screen", 30_000) {
             geometry()?.let { it.top == 0 && it.height == it.rootHeight && !it.statusBar } == true
@@ -148,7 +160,32 @@ class VisualizerSizesTest {
         compose.onAllNodesWithContentDescription("Smaller").fetchSemanticsNodes().forEach {
             assertTrue("⤡ at ${it.boundsInWindow.top} px, the notch ends at $notch px", it.boundsInWindow.top >= notch)
         }
+        // where the status bar would be, beside the notch
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Battery", substring = true), 10_000)
+        listOf(hasContentDescription("Battery", substring = true), hasText(" fps", substring = true)).forEach { matcher ->
+            val top = compose.onNode(matcher).fetchSemanticsNode().boundsInWindow.top
+            assertTrue("$matcher at $top px, below the notch ending at $notch px", top < notch)
+        }
         screenshot("visualizer-full")
+    }
+
+    @Test
+    fun slidingAtTheRightEdgeSetsTheBrightnessUntilFullScreenEnds() {
+        open(VisualizerSize.Full)
+        compose.waitUntil("full screen", 30_000) { geometry()?.let { it.height == it.rootHeight && !it.statusBar } == true }
+        // between the buttons at the top and the arrow in the middle
+        compose.onNodeWithTag("visualizer").performTouchInput {
+            swipe(Offset(width - 8f, height * 0.4f), Offset(width - 8f, height * 0.2f), durationMillis = 400)
+        }
+        compose.waitUntil("a brightness of its own", 10_000) { brightness() > 0f }
+        back()
+        compose.waitUntil("the system's brightness again", 10_000) { brightness() == WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+    }
+
+    private fun brightness(): Float {
+        var b = 0f
+        compose.activityRule.scenario.onActivity { b = it.window.attributes.screenBrightness }
+        return b
     }
 
     @Test

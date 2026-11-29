@@ -1423,6 +1423,11 @@ impl Infrasonic {
         self.visualizer.presets()
     }
 
+    /// Frames the visualizer presents per second, over the last second; 0 while it does not render.
+    pub fn visualizer_fps(&self) -> f32 {
+        self.visualizer.fps()
+    }
+
     /// Why the visualizer stopped or could not start (no usable graphics device, ...).
     pub fn visualizer_error(&self) -> Option<String> {
         self.visualizer.error()

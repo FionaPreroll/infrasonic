@@ -307,12 +307,19 @@
     <string name="visualizer_hold">Hold preset</string>
     <string name="visualizer_release">Let the preset go</string>
     <string name="visualizer_held">Preset held</string>
+    <string name="visualizer_song_preset">The preset of this song</string>
+    <string name="visualizer_brightness">Brightness %1$d %%</string>
+    <string name="visualizer_saver">Save energy</string>
+    <string name="visualizer_saver_off">Stop saving energy</string>
+    <string name="visualizer_saver_on_message">Saving energy: 15 fps, half the resolution</string>
+    <string name="visualizer_saver_off_message">Your picture settings again</string>
     <string name="visualizer_skip">Skip</string>
     <string name="visualizer_skipped">Preset skipped</string>
     <string name="visualizer_undo">Undo</string>
     <string name="visualizer_favorite">Favorite</string>
     <string name="visualizer_presets_open">Show presets</string>
     <string name="visualizer_hold_chip">Hold</string>
+    <string name="visualizer_for_song">For this song</string>
     <string name="visualizer_add_to_list">Add to list</string>
     <string name="visualizer_new_list">New list</string>
     <string name="visualizer_plays_from">Plays from</string>
@@ -350,6 +357,7 @@
     <string name="visualizer_manage_button">Manage presets and lists</string>
     <string name="visualizer_lists">Lists</string>
     <string name="visualizer_search">Search presets</string>
+    <string name="clear_search">Clear search</string>
     <string name="visualizer_skipped_filter">Skipped</string>
     <string name="visualizer_unskip">Skip no more</string>
     <string name="visualizer_category">Category</string>
@@ -405,6 +413,9 @@
     <string name="visualizer_hd_hint">Full screen resolution, uses more battery</string>
     <string name="visualizer_fps">Frame rate</string>
     <string name="visualizer_fps_value">%1$d fps</string>
+    <string name="visualizer_show_fps">Show the frame rate</string>
+    <string name="visualizer_show_fps_hint">In full screen, beside the battery</string>
+    <string name="visualizer_saver_hint">15 fps at half the resolution. The leaf in full screen switches it on and off.</string>
     <string name="visualizer_delay">Picture delay for %1$s</string>
     <string name="visualizer_delay_hint">So that the picture matches what you hear; each output keeps its own, Bluetooth starts at 200 ms.</string>
     <string name="visualizer_collections">Collections</string>

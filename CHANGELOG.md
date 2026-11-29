@@ -100,16 +100,22 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   with every song, HD and 60 frames a second.
 - Android: the visualizer shows each preset once, in random order, before one comes again, and
   goes on with the preset it showed when the player opens again. A long press on the picture
-  holds the preset until you swipe to another one; a lock in the visualizer bar shows it.
+  holds the preset until you swipe to another one, and a lock flashes shut or open in the middle
+  of the picture, like the star after a double tap; a lock in the visualizer bar shows it.
 - Android: the visualizer's picture waits for the sound of each output so that it matches what
   you hear: 200 ms over Bluetooth from the start, 0 to 500 ms for each output in Settings ›
   Visualizer.
 - Android: favorite and skipped presets. The visualizer bar has ⊘ to skip the preset on screen
-  (with Undo), its name to open the preset sheet and ★ for a favorite; a double tap on the
-  picture makes a favorite too. Skipped presets never come up again, also not in your own lists.
+  (with Undo for a few seconds just above the bar), its name to open the preset sheet and ★ for
+  a favorite; a double tap on the picture makes a favorite too. Skipped presets never come up
+  again, also not in your own lists.
 - Android: the preset sheet: the preset with favorite, skip, add to a list and hold; the list the
   visualizer plays from (all, favorites, built-in, a category of the collection or a list of your
-  own) in order or shuffled, and its presets to pick one.
+  own) in order or shuffled, and its presets to pick one, or all presets a search finds (the
+  oscilloscope and the waterfall by their names too).
+- Android: a preset of its own for a song: "For this song" in the preset sheet gives the preset
+  on screen to the song that plays, and whenever that song plays the visualizer shows it and holds
+  it until the song ends; a note in the visualizer bar shows it.
 - Android: settings for the oscilloscope (wave, stereo or X-Y, afterglow, grid, bold line) and the
   waterfall (speed, frequency labels) in the preset sheet, each with nine color schemes, one of
   them from the colors of the cover; whether the built-in presets come up among all presets in
@@ -123,6 +129,12 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   mirroring (Miracast) and the app is open, it shows only the visualizer, full screen. The phone
   stays the player, and swiping, ★, ⊘ and the preset sheet on it change what the TV shows.
   Settings › Visualizer › On a TV or second screen turns it off.
+- Android: the visualizer renders at 15 frames a second too, and at 90 or 120 where the display
+  runs at them; the frame rate can show beside the battery in full screen. The leaf there, or
+  Settings › Visualizer, saves energy with 15 frames a second at half the resolution.
+- Android: in the full-screen visualizer, sliding up and down at the right edge of the screen
+  changes its brightness, until full screen ends. The battery and the frame rate sit at the very
+  top beside the notch, where the status bar would be.
 
 ### Changed
 

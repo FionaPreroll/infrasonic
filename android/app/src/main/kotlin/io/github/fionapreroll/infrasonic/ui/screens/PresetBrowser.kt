@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
@@ -42,7 +41,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
@@ -129,22 +127,13 @@ private fun PresetsTab(library: PresetLibrary, playing: String?) {
     var filter by rememberSaveable { mutableStateOf(ALL) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var adding by remember { mutableStateOf<List<String>?>(null) }
-    val shown = remember(library, ids, query, filter) {
-        library.presets(filter, ids).filter { query.isBlank() || it.contains(query.trim(), ignoreCase = true) }
-    }
+    val shown = presetSearch(remember(library, ids, filter) { library.presets(filter, ids) }, query)
     fun select(id: String) {
         selected = if (id in selected) selected - id else selected + id
     }
     BackHandler(selected.isNotEmpty()) { selected = emptySet() }
     if (selected.isEmpty()) {
-        OutlinedTextField(
-            query,
-            { query = it },
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            placeholder = { Text(stringResource(R.string.visualizer_search)) },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            singleLine = true,
-        )
+        PresetSearchField(query) { query = it }
         Filters(filter, ids) { filter = it }
     } else {
         Selection(selected, onAdd = { adding = selected.toList() }, onClear = { selected = emptySet() })

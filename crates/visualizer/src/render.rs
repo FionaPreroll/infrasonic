@@ -198,6 +198,7 @@ struct Session {
     collections: Collections,
     start: Instant,
     frame: u32,
+    rate: FrameRate,
     shown_since: Instant,
     /// The attach this session renders for ([`Shared::session`]).
     session: u64,
@@ -246,6 +247,7 @@ impl Session {
             collections,
             start: now,
             frame: 0,
+            rate: FrameRate::new(now),
             shown_since: now,
             session,
             scene: None,
@@ -311,6 +313,11 @@ impl Session {
                 self.gpu.queue.submit(Some(enc.finish()));
                 self.gpu.queue.present(frame);
                 self.frame = self.frame.wrapping_add(1);
+                if let Some(fps) = self.rate.frame(Instant::now())
+                    && let Some(mut s) = current(shared, self.session)
+                {
+                    s.fps = fps;
+                }
             }
             // Fifo presents at the display's rate; a lower `fps` waits for its own frame time.
             let period = Duration::from_secs_f64(1.0 / f64::from(self.settings.fps.clamp(1, 120)));
@@ -471,6 +478,34 @@ impl Session {
     }
 }
 
+/// Counts the frames presented, for the rate the host shows: once a second, the frames per second since the last time.
+#[derive(Debug)]
+struct FrameRate {
+    since: Instant,
+    frames: u32,
+}
+
+impl FrameRate {
+    fn new(now: Instant) -> Self {
+        Self {
+            since: now,
+            frames: 0,
+        }
+    }
+
+    /// A frame was presented `now`; a second after the last rate, the new one.
+    fn frame(&mut self, now: Instant) -> Option<f32> {
+        self.frames += 1;
+        let elapsed = now.duration_since(self.since);
+        if elapsed < Duration::from_secs(1) {
+            return None;
+        }
+        let fps = self.frames as f32 / elapsed.as_secs_f32();
+        *self = Self::new(now);
+        Some(fps)
+    }
+}
+
 enum Switch {
     Next,
     Previous,
@@ -595,6 +630,23 @@ mod tests {
     const PRESET: &str = "[preset00]\nMILKDROP_PRESET_VERSION=201\nPSVERSION=2\nPSVERSION_WARP=2\nPSVERSION_COMP=2\n\
         zoom=1.01\nwave_r=1\nwave_g=0.5\nwave_b=0.2\nwave_a=1\nper_frame_1=wave_r = 0.5 + 0.5*sin(time);\n\
         comp_1=`shader_body { ret = tex2D(sampler_main, uv).xyz + float3(0.2, 0.1, 0.3); }\n";
+
+    #[test]
+    fn the_frame_rate_counts_the_frames_of_each_second() {
+        let start = Instant::now();
+        let mut rate = FrameRate::new(start);
+        let at = |n: u32| start + Duration::from_secs_f64(f64::from(n) / 60.0);
+        assert_eq!((1..60).filter_map(|n| rate.frame(at(n))).count(), 0);
+        let fps = rate.frame(at(60)).expect("a rate after a second");
+        assert!((fps - 60.0).abs() < 0.1, "{fps}");
+        // the next second at half the rate
+        assert_eq!(
+            (1..30).filter_map(|n| rate.frame(at(60 + 2 * n))).count(),
+            0
+        );
+        let fps = rate.frame(at(120)).expect("a rate after the next second");
+        assert!((fps - 30.0).abs() < 0.1, "{fps}");
+    }
 
     #[test]
     fn audio_is_held_back_by_the_delay() {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,8 +24,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
@@ -32,6 +37,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +47,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
@@ -55,10 +62,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -71,6 +82,7 @@ import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.data.UiPrefs
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
+import io.github.fionapreroll.infrasonic.ui.components.Empty
 import io.github.fionapreroll.infrasonic.visualizer.ALL
 import io.github.fionapreroll.infrasonic.visualizer.BUILTIN
 import io.github.fionapreroll.infrasonic.visualizer.CATEGORY
@@ -81,6 +93,7 @@ import io.github.fionapreroll.infrasonic.visualizer.OSCILLOSCOPE
 import io.github.fionapreroll.infrasonic.visualizer.PresetLibrary
 import io.github.fionapreroll.infrasonic.visualizer.Presets
 import io.github.fionapreroll.infrasonic.visualizer.SceneScheme
+import io.github.fionapreroll.infrasonic.visualizer.SongPresets
 import io.github.fionapreroll.infrasonic.visualizer.WATERFALL
 import io.github.fionapreroll.infrasonic.visualizer.coverColours
 import io.github.fionapreroll.infrasonic.visualizer.presetCategory
@@ -91,17 +104,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** What the visualizer bar, the gestures and the preset sheet do with presets; [snackbar] offers to undo a skip. */
+/**
+ * What the visualizer bar, the gestures and the preset sheet do with presets; [snackbar] says what happened (a skip,
+ * with undo).
+ */
 @Stable
 class PresetActions(val snackbar: SnackbarHostState, private val scope: CoroutineScope, private val skipped: String, private val undo: String) {
     /** The preset sheet is open. */
     var sheet by mutableStateOf(false)
 
-    /** Counts the double taps, for the star in the middle of the picture: filled if it made a favourite ([starred]). */
+    /** Counts the flashes in the middle of the picture, and [flash] is the last one's icon. */
     var flashes by mutableIntStateOf(0)
         private set
-    var starred by mutableStateOf(false)
+    var flash by mutableStateOf(Icons.Default.Star)
         private set
+
+    private fun flash(icon: ImageVector) {
+        flash = icon
+        flashes++
+    }
 
     /** Make [id] a favourite, or no longer one. */
     fun favorite(id: String) = Graph.presetLibrary.update { it.favorite(id, id !in it.favorites) }
@@ -109,9 +130,22 @@ class PresetActions(val snackbar: SnackbarHostState, private val scope: Coroutin
     /** A double tap on the picture: the preset on screen becomes a favourite or no longer one, and a star says which. */
     fun favoriteShown() {
         val id = Graph.core.visualizerPreset() ?: return
-        starred = id !in Graph.presetLibrary.state.value.favorites
-        Graph.presetLibrary.update { it.favorite(id, starred) }
-        flashes++
+        val on = id !in Graph.presetLibrary.state.value.favorites
+        Graph.presetLibrary.update { it.favorite(id, on) }
+        flash(if (on) Icons.Default.Star else Icons.Default.StarBorder)
+    }
+
+    /** Hold the preset on screen, or let it go. */
+    fun hold(on: Boolean) {
+        Graph.core.visualizerHold(on)
+        SongPresets.byHand()
+    }
+
+    /** A long press on the picture: the preset on screen is held or let go, and a lock says which. */
+    fun holdShown() {
+        val on = !Graph.core.visualizerHeld()
+        hold(on)
+        flash(if (on) Icons.Default.Lock else Icons.Default.LockOpen)
     }
 
     /** Skip [id]: the visualizer moves on at once, and the snackbar can take it back. */
@@ -119,10 +153,18 @@ class PresetActions(val snackbar: SnackbarHostState, private val scope: Coroutin
         Graph.presetLibrary.update { it.skip(id, true) }
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            if (snackbar.showSnackbar(skipped, undo, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) {
+            if (snackbar.showSnackbar(skipped, undo, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
                 Graph.presetLibrary.update { it.skip(id, false) }
                 Graph.core.visualizerShow(id)
             }
+        }
+    }
+
+    /** Say [message] in the snackbar. */
+    fun say(message: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(message)
         }
     }
 }
@@ -140,6 +182,30 @@ fun rememberPresetActions(): PresetActions {
 @Composable
 fun presetPlace(id: String): String = presetCategory(id) ?: stringResource(R.string.visualizer_builtin)
 
+/** The presets of [ids] whose name or id holds [query]; all of them while it is empty. */
+@Composable
+fun presetSearch(ids: List<String>, query: String): List<String> {
+    val scenes = mapOf(OSCILLOSCOPE to stringResource(R.string.visualizer_oscilloscope), WATERFALL to stringResource(R.string.visualizer_waterfall))
+    val q = query.trim()
+    return remember(ids, q, scenes) { if (q.isEmpty()) ids else ids.filter { (scenes[it] ?: it).contains(q, ignoreCase = true) } }
+}
+
+/** The search field over a list of presets. */
+@Composable
+fun PresetSearchField(query: String, modifier: Modifier = Modifier, onQuery: (String) -> Unit) {
+    OutlinedTextField(
+        query,
+        onQuery,
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        placeholder = { Text(stringResource(R.string.visualizer_search)) },
+        leadingIcon = { Icon(Icons.Default.Search, null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) IconButton({ onQuery("") }) { Icon(Icons.Default.Close, stringResource(R.string.clear_search)) }
+        },
+        singleLine = true,
+    )
+}
+
 /** The name of a list by its key. */
 @Composable
 fun listLabel(key: String, library: PresetLibrary): String = when {
@@ -155,9 +221,10 @@ fun listKeys(library: PresetLibrary, ids: List<String>): List<String> =
     listOf(ALL, FAVORITES, BUILTIN) + ids.mapNotNull(::topCategory).distinct().map { CATEGORY + it } + library.lists.map { LIST + it.id }
 
 /**
- * The preset sheet, opened from the preset's name in the visualizer bar: the preset with ★, ⊘, "+ List" and hold;
- * the oscilloscope's or the waterfall's settings; the list the visualizer plays from and its order; and the presets of
- * that list, one tap shows one; and the way to the preset browser. The picture goes on above it.
+ * The preset sheet, opened from the preset's name in the visualizer bar: the preset with ★, ⊘, "+ List", hold and
+ * "For this song"; the oscilloscope's or the waterfall's settings; the list the visualizer plays from and its order;
+ * and the presets of that list, or those of all that a search finds, one tap shows one; and the way to the preset
+ * browser. The picture goes on above it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -165,37 +232,47 @@ fun PresetSheet(status: VisualizerStatus, actions: PresetActions, onDismiss: () 
     val library by Graph.presetLibrary.state.collectAsState()
     val ids by Presets.ids.collectAsState()
     val scenesInAll by Graph.prefs.visualizerScenesInAll.flow.collectAsState()
-    val shown = remember(library, ids, scenesInAll) { library.playable(library.playing, ids, scenesInAll) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val list = remember(library, ids, scenesInAll) { library.playable(library.playing, ids, scenesInAll) }
+    val found = presetSearch(remember(library, ids) { library.playable(ALL, ids, true) }, query)
+    val shown = if (query.isBlank()) list else found
     var adding by remember { mutableStateOf<List<String>?>(null) }
     val id = status.preset
     val nav = LocalNav.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            if (id != null) {
-                item { SheetHead(id, id in library.favorites, status.held, actions) { adding = listOf(id) } }
-                if (id == OSCILLOSCOPE) item { Column { OscilloscopeOptions() } }
-                if (id == WATERFALL) item { Column { WaterfallOptions() } }
+        Box {
+            LazyColumn(Modifier.fillMaxWidth().testTag("preset-sheet"), contentPadding = PaddingValues(bottom = 24.dp)) {
+                if (id != null) {
+                    item { SheetHead(id, library, status.held, actions) { adding = listOf(id) } }
+                    if (id == OSCILLOSCOPE) item { Column { OscilloscopeOptions() } }
+                    if (id == WATERFALL) item { Column { WaterfallOptions() } }
+                }
+                item { Column { PlaysFrom(library, ids) } }
+                item { PresetSearchField(query) { query = it } }
+                items(shown, key = { it }) { p ->
+                    PresetRow(p, playing = p == id, favorite = p in library.favorites, Modifier.clickable { Graph.core.visualizerShow(p) })
+                }
+                if (shown.isEmpty()) item { Empty(stringResource(R.string.visualizer_none_found)) }
+                item {
+                    TextButton(
+                        {
+                            onDismiss()
+                            nav.navigate(Routes.PRESET_BROWSER)
+                        },
+                        Modifier.padding(horizontal = 8.dp),
+                    ) { Text(stringResource(R.string.visualizer_manage_button)) }
+                }
             }
-            item { Column { PlaysFrom(library, ids) } }
-            items(shown, key = { it }) { p ->
-                PresetRow(p, playing = p == id, favorite = p in library.favorites, Modifier.clickable { Graph.core.visualizerShow(p) })
-            }
-            item {
-                TextButton(
-                    {
-                        onDismiss()
-                        nav.navigate(Routes.PRESET_BROWSER)
-                    },
-                    Modifier.padding(horizontal = 8.dp),
-                ) { Text(stringResource(R.string.visualizer_manage_button)) }
-            }
+            SnackbarHost(actions.snackbar, Modifier.align(Alignment.BottomCenter))
         }
     }
     adding?.let { AddToListDialog(it) { adding = null } }
 }
 
 @Composable
-private fun SheetHead(id: String, favorite: Boolean, held: Boolean, actions: PresetActions, onAdd: () -> Unit) {
+private fun SheetHead(id: String, library: PresetLibrary, held: Boolean, actions: PresetActions, onAdd: () -> Unit) {
+    val favorite = id in library.favorites
+    val song = Graph.player.state.collectAsState().value?.current?.song?.id
     Column(Modifier.padding(horizontal = 16.dp)) {
         Text(presetLabel(id), style = MaterialTheme.typography.titleLarge)
         Text(presetPlace(id), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -212,10 +289,22 @@ private fun SheetHead(id: String, favorite: Boolean, held: Boolean, actions: Pre
             })
             FilterChip(
                 held,
-                { Graph.core.visualizerHold(!held) },
+                { actions.hold(!held) },
                 { Text(stringResource(R.string.visualizer_hold_chip)) },
-                leadingIcon = { Icon(Icons.Default.Lock, null) },
+                leadingIcon = { Icon(if (held) Icons.Default.Lock else Icons.Default.LockOpen, null) },
             )
+            if (song != null) {
+                val own = library.songs[song] == id
+                FilterChip(
+                    own,
+                    {
+                        Graph.presetLibrary.update { it.forSong(song, id.takeUnless { own }) }
+                        SongPresets.playing(song, next = false)
+                    },
+                    { Text(stringResource(R.string.visualizer_for_song)) },
+                    leadingIcon = { Icon(Icons.Default.MusicNote, null) },
+                )
+            }
         }
     }
 }

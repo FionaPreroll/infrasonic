@@ -192,6 +192,8 @@ pub(crate) struct Shared {
     pub(crate) held: bool,
     /// Id of the preset on screen.
     pub(crate) current: Option<String>,
+    /// Frames presented per second, over the last second; 0 while nothing renders.
+    pub(crate) fps: f32,
     /// Why the last attach could not render, if it could not.
     pub(crate) error: Option<String>,
     /// Bumped on every attach and detach: only the render thread of the current attach reports here, not one that
@@ -346,6 +348,7 @@ impl Visualizer {
             let mut s = self.shared.lock();
             s.session += 1;
             s.current = None;
+            s.fps = 0.0;
         }
         let _ = r.requests.send(Request::Stop);
         match r.done.recv_timeout(DETACH_WAIT) {
@@ -373,9 +376,17 @@ impl Visualizer {
         self.choose(Request::Previous);
     }
 
-    /// Blend to preset `id`, whether the order holds it or not; the order goes on after it.
+    /// Blend to preset `id`, whether the order holds it or not; the order goes on after it. Before an attach, the
+    /// next attach starts with it.
     pub fn show(&self, id: &str) {
-        self.choose(Request::Show(id.to_owned()));
+        if self.running.lock().is_some() {
+            self.choose(Request::Show(id.to_owned()));
+            return;
+        }
+        let mut guard = self.shared.lock();
+        let s = &mut *guard;
+        s.held = false;
+        s.sequence.show(id, &s.collections);
     }
 
     /// Keep the preset on screen, or no longer: held, it stays until another one is chosen ([`Self::next`],
@@ -401,6 +412,11 @@ impl Visualizer {
             .chain([builtin::OSCILLOSCOPE, builtin::WATERFALL])
             .map(str::to_owned)
             .collect()
+    }
+
+    /// Frames presented per second, over the last second; 0 while nothing renders.
+    pub fn fps(&self) -> f32 {
+        self.shared.lock().fps
     }
 
     /// Why rendering stopped or could not start, if it did.
@@ -589,6 +605,16 @@ mod tests {
             ..Order::default()
         });
         assert_eq!(v.held(), shown != "A/1.milk");
+    }
+
+    #[test]
+    fn a_preset_shown_before_the_attach_is_the_first_one() {
+        let v = Visualizer::new(Scope::new());
+        v.set_collections(Collections::of(&["A/1.milk", "A/2.milk"]));
+        v.hold(true);
+        v.show("A/2.milk");
+        assert!(!v.held());
+        assert_eq!(v.shared.lock().sequence.current(), Some("A/2.milk"));
     }
 
     #[test]

@@ -176,15 +176,27 @@ class AppTest {
         compose.onNode(hasClickLabel("Show presets")).tap()
         compose.waitUntilAtLeastOneExists(hasText("Plays from"), 10_000)
         screenshot("4e-preset-sheet")
+        // "For this song" gives the preset on screen to the song that plays, and takes it back.
+        val song = Graph.player.state.value!!.current!!.song.id
+        compose.onNodeWithText("For this song").tap()
+        compose.waitUntil(10_000) { Graph.presetLibrary.state.value.songs[song] == shown && Graph.core.visualizerHeld() }
+        compose.onNodeWithText("For this song").tap()
+        compose.waitUntil(10_000) { song !in Graph.presetLibrary.state.value.songs }
+        // A search finds presets in all lists, the oscilloscope and the waterfall by their names.
+        compose.onNodeWithTag("preset-sheet").performScrollToNode(hasSetTextAction())
+        compose.onNode(hasSetTextAction()).performTextReplacement("Oscilloscope")
+        compose.waitUntilAtLeastOneExists(hasText("Oscilloscope") and hasClickAction() and !hasSetTextAction(), 10_000)
+        compose.waitUntilDoesNotExist(hasText("Spectrum waterfall") and hasClickAction(), 10_000)
+        compose.onNode(hasSetTextAction()).performTextReplacement("")
         compose.onNodeWithText("Favorites").tap()
         compose.waitUntil(10_000) { Graph.presetLibrary.state.value.playing == FAVORITES }
         compose.onNodeWithText("All").tap()
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         compose.waitUntilDoesNotExist(hasText("Plays from"), 10_000)
         compose.onNodeWithContentDescription("Skip").tap()
-        compose.waitUntil(10_000) { shown in Graph.presetLibrary.state.value.skipped }
-        compose.waitUntil(10_000) { Graph.core.visualizerPreset() != shown && !Graph.core.visualizerHeld() }
-        compose.waitUntilAtLeastOneExists(hasText("Undo"), 10_000)
+        // Undo shows for a few seconds only.
+        compose.waitUntilAtLeastOneExists(hasText("Undo"), 3_000)
+        compose.waitUntil(3_000) { shown in Graph.presetLibrary.state.value.skipped && !Graph.core.visualizerHeld() }
         compose.onNodeWithText("Undo").tap()
         compose.waitUntil(10_000) { shown !in Graph.presetLibrary.state.value.skipped && Graph.core.visualizerPreset() == shown }
         compose.onNodeWithContentDescription("Larger").tap()

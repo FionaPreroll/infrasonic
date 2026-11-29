@@ -144,9 +144,14 @@ class UiPrefs(context: Context) {
     val visualizerBattery = intPref("visualizer_battery", 1)
     val visualizerBluetoothBattery = boolPref("visualizer_bluetooth_battery", false)
 
-    /** Render at the display's full resolution instead of at most 1280 pixels; 30 or 60 frames a second. */
+    /**
+     * Render at the display's full resolution instead of at most 1280 pixels; 15, 30, 60, 90 or 120 frames a second
+     * (the last two where the display has them); the frame rate in full screen; energy saving instead of both.
+     */
     val visualizerHd = boolPref("visualizer_hd", false)
     val visualizerFps = intPref("visualizer_fps", 30)
+    val visualizerShowFps = boolPref("visualizer_show_fps", false)
+    val visualizerSaver = boolPref("visualizer_saver", false)
 
     /** How long the picture waits for the sound on each output, as visualizer/Delays.kt keeps it. */
     val visualizerDelays = stringPref("visualizer_delays", "")

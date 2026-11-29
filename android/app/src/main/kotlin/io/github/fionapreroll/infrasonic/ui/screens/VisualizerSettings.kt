@@ -36,8 +36,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -47,16 +48,17 @@ import androidx.compose.ui.unit.dp
 import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.data.UiPrefs
+import io.github.fionapreroll.infrasonic.ui.LocalNav
+import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
 import io.github.fionapreroll.infrasonic.ui.components.BLUETOOTH_PERMISSION
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
-import io.github.fionapreroll.infrasonic.ui.LocalNav
-import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.components.SectionTitle
 import io.github.fionapreroll.infrasonic.ui.components.mayReadBluetooth
 import io.github.fionapreroll.infrasonic.visualizer.BundleState
 import io.github.fionapreroll.infrasonic.visualizer.MAX_DELAY_MS
 import io.github.fionapreroll.infrasonic.visualizer.Presets
+import io.github.fionapreroll.infrasonic.visualizer.frameRates
 import io.github.fionapreroll.infrasonic.visualizer.visualizerDelay
 import io.github.fionapreroll.infrasonic.visualizer.withVisualizerDelay
 import kotlin.math.roundToInt
@@ -126,11 +128,15 @@ fun VisualizerSettingsScreen() {
 
             HorizontalDivider()
             SectionTitle(stringResource(R.string.visualizer_performance))
+            PrefToggle(prefs.visualizerSaver, R.string.visualizer_saver, R.string.visualizer_saver_hint)
             PrefToggle(prefs.visualizerHd, R.string.visualizer_hd, R.string.visualizer_hd_hint)
             val fps by prefs.visualizerFps.flow.collectAsState()
-            Choice(stringResource(R.string.visualizer_fps), listOf(30, 60), fps, { stringResource(R.string.visualizer_fps_value, it) }) {
+            val display = LocalView.current.display
+            val rates = remember(display) { frameRates(display?.supportedModes.orEmpty().map { it.refreshRate }) }
+            Choice(stringResource(R.string.visualizer_fps), rates, fps, { stringResource(R.string.visualizer_fps_value, it) }) {
                 prefs.visualizerFps.value = it
             }
+            PrefToggle(prefs.visualizerShowFps, R.string.visualizer_show_fps, R.string.visualizer_show_fps_hint)
             Delay()
 
             HorizontalDivider()

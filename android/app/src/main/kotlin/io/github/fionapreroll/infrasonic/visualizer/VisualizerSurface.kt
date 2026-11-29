@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.fionapreroll.infrasonic.visualizer
 
+import android.os.Build
 import android.view.Surface
 import android.view.SurfaceHolder
 
@@ -16,6 +17,20 @@ object VisualizerSurface : SurfaceHolder.Callback {
 
     private var attached: SurfaceHolder? = null
 
+    /**
+     * The frames a second the visualizer renders: the display picks its refresh rate by it (Android 11 and later), so
+     * that 90 and 120 come about where the display has them, and fewer frames may save energy.
+     */
+    var fps = 30
+        set(value) {
+            field = value
+            attached?.let(::vote)
+        }
+
+    private fun vote(holder: SurfaceHolder) {
+        if (Build.VERSION.SDK_INT >= 30) holder.surface.setFrameRate(fps.toFloat(), Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+    }
+
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -25,6 +40,7 @@ object VisualizerSurface : SurfaceHolder.Callback {
             if (attached != null) nativeDetach()
             nativeAttach(holder.surface, width, height)
             attached = holder
+            vote(holder)
         }
     }
 

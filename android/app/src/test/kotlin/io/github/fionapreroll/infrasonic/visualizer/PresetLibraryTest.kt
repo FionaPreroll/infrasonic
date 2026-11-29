@@ -67,12 +67,19 @@ class PresetLibraryTest {
     fun theLibraryIsSavedAndReadBackWithinItsLimits() {
         val key = LIST + "x"
         val l = PresetLibrary().favorite("d.milk", true).skip("Dancer/b.milk", true).newList("Mine", "x")!!
-            .add(key, listOf("Fractal/c.milk", OSCILLOSCOPE)).play(key).shuffle(key, false)
+            .add(key, listOf("Fractal/c.milk", OSCILLOSCOPE)).play(key).shuffle(key, false).forSong("song-1", WATERFALL)
         assertEquals(l, PresetLibrary.fromJson(l.toJson()))
         assertEquals(PresetLibrary(), PresetLibrary.fromJson("not json"))
         val many = (0 until MAX_LIST_PRESETS + 10).joinToString(",", "[", "]") { "\"p$it.milk\"" }
         val big = PresetLibrary.fromJson("""{"lists":[{"id":"x","name":"${"n".repeat(500)}","presets":$many}]}""")
         assertEquals(MAX_LIST_PRESETS, big.lists.single().presets.size)
         assertEquals(100, big.lists.single().name.length)
+    }
+
+    @Test
+    fun aSongKeepsTheLastPresetGivenToItUntilItIsTakenAway() {
+        val l = PresetLibrary().forSong("song-1", "a.milk").forSong("song-2", "b.milk").forSong("song-1", OSCILLOSCOPE)
+        assertEquals(mapOf("song-1" to OSCILLOSCOPE, "song-2" to "b.milk"), l.songs)
+        assertEquals(mapOf("song-2" to "b.milk"), l.forSong("song-1", null).songs)
     }
 }
