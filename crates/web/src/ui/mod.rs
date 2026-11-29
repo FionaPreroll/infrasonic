@@ -7,8 +7,6 @@ mod icons;
 mod pages;
 pub mod player;
 mod vis;
-mod vis_pages;
-mod vis_store;
 mod widgets;
 
 use infrasonic_engine::{Command, PlayState, ReplayGainConfig, ReplayGainMode, Snapshot};
@@ -361,6 +359,7 @@ fn Root() -> impl IntoView {
     let hash = web_sys::window()
         .and_then(|w| w.location().hash().ok())
         .unwrap_or_default();
+    let toast = RwSignal::new(None);
     let app = App {
         client: RwSignal::new_local(None),
         info: RwSignal::new(None),
@@ -368,11 +367,11 @@ fn Root() -> impl IntoView {
         settings: RwSignal::new(settings),
         route: RwSignal::new(Route::parse(&hash)),
         player,
-        toast: RwSignal::new(None),
+        toast,
         picker: RwSignal::new(None),
         help: RwSignal::new(false),
         version: RwSignal::new(0),
-        vis: vis::Vis::new(),
+        vis: vis::Vis::new(toast),
     };
     provide_context(app);
     app.vis.set(|p| p.in_cover = p.starts_in_cover());
@@ -508,7 +507,7 @@ fn keyboard(app: App) {
                     app.go(Route::Lyrics);
                     true
                 }
-                (k, _) if vis_pages::key(app, k) => true,
+                (k, _) if vis::key(app, k) => true,
                 ("/", _) => {
                     widgets::focus_search();
                     true

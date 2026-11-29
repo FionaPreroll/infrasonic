@@ -285,6 +285,29 @@ for (const [name, server] of servers) {
         await page.waitForSelector("text=24 presets added.", { timeout: 30000 });
         await page.locator(".pick li", { hasText: "mine.zip" }).locator("button").click();
         await page.waitForSelector(".pick li:has-text('mine.zip')", { state: "detached" });
+        // what is not an archive is refused, saying why in the page's language
+        await page.setInputFiles("label.file input", { name: "notes.zip", mimeType: "application/zip", buffer: Buffer.from("no archive, only some text in a file") });
+        await page.waitForSelector("text=Could not add the presets: the file is damaged or not a collection of presets.", { timeout: 30000 });
+      });
+
+      await step("visualizer: a change the browser cannot keep is reported", async () => {
+        // fill the page's storage to the last byte, so that the preset library no longer fits
+        await page.evaluate(() => {
+          for (let size = 1 << 20; size >= 1; size >>= 1) {
+            for (let i = 0; ; i++) {
+              try { localStorage.setItem(`fill-${size}-${i}`, "x".repeat(size)); } catch { break; }
+            }
+          }
+        });
+        await page.evaluate(() => { location.hash = "#/presets"; });
+        const star = page.locator(".vis-list .vis-row button.star").first();
+        await star.click();
+        await page.waitForSelector(".toast:has-text('Could not keep the change')");
+        await page.evaluate(() => {
+          for (const k of Object.keys(localStorage).filter((k) => k.startsWith("fill-"))) localStorage.removeItem(k);
+        });
+        await star.click();
+        await clickNav(page, "#/settings");
       });
 
       const offered = await page.evaluate(async () => (await fetch("visualizer/lactea-presets.json")).ok);

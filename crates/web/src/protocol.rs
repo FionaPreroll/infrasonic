@@ -164,10 +164,30 @@ pub enum Storing {
         stored: String,
         presets: usize,
     },
+    /// It failed: why, for the page to say, and what went wrong, for the console.
     Failed {
-        reason: String,
+        problem: Problem,
+        detail: String,
     },
 }
+
+/// Why a collection could not be stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Problem {
+    /// The site did not deliver it.
+    Unreachable,
+    /// It cannot be read, or is not what its index or manifest says.
+    Damaged,
+    /// It is larger than a collection may be.
+    TooLarge,
+    /// It holds no presets.
+    NoPresets,
+    /// The browser's storage refused it.
+    Storage,
+}
+
+/// A [`Problem`] with what went wrong in detail.
+pub type Failure = (Problem, String);
 
 impl ToWorker {
     pub fn to_json(&self) -> String {
@@ -271,9 +291,18 @@ mod tests {
         for m in msgs {
             assert_eq!(parse::<ToVisualizer>(&m.to_json()), Some(m));
         }
-        let back = FromVisualizer::Cover {
-            colours: Some(([1, 2, 3], [4, 5, 6])),
-        };
-        assert_eq!(parse::<FromVisualizer>(&back.to_json()), Some(back));
+        for back in [
+            FromVisualizer::Cover {
+                colours: Some(([1, 2, 3], [4, 5, 6])),
+            },
+            FromVisualizer::Storing {
+                step: Storing::Failed {
+                    problem: Problem::TooLarge,
+                    detail: "the archive is too large".into(),
+                },
+            },
+        ] {
+            assert_eq!(parse::<FromVisualizer>(&back.to_json()), Some(back));
+        }
     }
 }

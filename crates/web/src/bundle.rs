@@ -12,6 +12,8 @@ use infrasonic_visualizer::{Archive, Collections};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use crate::protocol::{Failure, Problem};
+
 /// Where the site keeps the collection's index.
 pub const INDEX: &str = "visualizer/lactea-presets.json";
 /// The largest archive kept, and the most its files may unpack to.
@@ -103,28 +105,30 @@ struct Listed {
 /// Check `archive` and say how many presets it holds. With a `manifest.json` (a collection of
 /// the Lactea fork, of `version` if given) every file must be listed there with its size and
 /// SHA-256 and nothing else may be in it; without one it only has to hold presets.
-pub fn check(archive: &Arc<Archive>, version: Option<u32>) -> Result<usize, String> {
+pub fn check(archive: &Arc<Archive>, version: Option<u32>) -> Result<usize, Failure> {
+    let damaged = |e: String| (Problem::Damaged, e);
     let names: Vec<&str> = archive.names().collect();
     let Some(at) = names.iter().position(|n| *n == "manifest.json") else {
         if version.is_some() {
-            return Err("no manifest".into());
+            return Err(damaged("no manifest".into()));
         }
         return presets(archive);
     };
-    let text = archive.read(at, MAX_MANIFEST)?;
-    let m: Manifest = serde_json::from_slice(&text).map_err(|e| format!("manifest: {e}"))?;
+    let text = archive.read(at, MAX_MANIFEST).map_err(damaged)?;
+    let m: Manifest =
+        serde_json::from_slice(&text).map_err(|e| damaged(format!("manifest: {e}")))?;
     if m.schema != 1 || version.is_some_and(|v| v != m.version) {
-        return Err("manifest of another collection".into());
+        return Err(damaged("manifest of another collection".into()));
     }
     let mut expected = HashMap::new();
     for l in m.presets.iter().chain(&m.textures).chain([&m.notice]) {
         if !safe(&l.path) || !is_sha256(&l.sha256) || expected.insert(l.path.as_str(), l).is_some()
         {
-            return Err(format!("invalid manifest entry {}", l.path));
+            return Err(damaged(format!("invalid manifest entry {}", l.path)));
         }
     }
     if expected.len() > infrasonic_visualizer::archive::MAX_ENTRIES {
-        return Err("too many files".into());
+        return Err((Problem::TooLarge, "too many files".into()));
     }
     let mut total = 0u64;
     let mut seen = 0;
@@ -134,28 +138,28 @@ pub fn check(archive: &Arc<Archive>, version: Option<u32>) -> Result<usize, Stri
         }
         let l = expected
             .get(name)
-            .ok_or_else(|| format!("unexpected file {name}"))?;
+            .ok_or_else(|| damaged(format!("unexpected file {name}")))?;
         total += l.bytes;
         if total > MAX_EXPANDED {
-            return Err("collection larger than allowed".into());
+            return Err((Problem::TooLarge, "collection larger than allowed".into()));
         }
-        let bytes = archive.read(i, l.bytes)?;
+        let bytes = archive.read(i, l.bytes).map_err(damaged)?;
         let mut h = Sha256::new();
         h.update(&bytes);
         if bytes.len() as u64 != l.bytes || hex(h) != l.sha256 {
-            return Err(format!("{name} does not match the manifest"));
+            return Err(damaged(format!("{name} does not match the manifest")));
         }
         seen += 1;
     }
     if seen != expected.len() {
-        return Err("files missing from the collection".into());
+        return Err(damaged("files missing from the collection".into()));
     }
     presets(archive)
 }
 
-fn presets(archive: &Arc<Archive>) -> Result<usize, String> {
+fn presets(archive: &Arc<Archive>) -> Result<usize, Failure> {
     match Collections::archives(vec![Arc::clone(archive)]).len() {
-        0 => Err("no presets in the archive".into()),
+        0 => Err((Problem::NoPresets, "no presets in the archive".into())),
         n => Ok(n),
     }
 }
@@ -163,65 +167,6 @@ fn presets(archive: &Arc<Archive>) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The bytes of a ZIP archive that stores `files` uncompressed.
-    fn stored_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut dir = Vec::new();
-        for (name, data) in files {
-            let crc = crc32(data);
-            let header = out.len() as u32;
-            let fields = |central: bool| {
-                let mut f = Vec::new();
-                if central {
-                    f.extend(20u16.to_le_bytes());
-                }
-                f.extend(20u16.to_le_bytes());
-                f.extend([0; 8]);
-                f.extend(crc.to_le_bytes());
-                f.extend((data.len() as u32).to_le_bytes());
-                f.extend((data.len() as u32).to_le_bytes());
-                f.extend((name.len() as u16).to_le_bytes());
-                f.extend(0u16.to_le_bytes());
-                f
-            };
-            out.extend(0x0403_4b50u32.to_le_bytes());
-            out.extend(fields(false));
-            out.extend(name.as_bytes());
-            out.extend(*data);
-            dir.extend(0x0201_4b50u32.to_le_bytes());
-            dir.extend(fields(true));
-            dir.extend([0; 10]);
-            dir.extend(header.to_le_bytes());
-            dir.extend(name.as_bytes());
-        }
-        let at = out.len() as u32;
-        let n = files.len() as u16;
-        out.extend(&dir);
-        out.extend(0x0605_4b50u32.to_le_bytes());
-        out.extend([0; 4]);
-        out.extend(n.to_le_bytes());
-        out.extend(n.to_le_bytes());
-        out.extend((dir.len() as u32).to_le_bytes());
-        out.extend(at.to_le_bytes());
-        out.extend(0u16.to_le_bytes());
-        out
-    }
-
-    fn crc32(data: &[u8]) -> u32 {
-        let mut crc = !0u32;
-        for &b in data {
-            crc ^= u32::from(b);
-            for _ in 0..8 {
-                crc = if crc & 1 != 0 {
-                    (crc >> 1) ^ 0xedb8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        !crc
-    }
 
     fn sha(b: &[u8]) -> String {
         let mut h = Sha256::new();
@@ -258,7 +203,9 @@ mod tests {
     }
 
     fn open(files: &[(&str, &[u8])]) -> Arc<Archive> {
-        Arc::new(Archive::open(Box::new(stored_zip(files))).expect("archive"))
+        Arc::new(
+            Archive::open(Box::new(infrasonic_visualizer::archive::write(files))).expect("archive"),
+        )
     }
 
     #[test]
@@ -294,7 +241,12 @@ mod tests {
         all.push(("manifest.json", m.as_bytes()));
         assert_eq!(check(&open(&all), Some(3)), Ok(2));
         assert_eq!(check(&open(&all), None), Ok(2));
-        assert!(check(&open(&all), Some(4)).is_err(), "another version");
+        let kind = |files: &[(&str, &[u8])], version| check(&open(files), version).map_err(|e| e.0);
+        assert_eq!(
+            kind(&all, Some(4)),
+            Err(Problem::Damaged),
+            "another version"
+        );
         // a changed, an extra and a missing file
         let mut changed = all.clone();
         changed[1].1 = b"[preset00]\nzoom=2";
@@ -318,7 +270,10 @@ mod tests {
             check(&open(&[("mine.milk", b"x"), ("readme.txt", b"y")]), None),
             Ok(1)
         );
-        assert!(check(&open(&[("readme.txt", b"y")]), None).is_err());
+        assert_eq!(
+            check(&open(&[("readme.txt", b"y")]), None).map_err(|e| e.0),
+            Err(Problem::NoPresets)
+        );
         assert!(
             check(&open(&[("mine.milk", b"x")]), Some(1)).is_err(),
             "the full collection needs its manifest"

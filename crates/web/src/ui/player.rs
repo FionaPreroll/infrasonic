@@ -22,6 +22,7 @@ use web_sys::{
     MessageEvent, MessagePort, Worker, WorkerOptions, WorkerType,
 };
 
+use crate::js::err as js_err;
 use crate::protocol::{FromWorker, ToWorker, parse};
 
 /// Which backend plays songs.
@@ -139,16 +140,6 @@ pub fn track_from_child(c: &Child, format: Option<&str>) -> Track {
         rating: c.user_rating.filter(|r| *r > 0),
         replay_gain: rg,
     }
-}
-
-fn js_err(e: JsValue) -> String {
-    e.as_string()
-        .or_else(|| {
-            Reflect::get(&e, &"message".into())
-                .ok()
-                .and_then(|m| m.as_string())
-        })
-        .unwrap_or_else(|| format!("{e:?}"))
 }
 
 impl Player {

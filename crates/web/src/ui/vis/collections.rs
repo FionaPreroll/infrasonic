@@ -7,11 +7,11 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
-use super::app;
-use super::icons::{Icon, icon};
 use crate::bundle::{BundleIndex, INDEX};
 use crate::i18n::{t, tf};
-use crate::protocol::Storing;
+use crate::protocol::{Problem, Storing};
+use crate::ui::app;
+use crate::ui::icons::{Icon, icon};
 
 /// The collection's index on the site, if it offers one.
 async fn offered() -> Option<BundleIndex> {
@@ -87,8 +87,15 @@ pub fn Collections() -> impl IntoView {
             Storing::Installed { presets, .. } | Storing::Imported { presets, .. } => {
                 view! { <p class="muted">{tf("vis.stored", &[("n", &presets)])}</p> }.into_any()
             }
-            Storing::Failed { reason } => {
-                view! { <p class="hint warn">{tf("vis.store_failed", &[("e", &reason)])}</p> }
+            Storing::Failed { problem, .. } => {
+                let why = t(match problem {
+                    Problem::Unreachable => "vis.problem_unreachable",
+                    Problem::Damaged => "vis.problem_damaged",
+                    Problem::TooLarge => "vis.problem_too_large",
+                    Problem::NoPresets => "vis.problem_no_presets",
+                    Problem::Storage => "vis.problem_storage",
+                });
+                view! { <p class="hint warn">{tf("vis.store_failed", &[("e", &why)])}</p> }
                     .into_any()
             }
         })

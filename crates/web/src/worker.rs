@@ -393,7 +393,7 @@ async fn sleep(ms: i32) {
 }
 
 async fn download(url: &str) -> Result<Vec<u8>, Failure> {
-    let js = |e: JsValue| Failure::Again(e.as_string().unwrap_or_else(|| format!("{e:?}")));
+    let js = |e: JsValue| Failure::Again(crate::js::err(e));
     let resp: Response = JsFuture::from(scope().fetch_with_str(url))
         .await
         .map_err(js)?

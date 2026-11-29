@@ -215,7 +215,7 @@ pub fn PlayerBar() -> impl IntoView {
             let artist = tr.artist_id.clone();
             let radio = tr.id.starts_with("radio:");
             view! {
-                {super::vis_pages::bar_cover(tr.cover_art.clone())}
+                {super::vis::bar_cover(tr.cover_art.clone())}
                 <div class="now">
                     <a
                         class="title"
@@ -320,7 +320,7 @@ pub fn PlayerBar() -> impl IntoView {
                 </div>
             </div>
             <div class="extra">
-                {super::vis_pages::bar_button()}
+                {super::vis::bar_button()}
                 <button class="icon-btn" title=t("nav.lyrics") on:click=move |_| app.go(Route::Lyrics)>
                     {icon(Icon::Lyrics)}
                 </button>

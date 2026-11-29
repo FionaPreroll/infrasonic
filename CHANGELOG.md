@@ -53,7 +53,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   mutes; one set of icons that looks the same in every browser.
 - Web player: a double click on a song in a list or in the queue plays it right away.
 - Web player: a MilkDrop visualizer (WebGPU, in Chrome, Edge, Safari 26 and Firefox on Windows
-  and macOS) from what the player plays: in the cover of the player bar, on a page of its own
+  and macOS) from what the engine plays (not with the browser's audio element, which iPhone and
+  iPad use unless the engine is chosen): in the cover of the player bar, on a page of its own
   and in full screen, with the oscilloscope and spectrum waterfall, favorite and skipped
   presets, preset lists and a preset browser, the settings of the Android app's visualizer,
   the 24 starter presets, the full Cream of the Crop collection from the player's own site if

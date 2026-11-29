@@ -4,6 +4,8 @@
 //! pump mode and feeds an AudioWorklet, and the visualizer worker (`src/bin/visualizer.rs`) that
 //! renders MilkDrop presets with WebGPU. They talk through [`protocol`].
 
+#[cfg(target_arch = "wasm32")]
+pub mod archives;
 pub mod bundle;
 pub mod i18n;
 pub mod presets;
@@ -11,6 +13,8 @@ pub mod protocol;
 pub mod sources;
 pub mod store;
 
+#[cfg(target_arch = "wasm32")]
+pub mod js;
 #[cfg(target_arch = "wasm32")]
 pub mod ui;
 #[cfg(target_arch = "wasm32")]

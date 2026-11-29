@@ -5,6 +5,10 @@
 //!
 //! The worker renders only while the canvas is on the page and the tab is visible; only then
 //! does the audio worker send it the audio.
+//!
+//! The parts of the page that show it are in the modules below: the picture in the player bar
+//! and on its own page, the preset sheet, the preset browser and the user's lists, and the
+//! visualizer's settings with its collections.
 
 use infrasonic_visualizer::{OSCILLOSCOPE, WATERFALL};
 use js_sys::{Array, Object, Reflect};
@@ -15,6 +19,17 @@ use web_sys::{
     Element, HtmlCanvasElement, MessageChannel, MessageEvent, ResizeObserver, Worker,
     WorkerOptions, WorkerType,
 };
+
+mod browser;
+mod collections;
+mod lists;
+mod page;
+mod settings;
+mod sheet;
+
+pub use browser::browser;
+pub use page::{bar_button, bar_cover, key, page};
+pub use settings::settings;
 
 use super::App;
 use super::widgets::cover_url;
@@ -37,6 +52,7 @@ pub struct Vis {
     /// What the worker reports: the preset on screen, whether it is held, why it cannot run.
     pub current: RwSignal<Option<String>>,
     pub held: RwSignal<bool>,
+    /// Why the visualizer cannot run, in the user's language (the details go to the console).
     pub error: RwSignal<Option<String>>,
     /// Every preset id (the collections' sorted, then the scenes); empty until they are read.
     pub ids: RwSignal<Vec<String>>,
@@ -56,6 +72,8 @@ pub struct Vis {
     pub shown: RwSignal<bool>,
     /// How the last download or import into the browser's storage went.
     pub storing: RwSignal<Option<Storing>>,
+    /// The page's status line, for a change that could not be kept.
+    toast: RwSignal<Option<(String, bool)>>,
     inner: StoredValue<Option<Inner>, LocalStorage>,
     wake: StoredValue<Option<JsValue>, LocalStorage>,
 }
@@ -99,7 +117,8 @@ fn document() -> Option<web_sys::Document> {
 }
 
 impl Vis {
-    pub fn new() -> Self {
+    /// The visualizer's state, telling the status line `toast` when a change cannot be kept.
+    pub fn new(toast: RwSignal<Option<(String, bool)>>) -> Self {
         Self {
             prefs: RwSignal::new(VisPrefs::load()),
             library: RwSignal::new(PresetLibrary::load()),
@@ -115,6 +134,7 @@ impl Vis {
             flash: RwSignal::new((false, 0)),
             shown: RwSignal::new(false),
             storing: RwSignal::new(None),
+            toast,
             inner: StoredValue::new_local(None),
             wake: StoredValue::new_local(None),
         }
@@ -321,9 +341,12 @@ impl Vis {
                 held,
                 error,
             } => {
+                if let Some(e) = &error {
+                    web_sys::console::warn_1(&format!("visualizer: {e}").into());
+                }
                 self.current.set(current);
                 self.held.set(held);
-                self.error.set(error);
+                self.error.set(error.map(|_| t("vis.unavailable")));
             }
             FromVisualizer::Presets { ids, failed } => {
                 self.ids.set(ids);
@@ -352,7 +375,10 @@ impl Vis {
                             presets: *presets,
                         })
                     }),
-                    _ => {}
+                    Storing::Failed { detail, .. } => {
+                        web_sys::console::warn_1(&format!("presets not stored: {detail}").into());
+                    }
+                    Storing::Loading { .. } | Storing::Checking => {}
                 }
                 self.storing.set(Some(step));
             }
@@ -509,18 +535,27 @@ impl Vis {
 
     /// Change the library and keep it.
     pub fn edit(&self, change: impl FnOnce(&mut PresetLibrary)) {
-        self.library.update(|l| {
+        let kept = self.library.try_update(|l| {
             change(l);
-            l.save();
+            l.save()
         });
+        self.kept(kept);
     }
 
     /// Change the settings and keep them.
     pub fn set(&self, change: impl FnOnce(&mut VisPrefs)) {
-        self.prefs.update(|p| {
+        let kept = self.prefs.try_update(|p| {
             change(p);
-            p.save();
+            p.save()
         });
+        self.kept(kept);
+    }
+
+    /// Say so if a change could not be kept: it is lost with the next reload.
+    fn kept(&self, kept: Option<bool>) {
+        if kept == Some(false) {
+            self.toast.set(Some((t("vis.not_saved"), true)));
+        }
     }
 
     /// Make `id` a favourite, or no longer.

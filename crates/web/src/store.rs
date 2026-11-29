@@ -287,8 +287,9 @@ pub struct OwnArchive {
     pub presets: usize,
 }
 
-/// The longest picture delay that can be set.
-pub const MAX_DELAY_MS: u32 = 500;
+/// The longest picture delay the settings offer, as in the Android app; the visualizer itself takes up to
+/// [`infrasonic_visualizer::MAX_DELAY_MS`].
+pub const MAX_PICTURE_DELAY_MS: u32 = 500;
 
 /// The name the full collection of `version` is kept under in the browser's storage.
 pub fn bundle_file(version: u32) -> String {
@@ -336,7 +337,7 @@ impl VisPrefs {
             fps: self.fps.clamp(1, 120),
             preset_seconds: self.seconds as f32,
             transition_seconds: self.blend as f32 / 10.0,
-            delay_ms: self.delay_ms.min(MAX_DELAY_MS),
+            delay_ms: self.delay_ms.min(MAX_PICTURE_DELAY_MS),
             oscilloscope: OscilloscopeSettings {
                 view: self.scope_view,
                 afterglow: self.afterglow,
@@ -379,11 +380,15 @@ fn load<T: for<'de> Deserialize<'de> + Default>(key: &str) -> T {
         .unwrap_or_default()
 }
 
+/// Keep `text` under `key`; false if the browser refuses (its storage is full).
 #[cfg(target_arch = "wasm32")]
-fn save<T: Serialize>(key: &str, v: &T) {
-    if let (Some(s), Ok(t)) = (storage(), serde_json::to_string(v)) {
-        let _ = s.set_item(key, &t);
-    }
+fn keep(key: &str, text: &str) -> bool {
+    storage().is_some_and(|s| s.set_item(key, text).is_ok())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn save<T: Serialize>(key: &str, v: &T) -> bool {
+    serde_json::to_string(v).is_ok_and(|t| keep(key, &t))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -391,8 +396,8 @@ impl Profiles {
     pub fn load() -> Self {
         load(PROFILES)
     }
-    pub fn save(&self) {
-        save(PROFILES, self);
+    pub fn save(&self) -> bool {
+        save(PROFILES, self)
     }
 }
 
@@ -401,8 +406,8 @@ impl Settings {
     pub fn load() -> Self {
         load(SETTINGS)
     }
-    pub fn save(&self) {
-        save(SETTINGS, self);
+    pub fn save(&self) -> bool {
+        save(SETTINGS, self)
     }
 }
 
@@ -411,8 +416,8 @@ impl VisPrefs {
     pub fn load() -> Self {
         load(VISUALIZER)
     }
-    pub fn save(&self) {
-        save(VISUALIZER, self);
+    pub fn save(&self) -> bool {
+        save(VISUALIZER, self)
     }
 }
 
@@ -424,10 +429,8 @@ impl PresetLibrary {
             .map(|t| PresetLibrary::from_json(&t))
             .unwrap_or_default()
     }
-    pub fn save(&self) {
-        if let Some(s) = storage() {
-            let _ = s.set_item(LIBRARY, &self.to_json());
-        }
+    pub fn save(&self) -> bool {
+        keep(LIBRARY, &self.to_json())
     }
 }
 
@@ -442,7 +445,10 @@ mod tests {
         assert_eq!((p.fps, p.seconds, p.on_start.as_str()), (60, 30, "last"));
         p.fall_scheme = SceneScheme::Cover;
         let s = p.settings(None);
-        assert_eq!((s.delay_ms, s.transition_seconds), (MAX_DELAY_MS, 2.5));
+        assert_eq!(
+            (s.delay_ms, s.transition_seconds),
+            (MAX_PICTURE_DELAY_MS, 2.5)
+        );
         assert_eq!(s.waterfall.scheme, Scheme::Gray);
         let s = p.settings(Some(([1, 2, 3], [4, 5, 6])));
         assert_eq!(
