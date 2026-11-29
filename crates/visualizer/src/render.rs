@@ -7,7 +7,6 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crossbeam_channel::Receiver;
@@ -96,7 +95,8 @@ pub(crate) struct Gpu {
     queue: wgpu::Queue,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
-    lost: Arc<AtomicBool>,
+    /// Why the device was lost, once it is.
+    lost: Arc<Mutex<Option<String>>>,
 }
 
 /// The display handle of the window, for the instance (GLES needs it to present).
@@ -182,11 +182,10 @@ impl Gpu {
             .map_err(|e| format!("cannot open the graphics device: {e}"))?;
         // A validation error must not abort the app; the engine checks presets with error scopes of its own.
         device.on_uncaptured_error(Arc::new(|e| tracing::error!("wgpu: {e}")));
-        let lost = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&lost);
+        let lost = Arc::new(Mutex::new(None));
+        let why = Arc::clone(&lost);
         device.set_device_lost_callback(move |reason, msg| {
-            tracing::warn!("graphics device lost ({reason:?}): {msg}");
-            flag.store(true, Ordering::Release);
+            *why.lock() = Some(format!("{reason:?}: {msg}"));
         });
         let caps = surface.get_capabilities(&adapter);
         let mut config = surface
@@ -411,8 +410,8 @@ impl Session {
     }
 
     fn frame(&mut self, shared: &Mutex<Shared>) -> Result<(), String> {
-        if self.gpu.lost.load(Ordering::Acquire) {
-            return Err("the graphics device was lost".into());
+        if let Some(why) = self.gpu.lost.lock().clone() {
+            return Err(format!("the graphics device was lost ({why})"));
         }
         self.follow_shared(shared)?;
         let preset_seconds = f64::from(self.settings.preset_seconds);

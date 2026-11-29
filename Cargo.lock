@@ -2480,6 +2480,7 @@ dependencies = [
  "parking_lot",
  "pollster",
  "rand 0.10.4",
+ "serde",
  "tempfile",
  "thiserror 2.0.21",
  "tracing",

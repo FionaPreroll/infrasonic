@@ -13,9 +13,9 @@ use infrasonic_engine::spectrum::Spectrum;
 use crate::render::Target;
 use crate::{Afterglow, OscilloscopeSettings, Scheme, ScopeView, Settings};
 
-/// Playlist names of the scenes.
-pub(crate) const OSCILLOSCOPE: &str = "builtin:oscilloscope";
-pub(crate) const WATERFALL: &str = "builtin:waterfall";
+/// Ids of the scenes, as an [`crate::Order`] names them.
+pub const OSCILLOSCOPE: &str = "builtin:oscilloscope";
+pub const WATERFALL: &str = "builtin:waterfall";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Scene {
