@@ -12,7 +12,6 @@
 mod android;
 mod app;
 mod downloads;
-mod lrc;
 mod presets;
 mod resume;
 mod types;
