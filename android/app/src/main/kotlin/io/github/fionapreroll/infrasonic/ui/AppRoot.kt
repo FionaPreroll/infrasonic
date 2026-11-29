@@ -94,6 +94,7 @@ import io.github.fionapreroll.infrasonic.ui.screens.VisualizerSettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.SharesScreen
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -197,7 +198,8 @@ fun AppRoot() {
     val nav = rememberNavController()
     val start = remember { if (Graph.servers.profiles.value.isEmpty()) Routes.server(Routes.NEW_SERVER) else Routes.HOME }
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(Unit) { Graph.player.messages.collect { snackbar.showSnackbar(it) } }
+    // A new message replaces the one shown, instead of waiting behind it.
+    LaunchedEffect(Unit) { Graph.player.messages.collectLatest { snackbar.showSnackbar(it, withDismissAction = true) } }
     LaunchedEffect(Unit) {
         openRoute.collect { r ->
             @OptIn(ExperimentalCoroutinesApi::class)

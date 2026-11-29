@@ -66,6 +66,9 @@ class UiPrefs(context: Context) {
     val speedMusic = floatPref("speed_music", 1f)
     val speedSpoken = floatPref("speed_spoken", 1f)
 
+    /** The download queue waits until resumed (from its notification or the downloads page). */
+    val downloadsPaused = boolPref("downloads_paused", false)
+
     /** Download starred songs on Wi-Fi; [autoPinned] are the songs downloaded that way. */
     val autoFavorites = boolPref("auto_favorites", false)
     val autoPinned = pref(

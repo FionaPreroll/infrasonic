@@ -2,6 +2,7 @@
 package io.github.fionapreroll.infrasonic
 
 import io.github.fionapreroll.infrasonic.core.AlbumListKind
+import io.github.fionapreroll.infrasonic.core.DownloadRun
 import io.github.fionapreroll.infrasonic.core.FfiException
 import io.github.fionapreroll.infrasonic.core.Infrasonic
 import io.github.fionapreroll.infrasonic.core.PlayerEvent
@@ -81,7 +82,9 @@ class CoreBindingsTest {
             assertEquals(name, songs.map { it.id }, played)
 
             // Download one song and find it among the pinned ones.
-            assertEquals("$name: failed downloads", 0, app.pinAndWait(listOf(songs[0])).toInt())
+            app.queueDownloads(listOf(songs[0]))
+            assertEquals("$name: downloads", DownloadRun.DONE, app.runDownloads(true))
+            assertEquals("$name: failed downloads", 0u, app.downloadQueue().failed)
             assertTrue(name, app.isPinned(songs[0].id))
             assertTrue(name, app.cacheUsage().pinnedBytes > 0u)
             app.unpin(listOf(songs[0].id))

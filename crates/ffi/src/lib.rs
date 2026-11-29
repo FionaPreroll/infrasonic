@@ -11,11 +11,13 @@
 
 mod android;
 mod app;
+mod downloads;
 mod lrc;
 mod resume;
 mod types;
 
 pub use app::{Infrasonic, PlayerCommand, PlayerListener};
+pub use downloads::{DownloadQueue, DownloadRun};
 pub use types::*;
 
 uniffi::setup_scaffolding!();

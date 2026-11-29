@@ -82,6 +82,11 @@
     <string name="download">Download</string>
     <string name="downloads">Downloads</string>
     <string name="downloading">Downloading songs</string>
+    <string name="downloads_progress">Downloading %1$d of %2$d</string>
+    <string name="downloads_paused">Downloads paused</string>
+    <string name="downloads_show_queue">Show queue</string>
+    <string name="downloads_hide_queue">Hide queue</string>
+    <string name="resume">Resume</string>
     <string name="remove_download">Remove download</string>
     <string name="remove_all_downloads">Remove all</string>
     <string name="remove_all_downloads_confirm">Remove all downloaded songs from this device?</string>
@@ -429,6 +434,14 @@
     <plurals name="songs_count">
         <item quantity="one">%d song</item>
         <item quantity="other">%d songs</item>
+    </plurals>
+    <plurals name="downloads_waiting">
+        <item quantity="one">%d song waiting</item>
+        <item quantity="other">%d songs waiting</item>
+    </plurals>
+    <plurals name="downloads_failed">
+        <item quantity="one">%d song could not be downloaded</item>
+        <item quantity="other">%d songs could not be downloaded</item>
     </plurals>
     <plurals name="visualizer_presets_count">
         <item quantity="one">%d preset</item>

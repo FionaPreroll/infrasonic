@@ -73,6 +73,12 @@ fn block<T>(f: impl Future<Output = T>) -> T {
     }
 }
 
+/// Poll a future once, then drop it, as a coroutine cancelled at once.
+fn poll_once<T>(f: impl Future<Output = T>) {
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    let _ = std::pin::pin!(f).as_mut().poll(&mut cx);
+}
+
 #[test]
 fn errors_without_server() {
     let dir = tempfile::tempdir().expect("tmp");
@@ -283,8 +289,29 @@ fn pinned_songs_play_offline() {
             .expect("sine album");
         let songs = block(a.album(sine.id.clone())).expect("album").songs;
 
-        let failed = block(a.pin_and_wait(songs.clone())).expect("pin");
-        assert_eq!(failed, 0, "{}", s.name);
+        // Queued twice, downloaded once. A run cancelled at once leaves its song queued, and
+        // the next run downloads it.
+        a.queue_downloads(songs.clone()).expect("queue");
+        a.queue_downloads(songs.clone()).expect("queue");
+        assert_eq!(a.download_queue().expect("queue").songs.len(), songs.len());
+        poll_once(a.run_downloads(true));
+        let q = a.download_queue().expect("queue");
+        assert_eq!(
+            (q.songs.len(), q.current),
+            (songs.len(), None),
+            "{}",
+            s.name
+        );
+        assert_eq!(
+            block(a.run_downloads(true)),
+            Ok(DownloadRun::Done),
+            "{}",
+            s.name
+        );
+        let q = a.download_queue().expect("queue");
+        let n = songs.len() as u32;
+        assert_eq!((q.songs.len(), q.done, q.failed), (0, n, 0), "{}", s.name);
+        assert!(rec.0.lock().contains(&PlayerEvent::DownloadsChanged));
         assert_eq!(a.pinned().len(), songs.len());
         assert!(a.is_pinned(songs[0].id.clone()));
         let usage = a.cache_usage();

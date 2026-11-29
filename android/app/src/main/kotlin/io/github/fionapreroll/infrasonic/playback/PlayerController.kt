@@ -3,6 +3,7 @@ package io.github.fionapreroll.infrasonic.playback
 
 import android.os.Handler
 import android.os.Looper
+import io.github.fionapreroll.infrasonic.core.DownloadQueue
 import io.github.fionapreroll.infrasonic.core.FfiException
 import io.github.fionapreroll.infrasonic.core.Infrasonic
 import io.github.fionapreroll.infrasonic.core.PlayState
@@ -51,6 +52,14 @@ class PlayerController(private val core: Infrasonic) : PlayerListener {
         _pinned.value++
     }
 
+    /** The songs waiting to be downloaded; `null` without a server. */
+    private val _downloads = MutableStateFlow<DownloadQueue?>(null)
+    val downloads: StateFlow<DownloadQueue?> = _downloads.asStateFlow()
+
+    private fun refreshDownloads() {
+        _downloads.value = runCatching { core.downloadQueue() }.getOrNull()
+    }
+
     /** The audible song changed (playback speed per kind of song). */
     var onTrack: (QueueItem?) -> Unit = {}
 
@@ -77,6 +86,10 @@ class PlayerController(private val core: Infrasonic) : PlayerListener {
             }
             is PlayerEvent.Pinned -> {
                 _pinned.value++
+                return
+            }
+            is PlayerEvent.DownloadsChanged -> {
+                refreshDownloads()
                 return
             }
             is PlayerEvent.Scrobbled -> return
@@ -106,6 +119,7 @@ class PlayerController(private val core: Infrasonic) : PlayerListener {
     /** Read everything again (after connecting). */
     fun refresh() {
         _queue.value = core.queue()
+        refreshDownloads()
         refreshState()
         listeners.forEach { it() }
     }

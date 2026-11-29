@@ -16,8 +16,9 @@ import io.github.fionapreroll.infrasonic.playback.planFavorites
 import java.util.concurrent.TimeUnit
 
 /**
- * "Download favorites": keeps the starred songs downloaded, over Wi-Fi only. Runs twice a day,
- * right after the setting is turned on and after a song is starred or unstarred.
+ * "Download favorites": keeps the starred songs downloaded, over Wi-Fi only. Twice a day, right
+ * after the setting is turned on and after a song is starred or unstarred, the missing ones join
+ * the download queue ([Downloads]) and the unstarred ones are removed.
  */
 object FavoriteDownloads {
     private const val PERIODIC = "favorites"
@@ -36,6 +37,9 @@ object FavoriteDownloads {
         val wm = WorkManager.getInstance(context)
         if (!Graph.prefs.autoFavorites.value) {
             wm.cancelUniqueWork(PERIODIC)
+            wm.cancelUniqueWork(NOW)
+            // Favorites still waiting are no longer wanted; the songs asked for stay.
+            Downloads.favorites(context, emptyList())
             return
         }
         wm.enqueueUniquePeriodicWork(
@@ -71,13 +75,9 @@ class FavoritesWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val pinned = core.pinned().map { it.id }.toSet()
         val plan = planFavorites(starred.map { it.id }.toSet(), pinned, prefs.autoPinned.value)
         if (plan.unpin.isNotEmpty()) runCatching { core.unpin(plan.unpin.toList()) }
-        // Note them first, so that an interrupted run still knows what it started.
+        // Downloaded or queued by this sync: unpinned once unstarred.
         prefs.autoPinned.value = plan.auto
-        val songs = starred.filter { it.id in plan.pin }
-        if (songs.isNotEmpty()) {
-            val failed = runCatching { core.pinAndWait(songs) }.getOrElse { return Result.retry() }
-            if (failed > 0u && runAttemptCount < 3) return Result.retry()
-        }
+        Downloads.favorites(applicationContext, starred.filter { it.id in plan.pin })
         Graph.player.notifyPinned()
         return Result.success()
     }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -41,15 +43,18 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -57,21 +62,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.text.HtmlCompat
 import io.github.fionapreroll.infrasonic.R
+import io.github.fionapreroll.infrasonic.core.DownloadQueue
 import io.github.fionapreroll.infrasonic.core.JukeboxCommand
 import io.github.fionapreroll.infrasonic.core.JukeboxState
 import io.github.fionapreroll.infrasonic.core.PlayerCommand
 import io.github.fionapreroll.infrasonic.core.PodcastEpisode
+import io.github.fionapreroll.infrasonic.core.Song
 import io.github.fionapreroll.infrasonic.data.Connection
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.downloads.Downloads
@@ -375,6 +384,9 @@ fun DownloadsScreen(back: Boolean = true) {
     var clearing by remember { mutableStateOf(false) }
     val songs = remember(pinnedTick, tick) { runCatching { Graph.core.pinned() }.getOrDefault(emptyList()) }
     val usage = remember(pinnedTick, tick) { Graph.core.cacheUsage() }
+    val queue by Graph.player.downloads.collectAsState()
+    val waiting = queue?.songs.orEmpty()
+    var showQueue by rememberSaveable { mutableStateOf(false) }
     Screen(stringResource(R.string.downloads), back = back, actions = {
         IconButton(enabled = songs.isNotEmpty(), onClick = { Graph.player.playShuffled(songs) }) {
             Icon(Icons.Default.Shuffle, stringResource(R.string.shuffle))
@@ -390,22 +402,28 @@ fun DownloadsScreen(back: Boolean = true) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (songs.isEmpty()) {
+        if (songs.isEmpty() && waiting.isEmpty()) {
             Empty(stringResource(R.string.no_downloads))
             return@Screen
         }
         val list = rememberLazyListState()
         FastScroll(list) {
         LazyColumn(state = list) {
-            item {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { Graph.player.play(songs) }) {
-                        Icon(Icons.Default.PlayArrow, null)
-                        Text(stringResource(R.string.play_all), Modifier.padding(start = 4.dp))
-                    }
-                    FilledTonalButton(onClick = { clearing = true }) {
-                        Icon(Icons.Default.Delete, null)
-                        Text(stringResource(R.string.remove_all_downloads), Modifier.padding(start = 4.dp))
+            queue?.takeIf { waiting.isNotEmpty() }?.let { q ->
+                item { DownloadQueueCard(q, showQueue) { showQueue = !showQueue } }
+                if (showQueue) items(waiting, key = { "waiting/${it.id}" }) { WaitingRow(it, it.id == q.current) }
+            }
+            if (songs.isNotEmpty()) {
+                item {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { Graph.player.play(songs) }) {
+                            Icon(Icons.Default.PlayArrow, null)
+                            Text(stringResource(R.string.play_all), Modifier.padding(start = 4.dp))
+                        }
+                        FilledTonalButton(onClick = { clearing = true }) {
+                            Icon(Icons.Default.Delete, null)
+                            Text(stringResource(R.string.remove_all_downloads), Modifier.padding(start = 4.dp))
+                        }
                     }
                 }
             }
@@ -415,12 +433,72 @@ fun DownloadsScreen(back: Boolean = true) {
     }
     if (clearing) {
         ConfirmDialog(stringResource(R.string.remove_all_downloads_confirm), { clearing = false }) {
-            Downloads.cancelAll(context)
+            Downloads.cancel(context)
             runCatching { Graph.core.unpin(songs.map { it.id }) }
             Graph.player.notifyPinned()
             tick++
         }
     }
+}
+
+/** How far the download queue is, Pause or Resume, Cancel, and a button for its songs. */
+@Composable
+private fun DownloadQueueCard(q: DownloadQueue, open: Boolean, toggle: () -> Unit) {
+    val context = LocalContext.current
+    val paused by Graph.prefs.downloadsPaused.flow.collectAsState()
+    val finished = (q.done + q.failed).toInt()
+    val total = finished + q.songs.size
+    val current = q.songs.firstOrNull { it.id == q.current }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            when {
+                paused -> stringResource(R.string.downloads_paused)
+                current != null -> stringResource(R.string.downloads_progress, finished + 1, total)
+                else -> pluralStringResource(R.plurals.downloads_waiting, q.songs.size, q.songs.size)
+            },
+            style = MaterialTheme.typography.titleSmall,
+        )
+        if (current != null && !paused) {
+            Text(
+                "${current.title} · ${current.artist}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        LinearProgressIndicator(progress = { finished.toFloat() / total }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { if (paused) Downloads.resume(context) else Downloads.pause(context) }) {
+                Icon(if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, null)
+                Text(stringResource(if (paused) R.string.resume else R.string.pause), Modifier.padding(start = 4.dp))
+            }
+            TextButton(onClick = { Downloads.cancel(context) }) { Text(stringResource(R.string.cancel)) }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = toggle) {
+                Text(stringResource(if (open) R.string.downloads_hide_queue else R.string.downloads_show_queue))
+            }
+        }
+    }
+}
+
+/** A song of the download queue; one waiting can leave it. */
+@Composable
+private fun WaitingRow(song: Song, downloading: Boolean) {
+    ListItem(
+        headlineContent = { Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingContent = {
+            if (downloading) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Schedule, null)
+        },
+        trailingContent = {
+            if (!downloading) {
+                IconButton(onClick = { runCatching { Graph.core.removeDownloads(listOf(song.id)) } }) {
+                    Icon(Icons.Default.Close, stringResource(R.string.remove))
+                }
+            }
+        },
+    )
 }
 
 // --- jukebox ---------------------------------------------------------------------------

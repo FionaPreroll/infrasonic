@@ -118,7 +118,7 @@ fun PlaylistScreen(id: String) {
     var deleting by remember { mutableStateOf(false) }
     Loader(id, tick, cache = "playlist/$id", load = { Graph.core.playlist(id) }) { p, _ ->
         Screen(p.name, actions = {
-            IconButton(onClick = { Downloads.enqueue(context, listOf("playlist:${p.id}")) }) { Icon(Icons.Default.Download, stringResource(R.string.download)) }
+            IconButton(onClick = { Downloads.songs(context, p.songs) }) { Icon(Icons.Default.Download, stringResource(R.string.download)) }
             IconButton(onClick = { share(context, scope, listOf(p.id), p.name) }) { Icon(Icons.Default.Share, stringResource(R.string.share)) }
             IconButton(onClick = { renaming = true }) { Icon(Icons.Default.Edit, stringResource(R.string.rename)) }
             IconButton(onClick = { deleting = true }) { Icon(Icons.Default.Delete, stringResource(R.string.delete)) }

@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 
 use crate::cache::AudioCache;
 use crate::config::{PlaybackConfig, Profile, resolve_auth};
-use crate::http::HttpSourceProvider;
+use crate::http::{Failure, HttpSourceProvider};
 use crate::scrobble::{ScrobbleAction, ScrobbleTracker};
 use crate::{CoreError, track_from_child};
 
@@ -204,14 +204,21 @@ impl Session {
         let provider = self.provider.clone();
         let tx = self.events.clone();
         tokio::runtime::Handle::current().spawn(async move {
-            pin_songs(&provider, &tx, songs).await;
+            for song in songs.into_iter().filter(|s| !s.is_dir) {
+                let title = song.title.clone();
+                if let Err(e) = pin_song(&provider, &tx, song).await {
+                    let _ = tx.send(SessionEvent::Error(format!(
+                        "could not download {title}: {e}"
+                    )));
+                }
+            }
         });
     }
 
-    /// Download songs for offline use and wait until all are done. Returns the number of
-    /// songs that could not be downloaded; events are sent as with [`Session::pin`].
-    pub async fn pin_and_wait(&self, songs: Vec<Child>) -> usize {
-        pin_songs(&self.provider, &self.events, songs).await
+    /// Download one song for offline use, reported as with [`Session::pin`]. Dropping the
+    /// future stops the download.
+    pub async fn pin_song(&self, song: Child) -> Result<(), Failure> {
+        pin_song(&self.provider, &self.events, song).await
     }
 
     /// Remove pinned songs.
@@ -425,35 +432,22 @@ impl Session {
     }
 }
 
-/// Download songs into the pinned store; returns the number of failures.
-async fn pin_songs(
+/// Download a song into the pinned store unless it is there already, and report it.
+async fn pin_song(
     provider: &HttpSourceProvider,
     tx: &mpsc::UnboundedSender<SessionEvent>,
-    songs: Vec<Child>,
-) -> usize {
-    let mut failed = 0;
-    for song in songs.into_iter().filter(|s| !s.is_dir) {
-        let Some(cache) = provider.cache() else {
-            return failed + 1;
-        };
-        if cache.is_pinned(&song.id) {
-            continue;
-        }
-        match provider.pin(&song.id).await {
-            Ok(()) => {
-                cache.note_pin(&song);
-                let _ = tx.send(SessionEvent::Pinned { id: song.id });
-            }
-            Err(e) => {
-                failed += 1;
-                let _ = tx.send(SessionEvent::Error(format!(
-                    "could not download {}: {e}",
-                    song.title
-                )));
-            }
-        }
+    song: Child,
+) -> Result<(), Failure> {
+    let cache = provider
+        .cache()
+        .ok_or_else(|| Failure::Final("no song store configured".into()))?;
+    if cache.is_pinned(&song.id) {
+        return Ok(());
     }
-    failed
+    provider.pin(&song.id).await?;
+    cache.note_pin(&song);
+    let _ = tx.send(SessionEvent::Pinned { id: song.id });
+    Ok(())
 }
 
 struct Pump {

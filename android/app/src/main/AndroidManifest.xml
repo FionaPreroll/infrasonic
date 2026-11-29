@@ -79,6 +79,11 @@
                 android:resource="@xml/widget_player_info" />
         </receiver>
 
+        <!-- Pause, Resume and Cancel in the download notifications. -->
+        <receiver
+            android:name=".downloads.DownloadActions"
+            android:exported="false" />
+
         <!-- Downloads run as a WorkManager foreground job. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

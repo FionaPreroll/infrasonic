@@ -81,6 +81,11 @@
     <string name="download">Herunterladen</string>
     <string name="downloads">Downloads</string>
     <string name="downloading">Titel werden heruntergeladen</string>
+    <string name="downloads_progress">Download %1$d von %2$d</string>
+    <string name="downloads_paused">Downloads pausiert</string>
+    <string name="downloads_show_queue">Warteschlange zeigen</string>
+    <string name="downloads_hide_queue">Warteschlange ausblenden</string>
+    <string name="resume">Fortsetzen</string>
     <string name="remove_download">Download entfernen</string>
     <string name="remove_all_downloads">Alle entfernen</string>
     <string name="remove_all_downloads_confirm">Alle heruntergeladenen Titel von diesem Gerät entfernen?</string>
@@ -428,6 +433,14 @@
     <plurals name="songs_count">
         <item quantity="one">%d Titel</item>
         <item quantity="other">%d Titel</item>
+    </plurals>
+    <plurals name="downloads_waiting">
+        <item quantity="one">%d Titel wartet</item>
+        <item quantity="other">%d Titel warten</item>
+    </plurals>
+    <plurals name="downloads_failed">
+        <item quantity="one">%d Titel konnte nicht geladen werden</item>
+        <item quantity="other">%d Titel konnten nicht geladen werden</item>
     </plurals>
     <plurals name="visualizer_presets_count">
         <item quantity="one">%d Preset</item>

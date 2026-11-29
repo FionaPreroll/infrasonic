@@ -278,7 +278,7 @@ fun ArtistScreen(id: String) {
     val scope = rememberCoroutineScope()
     Loader(id, cache = "artist/$id", load = { Graph.core.artist(id) }) { artist, _ ->
         Screen(artist.name, actions = {
-            IconButton(onClick = { Downloads.enqueue(context, listOf("artist:${artist.id}")) }) {
+            IconButton(onClick = { Downloads.load(context) { Graph.core.artistSongs(artist.id) } }) {
                 Icon(Icons.Default.Download, stringResource(R.string.download))
             }
         }) {
@@ -349,7 +349,7 @@ fun AlbumScreen(id: String) {
                         .onSuccess { starred = !starred }.onFailure { context.toast(it) }
                 }
             }) { Icon(if (starred) Icons.Default.Favorite else Icons.Default.FavoriteBorder, stringResource(R.string.star)) }
-            IconButton(onClick = { Downloads.enqueue(context, listOf("album:${album.id}")) }) {
+            IconButton(onClick = { Downloads.songs(context, album.songs) }) {
                 Icon(Icons.Default.Download, stringResource(R.string.download))
             }
             IconButton(onClick = { share(context, scope, listOf(album.id), album.name) }) {
@@ -459,7 +459,7 @@ fun FolderScreen(id: String?) {
                 IconButton(onClick = {
                     scope.launch { runCatching { Graph.core.folderSongs(id) }.onSuccess { Graph.player.play(it) }.onFailure { context.toast(it) } }
                 }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.play_all)) }
-                IconButton(onClick = { Downloads.enqueue(context, listOf("folder:$id")) }) { Icon(Icons.Default.Download, stringResource(R.string.download)) }
+                IconButton(onClick = { Downloads.load(context) { Graph.core.folderSongs(id) } }) { Icon(Icons.Default.Download, stringResource(R.string.download)) }
             }
         }) {
             val list = rememberLazyListState()

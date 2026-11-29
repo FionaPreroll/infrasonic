@@ -106,31 +106,31 @@ impl HttpSourceProvider {
                     continue;
                 };
                 let url = this.client.stream_url(&id, &opts);
-                download_file(this.http.clone(), url, w, None).await;
+                if let Err(e) = download_file(&this.http, &url, w).await {
+                    tracing::debug!("background download failed: {e}");
+                }
             }
         });
     }
 
-    /// Download a song into the pinned store. Resolves when the file is in place.
-    pub async fn pin(&self, id: &str) -> Result<(), String> {
-        let cache = self.cache().ok_or("no song store configured")?;
+    /// Download a song into the pinned store. Resolves when the file is in place; dropping the
+    /// future stops the download.
+    pub async fn pin(&self, id: &str) -> Result<(), Failure> {
+        let cache = self
+            .cache()
+            .ok_or_else(|| Failure::Final("no song store configured".into()))?;
         if cache.lookup(id, "pinned").is_some() {
             return Ok(());
         }
-        let Some(w) = cache.begin(id, "pinned", true) else {
-            return Err("already downloading".into());
-        };
+        let w = cache
+            .begin(id, "pinned", true)
+            .ok_or_else(|| Failure::Final("already downloading".into()))?;
         let opts = self
             .pin_options
             .read()
             .clone()
             .unwrap_or_else(|| self.options.read().clone());
-        let url = self.client.stream_url(id, &opts);
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        self.handle
-            .spawn(download_file(self.http.clone(), url, w, Some(tx)));
-        rx.await
-            .unwrap_or_else(|_| Err("download cancelled".into()))
+        download_file(&self.http, &self.client.stream_url(id, &opts), w).await
     }
 
     /// Bit rate / format for songs pinned from now on (`None`: same as streaming).
@@ -174,11 +174,15 @@ const GIVE_UP_AFTER: Duration = Duration::from_secs(120);
 const FIRST_RETRY: Duration = Duration::from_millis(500);
 const MAX_RETRY: Duration = Duration::from_secs(10);
 
-/// Why a request did not deliver audio.
-enum Failure {
+/// Why a request or a download did not deliver audio.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Failure {
     /// Worth trying again: the network, a timeout or the server for a moment.
+    #[error("{0}")]
     Again(String),
-    /// The server refused (wrong song, no permission, an error document).
+    /// The server refused (wrong song, no permission, an error document), or the song could
+    /// not be stored.
+    #[error("{0}")]
     Final(String),
 }
 
@@ -249,14 +253,15 @@ enum Fetched {
 
 /// Download `url`, going on with a range request where the connection broke. `on_len` hears
 /// the total length once it is known, `on_data` gets every byte once and in order and returns
-/// false to stop. Gives up after [`GIVE_UP_AFTER`] without progress or on a refusal.
+/// false to stop. Gives up after [`GIVE_UP_AFTER`] without progress ([`Failure::Again`]) or on
+/// a refusal.
 async fn fetch(
     http: &reqwest::Client,
     url: &url::Url,
     mut on_len: impl FnMut(u64),
     mut on_data: impl FnMut(&[u8]) -> bool,
     cancelled: impl Fn() -> bool,
-) -> Result<Fetched, String> {
+) -> Result<Fetched, Failure> {
     let mut received = 0u64;
     let mut total = None;
     let mut delay = FIRST_RETRY;
@@ -264,8 +269,8 @@ async fn fetch(
     loop {
         let error = match request(http, url, received).await {
             Ok(None) => return Ok(Fetched::Complete(total)),
-            Err(Failure::Final(e)) => return Err(e),
             Err(Failure::Again(e)) => e,
+            Err(e) => return Err(e),
             Ok(Some((mut resp, mut skip))) => {
                 if total.is_none()
                     && let Some(len) = resp.content_length()
@@ -297,7 +302,7 @@ async fn fetch(
             }
         };
         if progress.elapsed() > GIVE_UP_AFTER {
-            return Err(error);
+            return Err(Failure::Again(error));
         }
         tracing::debug!("{error}; trying again in {delay:?} from byte {received}");
         tokio::time::sleep(delay).await;
@@ -310,14 +315,13 @@ async fn fetch(
 
 /// Download straight into the cache or the pinned store.
 async fn download_file(
-    http: reqwest::Client,
-    url: url::Url,
+    http: &reqwest::Client,
+    url: &url::Url,
     mut file: CacheWriter,
-    done: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
-) {
+) -> Result<(), Failure> {
     let fetched = fetch(
-        &http,
-        &url,
+        http,
+        url,
         |_| {},
         |bytes| {
             file.write(bytes);
@@ -325,21 +329,13 @@ async fn download_file(
         },
         || false,
     )
-    .await;
-    let result = match fetched {
-        Ok(Fetched::Complete(len)) => file
-            .commit(len)
-            .map(|_| ())
-            .ok_or_else(|| "could not store the song".to_string()),
-        Ok(Fetched::Stopped) => Err("download cancelled".to_string()),
-        Err(e) => Err(e),
+    .await?;
+    let Fetched::Complete(len) = fetched else {
+        return Err(Failure::Final("download cancelled".into()));
     };
-    if let Err(e) = &result {
-        tracing::debug!("background download failed: {e}");
-    }
-    if let Some(tx) = done {
-        let _ = tx.send(result);
-    }
+    file.commit(len)
+        .map(|_| ())
+        .ok_or_else(|| Failure::Final("could not store the song".into()))
 }
 
 async fn download(
@@ -369,7 +365,7 @@ async fn download(
             }
         }
         Ok(Fetched::Stopped) => tracing::debug!("stream reader gone, stopping download"),
-        Err(e) => writer.fail(e),
+        Err(e) => writer.fail(e.to_string()),
     }
 }
 
@@ -428,7 +424,7 @@ mod tests {
         )
     }
 
-    async fn get(url: &url::Url) -> (Result<Fetched, String>, Vec<u8>, Option<u64>) {
+    async fn get(url: &url::Url) -> (Result<Fetched, Failure>, Vec<u8>, Option<u64>) {
         infrasonic_subsonic::ensure_crypto_provider();
         let http = reqwest::Client::new();
         let mut got = Vec::new();
@@ -482,7 +478,7 @@ mod tests {
             .await;
         let url = url::Url::parse(&server.uri()).unwrap();
         let (r, _, _) = get(&url).await;
-        assert!(matches!(r, Err(e) if e.contains("404")));
+        assert!(matches!(r, Err(Failure::Final(e)) if e.contains("404")));
     }
 
     #[tokio::test]

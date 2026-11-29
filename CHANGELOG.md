@@ -143,6 +143,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   changes its brightness, until full screen ends. The battery and the frame rate sit at the very
   top beside the notch, where the status bar would be.
 
+- Android: a download queue. Its notification shows how far it is ("Downloading 12 of 340") with
+  Pause and Cancel, a tap opens the downloads page, which shows the queue too and can take songs
+  out of it. Songs you download go before the favorites still waiting; the favorites only download
+  over Wi-Fi. A paused queue stays paused until resumed, also after a restart.
+
 ### Changed
 
 - All players: the songs after the playing one are downloaded one at a time, once the playing
@@ -165,6 +170,12 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android: turning "Download favorites" off and on while songs were downloading no longer shows
+  one "already downloading" message after another; each song downloads once, and turning the
+  setting off takes the favorites still waiting out of the queue. Songs that cannot be downloaded
+  are counted in one notification instead of a message each.
+- Android: a new message replaces the one shown, with a button to close it, instead of waiting
+  behind it.
 - Android: tapping the open tab again goes back to its first page, and there to the top of its
   list; the tab stays marked on the pages opened from it. Right after the first setup, Back no
   longer goes through every tab opened before.

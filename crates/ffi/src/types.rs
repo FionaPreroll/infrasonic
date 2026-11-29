@@ -828,6 +828,8 @@ pub enum PlayerEvent {
     Pinned {
         id: String,
     },
+    /// The download queue changed (see [`crate::Infrasonic::download_queue`]).
+    DownloadsChanged,
     /// A problem that did not stop the session, e.g. a song that could not be played.
     Error {
         message: String,

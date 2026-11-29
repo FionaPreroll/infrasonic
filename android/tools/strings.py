@@ -92,6 +92,11 @@ S = {
     "download": ("Download", "Herunterladen"),
     "downloads": ("Downloads", "Downloads"),
     "downloading": ("Downloading songs", "Titel werden heruntergeladen"),
+    "downloads_progress": ("Downloading %1$d of %2$d", "Download %1$d von %2$d"),
+    "downloads_paused": ("Downloads paused", "Downloads pausiert"),
+    "downloads_show_queue": ("Show queue", "Warteschlange zeigen"),
+    "downloads_hide_queue": ("Hide queue", "Warteschlange ausblenden"),
+    "resume": ("Resume", "Fortsetzen"),
     "remove_download": ("Remove download", "Download entfernen"),
     "remove_all_downloads": ("Remove all", "Alle entfernen"),
     "remove_all_downloads_confirm": ("Remove all downloaded songs from this device?", "Alle heruntergeladenen Titel von diesem Gerät entfernen?"),
@@ -477,6 +482,11 @@ S = {
 P = {
     "albums_count": ({"one": "%d album", "other": "%d albums"}, {"one": "%d Album", "other": "%d Alben"}),
     "songs_count": ({"one": "%d song", "other": "%d songs"}, {"one": "%d Titel", "other": "%d Titel"}),
+    "downloads_waiting": ({"one": "%d song waiting", "other": "%d songs waiting"}, {"one": "%d Titel wartet", "other": "%d Titel warten"}),
+    "downloads_failed": (
+        {"one": "%d song could not be downloaded", "other": "%d songs could not be downloaded"},
+        {"one": "%d Titel konnte nicht geladen werden", "other": "%d Titel konnten nicht geladen werden"},
+    ),
     "visualizer_presets_count": ({"one": "%d preset", "other": "%d presets"}, {"one": "%d Preset", "other": "%d Presets"}),
     "visualizer_starters": (
         {"one": "%d starter preset", "other": "%d starter presets"},

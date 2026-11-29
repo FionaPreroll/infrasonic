@@ -113,8 +113,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** "Play … on infrasonic" from the Assistant, and launcher shortcuts. */
+    /** "Play … on infrasonic" from the Assistant, launcher shortcuts and download notifications. */
     private fun handle(intent: Intent?) {
+        if (intent?.action == OPEN_DOWNLOADS) {
+            openRoute.tryEmit(Routes.DOWNLOADS)
+            setIntent(Intent(this, MainActivity::class.java))
+            return
+        }
         Shortcut.from(intent?.action)?.let {
             handleShortcut(it)
             setIntent(Intent(this, MainActivity::class.java))
@@ -146,6 +151,11 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         // A connected controller keeps the playback service (and its notification) alive.
         controller = MediaController.Builder(this, SessionToken(this, ComponentName(this, PlaybackService::class.java))).buildAsync()
+    }
+
+    companion object {
+        /** Opens the downloads page. */
+        const val OPEN_DOWNLOADS = "io.github.fionapreroll.infrasonic.OPEN_DOWNLOADS"
     }
 
     override fun onStop() {
