@@ -50,8 +50,6 @@ const MAX_PRESETS: usize = 50_000;
 const MAX_DEPTH: usize = 4;
 /// Largest preset file read; the largest of the Cream of the Crop collection has 120 KB.
 pub(crate) const MAX_PRESET_BYTES: u64 = 1 << 20;
-/// Extensions of the textures presets name (projectM's list).
-const TEXTURE_EXTENSIONS: [&str; 7] = ["jpg", "jpeg", "dds", "png", "tga", "bmp", "dib"];
 
 impl Collections {
     /// Find the presets of the directories `roots` now; directories that do not exist are skipped.
@@ -215,7 +213,7 @@ fn archive_preset_id(name: &str) -> Option<&str> {
 fn texture_key(name: &str) -> Option<String> {
     let base = name.rsplit(['/', '\\']).next()?.to_ascii_lowercase();
     let (stem, ext) = base.rsplit_once('.')?;
-    TEXTURE_EXTENSIONS
+    lactea_host::TEXTURE_EXTENSIONS
         .contains(&ext)
         .then(|| stem.to_owned())
         .filter(|s| !s.is_empty())
@@ -260,16 +258,21 @@ fn read_preset(path: &Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Display name of a preset: the file name without `.milk`.
-pub(crate) fn preset_name(id: &str) -> &str {
+/// The name of preset `id`: its file name without `.milk`; the scenes' ids as they are.
+pub fn preset_name(id: &str) -> &str {
     let base = id.rsplit('/').next().unwrap_or(id);
-    base.rsplit_once('.').map_or(base, |(stem, _)| stem)
+    match base.len().checked_sub(5) {
+        Some(n) if base.is_char_boundary(n) && base[n..].eq_ignore_ascii_case(".milk") => {
+            &base[..n]
+        }
+        _ => base,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::archive::zip;
+    use crate::archive::write as zip;
 
     fn touch(p: &Path, bytes: usize) {
         std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
@@ -296,6 +299,8 @@ mod tests {
         assert_eq!(c.read("Dancer/three.milk").expect("read").len(), 20);
         assert!(!c.contains("Dancer/four.milk"));
         assert_eq!(preset_name("Dancer/three.milk"), "three");
+        assert_eq!(preset_name("loose.MILK"), "loose");
+        assert_eq!(preset_name(crate::OSCILLOSCOPE), crate::OSCILLOSCOPE);
     }
 
     #[test]

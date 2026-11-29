@@ -32,7 +32,7 @@ use crossbeam_channel::Sender;
 use infrasonic_engine::scope::Scope;
 pub use order::Order;
 use parking_lot::Mutex;
-pub use playlist::Collections;
+pub use playlist::{Collections, preset_name};
 
 /// How the visualizer renders.
 #[derive(Debug, Clone, PartialEq)]

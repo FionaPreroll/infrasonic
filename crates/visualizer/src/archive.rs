@@ -224,9 +224,9 @@ impl Archive {
     }
 }
 
-/// The bytes of a ZIP archive of `files`, for the tests: the first one stored, the others deflated.
-#[cfg(test)]
-pub(crate) fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+/// The bytes of a ZIP archive of `files`, the first one stored, the others deflated: for the
+/// tests here and in the hosts that read archives.
+pub fn write(files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut dir = Vec::new();
     for (i, (name, data)) in files.iter().enumerate() {
@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn reads_stored_and_deflated_entries() {
         let milk = b"[preset00]\nzoom=1.01\n".repeat(50);
-        let a = Archive::open(Box::new(zip(&[
+        let a = Archive::open(Box::new(write(&[
             ("NOTICE.md", b"notes"),
             ("presets/A/one.milk", &milk),
         ])))
@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn damage_is_an_error_and_no_panic() {
-        let good = zip(&[("a.milk", b"x"), ("b.milk", b"[preset00]\nzoom=1\n")]);
+        let good = write(&[("a.milk", b"x"), ("b.milk", b"[preset00]\nzoom=1\n")]);
         assert!(Archive::open(Box::new(Vec::new())).is_err());
         assert!(Archive::open(Box::new(b"not a zip at all, but long enough".to_vec())).is_err());
         // A changed byte in the data fails the CRC check; anywhere else it may fail to open.

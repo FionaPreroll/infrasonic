@@ -9,6 +9,7 @@
 
 use std::collections::BTreeSet;
 
+pub use infrasonic_visualizer::preset_name;
 use infrasonic_visualizer::{OSCILLOSCOPE, Order, WATERFALL};
 use serde::{Deserialize, Serialize};
 
@@ -30,17 +31,6 @@ pub const MAX_LISTS: usize = 200;
 pub const MAX_LIST_PRESETS: usize = 2_000;
 pub const MAX_MARKED: usize = 50_000;
 const MAX_NAME: usize = 100;
-
-/// The name of a preset of the collections: its file name without `.milk`.
-pub fn preset_name(id: &str) -> &str {
-    let base = id.rsplit('/').next().unwrap_or(id);
-    match base.len().checked_sub(5) {
-        Some(n) if base.is_char_boundary(n) && base[n..].eq_ignore_ascii_case(".milk") => {
-            &base[..n]
-        }
-        _ => base,
-    }
-}
 
 /// The category of a preset: its folders, such as "Dancer › Lasers"; none for the scenes.
 pub fn preset_category(id: &str) -> Option<String> {
