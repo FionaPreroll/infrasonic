@@ -114,6 +114,11 @@ jobs:
           npx --prefix crates/web/tests playwright install --with-deps "$b"
       - name: Pull server images
         run: docker pull deluan/navidrome:latest && docker pull sentriz/gonic:latest
+      # The visualizer's WebGPU on SwiftShader: without Mesa's Vulkan, headless Chromium loses the
+      # device at the first frame on a canvas.
+      - name: Software Vulkan
+        if: matrix.browser == 'chromium' || matrix.browser == 'mobile'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       # Firefox plays nothing without a sound server; a null sink is enough.
       - name: Sound server
         if: matrix.browser == 'firefox'

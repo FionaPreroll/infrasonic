@@ -188,7 +188,10 @@ for (const [name, server] of servers) {
       const host = page.locator(".vis-page .vis-host");
       const deadline = Date.now() + 30000;
       while ((await lit(page, host)) < 100) {
-        if (Date.now() > deadline) throw new Error("the picture stays black");
+        if (Date.now() > deadline) {
+          const why = await page.evaluate(() => document.querySelector(".vis-message")?.textContent);
+          throw new Error(`the picture stays black${why ? `: ${why}` : ""}`);
+        }
         await page.waitForTimeout(500);
       }
       const first = await page.textContent(".vis-name span");
