@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -56,6 +57,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -246,9 +248,13 @@ fun PresetSheet(status: VisualizerStatus, actions: PresetActions, onDismiss: () 
     var adding by remember { mutableStateOf<List<String>?>(null) }
     val id = status.preset
     val nav = LocalNav.current
+    // A search brings its field to the top, the results below it; the preset and its options go up out of the way.
+    val scroll = rememberLazyListState()
+    val searchAt = listOfNotNull(id, id?.takeIf { it == OSCILLOSCOPE || it == WATERFALL }).size + 1
+    LaunchedEffect(query.isBlank()) { if (query.isNotBlank()) scroll.animateScrollToItem(searchAt) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Box {
-            LazyColumn(Modifier.fillMaxWidth().testTag("preset-sheet"), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().testTag("preset-sheet"), scroll, PaddingValues(bottom = 24.dp)) {
                 if (id != null) {
                     item { SheetHead(id, library, status.held, actions) { adding = listOf(id) } }
                     if (id == OSCILLOSCOPE) item { Column { OscilloscopeOptions() } }

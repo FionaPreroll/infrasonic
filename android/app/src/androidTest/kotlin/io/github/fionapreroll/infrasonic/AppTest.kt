@@ -186,16 +186,17 @@ class AppTest {
         compose.waitUntil(10_000) { Graph.presetLibrary.state.value.songs[song] == shown && Graph.core.visualizerHeld() }
         compose.onNodeWithText("For this song").tap()
         compose.waitUntil(10_000) { song !in Graph.presetLibrary.state.value.songs }
-        // A search finds presets in all lists, the oscilloscope and the waterfall by their names.
+        compose.onNodeWithText("Favorites").tap()
+        compose.waitUntil(10_000) { Graph.presetLibrary.state.value.playing == FAVORITES }
+        compose.onNodeWithText("All").tap()
+        // A search finds presets in all lists, the oscilloscope and the waterfall by their names; its field goes to
+        // the top, the results below it, also below the long options of the oscilloscope or the waterfall.
         compose.onNodeWithTag("preset-sheet").performScrollToNode(hasSetTextAction())
         // without the keyboard, which would take the Back below
         compose.onNode(hasSetTextAction()).typeUnfocused("Oscilloscope")
         compose.waitUntilAtLeastOneExists(hasText("Oscilloscope") and hasClickAction() and !hasSetTextAction(), 10_000)
         compose.waitUntilDoesNotExist(hasText("Spectrum waterfall") and hasClickAction(), 10_000)
         compose.onNode(hasSetTextAction()).typeUnfocused("")
-        compose.onNodeWithText("Favorites").tap()
-        compose.waitUntil(10_000) { Graph.presetLibrary.state.value.playing == FAVORITES }
-        compose.onNodeWithText("All").tap()
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         compose.waitUntilDoesNotExist(hasText("Plays from"), 10_000)
         compose.onNodeWithContentDescription("Skip").tap()
