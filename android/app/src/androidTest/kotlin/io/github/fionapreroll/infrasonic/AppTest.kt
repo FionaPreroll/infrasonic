@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -194,8 +195,10 @@ class AppTest {
         compose.onNodeWithTag("preset-sheet").performScrollToNode(hasSetTextAction())
         // without the keyboard, which would take the Back below
         compose.onNode(hasSetTextAction()).typeUnfocused("Oscilloscope")
-        compose.waitUntilAtLeastOneExists(hasText("Oscilloscope") and hasClickAction() and !hasSetTextAction(), 10_000)
-        compose.waitUntilDoesNotExist(hasText("Spectrum waterfall") and hasClickAction(), 10_000)
+        // In the sheet: the visualizer bar behind it names the preset that plays, which may be either.
+        val inSheet = hasAnyAncestor(hasTestTag("preset-sheet"))
+        compose.waitUntilAtLeastOneExists(hasText("Oscilloscope") and hasClickAction() and !hasSetTextAction() and inSheet, 10_000)
+        compose.waitUntilDoesNotExist(hasText("Spectrum waterfall") and hasClickAction() and inSheet, 10_000)
         compose.onNode(hasSetTextAction()).typeUnfocused("")
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         compose.waitUntilDoesNotExist(hasText("Plays from"), 10_000)
