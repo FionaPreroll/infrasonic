@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -69,12 +71,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.visualizerSchemeColours
@@ -190,9 +194,10 @@ fun presetSearch(ids: List<String>, query: String): List<String> {
     return remember(ids, q, scenes) { if (q.isEmpty()) ids else ids.filter { (scenes[it] ?: it).contains(q, ignoreCase = true) } }
 }
 
-/** The search field over a list of presets. */
+/** The search field over a list of presets; the keyboard's search key puts the keyboard away. */
 @Composable
 fun PresetSearchField(query: String, modifier: Modifier = Modifier, onQuery: (String) -> Unit) {
+    val focus = LocalFocusManager.current
     OutlinedTextField(
         query,
         onQuery,
@@ -203,6 +208,8 @@ fun PresetSearchField(query: String, modifier: Modifier = Modifier, onQuery: (St
             if (query.isNotEmpty()) IconButton({ onQuery("") }) { Icon(Icons.Default.Close, stringResource(R.string.clear_search)) }
         },
         singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
     )
 }
 

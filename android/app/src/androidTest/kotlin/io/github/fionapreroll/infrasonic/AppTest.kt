@@ -28,6 +28,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -188,6 +189,8 @@ class AppTest {
         compose.waitUntilAtLeastOneExists(hasText("Oscilloscope") and hasClickAction() and !hasSetTextAction(), 10_000)
         compose.waitUntilDoesNotExist(hasText("Spectrum waterfall") and hasClickAction(), 10_000)
         compose.onNode(hasSetTextAction()).performTextReplacement("")
+        // the keyboard's search key puts the keyboard away, so that Back closes the sheet below
+        compose.onNode(hasSetTextAction()).performImeAction()
         compose.onNodeWithText("Favorites").tap()
         compose.waitUntil(10_000) { Graph.presetLibrary.state.value.playing == FAVORITES }
         compose.onNodeWithText("All").tap()
