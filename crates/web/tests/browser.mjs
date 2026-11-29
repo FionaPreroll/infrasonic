@@ -116,6 +116,16 @@ async function nowPlaying(page) {
   return (await page.textContent(".player .title")) || "";
 }
 
+/** Sine Studies (3 × 4 s) playing from its first song. */
+async function playAlbum(page) {
+  await page.evaluate(() => { location.hash = "#/albums/alphabeticalByName"; });
+  await page.click('.grid .card .name:text("Sine Studies")');
+  await page.waitForSelector("table.songs tr");
+  await page.click(".actions-row button.primary");
+  await page.waitForFunction(() => document.querySelector(".player .title")?.textContent.includes("Low A"));
+  await waitPlaying(page, 1);
+}
+
 async function clickNav(page, hash) {
   if (mobile) {
     await page.evaluate((h) => { location.hash = h; }, hash);
@@ -249,6 +259,8 @@ for (const [name, server] of servers) {
     });
 
     await step("visualizer in the cover of the player bar", async () => {
+      // The steps above can outlast the album while SwiftShader compiles its shaders.
+      await playAlbum(page);
       await page.evaluate(() => { location.hash = "#/visualizer"; });
       await page.click(".vis-bar button:has(svg[data-icon=Minimize])");
       await page.waitForFunction(() => location.hash !== "#/visualizer");
@@ -289,12 +301,7 @@ for (const [name, server] of servers) {
       }
     }
     // back to where the tests below expect to be: the album playing from its first song
-    await page.evaluate(() => { location.hash = "#/albums/alphabeticalByName"; });
-    await page.click('.grid .card .name:text("Sine Studies")');
-    await page.waitForSelector("table.songs tr");
-    await page.click(".actions-row button.primary");
-    await page.waitForFunction(() => document.querySelector(".player .title")?.textContent.includes("Low A"));
-    await waitPlaying(page, 1);
+    await playAlbum(page);
   } else {
     await step("no visualizer without WebGPU", async () => {
       const button = await page.$(".player button:has(svg[data-icon=Visualizer])");
