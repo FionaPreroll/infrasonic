@@ -9,8 +9,9 @@ repository.workspace = true
 authors.workspace = true
 publish = false
 
-# Two WebAssembly programs share this crate: the page (`infrasonic-web`, Leptos) and the audio
-# worker (`infrasonic-engine-worker`, decoding). Each only links what it uses.
+# Three WebAssembly programs share this crate: the page (`infrasonic-web`, Leptos), the audio
+# worker (`infrasonic-engine-worker`, decoding) and the visualizer worker
+# (`infrasonic-visualizer-worker`, WebGPU). Each only links what it uses.
 [[bin]]
 name = "infrasonic-web"
 path = "src/bin/web.rs"
@@ -19,8 +20,15 @@ path = "src/bin/web.rs"
 name = "infrasonic-engine-worker"
 path = "src/bin/worker.rs"
 
+[[bin]]
+name = "infrasonic-visualizer-worker"
+path = "src/bin/visualizer.rs"
+
 [dependencies]
 infrasonic-engine = { workspace = true, features = ["serde"] }
+infrasonic-visualizer = { workspace = true, features = ["serde"] }
+# The full preset collection's checksums (src/bundle.rs).
+sha2 = "0.10"
 infrasonic-subsonic.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -45,6 +53,13 @@ web-sys = { version = "0.3", features = [
   "MessageEvent", "MessagePort", "MouseEvent", "WheelEvent", "Navigator", "Request", "RequestInit", "Response",
   "ServiceWorkerContainer", "Storage", "Window", "Worker", "WorkerGlobalScope", "WorkerOptions",
   "WorkerType", "console",
+  # the visualizer: its canvas, worker, archives in the browser's storage and the cover's colours
+  "HtmlCanvasElement", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d", "ImageBitmap",
+  "ImageData", "ResizeObserver", "File", "FileList",
+  "FileReaderSync", "StorageManager", "WorkerNavigator", "FileSystemDirectoryHandle",
+  "FileSystemFileHandle", "FileSystemGetFileOptions", "FileSystemGetDirectoryOptions",
+  "FileSystemSyncAccessHandle", "FileSystemReadWriteOptions", "FileSystemRemoveOptions",
+  "ReadableStream", "ReadableStreamDefaultReader", "PointerEvent", "VisibilityState",
 ] }
 
 [lints]

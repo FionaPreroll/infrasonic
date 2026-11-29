@@ -23,7 +23,18 @@ if (!url || servers.length === 0) {
 }
 
 const launch = {
-  chromium: { args: ["--autoplay-policy=no-user-gesture-required"] },
+  // WebGPU for the visualizer, on SwiftShader where the runner has no GPU. Without Vulkan for
+  // the compositor too, headless Chromium loses the device at the first frame on a canvas.
+  chromium: {
+    args: [
+      "--autoplay-policy=no-user-gesture-required",
+      "--enable-unsafe-webgpu",
+      "--use-webgpu-adapter=swiftshader",
+      "--use-angle=vulkan",
+      "--enable-features=Vulkan",
+      "--use-vulkan=swiftshader",
+    ],
+  },
   firefox: { firefoxUserPrefs: { "media.autoplay.default": 0, "media.autoplay.block-webaudio": false } },
   webkit: {},
 }[engine];
@@ -42,7 +53,10 @@ async function step(name, fn) {
     console.log(`  ok   ${name} (${Date.now() - t0} ms)`);
   } catch (e) {
     failed++;
-    console.log(`  FAIL ${name}: ${String(e.message || e).split("\n")[0]}`);
+    // the first line, and the call log's first line, which names the selector
+    const lines = String(e.message || e).split("\n");
+    const call = lines.find((l) => /waiting for|locator/.test(l));
+    console.log(`  FAIL ${name}: ${lines[0]}${call ? ` (${call.trim()})` : ""}`);
   }
 }
 
@@ -74,6 +88,28 @@ async function waitPlayingInner(page, beyond, timeout) {
     beyond,
     { timeout },
   );
+}
+
+/** Pixels of the visualizer's picture that are not (almost) black, without the controls over it. */
+async function lit(page, locator) {
+  const over = ".vis-page > :not(.vis-host)";
+  await page.$$eval(over, (els) => els.forEach((e) => { e.style.visibility = "hidden"; }));
+  const png = (await locator.screenshot()).toString("base64");
+  await page.$$eval(over, (els) => els.forEach((e) => { e.style.visibility = ""; }));
+  return page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = "data:image/png;base64," + b64;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 60) n++;
+    return n;
+  }, png);
 }
 
 async function nowPlaying(page) {
@@ -135,6 +171,122 @@ for (const [name, server] of servers) {
     const title = await nowPlaying(page);
     if (!title.includes("Low A")) throw new Error(`playing "${title}"`);
   });
+
+  // The visualizer: WebGPU in Chromium (SwiftShader on the runner); Firefox and WebKit on
+  // Linux have none, and over plain HTTP no browser offers it.
+  const gpu = await page.evaluate(() => isSecureContext && !!navigator.gpu);
+  if (engine === "chromium" && gpu) {
+    await step("visualizer renders presets from what plays", async () => {
+      await page.keyboard.press("v");
+      await page.waitForFunction(() => location.hash === "#/visualizer");
+      await page.waitForSelector(".vis-page canvas");
+      // a preset (or scene) on screen, its name in the bar
+      await page.waitForFunction(() => {
+        const n = document.querySelector(".vis-name span")?.textContent;
+        return n && n !== "Visualizer";
+      }, null, { timeout: 60000 });
+      const host = page.locator(".vis-page .vis-host");
+      const deadline = Date.now() + 30000;
+      while ((await lit(page, host)) < 100) {
+        if (Date.now() > deadline) throw new Error("the picture stays black");
+        await page.waitForTimeout(500);
+      }
+      const first = await page.textContent(".vis-name span");
+      await page.keyboard.press(".");
+      await page.waitForFunction((f) => document.querySelector(".vis-name span")?.textContent !== f, first, { timeout: 20000 });
+    });
+
+    await step("visualizer: favorite and skip a preset, hold it", async () => {
+      await page.click(".vis-bar .star");
+      await page.waitForSelector(".vis-bar .star.on");
+      const lib = () => page.evaluate(() => JSON.parse(localStorage.getItem("infrasonic.presets") || "{}"));
+      if (!(await lib()).favorites?.length) throw new Error("no favorite stored");
+      await page.keyboard.press("h");
+      await page.waitForSelector(".vis-name svg[data-icon=Lock]");
+      await page.keyboard.press("h");
+      await page.waitForSelector(".vis-name svg[data-icon=Lock]", { state: "detached" });
+      const shown = await page.textContent(".vis-name span");
+      await page.click(".vis-bar button:has(svg[data-icon=Ban])");
+      await page.waitForFunction((s) => document.querySelector(".vis-name span")?.textContent !== s, shown, { timeout: 20000 });
+      await page.click(".vis-note button");
+      if ((await lib()).skipped?.length) throw new Error("undo kept the preset skipped");
+    });
+
+    await step("visualizer: preset sheet, scenes and the preset browser", async () => {
+      await page.click(".vis-name");
+      await page.waitForSelector(".dialog.sheet");
+      // Built-in plays from the next preset on, which one picks from the sheet's list.
+      await page.selectOption(".dialog.sheet select:not(.vis-add)", "builtin");
+      await page.waitForFunction(() => document.querySelectorAll(".dialog.sheet .vis-row").length === 2);
+      await page.click(".dialog.sheet .vis-row:nth-child(2) button");
+      await page.waitForFunction(() => document.querySelector(".dialog.sheet h2")?.textContent === "Spectrum waterfall", null, { timeout: 20000 });
+      await page.waitForSelector(".dialog.sheet .chip.scheme");
+      await page.click(".dialog.sheet .chip:text('Fast')");
+      await page.waitForSelector(".dialog.sheet .chip.on:text('Fast')");
+      await page.selectOption(".dialog.sheet select:not(.vis-add)", "all");
+      await page.click(".dialog.sheet button:text('Manage presets and lists')");
+      await page.waitForFunction(() => location.hash === "#/presets");
+      await page.waitForSelector(".vis-list .vis-row");
+      await page.fill("#vis-search", "zzz-no-such-preset");
+      await page.waitForSelector("text=No presets found");
+      await page.click(".tabs a:text('Lists')");
+      await page.fill("form.row input", "e2e list");
+      await page.click("form.row button[type=submit]");
+      await page.waitForSelector(".vis-row:has-text('e2e list')");
+      await page.locator(".vis-row", { hasText: "e2e list" }).locator("button:has(svg[data-icon=Delete])").click();
+      await page.waitForSelector(".vis-row:has-text('e2e list')", { state: "detached" });
+    });
+
+    await step("visualizer in the cover of the player bar", async () => {
+      await page.evaluate(() => { location.hash = "#/visualizer"; });
+      await page.click(".vis-bar button:has(svg[data-icon=Minimize])");
+      await page.waitForFunction(() => location.hash !== "#/visualizer");
+      await page.waitForSelector(".player .vis-thumb canvas");
+      await page.click(".player .vis-thumb");
+      await page.waitForSelector(".vis-page canvas");
+      await page.click(".vis-bar button:has(svg[data-icon=Close])");
+      await page.waitForSelector(".player .vis-thumb", { state: "detached" });
+    });
+
+    if (name === servers[0][0]) {
+      await step("visualizer: a ZIP of presets added and removed", async () => {
+        const zip = await page.evaluate(async () => {
+          const b = new Uint8Array(await (await fetch("visualizer/starter.zip")).arrayBuffer());
+          return Array.from(b);
+        });
+        await clickNav(page, "#/settings");
+        await page.setInputFiles("label.file input", { name: "mine.zip", mimeType: "application/zip", buffer: Buffer.from(zip) });
+        await page.waitForSelector("text=24 presets added.", { timeout: 30000 });
+        await page.locator(".pick li", { hasText: "mine.zip" }).locator("button").click();
+        await page.waitForSelector(".pick li:has-text('mine.zip')", { state: "detached" });
+      });
+
+      const offered = await page.evaluate(async () => (await fetch("visualizer/lactea-presets.json")).ok);
+      if (offered) {
+        await step("visualizer: the full collection, downloaded and checked", async () => {
+          await page.click("button:has-text('Download the full collection')");
+          await page.waitForSelector("text=Full collection: version", { timeout: 300000 });
+          await page.waitForFunction(() => /^[0-9]{4,} presets$/.test(
+            [...document.querySelectorAll(".settings p.muted")].map((p) => p.textContent).find((t) => / presets$/.test(t)) || ""),
+          null, { timeout: 60000 });
+          await page.click("button:has-text('Remove the full collection')");
+          await page.waitForSelector("button:has-text('Download the full collection')");
+        });
+      }
+    }
+    // back to where the tests below expect to be: the album playing from its first song
+    await page.evaluate(() => { location.hash = "#/albums/alphabeticalByName"; });
+    await page.click('.grid .card .name:text("Sine Studies")');
+    await page.waitForSelector("table.songs tr");
+    await page.click(".actions-row button.primary");
+    await page.waitForFunction(() => document.querySelector(".player .title")?.textContent.includes("Low A"));
+    await waitPlaying(page, 1);
+  } else {
+    await step("no visualizer without WebGPU", async () => {
+      const button = await page.$(".player button:has(svg[data-icon=Visualizer])");
+      if (button && !gpu) throw new Error("visualizer offered without WebGPU");
+    });
+  }
 
   await step("pause, resume and seek", async () => {
     await page.keyboard.press("Space");

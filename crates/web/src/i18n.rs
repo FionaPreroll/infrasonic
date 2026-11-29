@@ -82,6 +82,7 @@ mod tests {
         "settings",
         "shares",
         "status",
+        "vis",
     ];
 
     /// Every literal key used in the source exists.

@@ -40,8 +40,10 @@ jobs:
             echo web=true >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # The visualizer's starter presets are the app's (scripts/web.sh packs them).
           relevant=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" \
-            | grep -Ev '^(android/|fastlane/|scripts/android-|crates/(ffi|tui|headless)/|\.github/workflows/(android|ci)\.yml$|LICENSE$)|\.md$' || true)
+            | grep -Ev '^(android/|fastlane/|scripts/android-|crates/(ffi|tui|headless)/|\.github/workflows/(android|ci)\.yml$|LICENSE$)|\.md$' || true
+            git diff --name-only "$BEFORE" "$GITHUB_SHA" | grep -E '^android/app/src/main/assets/visualizer/presets/' || true)
           printf 'Changes that affect the web player:\n%s\n' "${relevant:-(none)}"
           if [ -n "$relevant" ]; then echo web=true; else echo web=false; fi >> "$GITHUB_OUTPUT"
 
@@ -69,7 +71,10 @@ jobs:
         run: |
           v=$(cargo metadata --format-version 1 --locked | jq -r '.packages[] | select(.name=="wasm-bindgen") | .version')
           cargo install wasm-bindgen-cli --version "$v" --locked
+      # The site offers the visualizer's full preset collection.
       - run: scripts/web.sh
+        env:
+          INFRASONIC_PRESETS: "1"
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

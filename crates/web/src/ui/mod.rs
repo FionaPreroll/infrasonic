@@ -6,6 +6,9 @@
 mod icons;
 mod pages;
 pub mod player;
+mod vis;
+mod vis_pages;
+mod vis_store;
 mod widgets;
 
 use infrasonic_engine::{Command, PlayState, ReplayGainConfig, ReplayGainMode, Snapshot};
@@ -37,6 +40,8 @@ pub enum Route {
     Shares,
     Settings,
     Lyrics,
+    Visualizer,
+    Presets,
 }
 
 fn decode(s: &str) -> String {
@@ -77,6 +82,8 @@ impl Route {
             "shares" => Self::Shares,
             "settings" => Self::Settings,
             "lyrics" => Self::Lyrics,
+            "visualizer" => Self::Visualizer,
+            "presets" => Self::Presets,
             "login" => Self::Login,
             _ => Self::Albums("newest".into()),
         }
@@ -100,6 +107,8 @@ impl Route {
             Self::Shares => "#/shares".into(),
             Self::Settings => "#/settings".into(),
             Self::Lyrics => "#/lyrics".into(),
+            Self::Visualizer => "#/visualizer".into(),
+            Self::Presets => "#/presets".into(),
         }
     }
 }
@@ -120,6 +129,7 @@ pub struct App {
     pub help: RwSignal<bool>,
     /// Bumped after changes on the server so that lists load again.
     pub version: RwSignal<u32>,
+    pub vis: vis::Vis,
 }
 
 pub fn app() -> App {
@@ -362,8 +372,11 @@ fn Root() -> impl IntoView {
         picker: RwSignal::new(None),
         help: RwSignal::new(false),
         version: RwSignal::new(0),
+        vis: vis::Vis::new(),
     };
     provide_context(app);
+    app.vis.set(|p| p.in_cover = p.starts_in_cover());
+    app.vis.follow(app);
 
     // Back and forward buttons.
     let on_hash = Closure::<dyn FnMut()>::new(move || {
@@ -495,6 +508,7 @@ fn keyboard(app: App) {
                     app.go(Route::Lyrics);
                     true
                 }
+                (k, _) if vis_pages::key(app, k) => true,
                 ("/", _) => {
                     widgets::focus_search();
                     true
@@ -506,6 +520,7 @@ fn keyboard(app: App) {
                 ("Escape", _) => {
                     app.help.set(false);
                     app.picker.set(None);
+                    app.vis.sheet.set(false);
                     true
                 }
                 _ => false,

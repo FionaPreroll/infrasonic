@@ -35,6 +35,8 @@ pub fn page(r: Route) -> AnyView {
         Route::Shares => shares().into_any(),
         Route::Settings => settings().into_any(),
         Route::Lyrics => lyrics().into_any(),
+        Route::Visualizer => super::vis_pages::page().into_any(),
+        Route::Presets => super::vis_pages::browser().into_any(),
     }
 }
 
@@ -1118,6 +1120,8 @@ fn settings() -> impl IntoView {
                     on:change=move |ev| app.settings.update(|s| { s.scrobble = event_target_checked(&ev); s.save(); })/>
                 {t("settings.scrobble")}
             </label>
+
+            {super::vis_pages::settings()}
 
             <h2>{t("settings.about")}</h2>
             <p class="muted">

@@ -125,8 +125,21 @@ queue, synced lyrics, favorites and ratings, search, internet radio and shares. 
 the queue is saved on the server and picked up on other devices, several servers can be saved
 as profiles, light and dark theme, English and German, Media Session (lock screen, media keys)
 and keyboard shortcuts (`?` shows them). It installs as an app (PWA) and works offline as far as
-the player itself goes. The first visit transfers about 0.6 MB; the audio worker (0.8 MB) loads
+the player itself goes. The first visit transfers about 0.75 MB; the audio worker (0.8 MB) loads
 with the first song.
+
+The visualizer (`v`, or the button in the player bar) is the Android app's: MilkDrop presets
+rendered by Lactea, the oscilloscope and the spectrum waterfall, from what the engine plays.
+It renders with WebGPU in a worker of its own (Chrome and Edge, Safari 26, Firefox on Windows
+and macOS; over HTTPS or `localhost`), into the cover of the player bar, on a page of its own or
+in full screen, and loads (0.8 MB) the first time it shows. Pictures follow the sound:
+the audio worker sends what it hands the worklet with the time until it is heard. With the
+browser's audio element (iPhone and iPad, internet radio) there is no audio for it. Favorites,
+skipped presets and lists of your own stay in the browser, as do the settings. The site serves
+the 24 starter presets; the Pages deployment and the container image also offer the full Cream
+of the Crop collection (about 9,000 presets, 31 MB), which the browser keeps only if you ask
+(Settings › Visualizer), checked against its SHA-256 and every file against its manifest. You
+can also add ZIP files of presets of your own.
 
 Logins stay in the browser: with an API key (OpenSubsonic) no password is stored at all,
 otherwise a salted token. The player only talks to your server, which must allow cross-origin
@@ -159,7 +172,9 @@ address, the image tag (`snapshot` follows `main`) and the Tailscale settings.
 
 **Any web server**: `scripts/web.sh` builds the site into `target/web` (needs the
 `wasm32-unknown-unknown` target and `wasm-bindgen-cli` in the version of `Cargo.lock`);
-`scripts/web.sh --serve` serves it on http://127.0.0.1:8098. Every push to `main` that changes
+`scripts/web.sh --serve` serves it on http://127.0.0.1:8098. With `INFRASONIC_PRESETS=1` the site
+also offers the visualizer's full preset collection (downloaded from the Lactea fork's release
+and checked against the SHA-256 in the script). Every push to `main` that changes
 the player deploys it to GitHub Pages (https://fionapreroll.github.io/infrasonic/) and publishes
 `:snapshot`; tags `web-v*` publish `:<version>` and `:latest`.
 
@@ -172,10 +187,10 @@ the player deploys it to GitHub Pages (https://fionapreroll.github.io/infrasonic
 | `crates/core` | Configuration and profiles, HTTP streaming into the engine, audio cache and pinning, scrobbling, queue sync. |
 | `crates/tui` | The `infrasonic` terminal player (ratatui). |
 | `crates/headless` | `infrasonic-headless`, a player without UI, also for `adb shell` on Android. |
-| `crates/visualizer` | Music visualizer: MilkDrop presets rendered with wgpu by [Lactea](https://github.com/FionaPreroll/lactea) from the audio the engine plays. |
+| `crates/visualizer` | Music visualizer: MilkDrop presets rendered with wgpu by [Lactea](https://github.com/FionaPreroll/lactea) from the audio the engine plays, on Android and in the browser (WebGPU). Presets from directories or ZIP archives. |
 | `crates/ffi` | Kotlin interface of the core for the Android app (UniFFI): sessions, library, playback, downloads, settings, servers and the visualizer. |
 | `crates/e2e` | End-to-end and soak tests against real servers. |
-| `crates/web` | The web player: page and audio worker (WebAssembly), assets in `www/`, container image in `docker/`. |
+| `crates/web` | The web player: page, audio worker and visualizer worker (WebAssembly), assets in `www/`, container image in `docker/`. |
 | `vendor/opus-decoder` | opus-decoder 0.1.1 with a speed fix and an overflow fix, until they are released upstream. |
 
 ## Android app
