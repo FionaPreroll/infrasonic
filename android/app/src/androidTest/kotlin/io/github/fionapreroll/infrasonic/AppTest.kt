@@ -28,10 +28,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
@@ -97,6 +97,9 @@ class AppTest {
 
     /** Click without a touch: the keyboard may cover buttons below text fields. */
     private fun SemanticsNodeInteraction.tap() = performSemanticsAction(SemanticsActions.OnClick)
+
+    /** Sets the text of a text field without focusing it (performTextReplacement focuses it, and the keyboard opens). */
+    private fun SemanticsNodeInteraction.typeUnfocused(text: String) = performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(text)) }
 
     private fun hasClickLabel(label: String) = SemanticsMatcher("click label $label") {
         it.config.getOrNull(SemanticsActions.OnClick)?.label == label
@@ -185,12 +188,11 @@ class AppTest {
         compose.waitUntil(10_000) { song !in Graph.presetLibrary.state.value.songs }
         // A search finds presets in all lists, the oscilloscope and the waterfall by their names.
         compose.onNodeWithTag("preset-sheet").performScrollToNode(hasSetTextAction())
-        compose.onNode(hasSetTextAction()).performTextReplacement("Oscilloscope")
+        // without the keyboard, which would take the Back below
+        compose.onNode(hasSetTextAction()).typeUnfocused("Oscilloscope")
         compose.waitUntilAtLeastOneExists(hasText("Oscilloscope") and hasClickAction() and !hasSetTextAction(), 10_000)
         compose.waitUntilDoesNotExist(hasText("Spectrum waterfall") and hasClickAction(), 10_000)
-        compose.onNode(hasSetTextAction()).performTextReplacement("")
-        // the keyboard's search key puts the keyboard away, so that Back closes the sheet below
-        compose.onNode(hasSetTextAction()).performImeAction()
+        compose.onNode(hasSetTextAction()).typeUnfocused("")
         compose.onNodeWithText("Favorites").tap()
         compose.waitUntil(10_000) { Graph.presetLibrary.state.value.playing == FAVORITES }
         compose.onNodeWithText("All").tap()
