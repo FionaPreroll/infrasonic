@@ -236,3 +236,5 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   slept, the graphics driver reset or the browser restarted its GPU process), the visualizer
   opens them again by itself and goes on with the next preset, instead of asking to reload the
   page. Only if that fails three times within a minute does it still ask.
+- Web player: changing a visualizer setting or moving the visualizer between the player bar and
+  its page no longer reads all presets again and starts the picture anew.

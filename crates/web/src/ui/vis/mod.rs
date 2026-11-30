@@ -154,9 +154,12 @@ impl Vis {
                 .with(|ids| self.library.with(|l| l.order(ids, scenes)));
             self.send(&ToVisualizer::Order { order });
         });
+        // Only when they change: the worker reads them again and builds its renderer anew.
+        let sources = Memo::new(move |_| self.prefs.with(sources));
         Effect::new(move |_| {
-            let sources = self.prefs.with(sources);
-            self.send(&ToVisualizer::Collections { sources });
+            self.send(&ToVisualizer::Collections {
+                sources: sources.get(),
+            });
         });
         // The cover's colours, if a scheme takes them.
         Effect::new(move |_| {
