@@ -186,6 +186,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   behind it.
 - Terminal player and Android: downloads for offline use pause while a song is loaded for
   playback, so that songs not downloaded yet play without waiting behind them.
+- Terminal player and Android: songs from Navidrome downloaded for offline use or loaded ahead
+  with a bit rate limit are no longer cut off or fail; Navidrome cut a song it converted off
+  where its estimated length ended.
 - Web player: scrobbling follows the rules of the other players: skipping ahead in a song no
   longer counts as listening to it, a song of unknown length counts after four minutes, and the
   play is sent with the time the song started.

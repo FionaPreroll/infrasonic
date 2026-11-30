@@ -100,7 +100,7 @@ impl HttpSourceProvider {
                 let Some(id) = list.pop() else {
                     return;
                 };
-                let opts = this.options.read().clone();
+                let opts = for_file(this.options.read().clone());
                 let v = variant(&opts);
                 if cache.contains(&id, &v) {
                     continue;
@@ -130,11 +130,8 @@ impl HttpSourceProvider {
         let w = cache
             .begin(id, "pinned", true)
             .ok_or_else(|| Failure::Final("already downloading".into()))?;
-        let opts = self
-            .pin_options
-            .read()
-            .clone()
-            .unwrap_or_else(|| self.options.read().clone());
+        let opts = self.pin_options.read().clone();
+        let opts = for_file(opts.unwrap_or_else(|| self.options.read().clone()));
         let playing = self.playing.clone();
         let hold = move || playing.load(Ordering::SeqCst) > 0;
         download_file(&self.http, &self.client.stream_url(id, &opts), w, hold).await
@@ -177,6 +174,15 @@ impl SourceProvider for HttpSourceProvider {
             download(http, url, writer, tee).await;
         });
         Ok(Box::new(reader))
+    }
+}
+
+/// Options for a download into a file, which needs no estimated length: with one, Navidrome
+/// cuts a transcoding short where the estimate ends.
+fn for_file(options: StreamOptions) -> StreamOptions {
+    StreamOptions {
+        estimate_content_length: false,
+        ..options
     }
 }
 
@@ -304,10 +310,10 @@ async fn fetch(
             Err(Failure::Again(e)) => e,
             Err(e) => return Err(e),
             Ok(Some((mut resp, mut skip))) => {
-                if total.is_none()
-                    && let Some(len) = resp.content_length()
+                // A later answer corrects the length an earlier one estimated.
+                if let Some(len) = resp.content_length().map(|l| l + received - skip)
+                    && total != Some(len)
                 {
-                    let len = len + received - skip;
                     total = Some(len);
                     on_len(len);
                 }
@@ -416,12 +422,14 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
-    /// A server for `body` whose first answer breaks off after `cut` bytes. Later answers
-    /// honor a range request if `ranges`, else send everything again. Records the ranges asked.
+    /// A server for `body` whose first answer breaks off after `cut` bytes, announcing
+    /// `estimate` bytes if given. Later answers honor a range request if `ranges`, else send
+    /// everything again. Records the ranges asked.
     async fn flaky_server(
         body: Vec<u8>,
         cut: usize,
         ranges: bool,
+        estimate: Option<usize>,
     ) -> (url::Url, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -449,7 +457,7 @@ mod tests {
                 };
                 let head = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: audio/flac\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    part.len()
+                    estimate.filter(|_| first).unwrap_or(part.len())
                 );
                 let _ = sock.write_all(head.as_bytes()).await;
                 let send = if first { &part[..cut] } else { part };
@@ -490,7 +498,7 @@ mod tests {
 
     #[tokio::test]
     async fn broken_download_goes_on_with_a_range() {
-        let (url, asked) = flaky_server(body(), 70_000, true).await;
+        let (url, asked) = flaky_server(body(), 70_000, true, None).await;
         let (r, got, len) = get(&url).await;
         assert!(matches!(r, Ok(Fetched::Complete(Some(200_000)))));
         assert_eq!(len, Some(200_000));
@@ -502,8 +510,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_wrong_estimate_is_corrected_by_the_next_answer() {
+        // Navidrome announces an estimate for a transcoding and breaks off where it ends.
+        let (url, asked) = flaky_server(body(), 70_000, true, Some(150_000)).await;
+        let (r, got, len) = get(&url).await;
+        assert!(matches!(r, Ok(Fetched::Complete(Some(200_000)))));
+        assert_eq!(len, Some(200_000));
+        assert!(got == body(), "got {} bytes, not the same", got.len());
+        assert_eq!(asked.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
     async fn server_without_ranges_is_read_again_from_the_start() {
-        let (url, _) = flaky_server(body(), 70_000, false).await;
+        let (url, _) = flaky_server(body(), 70_000, false, None).await;
         let (r, got, _) = get(&url).await;
         assert!(matches!(r, Ok(Fetched::Complete(_))));
         assert!(got == body(), "got {} bytes, not the same", got.len());
@@ -511,7 +530,7 @@ mod tests {
 
     #[tokio::test]
     async fn held_download_waits_between_chunks() {
-        let (url, _) = flaky_server(body(), 200_000, true).await;
+        let (url, _) = flaky_server(body(), 200_000, true, None).await;
         let hold = Arc::new(AtomicBool::new(false));
         let (held, got) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let task = tokio::spawn({

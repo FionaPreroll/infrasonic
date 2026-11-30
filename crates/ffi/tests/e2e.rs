@@ -346,6 +346,40 @@ fn pinned_songs_play_offline() {
 }
 
 #[test]
+fn transcoded_downloads_are_complete() {
+    for s in servers() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let a = app(&dir, 20.0);
+        // A bit rate no other test asks for, so that the server transcodes while it sends.
+        a.set_settings(PlaybackSettings {
+            pin_quality: Some(Quality {
+                max_bit_rate: 72,
+                format: Some("opus".into()),
+            }),
+            ..a.settings()
+        });
+        block(a.connect(profile(&s.url, token_auth("admin".into(), "admin".into()))))
+            .expect("connect");
+        let albums = block(a.album_list(AlbumListKind::ByName, 50, 0)).expect("albums");
+        let mut songs = Vec::new();
+        for album in &albums {
+            songs.extend(block(a.album(album.id.clone())).expect("album").songs);
+        }
+        a.queue_downloads(songs.clone()).expect("queue");
+        assert_eq!(
+            block(a.run_downloads(true)),
+            Ok(DownloadRun::Done),
+            "{}",
+            s.name
+        );
+        let q = a.download_queue().expect("queue");
+        let n = songs.len() as u32;
+        assert_eq!((q.done, q.failed), (n, 0), "{}", s.name);
+        assert_eq!(a.cache_usage().pinned_files, n as u64, "{}", s.name);
+    }
+}
+
+#[test]
 fn podcasts_jukebox_and_settings() {
     for s in servers() {
         let dir = tempfile::tempdir().expect("tmp");
