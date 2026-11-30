@@ -18,6 +18,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, MessagePort, Response};
 
+use crate::js::sleep;
 use crate::protocol::{FromWorker, ToWorker, parse};
 use crate::sources::Sources;
 
@@ -384,13 +385,6 @@ async fn download_retrying(url: &str) -> Result<Vec<u8>, String> {
             }
         }
     }
-}
-
-async fn sleep(ms: i32) {
-    let promise = js_sys::Promise::new(&mut |resolve, _| {
-        let _ = scope().set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
-    });
-    let _ = JsFuture::from(promise).await;
 }
 
 async fn download(url: &str) -> Result<Vec<u8>, Failure> {

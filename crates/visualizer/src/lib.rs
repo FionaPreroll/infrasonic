@@ -726,6 +726,29 @@ mod tests {
     }
 
     #[test]
+    fn a_renderer_that_fails_leaves_its_preset_for_the_next_attach() {
+        let v = Visualizer::new(Scope::new());
+        v.set_collections(Collections::of(&["A/1.milk", "A/2.milk", "A/3.milk"]));
+        v.set_order(Order {
+            shuffle: false,
+            ..Order::default()
+        });
+        v.show("A/2.milk");
+        v.hold(true);
+        let session = v.shared.lock().session;
+        render::stopped(
+            &v.shared,
+            session,
+            Err("the graphics device was lost".into()),
+        );
+        assert_eq!(v.error().as_deref(), Some("the graphics device was lost"));
+        assert!(!v.held());
+        let mut s = v.shared.lock();
+        assert_eq!(s.sequence.current(), None);
+        assert_eq!(s.sequence.next().as_deref(), Some("A/3.milk"));
+    }
+
+    #[test]
     fn detach_does_not_wait_for_a_stuck_render_thread() {
         let v = Visualizer::new(Scope::new());
         let (window, release, gone) = Stuck::new();

@@ -17,6 +17,15 @@ pub fn err(e: JsValue) -> String {
         .unwrap_or_else(|| format!("{e:?}"))
 }
 
+/// Wait `ms` milliseconds, in a worker.
+pub async fn sleep(ms: i32) {
+    let scope: web_sys::WorkerGlobalScope = js_sys::global().unchecked_into();
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        let _ = scope.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+    });
+    let _ = JsFuture::from(promise).await;
+}
+
 /// Hand the body of `resp` to `take` piece by piece as it arrives, so that nothing more than a
 /// piece is held unless `take` keeps it. Stops at the first error: one of reading (made by
 /// `failed`) or one `take` returns, which also cancels the download.

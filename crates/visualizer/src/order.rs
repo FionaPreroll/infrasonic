@@ -143,8 +143,14 @@ impl Sequence {
     /// Preset `id`, just moved to, could not be shown: it is not gone back to, and the next move goes past it.
     pub(crate) fn failed(&mut self, id: &str) {
         if self.current.as_deref() == Some(id) {
-            self.current = None;
+            self.leave();
         }
+    }
+
+    /// Leave the preset the sequence stands at without moving on: it is not gone back to, and the next move goes
+    /// past it.
+    pub(crate) fn leave(&mut self) {
+        self.current = None;
     }
 
     fn pick(&mut self) -> Option<String> {

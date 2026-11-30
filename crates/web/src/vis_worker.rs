@@ -19,10 +19,14 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{Blob, DedicatedWorkerGlobalScope, File, MessageEvent, MessagePort, OffscreenCanvas};
 
 use crate::archives;
-use crate::js::err as js_err;
+use crate::js::{err as js_err, sleep};
 use crate::protocol::{FromVisualizer, Storing, ToVisualizer, parse};
 /// Side of the picture the cover's colours are taken from.
 const COVER_SIDE: u32 = 48;
+/// Times the graphics device is opened again within [`REOPEN_WINDOW_MS`] before the page hears that
+/// it failed ([`reopen`]).
+const REOPENS: usize = 3;
+const REOPEN_WINDOW_MS: f64 = 60_000.0;
 
 type Handler = Closure<dyn FnMut(MessageEvent)>;
 
@@ -36,6 +40,12 @@ struct State {
     reported: (Option<String>, bool, Option<String>),
     /// Bumped by every `Collections`, so that a slow load does not win over a newer one.
     loading: u32,
+    /// The canvas and its size in pixels, to open the graphics device on again.
+    canvas: Option<(OffscreenCanvas, u32, u32)>,
+    /// When the graphics device was opened again lately ([`js_sys::Date::now`]).
+    reopened: Vec<f64>,
+    /// The graphics device opens again: the error that stopped it is not reported.
+    reopening: bool,
     /// Keeps the audio port and its handler.
     _audio: Option<(MessagePort, Handler)>,
 }
@@ -77,6 +87,9 @@ pub fn start() {
             scheduled: false,
             reported: (None, false, None),
             loading: 0,
+            canvas: None,
+            reopened: Vec::new(),
+            reopening: false,
             _audio: None,
         })
     });
@@ -125,13 +138,21 @@ fn handle(m: ToVisualizer, extra: Extra) {
                 listen_to_audio(port);
             }
             if let Some(canvas) = extra.canvas {
+                with_state(|s| s.canvas = Some((canvas.clone(), width, height)));
                 wasm_bindgen_futures::spawn_local(async move {
                     vis.attach_canvas(canvas, width, height).await;
                     report();
                 });
             }
         }
-        ToVisualizer::Resize { width, height } => vis.resize(width, height),
+        ToVisualizer::Resize { width, height } => {
+            with_state(|s| {
+                if let Some(c) = &mut s.canvas {
+                    (c.1, c.2) = (width, height);
+                }
+            });
+            vis.resize(width, height);
+        }
         ToVisualizer::Visible { on } => {
             with_state(|s| s.visible = on);
             schedule();
@@ -268,10 +289,17 @@ fn frame() {
     }
 }
 
-/// Tell the page about a new preset, holding or error.
+/// Tell the page about a new preset, holding or error. A graphics device that failed is opened
+/// again first ([`reopen`]): the page hears of the error only once that no longer helps.
 fn report() {
     let changed = with_state(|s| {
-        let now = (s.vis.current_preset(), s.vis.held(), s.vis.error());
+        let mut error = s.vis.error();
+        if let Some(why) = &error
+            && (s.reopening || reopen(s, why))
+        {
+            error = None;
+        }
+        let now = (s.vis.current_preset(), s.vis.held(), error);
         (now != s.reported).then(|| {
             s.reported = now.clone();
             now
@@ -285,6 +313,33 @@ fn report() {
             error,
         });
     }
+}
+
+/// Open the graphics device on the canvas again after it failed for `why`: it is lost when the
+/// browser's GPU process restarts, the driver resets or the computer sleeps. At most [`REOPENS`]
+/// times within [`REOPEN_WINDOW_MS`]; `false` once they are used up.
+fn reopen(s: &mut State, why: &str) -> bool {
+    let now = js_sys::Date::now();
+    s.reopened.retain(|t| now - t < REOPEN_WINDOW_MS);
+    if s.reopened.len() >= REOPENS {
+        return false;
+    }
+    web_sys::console::warn_1(&format!("visualizer: {why}; opening the graphics again").into());
+    // At once the first time, then after a second and two: the browser may still be restarting
+    // its GPU process.
+    let wait = 1000 * s.reopened.len() as i32;
+    s.reopened.push(now);
+    s.reopening = true;
+    let vis = Rc::clone(&s.vis);
+    wasm_bindgen_futures::spawn_local(async move {
+        sleep(wait).await;
+        if let Some((canvas, width, height)) = with_state(|s| s.canvas.clone()).flatten() {
+            vis.attach_canvas(canvas, width, height).await;
+        }
+        with_state(|s| s.reopening = false);
+        report();
+    });
+    true
 }
 
 /// The two colours of the cover at `url`, from a small copy the browser decodes.

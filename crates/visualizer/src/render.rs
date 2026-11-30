@@ -80,6 +80,10 @@ pub(crate) fn stopped(shared: &Mutex<Shared>, session: u64, outcome: Result<(), 
     };
     s.current = None;
     if let Err(e) = outcome {
+        // The preset on screen may be what brought the renderer down (a shader the driver gave up on): the next
+        // attach starts with another one.
+        s.sequence.leave();
+        s.held = false;
         s.error = Some(e);
     }
 }

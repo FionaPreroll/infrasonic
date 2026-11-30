@@ -112,6 +112,28 @@ async function lit(page, locator) {
   }, png);
 }
 
+/**
+ * Wait until the visualizer's picture is lit. The first frames on SwiftShader wait for its shaders
+ * to compile, which on a busy runner takes a while; a preset that stays dark makes way for the next.
+ */
+async function waitLit(page) {
+  const host = page.locator(".vis-page .vis-host");
+  const deadline = Date.now() + 90000;
+  let another = Date.now() + 15000;
+  while ((await lit(page, host)) < 100) {
+    if (Date.now() > deadline) {
+      const why = await page.evaluate(() => document.querySelector(".vis-message")?.textContent);
+      const shown = await page.textContent(".vis-name span");
+      throw new Error(`the picture stays black (${shown})${why ? `: ${why}` : ""}`);
+    }
+    if (Date.now() > another) {
+      await page.keyboard.press(".");
+      another += 15000;
+    }
+    await page.waitForTimeout(500);
+  }
+}
+
 async function nowPlaying(page) {
   return (await page.textContent(".player .title")) || "";
 }
@@ -195,26 +217,38 @@ for (const [name, server] of servers) {
         const n = document.querySelector(".vis-name span")?.textContent;
         return n && n !== "Visualizer";
       }, null, { timeout: 60000 });
-      const host = page.locator(".vis-page .vis-host");
-      // The first frames on SwiftShader wait for its shaders to compile, which on a busy runner
-      // takes a while; a preset that stays dark makes way for the next one.
-      const deadline = Date.now() + 90000;
-      let another = Date.now() + 15000;
-      while ((await lit(page, host)) < 100) {
-        if (Date.now() > deadline) {
-          const why = await page.evaluate(() => document.querySelector(".vis-message")?.textContent);
-          const shown = await page.textContent(".vis-name span");
-          throw new Error(`the picture stays black (${shown})${why ? `: ${why}` : ""}`);
-        }
-        if (Date.now() > another) {
-          await page.keyboard.press(".");
-          another += 15000;
-        }
-        await page.waitForTimeout(500);
-      }
+      await waitLit(page);
       const first = await page.textContent(".vis-name span");
       await page.keyboard.press(".");
       await page.waitForFunction((f) => document.querySelector(".vis-name span")?.textContent !== f, first, { timeout: 20000 });
+    });
+
+    await step("visualizer: a lost graphics device is opened again", async () => {
+      const worker = page.workers().find((w) => w.url().endsWith("/visualizer.js"));
+      if (!worker) throw new Error("no visualizer worker");
+      const shown = await page.textContent(".vis-name span");
+      const reopened = page.waitForEvent("console", {
+        predicate: (m) => m.text().includes("opening the graphics again"),
+        timeout: 30000,
+      });
+      // The next frame loses the device, as a restart of the browser's GPU process would.
+      await worker.evaluate(() => {
+        const create = GPUDevice.prototype.createCommandEncoder;
+        GPUDevice.prototype.createCommandEncoder = function (...args) {
+          GPUDevice.prototype.createCommandEncoder = create;
+          this.destroy();
+          return create.apply(this, args);
+        };
+      });
+      await reopened;
+      // another preset on a new device, without asking for a reload
+      await page.waitForFunction((s) => {
+        const n = document.querySelector(".vis-name span")?.textContent;
+        return n && n !== s && n !== "Visualizer";
+      }, shown, { timeout: 60000 });
+      await waitLit(page);
+      const why = await page.evaluate(() => document.querySelector(".vis-message")?.textContent);
+      if (why) throw new Error(why);
     });
 
     await step("visualizer: favorite and skip a preset, hold it", async () => {

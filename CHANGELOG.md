@@ -232,3 +232,7 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 - Android: covers of different servers with the same id no longer mix up.
 - Android: the visualizer fills the whole screen on phones with a notch or camera hole instead of
   leaving a black bar at the top; its texts and buttons stay clear of the notch.
+- Web player: when the browser's graphics fail while the visualizer plays (after the computer
+  slept, the graphics driver reset or the browser restarted its GPU process), the visualizer
+  opens them again by itself and goes on with the next preset, instead of asking to reload the
+  page. Only if that fails three times within a minute does it still ask.
