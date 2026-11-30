@@ -121,7 +121,7 @@ private fun deviceIcon(d: OutputDevice): ImageVector = when (d.kind) {
     OutputKind.Wired -> Icons.Default.Headphones
     OutputKind.Usb -> Icons.Default.Usb
     OutputKind.Bluetooth -> Icons.Default.BluetoothAudio
-    OutputKind.Hdmi -> Icons.Default.Tv
+    OutputKind.Hdmi, OutputKind.Screen -> Icons.Default.Tv
     OutputKind.Other -> Icons.Default.Speaker
 }
 

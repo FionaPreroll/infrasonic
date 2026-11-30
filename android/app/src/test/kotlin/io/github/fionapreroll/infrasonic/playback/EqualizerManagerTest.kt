@@ -196,6 +196,19 @@ class EqualizerManagerTest {
     }
 
     @Test
+    fun aMirroredScreenIsAnOutputOfItsOwn() {
+        // Mirroring to a TV takes the sound along, while Android still names the speaker.
+        val tv = AudioRoutes.onScreen(OutputDevice.SPEAKER, "Living room TV")
+        assertEquals(OutputDevice("screen:Living room TV", OutputKind.Screen, "Living room TV"), tv)
+        assertEquals(tv, AudioRoutes.onScreen(AudioRoutes.device(AudioDeviceInfo.TYPE_REMOTE_SUBMIX, ""), "Living room TV"))
+        assertTrue(tv.key != AudioRoutes.onScreen(OutputDevice.SPEAKER, "Monitor").key)
+        // Headphones stay headphones, and without a screen the speaker stays the speaker.
+        assertEquals(buds, AudioRoutes.onScreen(buds, "Living room TV"))
+        assertEquals(wired, AudioRoutes.onScreen(wired, "Living room TV"))
+        assertEquals(OutputDevice.SPEAKER, AudioRoutes.onScreen(OutputDevice.SPEAKER, null))
+    }
+
+    @Test
     fun settingAllBandsAtOnce() {
         val m = manager()
         m.selectPreset("bass")

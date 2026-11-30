@@ -19,7 +19,7 @@ data class EqLevels(val preamp: Float, val gains: List<Float>) {
 
 data class EqPreset(val id: String, val name: String, val levels: EqLevels, val builtIn: Boolean)
 
-enum class OutputKind { Speaker, Wired, Usb, Bluetooth, Hdmi, Other }
+enum class OutputKind { Speaker, Wired, Usb, Bluetooth, Hdmi, Screen, Other }
 
 /** An audio output; devices with the same key share their equalizer settings. */
 data class OutputDevice(val key: String, val kind: OutputKind, val name: String) {

@@ -15,6 +15,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.playback.OutputKind
 import io.github.fionapreroll.infrasonic.ui.screens.onSecondScreen
 import org.junit.After
 import org.junit.Before
@@ -24,8 +25,8 @@ import org.junit.runner.RunWith
 
 /**
  * The visualizer on a second screen: the emulator's simulated secondary display is a presentation display, as a TV
- * by cable or by Miracast is. The visualizer moves there while it is connected, the player shows where it went, and
- * it comes back to the phone when the screen goes.
+ * by cable or by Miracast is. The visualizer moves there while it is connected, the player shows where it went, the
+ * screen gets an equalizer of its own, and the visualizer comes back to the phone when the screen goes.
  */
 @RunWith(AndroidJUnit4::class)
 class SecondScreenTest {
@@ -54,6 +55,8 @@ class SecondScreenTest {
         Graph.prefs.visualizerSize.value = 0
     }
 
+    private fun screenOutput() = Graph.equalizer.state.value.device.kind == OutputKind.Screen
+
     private fun View.surface(): SurfaceView? = when (this) {
         is SurfaceView -> this
         is ViewGroup -> children.firstNotNullOfOrNull { it.surface() }
@@ -78,6 +81,7 @@ class SecondScreenTest {
         compose.waitUntil("the visualizer on the second screen", 30_000) { onSecondScreen.value != null && !onPhone() }
         val screen = checkNotNull(onSecondScreen.value)
         compose.onNodeWithText(screen, substring = true).assertExists()
+        compose.waitUntil("the second screen's own equalizer", 30_000) { screenOutput() }
         // The simulated screen shows in a window over the phone's.
         instrumentation.uiAutomation.takeScreenshot()?.let { bmp ->
             TestStorage().openOutputFile("screenshots/visualizer-second-screen.png").use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -85,5 +89,6 @@ class SecondScreenTest {
 
         shell("settings delete global overlay_display_devices")
         compose.waitUntil("the visualizer back on the phone", 30_000) { onSecondScreen.value == null && onPhone() }
+        compose.waitUntil("the phone's equalizer again", 30_000) { !screenOutput() }
     }
 }
