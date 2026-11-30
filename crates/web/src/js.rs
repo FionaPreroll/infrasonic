@@ -1,10 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! What the page and the workers share for talking to JavaScript.
 
+use infrasonic_core::diagnostics::{self, Line};
 use js_sys::{Reflect, Uint8Array};
+use tracing::Level;
+use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::layer::{Layer, SubscriberExt};
+use tracing_subscriber::util::SubscriberInitExt;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{ReadableStreamDefaultReader, Response};
+use web_sys::{ReadableStreamDefaultReader, Response, console};
+
+/// What this program logs (`info` and up) goes to `post`, for the error report, and to the
+/// console.
+pub fn log_to(post: fn(Line)) {
+    let sink = diagnostics::layer(move |line: Line| {
+        let text = JsValue::from_str(&line.to_string());
+        match line.level {
+            Level::ERROR => console::error_1(&text),
+            Level::WARN => console::warn_1(&text),
+            _ => console::log_1(&text),
+        }
+        post(line);
+    });
+    let _ = tracing_subscriber::registry()
+        .with(sink.with_filter(LevelFilter::INFO))
+        .try_init();
+}
 
 /// The text of a JavaScript error: its message, or what it says of itself.
 pub fn err(e: JsValue) -> String {

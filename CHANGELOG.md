@@ -17,6 +17,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   the one asked for, slowest second, longest frame, load time). Its log keeps earlier runs and
   notes slow presets. Without a save dialog (many TVs) the report goes to the app's own folder
   for `adb pull`, and `adb shell am start` makes one (see the README).
+- Web player: an error report for the developer in Settings › Troubleshooting: browser,
+  settings, streaming errors, problems of the visualizer and how each of its presets ran. The
+  log stays in the browser across reloads.
 - All players: plain lyrics with LRC time stamps (`[01:23.45]`) follow the song in the terminal
   and the web player too, as in the Android app.
 - Terminal player: the successor of STMPS, with the STMPS keys and pages for browsing by folder

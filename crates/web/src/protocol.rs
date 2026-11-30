@@ -4,7 +4,9 @@
 //! AudioWorklet's port with [`ToWorker::Init`], the audio worker's end of the visualizer's port
 //! with [`ToWorker::VisualizerPort`], the canvas and the other end with [`ToVisualizer::Attach`].
 
+use infrasonic_core::diagnostics::Line;
 use infrasonic_engine::{Command, Event, QueueEntry, ReplayGainConfig, Snapshot};
+use infrasonic_visualizer::PresetPerformance;
 use serde::{Deserialize, Serialize};
 
 /// Page → worker.
@@ -54,6 +56,10 @@ pub enum FromWorker {
     /// A download or decoder problem worth showing.
     Error {
         text: String,
+    },
+    /// What the worker logged, for the error report.
+    Log {
+        line: Line,
     },
 }
 
@@ -144,6 +150,10 @@ pub enum FromVisualizer {
     Cover { colours: Option<([u8; 3], [u8; 3])> },
     /// How an [`ToVisualizer::Install`] or [`ToVisualizer::Import`] goes.
     Storing { step: Storing },
+    /// What the worker logged, for the error report.
+    Log { line: Line },
+    /// How each preset ran, every few seconds while it renders.
+    Performance { presets: Vec<PresetPerformance> },
 }
 
 /// A download or import into the browser's storage.
@@ -242,6 +252,10 @@ mod tests {
             event: Event::StateChanged(PlayState::Playing),
         };
         assert_eq!(parse::<FromWorker>(&back.to_json()), Some(back));
+        let log = FromWorker::Log {
+            line: Line::now(tracing::Level::WARN, "infrasonic_engine", "cannot decode"),
+        };
+        assert_eq!(parse::<FromWorker>(&log.to_json()), Some(log));
         assert_eq!(parse::<ToWorker>("{\"t\":\"nope\"}"), None);
     }
 
@@ -284,6 +298,17 @@ mod tests {
                     problem: Problem::TooLarge,
                     detail: "the archive is too large".into(),
                 },
+            },
+            FromVisualizer::Performance {
+                presets: vec![PresetPerformance {
+                    id: "Dancer/one.milk".into(),
+                    seconds: 30.0,
+                    frames: 540,
+                    target_fps: 30,
+                    slowest_fps: 12.0,
+                    longest_frame_ms: 250,
+                    load_ms: 800,
+                }],
             },
         ] {
             assert_eq!(parse::<FromVisualizer>(&back.to_json()), Some(back));

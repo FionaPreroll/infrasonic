@@ -21,6 +21,8 @@ const SETTINGS: &str = "infrasonic.settings";
 const VISUALIZER: &str = "infrasonic.visualizer";
 #[cfg(target_arch = "wasm32")]
 const LIBRARY: &str = "infrasonic.presets";
+#[cfg(target_arch = "wasm32")]
+const LOG: &str = "infrasonic.log";
 
 /// A saved server login.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -387,8 +389,19 @@ fn keep(key: &str, text: &str) -> bool {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn save<T: Serialize>(key: &str, v: &T) -> bool {
+fn save<T: Serialize + ?Sized>(key: &str, v: &T) -> bool {
     serde_json::to_string(v).is_ok_and(|t| keep(key, &t))
+}
+
+/// The log lines of earlier visits, for the error report.
+#[cfg(target_arch = "wasm32")]
+pub fn load_log() -> Vec<infrasonic_core::diagnostics::Line> {
+    load(LOG)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn save_log(lines: &[infrasonic_core::diagnostics::Line]) -> bool {
+    save(LOG, lines)
 }
 
 #[cfg(target_arch = "wasm32")]

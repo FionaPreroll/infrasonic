@@ -1122,6 +1122,12 @@ fn settings() -> impl IntoView {
 
             {super::vis::settings()}
 
+            <h2>{t("settings.troubleshooting")}</h2>
+            <p class="hint muted">{t("settings.error_report_hint")}</p>
+            <div class="row">
+                <button on:click=move |_| super::report::export(app)>{t("settings.error_report")}</button>
+            </div>
+
             <h2>{t("settings.about")}</h2>
             <p class="muted">
                 {format!("infrasonic {} · GPL-3.0-only · ", env!("CARGO_PKG_VERSION"))}

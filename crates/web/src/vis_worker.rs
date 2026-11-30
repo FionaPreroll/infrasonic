@@ -27,6 +27,8 @@ const COVER_SIDE: u32 = 48;
 /// it failed ([`reopen`]).
 const REOPENS: usize = 3;
 const REOPEN_WINDOW_MS: f64 = 60_000.0;
+/// Milliseconds between two reports of how the presets ran, while the visualizer renders.
+const PERFORMANCE_EVERY: f64 = 5000.0;
 
 type Handler = Closure<dyn FnMut(MessageEvent)>;
 
@@ -46,6 +48,8 @@ struct State {
     reopened: Vec<f64>,
     /// The graphics device opens again: the error that stopped it is not reported.
     reopening: bool,
+    /// When the page was last told how the presets ran (`Date.now()`).
+    performance_at: f64,
     /// Keeps the audio port and its handler.
     _audio: Option<(MessagePort, Handler)>,
 }
@@ -75,6 +79,7 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 /// Entry point of the worker program.
 pub fn start() {
     console_error_panic_hook::set_once();
+    crate::js::log_to(|line| post(&FromVisualizer::Log { line }));
     let scope_ = Scope::new();
     let vis = Visualizer::new(Arc::clone(&scope_));
     vis.set_limits(Limits::phone());
@@ -90,6 +95,7 @@ pub fn start() {
             canvas: None,
             reopened: Vec::new(),
             reopening: false,
+            performance_at: 0.0,
             _audio: None,
         })
     });
@@ -285,7 +291,24 @@ fn frame() {
     if let Some(vis) = vis {
         vis.frame();
         report();
+        report_performance();
         schedule();
+    }
+}
+
+/// Tell the page how the presets ran, every few seconds.
+fn report_performance() {
+    let now = js_sys::Date::now();
+    let due = with_state(|s| {
+        let due = now - s.performance_at >= PERFORMANCE_EVERY;
+        if due {
+            s.performance_at = now;
+        }
+        due.then(|| s.vis.performance())
+    })
+    .flatten();
+    if let Some(presets) = due {
+        post(&FromVisualizer::Performance { presets });
     }
 }
 
@@ -324,7 +347,7 @@ fn reopen(s: &mut State, why: &str) -> bool {
     if s.reopened.len() >= REOPENS {
         return false;
     }
-    web_sys::console::warn_1(&format!("visualizer: {why}; opening the graphics again").into());
+    tracing::warn!("visualizer: {why}; opening the graphics again");
     // At once the first time, then after a second and two: the browser may still be restarting
     // its GPU process.
     let wait = 1000 * s.reopened.len() as i32;

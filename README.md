@@ -141,6 +141,10 @@ of the Crop collection (about 9,000 presets, 31 MB), which the browser keeps onl
 (Settings › Visualizer), checked against its SHA-256 and every file against its manifest. You
 can also add ZIP files of presets of your own.
 
+Settings › Troubleshooting downloads an error report for the developer: the browser, the settings
+that matter, what the page and its workers logged (kept in the browser across reloads) and how
+each visualizer preset ran.
+
 Logins stay in the browser: with an API key (OpenSubsonic) no password is stored at all,
 otherwise a salted token. The player only talks to your server, which must allow cross-origin
 requests (Navidrome and gonic do). A player served over HTTPS, like the one on GitHub Pages,

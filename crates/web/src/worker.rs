@@ -74,6 +74,7 @@ fn now_ms() -> f64 {
 /// Entry point of the worker program.
 pub fn start() {
     console_error_panic_hook::set_once();
+    crate::js::log_to(|line| post(&FromWorker::Log { line }));
     let on_message = Closure::<dyn FnMut(MessageEvent)>::new(|e: MessageEvent| {
         let data = e.data();
         // `{ msg: "<json>", port }` for Init, a JSON string otherwise.
@@ -242,7 +243,7 @@ fn send_worklet(s: &State, msg: &JsValue, transfer: Option<&JsValue>) {
         None => s.worklet.post_message(msg),
     };
     if let Err(e) = r {
-        web_sys::console::warn_1(&e);
+        tracing::warn!("cannot reach the audio worklet: {}", crate::js::err(e));
     }
 }
 
@@ -322,7 +323,7 @@ fn feed_visualizer(s: &mut State) {
         ("latency", latency.into()),
     ]);
     if let Err(e) = port.post_message_with_transferable(&msg, &Array::of1(&buffer)) {
-        web_sys::console::warn_1(&e);
+        tracing::warn!("cannot reach the visualizer: {}", crate::js::err(e));
     }
 }
 

@@ -6,13 +6,16 @@
 mod icons;
 mod pages;
 pub mod player;
+mod report;
 mod vis;
 mod widgets;
 
+use infrasonic_core::diagnostics::Line;
 use infrasonic_core::scrobble::{ScrobbleAction, ScrobbleTracker};
 use infrasonic_engine::{Command, PlayState, ReplayGainConfig, ReplayGainMode, Snapshot};
 use infrasonic_subsonic::{Client, ServerInfo, StarTarget};
 use leptos::prelude::*;
+use tracing::Level;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -320,6 +323,7 @@ pub fn apply_theme(theme: &str) {
 /// Entry point of the page program.
 pub fn start() {
     console_error_panic_hook::set_once();
+    report::start();
     let settings = Settings::load();
     crate::i18n::set_language(&settings.language, &browser_languages());
     apply_theme(&settings.theme);
@@ -410,9 +414,12 @@ fn Root() -> impl IntoView {
             app.error(m);
         }
     });
-    // Toasts go away after a while.
+    // Toasts go away after a while; problems go into the error report.
     Effect::new(move |_| {
-        if app.toast.get().is_some() {
+        if let Some((text, error)) = app.toast.get() {
+            if error {
+                report::push(Line::now(Level::WARN, "infrasonic_web", text));
+            }
             let cb = Closure::once_into_js(move || app.toast.set(None));
             if let Some(w) = web_sys::window() {
                 let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(

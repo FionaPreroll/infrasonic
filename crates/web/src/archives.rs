@@ -55,7 +55,7 @@ pub async fn open_all(sources: &[Source]) -> (Vec<Arc<Archive>>, Vec<String>) {
         match data.and_then(Archive::open) {
             Ok(a) => opened.push(Arc::new(a)),
             Err(e) => {
-                web_sys::console::warn_1(&format!("presets {name}: {e}").into());
+                tracing::warn!("presets {name}: {e}");
                 failed.push(name.clone());
             }
         }

@@ -156,6 +156,16 @@ async function clickNav(page, hash) {
   }
 }
 
+// The error report as Settings › Troubleshooting downloads it.
+async function errorReport(page) {
+  await clickNav(page, "#/settings");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.click("button:has-text('Export error report')"),
+  ]);
+  return { name: download.suggestedFilename(), text: require("node:fs").readFileSync(await download.path(), "utf8") };
+}
+
 for (const [name, server] of servers) {
   console.log(`${engine}${mobile ? " (mobile)" : ""} against ${name}`);
   const page = await context.newPage();
@@ -302,6 +312,14 @@ for (const [name, server] of servers) {
         const bar = await page.evaluate(() => `${location.hash} ${document.querySelector(".player .track")?.innerHTML.slice(0, 200)}`);
         throw new Error(`${e.message.split("\n")[0]} ${bar}`);
       });
+      // while the cover shows it, the error report has the presets with their frame rates
+      for (let tries = 1; ; tries++) {
+        const { text } = await errorReport(page);
+        const table = text.split("== Visualizer: presets, slowest first ==\n")[1].split("\n== Log ==")[0];
+        if (table.trim().split("\n").length > 1) break;
+        if (tries === 30) throw new Error(`no presets in the report:\n${table}`);
+        await page.waitForTimeout(1000);
+      }
       await page.click(".player .vis-thumb");
       await page.waitForSelector(".vis-page canvas");
       await page.click(".vis-bar button:has(svg[data-icon=Close])");
@@ -560,6 +578,22 @@ for (const [name, server] of servers) {
   await step("reload keeps the login", async () => {
     await page.reload();
     await page.waitForSelector(".layout");
+  });
+
+  await step("error report: what went wrong before a reload", async () => {
+    await page.evaluate(() => { location.hash = "#/album/no-such-album"; });
+    const problem = (await page.textContent(".toast.error", { timeout: 20000 })).trim();
+    // kept in the browser a moment later
+    await page.waitForFunction((p) => JSON.parse(localStorage.getItem("infrasonic.log") || "[]")
+      .some((l) => l.message === p), problem, { timeout: 10000 });
+    await page.reload();
+    await page.waitForSelector(".layout");
+    const { name, text } = await errorReport(page);
+    if (!/^infrasonic-report-[0-9-]+\.txt$/.test(name)) throw new Error(`file name ${name}`);
+    const parts = ["infrasonic error report", "App: infrasonic", "Server: ", "== Log ==", `WARN  infrasonic_web: ${problem}`];
+    for (const part of parts) {
+      if (!text.includes(part)) throw new Error(`no "${part}" in the report:\n${text.slice(0, 3000)}`);
+    }
   });
 
   await step("log out forgets the server", async () => {

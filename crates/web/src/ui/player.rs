@@ -478,6 +478,7 @@ impl Player {
             FromWorker::Queue { entries } => self.queue.set(entries),
             FromWorker::Event { event } => self.on_event(event),
             FromWorker::Error { text } => self.message.set(Some(text)),
+            FromWorker::Log { line } => super::report::push(line),
         }
     }
 

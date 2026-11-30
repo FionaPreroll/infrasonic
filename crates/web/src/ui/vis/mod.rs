@@ -12,7 +12,7 @@
 
 use infrasonic_visualizer::bundle::BundleIndex;
 use infrasonic_visualizer::library::PresetLibrary;
-use infrasonic_visualizer::{OSCILLOSCOPE, WATERFALL, preset_name};
+use infrasonic_visualizer::{OSCILLOSCOPE, PresetPerformance, WATERFALL, preset_name};
 use js_sys::{Array, Object, Reflect};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -72,6 +72,8 @@ pub struct Vis {
     pub shown: RwSignal<bool>,
     /// How the last download or import into the browser's storage went.
     pub storing: RwSignal<Option<Storing>>,
+    /// How each preset ran, as the worker reported last, for the error report.
+    pub performance: StoredValue<Vec<PresetPerformance>>,
     /// The page's status line, for a change that could not be kept.
     toast: RwSignal<Option<(String, bool)>>,
     inner: StoredValue<Option<Inner>, LocalStorage>,
@@ -134,6 +136,7 @@ impl Vis {
             flash: RwSignal::new((false, 0)),
             shown: RwSignal::new(false),
             storing: RwSignal::new(None),
+            performance: StoredValue::new(Vec::new()),
             toast,
             inner: StoredValue::new_local(None),
             wake: StoredValue::new_local(None),
@@ -344,9 +347,6 @@ impl Vis {
                 held,
                 error,
             } => {
-                if let Some(e) = &error {
-                    web_sys::console::warn_1(&format!("visualizer: {e}").into());
-                }
                 self.current.set(current);
                 self.held.set(held);
                 self.error.set(error.map(|_| t("vis.unavailable")));
@@ -356,6 +356,8 @@ impl Vis {
                 self.failed.set(failed);
             }
             FromVisualizer::Cover { colours } => self.cover.set(colours),
+            FromVisualizer::Log { line } => super::report::push(line),
+            FromVisualizer::Performance { presets } => self.performance.set_value(presets),
             FromVisualizer::Storing { step } => {
                 match &step {
                     Storing::Installed { version, .. } => {
@@ -379,7 +381,7 @@ impl Vis {
                         })
                     }),
                     Storing::Failed { detail, .. } => {
-                        web_sys::console::warn_1(&format!("presets not stored: {detail}").into());
+                        tracing::warn!("presets not stored: {detail}");
                     }
                     Storing::Loading { .. } | Storing::Checking => {}
                 }
