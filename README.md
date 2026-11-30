@@ -217,6 +217,15 @@ when what had it goes away. What needs a finger on a phone has a key instead: `D
 in for a long press, `Sheet` is a `SidePanel` on a TV. New screens use these, so that they work
 with the remote too.
 
+On a TV the app also waits for phones (`android/…/remote/`): it announces itself in the local
+network (mDNS, `_infrasonic._tcp`, the id of its key in the TXT record) and pairs a phone with a
+code, a QR code (`infrasonic://tv?…`, opened by the phone's camera) or the address typed in.
+"Play on …" in the phone's player then hands the TV the queue at the same song and second; from
+then on the phone's player, notification, widget and volume keys control the TV, and the
+visualizer's controls the TV's visualizer, as for a second screen. Choosing the phone again takes
+the queue back. A lost connection (another Wi-Fi, standby) is tried again for ten minutes. The
+TV keeps the receiver running while the app runs, and offers the visualizer as its screensaver.
+
 The visualizer (the button in the player) renders MilkDrop presets with the Lactea engine from
 what the engine plays, so it needs no microphone permission. Presets are code from many authors:
 Lactea's fork bounds what one may do (nesting, loops and memory of expressions, shader loops,

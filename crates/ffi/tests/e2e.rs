@@ -515,8 +515,8 @@ fn tv_and_phone(
     let port = block(tv.clone().tv_start("Living room".into(), 0, events.clone())).expect("start");
     let phone = app(dir, 1.0);
     let code = tv.tv_open_pairing().expect("code");
-    let paired =
-        block(phone.remote_pair("127.0.0.1".into(), port, code, "Pixel".into())).expect("pair");
+    let paired = block(phone.remote_pair("127.0.0.1".into(), port, code, "Pixel".into(), None))
+        .expect("pair");
     assert_eq!(paired.name, "Living room");
     assert_eq!(Some(paired.id), tv.tv_id());
     (tv, events, phone, port)
@@ -535,8 +535,14 @@ fn pairing_with_the_tv() {
     assert!(tvs.contains("token"));
 
     // Pairing is closed again, and a wrong code is said as such.
-    let e = block(phone.remote_pair("127.0.0.1".into(), port, "123456".into(), "Pixel".into()))
-        .expect_err("closed");
+    let e = block(phone.remote_pair(
+        "127.0.0.1".into(),
+        port,
+        "123456".into(),
+        "Pixel".into(),
+        None,
+    ))
+    .expect_err("closed");
     assert_eq!(
         e,
         TvError::Refused {
@@ -545,7 +551,7 @@ fn pairing_with_the_tv() {
     );
     let code = tv.tv_open_pairing().expect("code");
     let wrong = if code == "000000" { "111111" } else { "000000" };
-    let e = block(phone.remote_pair("127.0.0.1".into(), port, wrong.into(), "Pixel".into()))
+    let e = block(phone.remote_pair("127.0.0.1".into(), port, wrong.into(), "Pixel".into(), None))
         .expect_err("wrong");
     assert_eq!(
         e,
@@ -583,6 +589,9 @@ fn pairing_with_the_tv() {
         Err(TvError::Invalid { .. })
     ));
 
+    // The TV says who is connected.
+    until("connected", || tv.tv_phones()[0].connected);
+
     // A forgotten phone is dropped and turned away.
     tv.tv_forget_phone(tv.tv_phones()[0].id.clone())
         .expect("forget");
@@ -602,6 +611,45 @@ fn pairing_with_the_tv() {
     assert!(phone.remote_tvs().is_empty());
     tv.tv_stop();
     assert_eq!(tv.tv_id(), None);
+}
+
+#[test]
+fn the_tv_shows_a_pairing_link() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let tv = Infrasonic::with_null_output(
+        dir.path().join("tv/data").to_string_lossy().into(),
+        dir.path().join("tv/cache").to_string_lossy().into(),
+        1.0,
+    )
+    .expect("tv");
+    let port = block(
+        tv.clone()
+            .tv_start("TV".into(), 0, Arc::new(TvRecorder::default())),
+    )
+    .expect("start");
+    let code = tv.tv_open_pairing().expect("code");
+    let link = tv
+        .tv_pairing_link("127.0.0.1".into(), code.clone())
+        .expect("link");
+    let read = remote_parse_link(link.clone()).expect("a link");
+    assert_eq!((read.port, read.code.clone()), (port, code));
+    assert_eq!(Some(read.id.clone()), tv.tv_id());
+    assert_eq!(remote_parse_link("https://example.com".into()), None);
+    let qr = qr_code(link).expect("a QR code");
+    assert_eq!(qr.modules.len(), (qr.size * qr.size) as usize);
+    assert!(qr.modules.iter().any(|m| *m) && qr.modules.iter().any(|m| !*m));
+
+    // The phone pairs from the link and with that TV only.
+    let phone = app(&dir, 1.0);
+    let paired = block(phone.remote_pair(
+        read.address,
+        read.port,
+        read.code,
+        "Pixel".into(),
+        Some(read.id.clone()),
+    ))
+    .expect("pair");
+    assert_eq!(paired.id, read.id);
 }
 
 #[test]
@@ -683,6 +731,18 @@ fn the_phone_plays_on_the_tv() {
         assert_eq!(remote.state().index, Some(0), "{}", s.name);
         assert_eq!(remote.state().volume, 30, "{}", s.name);
         assert_eq!(remote.queue().len(), songs.len() + 1, "{}", s.name);
+
+        // The phone hands over its own queue: the TV takes it at the same song and second.
+        let own: Vec<String> = songs.iter().map(|s| s.id.clone()).collect();
+        remote.hand_over(own, 1, 1.0, false).expect("hand over");
+        until("the handed queue", || {
+            tv.queue().len() == songs.len()
+                && tv.state().is_some_and(|st| {
+                    st.index == Some(1)
+                        && st.state != PlayState::Playing
+                        && (st.position - 1.0).abs() < 0.5
+                })
+        });
 
         // The phone hands over its server without the password.
         remote.use_server(p.clone()).expect("use server");

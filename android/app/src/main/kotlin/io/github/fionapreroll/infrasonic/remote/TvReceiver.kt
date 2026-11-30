@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.fionapreroll.infrasonic.remote
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Build
+import android.provider.Settings
+import android.util.Log
+import androidx.core.content.getSystemService
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import io.github.fionapreroll.infrasonic.core.Infrasonic
+import io.github.fionapreroll.infrasonic.core.PairedPhone
+import io.github.fionapreroll.infrasonic.core.ServerProfile
+import io.github.fionapreroll.infrasonic.core.TvEvent
+import io.github.fionapreroll.infrasonic.core.TvException
+import io.github.fionapreroll.infrasonic.core.TvListener
+import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.playback.PlaybackService
+import io.github.fionapreroll.infrasonic.playback.reason
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.net.Inet4Address
+
+/**
+ * On a TV: the receiver that paired phones control the player through, from the app's start while it runs, announced
+ * in the local network. Pairing is open only while the pairing panel shows its code.
+ */
+class TvReceiver(private val app: Context, private val core: Infrasonic, private val scope: CoroutineScope) : TvListener {
+    private val _code = MutableStateFlow<String?>(null)
+
+    /** The code to show while a phone may pair. */
+    val code: StateFlow<String?> = _code.asStateFlow()
+
+    private val _phones = MutableStateFlow<List<PairedPhone>>(emptyList())
+    val phones: StateFlow<List<PairedPhone>> = _phones.asStateFlow()
+
+    /** A server a phone handed over, until the user takes it or not. */
+    val server = MutableStateFlow<ServerProfile?>(null)
+
+    var name: String = ""
+        private set
+    private var port = 0
+
+    /** Keeps the playback service bound, so that it plays in the foreground what phones start while the app is closed. */
+    private var service: ListenableFuture<MediaController>? = null
+
+    fun start() {
+        name = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
+        scope.launch {
+            // The same port as last time where it is free, so that phones that know the address find the TV again.
+            val started = runCatching { core.tvStart(name, PORT.toUShort(), this@TvReceiver) }
+                .recoverCatching { core.tvStart(name, 0u, this@TvReceiver) }
+            started.onSuccess { p ->
+                port = p.toInt()
+                _phones.value = core.tvPhones()
+                announce()
+                service = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
+            }.onFailure { Log.w("infrasonic", "the TV receiver does not run: ${(it as? TvException)?.reason() ?: it}") }
+        }
+    }
+
+    private fun announce() {
+        val nsd = app.getSystemService<NsdManager>() ?: return
+        val id = core.tvId() ?: return
+        val info = NsdServiceInfo().apply {
+            serviceName = name
+            serviceType = SERVICE_TYPE
+            port = this@TvReceiver.port
+            setAttribute(ID_ATTRIBUTE, id)
+        }
+        val listener = object : NsdManager.RegistrationListener {
+            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                Log.w("infrasonic", "the TV is not announced: $errorCode")
+            }
+
+            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
+            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) = Unit
+            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) = Unit
+        }
+        nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+    }
+
+    /** Let one phone pair while the code shows. */
+    fun openPairing() {
+        _code.value = runCatching { core.tvOpenPairing() }.getOrNull()
+    }
+
+    fun closePairing() {
+        core.tvClosePairing()
+        _code.value = null
+    }
+
+    fun forget(phone: PairedPhone) {
+        runCatching { core.tvForgetPhone(phone.id) }
+        _phones.value = core.tvPhones()
+    }
+
+    /** Where phones reach this TV: its IPv4 address in the local network and the port. */
+    fun address(): Pair<String, Int>? {
+        val cm = app.getSystemService<ConnectivityManager>() ?: return null
+        val ip = cm.getLinkProperties(cm.activeNetwork)?.linkAddresses
+            ?.map { it.address }
+            ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
+            ?.hostAddress ?: return null
+        return (ip to port).takeIf { port != 0 }
+    }
+
+    /** The link for the QR code: a phone's camera opens it in the app, which pairs with this TV only. */
+    fun link(code: String): String? = address()?.let { (ip, _) -> runCatching { core.tvPairingLink(ip, code) }.getOrNull() }
+
+    /** Take the server a phone handed over, or not. */
+    fun answerServer(take: Boolean) {
+        val profile = server.value ?: return
+        server.value = null
+        if (!take) return
+        Graph.servers.save(profile)
+        scope.launch { Graph.servers.select(profile.id) }
+    }
+
+    override fun onTvEvent(event: TvEvent) {
+        scope.launch {
+            when (event) {
+                is TvEvent.Pairing -> _code.value = event.code
+                is TvEvent.PhonesChanged -> _phones.value = core.tvPhones()
+                is TvEvent.Server -> server.value = event.profile
+                is TvEvent.PresetLibraryChanged -> Graph.presetLibrary.reload()
+            }
+        }
+    }
+
+    private companion object {
+        /** Where the TV listens if it can; any free port if not. */
+        const val PORT = 47_321
+    }
+}

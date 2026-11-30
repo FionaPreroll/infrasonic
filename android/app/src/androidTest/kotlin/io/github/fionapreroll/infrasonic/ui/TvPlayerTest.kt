@@ -2,13 +2,16 @@
 package io.github.fionapreroll.infrasonic.ui
 
 import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.printToLog
 import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -33,14 +36,23 @@ class TvPlayerTest {
     private val device = UiDevice.getInstance(instrumentation)
 
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     /**
      * A TV has no touchscreen, so it is never in touch mode, where Compose gives the focus to no button; the emulator
      * is a phone and starts in it.
      */
     @Before
-    fun noTouchMode() = instrumentation.setInTouchMode(false)
+    fun noTouchMode() {
+        instrumentation.setInTouchMode(false)
+        // The player asks for the focus only once, when it opens, so its window has to be out of touch mode by then.
+        // The window may hear of the change late or not at all; a key of the remote ends touch mode as on a TV (on the
+        // still empty window, where it moves nothing).
+        val window = { compose.activity.window.decorView }
+        compose.waitUntil("the window with the focus", 10_000) { compose.runOnUiThread { window().hasWindowFocus() } }
+        if (compose.runOnUiThread { window().isInTouchMode }) device.pressDPadDown()
+        compose.waitUntil("the window out of touch mode", 10_000) { compose.runOnUiThread { !window().isInTouchMode } }
+    }
 
     @After
     fun cleanUp() {
@@ -54,6 +66,23 @@ class TvPlayerTest {
 
     private fun focused(matcher: androidx.compose.ui.test.SemanticsMatcher) =
         compose.onAllNodes(matcher and isFocused()).fetchSemanticsNodes().isNotEmpty()
+
+    private fun focusedNode() = compose.onAllNodes(isFocused()).fetchSemanticsNodes().singleOrNull()?.id
+
+    /**
+     * Press a key that moves the focus, and wait until it has: the press only queues the key, and the next look at the
+     * focus would otherwise see where it was and press once too often.
+     */
+    private fun move(press: () -> Boolean) {
+        val from = focusedNode()
+        press()
+        try {
+            compose.waitUntil("the focus moved", 10_000) { focusedNode() != from }
+        } catch (e: ComposeTimeoutException) {
+            runCatching { compose.onAllNodes(isFocused()).printToLog("TvPlayerTest") }
+            throw e
+        }
+    }
 
     private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
 
@@ -70,8 +99,8 @@ class TvPlayerTest {
 
         // ⏮ ⏯ ⏭ while a song plays, below them the visualizer button first
         val visualizerButton = hasContentDescription(text(R.string.visualizer))
-        if (!focused(visualizerButton)) device.pressDPadDown()
-        repeat(2) { if (!focused(visualizerButton)) device.pressDPadLeft() }
+        if (!focused(visualizerButton)) move { device.pressDPadDown() }
+        repeat(2) { if (!focused(visualizerButton)) move { device.pressDPadLeft() } }
         compose.waitUntil("the focus on the visualizer button", 10_000) { focused(visualizerButton) }
         InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { bmp ->
             TestStorage().openOutputFile("screenshots/tv-player.png").use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }

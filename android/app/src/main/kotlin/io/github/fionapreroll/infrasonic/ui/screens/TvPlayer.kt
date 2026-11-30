@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PhonelinkSetup
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -144,18 +145,20 @@ private fun TvNowPlaying(onVisualizer: () -> Unit) {
                 TvButton(Icons.Default.AutoAwesome, stringResource(R.string.visualizer), if (song == null) Modifier.focusRequester(first) else Modifier, small, onVisualizer)
                 TvButton(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.queue_short), size = small) { panel = TvPanel.Queue }
                 if (song != null) TvButton(Icons.Default.Lyrics, stringResource(R.string.lyrics), size = small) { panel = TvPanel.Lyrics }
+                if (Graph.receiver != null) TvButton(Icons.Default.PhonelinkSetup, stringResource(R.string.tv_pair_phone), size = small) { panel = TvPanel.Pairing }
             }
         }
     }
     when (panel) {
         TvPanel.Queue -> SidePanel({ panel = null }) { QueuePane() }
         TvPanel.Lyrics -> if (song != null) SidePanel({ panel = null }) { LyricsPane(song) }
+        TvPanel.Pairing -> TvPairingPanel { panel = null }
         null -> {}
     }
 }
 
 /** What the TV player shows in a panel at the side. */
-private enum class TvPanel { Queue, Lyrics }
+private enum class TvPanel { Queue, Lyrics, Pairing }
 
 /** Where the song is; on its own, so that the position does not redraw the rest of the player. */
 @Composable

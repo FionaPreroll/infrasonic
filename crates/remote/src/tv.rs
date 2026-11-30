@@ -35,7 +35,7 @@ pub trait Host: Send + Sync + 'static {
     /// The receiver changed the pairing code (after wrong codes), or closed pairing (`None`:
     /// a phone paired, or too many wrong codes).
     fn pairing(&self, code: Option<Code>);
-    /// A phone was paired.
+    /// A phone was paired, or one connected or went.
     fn phones_changed(&self);
 }
 
@@ -80,11 +80,35 @@ struct Shared {
     /// Counts changes of `phones`, so that connections of forgotten phones end.
     phones_changed: watch::Sender<u64>,
     pairing: Mutex<Pairing>,
+    /// Ids of the phones connected now, once per connection.
+    connected: Mutex<Vec<String>>,
     /// Frames for every connected phone.
     updates: broadcast::Sender<Arc<Vec<u8>>>,
     visualizer: Mutex<VisualizerState>,
     handshakes: Arc<Semaphore>,
     connections: Arc<Semaphore>,
+}
+
+/// A phone's place in [`Shared::connected`] while its connection lasts.
+struct Connected<'a>(&'a Shared, String);
+
+impl<'a> Connected<'a> {
+    fn new(shared: &'a Shared, phone: &str) -> Self {
+        shared.connected.lock().push(phone.to_string());
+        shared.host.phones_changed();
+        Self(shared, phone.to_string())
+    }
+}
+
+impl Drop for Connected<'_> {
+    fn drop(&mut self) {
+        let mut connected = self.0.connected.lock();
+        if let Some(i) = connected.iter().position(|p| *p == self.1) {
+            connected.swap_remove(i);
+        }
+        drop(connected);
+        self.0.host.phones_changed();
+    }
 }
 
 /// Ends a phone's pairing, also when it timed out.
@@ -132,6 +156,7 @@ impl Receiver {
             phones: Mutex::new(phones),
             phones_changed: watch::Sender::new(0),
             pairing: Mutex::new(Pairing::default()),
+            connected: Mutex::default(),
             updates: broadcast::Sender::new(256),
             visualizer: Mutex::new(VisualizerState::default()),
             handshakes: Arc::new(Semaphore::new(limits::HANDSHAKES)),
@@ -166,6 +191,11 @@ impl Receiver {
 
     pub fn phones(&self) -> Vec<PairedPhone> {
         self.shared.phones.lock().clone()
+    }
+
+    /// Whether the phone `id` is connected now.
+    pub fn is_connected(&self, id: &str) -> bool {
+        self.shared.connected.lock().iter().any(|p| p == id)
     }
 
     /// Forget a phone; it is disconnected and has to pair again.
@@ -433,6 +463,7 @@ impl Shared {
 
     /// A known phone, until it goes, is forgotten or breaks a rule.
     async fn serve(&self, stream: Stream, phone: &str, _slot: OwnedSemaphorePermit) -> Result<()> {
+        let _connected = Connected::new(self, phone);
         let mut updates = self.updates.subscribe();
         let mut phones = self.phones_changed.subscribe();
         let (mut rd, mut wr) = tokio::io::split(stream);

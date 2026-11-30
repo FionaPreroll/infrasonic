@@ -38,6 +38,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.UiDevice
 import io.github.fionapreroll.infrasonic.core.PlayState
+import io.github.fionapreroll.infrasonic.core.PlayerCommand
 import io.github.fionapreroll.infrasonic.core.presetName
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.ui.MainActivity
@@ -157,6 +158,10 @@ class AppTest {
         } finally {
             watcher.interrupt()
         }
+        // The songs last 4 s: paused, the first one stays until "For this song" below has given it a preset and taken
+        // it back; then the album plays on to its end, as the tests after this one expect.
+        compose.runOnUiThread { Graph.player.command(PlayerCommand.Pause) }
+        compose.waitUntil(10_000) { !Graph.player.isPlaying }
         screenshot("3-album")
         compose.onNodeWithTag("miniplayer").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Now playing"), 10_000)
@@ -187,6 +192,7 @@ class AppTest {
         compose.waitUntil(10_000) { Graph.presetLibrary.state.value.songs[song] == shown && Graph.core.visualizerHeld() }
         compose.onNodeWithText("For this song").tap()
         compose.waitUntil(10_000) { song !in Graph.presetLibrary.state.value.songs }
+        compose.runOnUiThread { Graph.player.command(PlayerCommand.Play) }
         compose.onNodeWithText("Favorites").tap()
         compose.waitUntil(10_000) { Graph.presetLibrary.state.value.playing == FAVORITES }
         compose.onNodeWithText("All").tap()

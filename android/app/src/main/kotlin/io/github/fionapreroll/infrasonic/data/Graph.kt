@@ -19,6 +19,9 @@ import io.github.fionapreroll.infrasonic.playback.SleepPlayer
 import io.github.fionapreroll.infrasonic.playback.SleepTimer
 import io.github.fionapreroll.infrasonic.playback.SpeedPolicy
 import io.github.fionapreroll.infrasonic.playback.isSpoken
+import io.github.fionapreroll.infrasonic.remote.TvControl
+import io.github.fionapreroll.infrasonic.remote.TvReceiver
+import io.github.fionapreroll.infrasonic.ui.isTv
 import io.github.fionapreroll.infrasonic.visualizer.PresetLibraryStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,10 +56,18 @@ object Graph {
     lateinit var sleep: SleepTimer
         private set
 
+    /** The TVs this phone plays on. */
+    lateinit var tv: TvControl
+        private set
+
+    /** On a TV: the receiver for phones; null on phones. */
+    var receiver: TvReceiver? = null
+        private set
+
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    /** Favourite and skipped presets of the visualizer and the user's preset lists. */
-    val presetLibrary by lazy { PresetLibraryStore(core, scope) }
+    /** Favourite and skipped presets of the visualizer and the user's preset lists; stars and skips go to the TV too. */
+    val presetLibrary by lazy { PresetLibraryStore(core, scope).apply { onChange = { tv.presetsChanged(it) } } }
 
     @Volatile
     private var ready = false
@@ -114,6 +125,8 @@ object Graph {
             speed.onSong(s != null && isSpoken(s.mediaType, s.genre, s.duration?.toDouble(), long))
         }
         player.onPaused = { sleep.onPaused() }
+        tv = TvControl(app, core, player, scope)
+        if (app.isTv()) receiver = TvReceiver(app, core, scope).also { it.start() }
         ready = true
         scope.launch { servers.connectActive() }
     }

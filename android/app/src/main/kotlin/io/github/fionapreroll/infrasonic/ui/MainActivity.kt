@@ -33,7 +33,9 @@ import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.playback.PlaybackService
 import io.github.fionapreroll.infrasonic.playback.reason
 import io.github.fionapreroll.infrasonic.playback.songsForQuery
+import io.github.fionapreroll.infrasonic.ui.screens.PlayOnDialogs
 import io.github.fionapreroll.infrasonic.ui.screens.SecondScreenVisualizer
+import io.github.fionapreroll.infrasonic.ui.screens.TvServerOffer
 import io.github.fionapreroll.infrasonic.update.AppUpdates
 import io.github.fionapreroll.infrasonic.visualizer.Presets
 import kotlinx.coroutines.launch
@@ -42,6 +44,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import io.github.fionapreroll.infrasonic.core.PlayerCommand
+import io.github.fionapreroll.infrasonic.core.remoteParseLink
 
 class MainActivity : AppCompatActivity() {
     private var controller: ListenableFuture<MediaController>? = null
@@ -67,6 +70,8 @@ class MainActivity : AppCompatActivity() {
                 CompositionLocalProvider(LocalTv provides tv) {
                     AppRoot()
                     SecondScreenVisualizer()
+                    PlayOnDialogs()
+                    TvServerOffer()
                 }
             }
         }
@@ -144,8 +149,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** "Play … on infrasonic" from the Assistant, launcher shortcuts and download notifications. */
+    /** "Play … on infrasonic" from the Assistant, launcher shortcuts, download notifications and TVs' pairing links. */
     private fun handle(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW && intent.data?.scheme == "infrasonic") {
+            remoteParseLink(intent.dataString.orEmpty())?.let { Graph.tv.link.value = it }
+            setIntent(Intent(this, MainActivity::class.java))
+            return
+        }
         if (intent?.action == OPEN_DOWNLOADS) {
             openRoute.tryEmit(Routes.DOWNLOADS)
             setIntent(Intent(this, MainActivity::class.java))
