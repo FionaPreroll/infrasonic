@@ -125,12 +125,24 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
         scope.launch { Graph.servers.select(profile.id) }
     }
 
+    /**
+     * A server the TV has already, by its pinned certificate, at a new address or with a new token (a phone's relay
+     * after the phone's address changed): taken without asking, under its old name.
+     */
+    private suspend fun update(profile: ServerProfile): Boolean {
+        val pin = profile.pinnedCertificate ?: return false
+        val old = Graph.servers.profiles.value.find { it.pinnedCertificate == pin } ?: return false
+        Graph.servers.save(profile.copy(id = old.id, name = old.name))
+        if (Graph.servers.activeId.value == old.id) Graph.servers.connectActive()
+        return true
+    }
+
     override fun onTvEvent(event: TvEvent) {
         scope.launch {
             when (event) {
                 is TvEvent.Pairing -> _code.value = event.code
                 is TvEvent.PhonesChanged -> _phones.value = core.tvPhones()
-                is TvEvent.Server -> server.value = event.profile
+                is TvEvent.Server -> if (!update(event.profile)) server.value = event.profile
                 is TvEvent.PresetLibraryChanged -> Graph.presetLibrary.reload()
             }
         }

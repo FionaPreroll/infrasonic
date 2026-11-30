@@ -18,6 +18,7 @@ import io.github.fionapreroll.infrasonic.core.PlayerCommand
 import io.github.fionapreroll.infrasonic.core.PresetChange
 import io.github.fionapreroll.infrasonic.core.RemoteEvent
 import io.github.fionapreroll.infrasonic.core.RemoteListener
+import io.github.fionapreroll.infrasonic.core.ServerProfile
 import io.github.fionapreroll.infrasonic.core.TvException
 import io.github.fionapreroll.infrasonic.core.TvLink
 import io.github.fionapreroll.infrasonic.core.TvRefusal
@@ -102,8 +103,22 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
     fun forget(tv: PairedTv) {
         if (playingOn()?.id == tv.id) release()
         runCatching { core.remoteForgetTv(tv.id) }
-        addresses.edit { remove(tv.id) }
+        addresses.edit {
+            remove(tv.id)
+            remove(RELAYED + tv.id)
+        }
         _tvs.value = core.remoteTvs()
+    }
+
+    /**
+     * Hand the connected [tv] this phone's server: directly (an API key or a salted token, never a password), or
+     * [viaRelay], where the TV plays through this phone and gets a token for the relay alone ([RelayService]).
+     */
+    fun handServer(tv: PairedTv, profile: ServerProfile, viaRelay: Boolean) {
+        val remote = remote ?: return
+        runCatching { if (viaRelay) RelayService.handOver(remote) else remote.useServer(profile) }
+            .onSuccess { addresses.edit { putBoolean(RELAYED + tv.id, viaRelay) } }
+            .onFailure { player.say((it as? TvException)?.reason() ?: it.toString()) }
     }
 
     /** Play on [tv] from now on: what plays here goes over, at the same song and second. */
@@ -225,7 +240,12 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         player.useTv(remote)
         _on.value = PlayingOn.Tv(tv, remote)
         _visualizer.value = remote.visualizerPreset() to remote.visualizerHeld()
-        offerServerTo(tv, remote)
+        if (addresses.getBoolean(RELAYED + tv.id, false) && RelayService.isRunning.value) {
+            // The TV plays through this phone, whose address may have changed since: the TV takes it without asking.
+            runCatching { RelayService.handOver(remote) }.onFailure { logMessage("info", "relay for ${tv.name}: $it") }
+        } else {
+            offerServerTo(tv, remote)
+        }
     }
 
     private fun offerServerTo(tv: PairedTv, remote: TvRemote) {
@@ -298,5 +318,8 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         const val FIRST_WAIT_MS = 1_000L
         const val LAST_WAIT_MS = 30_000L
         const val FIND_MS = 3_000L
+
+        /** Before a TV's id: the TV plays through this phone's relay. */
+        const val RELAYED = "relay:"
     }
 }

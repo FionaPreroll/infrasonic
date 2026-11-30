@@ -15,7 +15,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   the phone without joining the tailnet. The TV gets the phone's address and a token for the
   relay alone, never the server's login; the relay answers only devices in the home network,
   passes on only what a player needs, and forgetting the TV on the phone shuts it out. A
-  notification shows while it runs and stops it.
+  notification shows while it runs and stops it. While it runs, "Through this phone" in the
+  dialog that offers a TV the phone's server hands the TV the relay, also for a server that
+  needs the password; when the phone's address changes, the TV takes the new one on its own.
 - Android: the phone as the remote of a TV with infrasonic. "Play on …" in the player finds the
   TVs in the network, pairs one with the code it shows (or its QR code, or its address), and
   hands it what plays, at the same song and second; the TV then plays from its own server and
