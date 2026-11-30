@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use infrasonic::app::{App, Msg, Page};
 use infrasonic::cover::Cover;
-use infrasonic::logging::LogBuffer;
 use infrasonic_core::config::{PlaybackConfig, UiConfig};
+use infrasonic_core::diagnostics::Journal;
 use infrasonic_core::{Session, SessionEvent};
 use infrasonic_e2e::{Server, null_output, servers};
 use ratatui::Terminal;
@@ -22,6 +22,8 @@ struct Harness {
     events: UnboundedReceiver<SessionEvent>,
     term: Terminal<TestBackend>,
     name: String,
+    /// Holds the log file and the error report.
+    logs: tempfile::TempDir,
 }
 
 impl Harness {
@@ -39,11 +41,12 @@ impl Harness {
         )
         .await
         .expect("connect");
+        let logs = tempfile::tempdir().expect("dir");
         let (mut app, msgs) = App::new(
             Arc::new(session),
             UiConfig::default(),
             playback,
-            LogBuffer::default(),
+            Arc::new(Journal::with_file(logs.path().join("infrasonic.log"))),
             Cover::disabled(),
             None,
         );
@@ -56,6 +59,7 @@ impl Harness {
             events,
             term,
             name: server.name.clone(),
+            logs,
         }
     }
 
@@ -274,6 +278,27 @@ async fn check(server: &Server) {
     h.key(KeyCode::Esc);
     h.key(KeyCode::Char('5'));
     assert_eq!(h.app.page, Page::Log);
+
+    // The error report, next to the log file.
+    h.key(KeyCode::Char('E'));
+    h.wait_for("Error report saved to").await;
+    let report = std::fs::read_dir(h.logs.path())
+        .expect("dir")
+        .filter_map(Result::ok)
+        .find(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with("infrasonic-report-")
+        })
+        .expect("a report");
+    let text = std::fs::read_to_string(report.path()).expect("report");
+    assert!(text.starts_with("infrasonic error report"), "{text}");
+    assert!(text.contains("App: infrasonic"), "{text}");
+    assert!(
+        text.contains("Server: ") && !text.contains("Server: offline"),
+        "{text}"
+    );
+    assert!(text.contains("== Log =="), "{text}");
     h.key(KeyCode::Char('q'));
     assert!(h.app.quit);
     h.app.session.finish().await.expect("finish");

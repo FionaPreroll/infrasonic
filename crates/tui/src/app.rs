@@ -2,6 +2,7 @@
 //! Application state and the event loop.
 
 use std::future::Future;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -9,6 +10,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{Event as TermEvent, KeyEvent, KeyEventKind, MouseButton, MouseEventKind};
 use futures::StreamExt;
 use infrasonic_core::config::{PlaybackConfig, UiConfig};
+use infrasonic_core::diagnostics::{self, format_time, now_ms};
 use infrasonic_core::engine::{Command, Event, PlayState, RepeatMode, Snapshot};
 use infrasonic_core::{Session, SessionEvent};
 use infrasonic_subsonic::{Child, Playlist, PlaylistUpdate, StarTarget};
@@ -608,6 +610,48 @@ impl App {
         self.library.bookmarks_changed();
     }
 
+    /// Write the error report for the developer next to the log file: the system, the server, the
+    /// playback settings and the log, of earlier runs too.
+    fn export_log(&mut self) {
+        let journal = &self.log.buffer;
+        let dir = journal
+            .file()
+            .and_then(|f| f.parent().map(Path::to_path_buf))
+            .unwrap_or_default();
+        let stamp = format_time(now_ms()).replace([' ', ':'], "-");
+        let path = dir.join(format!("infrasonic-report-{}.txt", &stamp[..19]));
+        let text = diagnostics::report(&self.about(), &[("Log", &journal.text())]);
+        match std::fs::write(&path, text) {
+            Ok(()) => self.info(t!("status.log_exported", path = path.display())),
+            Err(e) => self.error(t!("error.export_log", e = e)),
+        }
+    }
+
+    /// What the error report is about.
+    fn about(&self) -> String {
+        let server = if self.session.is_online() {
+            diagnostics::server(self.session.server_info())
+        } else {
+            "offline".into()
+        };
+        let p = &self.playback;
+        let streaming = match p.max_bit_rate {
+            0 => "original files".into(),
+            k => format!("{k} kbit/s {}", p.format.as_deref().unwrap_or_default()),
+        };
+        format!(
+            "App: infrasonic {} (terminal player)\nSystem: {} {}\nTerminal: {}\nServer: {server}\n\
+             Streaming: {streaming}\nCache: {} MB, {} songs ahead\nOutput: {}\n",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            std::env::var("TERM").unwrap_or_default(),
+            p.cache_mb,
+            p.preload_songs,
+            p.device.as_deref().unwrap_or("default"),
+        )
+    }
+
     // ---------------------------------------------------------------- events
 
     /// Handle a terminal event.
@@ -725,6 +769,7 @@ impl App {
             Action::Bookmark => self.bookmark_playing(),
             Action::SwitchProfile => self.open_profile_picker(),
             Action::Redraw => self.redraw_all = true,
+            Action::ExportLog => self.export_log(),
             Action::Up => self.with_list(|l| l.move_by(-1)),
             Action::Down => self.with_list(|l| l.move_by(1)),
             Action::PageUp => self.with_list(|l| l.move_by(-l.page())),

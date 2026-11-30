@@ -6,6 +6,8 @@ use ratatui::layout::Rect;
 use ratatui::text::{Line, Span};
 use tracing::Level;
 
+use infrasonic_core::diagnostics::format_time;
+
 use crate::list::{Filterable, ListView};
 use crate::logging::{LogBuffer, LogLine};
 use crate::t;
@@ -20,7 +22,7 @@ impl Filterable for LogLine {
 
 #[derive(Debug)]
 pub struct LogPage {
-    buffer: LogBuffer,
+    pub buffer: LogBuffer,
     generation: u64,
     pub list: ListView<LogLine>,
 }
@@ -68,8 +70,10 @@ pub fn draw(page: &mut LogPage, f: &mut Frame, area: Rect) {
                 Level::INFO => ratatui::style::Style::default(),
                 _ => theme::dim(),
             };
+            // The time of day, UTC.
+            let time = format_time(l.time);
             Line::from(vec![
-                Span::styled(format!("{} ", l.time), theme::dim()),
+                Span::styled(format!("{} ", &time[11..19]), theme::dim()),
                 Span::styled(format!("{:5} ", l.level), style),
                 Span::styled(l.message.clone(), style),
             ])

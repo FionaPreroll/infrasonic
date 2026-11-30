@@ -27,7 +27,7 @@ infrasonic https://user:password@music.example.org   # STMPS-style one-off conne
 | 2 Queue | The play queue with details and cover art of the playing song. Reorder, remove, shuffle, save as playlist, load the queue saved on the server. |
 | 3 Playlists | Your playlists and their songs: play, queue, create, delete, remove songs. |
 | 4 Search | Server search with artists, albums and songs side by side. |
-| 5 Log | What happened, including errors from the server. |
+| 5 Log | What happened, including errors from the server. `E` saves an error report for the developer next to the log file. |
 | 6 Library | Album lists (recently added, most played, top rated, A–Z, by year…), genres, starred songs, bookmarks and the songs pinned for offline use. |
 | 7 Lyrics | Lyrics of the playing song. Synchronised lyrics (OpenSubsonic) follow the music. |
 
@@ -105,8 +105,8 @@ names are the ones the command palette accepts, such as `toggle_pause`, `star`, 
 
 Other options: `--profile NAME`, `--list`, `--add-profile`, `--config FILE`, `--log-file FILE`,
 `--offline`.
-The log goes to `~/.local/state/infrasonic/infrasonic.log`; `INFRASONIC_LOG=debug` makes it
-verbose.
+The log goes to `~/.local/state/infrasonic/infrasonic.log` (moved aside to `infrasonic.log.1` at
+512 KiB); `INFRASONIC_LOG=debug` makes it verbose.
 
 Building on Linux needs the ALSA and D-Bus headers (`libasound2-dev libdbus-1-dev pkg-config` on
 Debian and Ubuntu).

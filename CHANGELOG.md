@@ -10,6 +10,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Terminal player: `E` saves an error report for the developer next to the log file: system,
+  server, settings and the log, of earlier runs too. The log file is moved aside at 512 KiB.
 - All players: plain lyrics with LRC time stamps (`[01:23.45]`) follow the song in the terminal
   and the web player too, as in the Android app.
 - Terminal player: the successor of STMPS, with the STMPS keys and pages for browsing by folder

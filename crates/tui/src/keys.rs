@@ -92,6 +92,7 @@ actions! {
     Bookmark => "bookmark",
     SwitchProfile => "switch_profile",
     Redraw => "redraw",
+    ExportLog => "export_log",
 
     Up => "up",
     Down => "down",
@@ -324,6 +325,7 @@ const DEFAULTS: &[(Context, Action, &str)] = &[
     (C::Global, A::Bookmark, "b"),
     (C::Global, A::SwitchProfile, "F2"),
     (C::Global, A::Redraw, "Ctrl-l"),
+    (C::Global, A::ExportLog, "E"),
     (C::List, A::Up, "k Up"),
     (C::List, A::Down, "j Down"),
     (C::List, A::PageUp, "PgUp Ctrl-u"),
