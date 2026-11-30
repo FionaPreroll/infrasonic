@@ -1,0 +1,617 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The TV's side: the receiver that paired phones connect to.
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use futures::StreamExt as _;
+use infrasonic_core::Session;
+use infrasonic_engine::Event;
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, watch};
+use tokio::time::timeout;
+use tokio_rustls::TlsAcceptor;
+use tokio_rustls::server::TlsStream;
+
+use crate::identity::Identity;
+use crate::pairing::{self, Code};
+use crate::wire::{self, Answer, Hello, Message, Request, Secret, State, Wire as _};
+use crate::{
+    Error, PROTOCOL_VERSION, Result, ServerHandover, VisualizerCommand, VisualizerState, limits,
+    tls,
+};
+
+/// What the receiver needs from the TV's app. Called on the receiver's tasks; keep it short.
+pub trait Host: Send + Sync + 'static {
+    /// The session that plays, if the TV is connected to a server.
+    fn session(&self) -> Option<Arc<Session>>;
+    fn visualizer(&self) -> VisualizerState;
+    fn visualizer_command(&self, command: VisualizerCommand);
+    /// A phone hands the TV a server.
+    fn use_server(&self, server: ServerHandover);
+    /// The receiver changed the pairing code (after wrong codes), or closed pairing (`None`:
+    /// a phone paired, or too many wrong codes).
+    fn pairing(&self, code: Option<Code>);
+    /// A phone was paired.
+    fn phones_changed(&self);
+}
+
+/// A phone the TV knows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PairedPhone {
+    pub id: String,
+    pub name: String,
+    /// SHA-256 of its token (hex); the token itself stays on the phone.
+    token_sha256: String,
+}
+
+/// Listens for phones while it lives.
+pub struct Receiver {
+    shared: Arc<Shared>,
+    port: u16,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl std::fmt::Debug for Receiver {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Receiver")
+            .field("id", &self.shared.id)
+            .field("port", &self.port)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for Receiver {
+    fn drop(&mut self) {
+        // The connections are tasks of this one and end with it.
+        self.task.abort();
+    }
+}
+
+struct Shared {
+    host: Arc<dyn Host>,
+    name: String,
+    id: String,
+    phones_file: PathBuf,
+    phones: Mutex<Vec<PairedPhone>>,
+    /// Counts changes of `phones`, so that connections of forgotten phones end.
+    phones_changed: watch::Sender<u64>,
+    pairing: Mutex<Pairing>,
+    /// Frames for every connected phone.
+    updates: broadcast::Sender<Arc<Vec<u8>>>,
+    visualizer: Mutex<VisualizerState>,
+    handshakes: Arc<Semaphore>,
+    connections: Arc<Semaphore>,
+}
+
+/// Ends a phone's pairing, also when it timed out.
+struct Busy<'a>(&'a Mutex<Pairing>);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.lock().busy = false;
+    }
+}
+
+#[derive(Default)]
+struct Pairing {
+    code: Option<Code>,
+    wrong: u32,
+    wrong_total: u32,
+    /// A phone is pairing now.
+    busy: bool,
+}
+
+impl Receiver {
+    /// Listen on `addr` (port 0: any free one). `dir` keeps the TV's key and its phones.
+    /// Must be called within a Tokio runtime.
+    pub async fn start(
+        addr: SocketAddr,
+        dir: &Path,
+        name: &str,
+        host: Arc<dyn Host>,
+    ) -> Result<Self> {
+        let identity = Identity::load_or_create(&dir.join("tv.key"))?;
+        let acceptor = TlsAcceptor::from(tls::server_config(&identity)?);
+        let listener = TcpListener::bind(addr).await?;
+        let port = listener.local_addr()?.port();
+        let phones_file = dir.join("phones.json");
+        let phones = crate::load_json(&phones_file).unwrap_or_default();
+        let shared = Arc::new(Shared {
+            host,
+            name: name
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(limits::NAME)
+                .collect(),
+            id: identity.id().to_string(),
+            phones_file,
+            phones: Mutex::new(phones),
+            phones_changed: watch::Sender::new(0),
+            pairing: Mutex::new(Pairing::default()),
+            updates: broadcast::Sender::new(256),
+            visualizer: Mutex::new(VisualizerState::default()),
+            handshakes: Arc::new(Semaphore::new(limits::HANDSHAKES)),
+            connections: Arc::new(Semaphore::new(limits::CONNECTIONS)),
+        });
+        let task = tokio::spawn(accept(listener, acceptor, shared.clone()));
+        Ok(Self { shared, port, task })
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// The id of the TV's key, which paired phones know it by.
+    pub fn id(&self) -> &str {
+        &self.shared.id
+    }
+
+    /// Let one phone pair with the code returned, to be shown on the TV.
+    pub fn open_pairing(&self) -> Result<Code> {
+        let code = Code::random()?;
+        *self.shared.pairing.lock() = Pairing {
+            code: Some(code.clone()),
+            ..Pairing::default()
+        };
+        Ok(code)
+    }
+
+    pub fn close_pairing(&self) {
+        self.shared.pairing.lock().code = None;
+    }
+
+    pub fn phones(&self) -> Vec<PairedPhone> {
+        self.shared.phones.lock().clone()
+    }
+
+    /// Forget a phone; it is disconnected and has to pair again.
+    pub fn forget(&self, phone: &str) -> Result<()> {
+        self.shared.change_phones(|p| p.retain(|p| p.id != phone))
+    }
+
+    /// Tell the phones about an event of the TV's engine.
+    pub fn engine_event(&self, event: &Event) {
+        let s = &self.shared;
+        if s.updates.receiver_count() == 0 {
+            return;
+        }
+        let message = match event {
+            Event::ResumePoint { .. } => return,
+            Event::QueueChanged => Message::State { state: s.state() },
+            event => {
+                let mut status = s.host.session().map(|s| s.snapshot()).unwrap_or_default();
+                status.queue = Arc::default();
+                Message::Event {
+                    event: event.clone(),
+                    status,
+                }
+            }
+        };
+        s.broadcast(&message);
+    }
+
+    /// The TV started or ended a session: the phones get the whole state.
+    pub fn resync(&self) {
+        let s = &self.shared;
+        if s.updates.receiver_count() > 0 {
+            s.broadcast(&Message::State { state: s.state() });
+        }
+    }
+}
+
+async fn accept(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared>) {
+    let mut tick = tokio::time::interval(limits::VISUALIZER_EVERY);
+    let mut connections = tokio::task::JoinSet::new();
+    loop {
+        tokio::select! {
+            r = listener.accept() => match r {
+                Ok((tcp, _)) => {
+                    // More strangers at once than this wait for a later try.
+                    let Ok(permit) = shared.handshakes.clone().try_acquire_owned() else {
+                        continue;
+                    };
+                    let _ = tcp.set_nodelay(true);
+                    connections.spawn(connection(tcp, acceptor.clone(), shared.clone(), permit));
+                }
+                Err(e) => {
+                    tracing::warn!("TV receiver: {e}");
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                }
+            },
+            _ = tick.tick() => shared.check_visualizer(),
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
+        }
+    }
+}
+
+/// One connection, from TLS to its end.
+async fn connection(
+    tcp: TcpStream,
+    acceptor: TlsAcceptor,
+    shared: Arc<Shared>,
+    handshake: OwnedSemaphorePermit,
+) {
+    let known = timeout(limits::HANDSHAKE_TIME, shared.handshake(tcp, acceptor)).await;
+    drop(handshake);
+    let result = match known {
+        Ok(Ok(Some((stream, phone, slot)))) => shared.serve(stream, &phone, slot).await,
+        Ok(Ok(None)) => Ok(()),
+        Ok(Err(e)) => Err(e),
+        Err(_) => Err(Error::Timeout),
+    };
+    if let Err(e) = result {
+        tracing::debug!("TV receiver: a phone's connection ended: {e}");
+    }
+}
+
+type Stream = TlsStream<TcpStream>;
+
+async fn refuse(stream: &mut Stream, reason: wire::Refusal) -> Result<()> {
+    wire::write_message(stream, &Answer::Refused { reason }).await
+}
+
+impl Shared {
+    /// TLS and the first message: a known phone, or a pairing (`None` afterwards).
+    async fn handshake(
+        &self,
+        tcp: TcpStream,
+        acceptor: TlsAcceptor,
+    ) -> Result<Option<(Stream, String, OwnedSemaphorePermit)>> {
+        let mut stream = acceptor.accept(tcp).await?;
+        let hello: Hello = wire::read_message(&mut stream, limits::FRAME_BEFORE_AUTH).await?;
+        match hello {
+            Hello::Hello { version, .. } | Hello::Pair { version, .. }
+                if version != PROTOCOL_VERSION =>
+            {
+                refuse(&mut stream, wire::Refusal::Version).await?;
+                Ok(None)
+            }
+            Hello::Hello { phone, token, .. } => {
+                if !self.knows(&phone, &token) {
+                    refuse(&mut stream, wire::Refusal::UnknownPhone).await?;
+                    return Ok(None);
+                }
+                let Ok(slot) = self.connections.clone().try_acquire_owned() else {
+                    refuse(&mut stream, wire::Refusal::Busy).await?;
+                    return Ok(None);
+                };
+                Ok(Some((stream, phone, slot)))
+            }
+            Hello::Pair { name, spake, .. } => {
+                self.pair(&mut stream, name, &spake).await?;
+                Ok(None)
+            }
+            Hello::Confirm { .. } => Err(Error::Protocol("a confirmation before pairing".into())),
+        }
+    }
+
+    fn knows(&self, phone: &str, token: &Secret) -> bool {
+        let Ok(token) = hex::decode(&token.0) else {
+            return false;
+        };
+        let hash = hex::encode(crate::sha256(&token));
+        self.phones
+            .lock()
+            .iter()
+            .any(|p| p.id == phone && same(p.token_sha256.as_bytes(), hash.as_bytes()))
+    }
+
+    async fn pair(&self, stream: &mut Stream, name: String, spake: &str) -> Result<()> {
+        let code = {
+            let mut p = self.pairing.lock();
+            match (p.code.clone(), p.busy) {
+                (Some(code), false) => {
+                    p.busy = true;
+                    Ok(code)
+                }
+                (Some(_), true) => Err(wire::Refusal::Busy),
+                (None, _) => Err(wire::Refusal::PairingClosed),
+            }
+        };
+        let code = match code {
+            Ok(code) => code,
+            Err(reason) => return refuse(stream, reason).await,
+        };
+        let _busy = Busy(&self.pairing);
+        self.pair_with(stream, name, spake, &code).await
+    }
+
+    async fn pair_with(
+        &self,
+        stream: &mut Stream,
+        name: String,
+        spake: &str,
+        code: &Code,
+    ) -> Result<()> {
+        let phone_message = hex::decode(spake).map_err(|e| Error::Protocol(e.to_string()))?;
+        let (answer, proof) = pairing::tv_side(code, &phone_message)?;
+        let challenge = Answer::Challenge {
+            spake: hex::encode(answer),
+        };
+        wire::write_message(stream, &challenge).await?;
+        let Hello::Confirm { mac } = wire::read_message(stream, limits::FRAME_BEFORE_AUTH).await?
+        else {
+            return Err(Error::Protocol("no confirmation".into()));
+        };
+        let exporter = tls::exporter(stream.get_ref().1)?;
+        let mac = hex::decode(mac).map_err(|e| Error::Protocol(e.to_string()))?;
+        if !proof.phone_is(&exporter, &mac) {
+            self.wrong_code();
+            return refuse(stream, wire::Refusal::WrongCode).await;
+        }
+        if self.phones.lock().len() >= limits::PHONES {
+            return refuse(stream, wire::Refusal::TooManyPhones).await;
+        }
+        let id = hex::encode(crate::random::<16>()?);
+        let token: [u8; 32] = crate::random()?;
+        self.change_phones(|p| {
+            p.push(PairedPhone {
+                id: id.clone(),
+                name: name.clone(),
+                token_sha256: hex::encode(crate::sha256(&token)),
+            })
+        })?;
+        self.pairing.lock().code = None;
+        self.host.pairing(None);
+        self.host.phones_changed();
+        tracing::info!("TV receiver: paired with {name}");
+        let paired = Answer::Paired {
+            mac: hex::encode(proof.tv_mac(&exporter)),
+            phone: id,
+            token: Secret(hex::encode(token)),
+            tv: self.name.clone(),
+        };
+        wire::write_message(stream, &paired).await
+    }
+
+    /// Count a wrong code: a new code after a few, no pairing after more.
+    fn wrong_code(&self) {
+        let changed = {
+            let mut p = self.pairing.lock();
+            p.wrong += 1;
+            p.wrong_total += 1;
+            if p.wrong_total >= limits::WRONG_CODES {
+                p.code = None;
+                Some(None)
+            } else if p.wrong >= limits::WRONG_CODES_PER_CODE {
+                p.wrong = 0;
+                p.code = Code::random().ok();
+                Some(p.code.clone())
+            } else {
+                None
+            }
+        };
+        tracing::warn!("TV receiver: a phone tried a wrong pairing code");
+        if let Some(code) = changed {
+            self.host.pairing(code);
+        }
+    }
+
+    fn change_phones(&self, f: impl FnOnce(&mut Vec<PairedPhone>)) -> Result<()> {
+        let mut phones = self.phones.lock();
+        f(&mut phones);
+        crate::save_json(&self.phones_file, &*phones)?;
+        drop(phones);
+        self.phones_changed.send_modify(|n| *n += 1);
+        Ok(())
+    }
+
+    fn state(&self) -> State {
+        let session = self.host.session();
+        State {
+            snapshot: session.as_ref().map(|s| s.snapshot()).unwrap_or_default(),
+            visualizer: self.host.visualizer(),
+            server: session.map(|s| s.profile_name().to_string()),
+        }
+    }
+
+    fn broadcast(&self, message: &Message) {
+        match message.encode() {
+            Ok(frame) => {
+                let _ = self.updates.send(Arc::new(frame));
+            }
+            Err(e) => tracing::warn!("TV receiver: {e}"),
+        }
+    }
+
+    fn check_visualizer(&self) {
+        if self.updates.receiver_count() == 0 {
+            return;
+        }
+        let now = self.host.visualizer();
+        let mut last = self.visualizer.lock();
+        if *last != now {
+            *last = now.clone();
+            drop(last);
+            self.broadcast(&Message::Visualizer { state: now });
+        }
+    }
+
+    /// A known phone, until it goes, is forgotten or breaks a rule.
+    async fn serve(&self, stream: Stream, phone: &str, _slot: OwnedSemaphorePermit) -> Result<()> {
+        let mut updates = self.updates.subscribe();
+        let mut phones = self.phones_changed.subscribe();
+        let (mut rd, mut wr) = tokio::io::split(stream);
+        let welcome = Answer::Welcome {
+            version: PROTOCOL_VERSION,
+            tv: self.name.clone(),
+            state: self.state(),
+        };
+        wire::write_message(&mut wr, &welcome).await?;
+        let (replies, mut to_write) = mpsc::channel::<Message>(16);
+        let writer = async {
+            loop {
+                let frame = tokio::select! {
+                    m = to_write.recv() => match m {
+                        Some(m) => Arc::new(m.encode()?),
+                        None => return Ok(()),
+                    },
+                    u = updates.recv() => match u {
+                        Ok(frame) => frame,
+                        // Behind: start over from the whole state.
+                        Err(broadcast::error::RecvError::Lagged(_)) => {
+                            Arc::new(Message::State { state: self.state() }.encode()?)
+                        }
+                        Err(broadcast::error::RecvError::Closed) => return Ok(()),
+                    },
+                };
+                wire::write(&mut wr, &frame).await?;
+            }
+        };
+        let reader = async {
+            loop {
+                let request: Request = timeout(
+                    limits::IDLE_TIME,
+                    wire::read_message(&mut rd, limits::FRAME_TO_TV),
+                )
+                .await??;
+                if let Some(reply) = self.handle(request).await {
+                    replies.send(reply).await.map_err(|_| Error::Closed)?;
+                }
+            }
+        };
+        let forgotten = async {
+            while phones.changed().await.is_ok() {
+                if !self.phones.lock().iter().any(|p| p.id == phone) {
+                    break;
+                }
+            }
+        };
+        tokio::select! {
+            r = writer => r,
+            r = reader => r,
+            _ = forgotten => Ok(()),
+        }
+    }
+
+    /// Do what a phone asks; the answer, if there is one besides the change itself.
+    async fn handle(&self, request: Request) -> Option<Message> {
+        let problem = |message: &str| {
+            Some(Message::Problem {
+                message: message.to_string(),
+            })
+        };
+        match request {
+            Request::Ping => Some(Message::Pong),
+            Request::Command { command } => match self.host.session() {
+                Some(s) => {
+                    s.send(command.into());
+                    None
+                }
+                None => problem(NO_SERVER),
+            },
+            Request::Play { ids, start } => {
+                self.load(
+                    ids,
+                    Load::Set {
+                        start,
+                        position: 0.0,
+                        play: true,
+                    },
+                )
+                .await
+            }
+            Request::SetQueue {
+                ids,
+                start,
+                position,
+            } => {
+                self.load(
+                    ids,
+                    Load::Set {
+                        start,
+                        position,
+                        play: false,
+                    },
+                )
+                .await
+            }
+            Request::Enqueue { ids } => self.load(ids, Load::Append).await,
+            Request::EnqueueNext { ids } => self.load(ids, Load::Next).await,
+            Request::Visualizer { command } => {
+                self.host.visualizer_command(command);
+                None
+            }
+            Request::UseServer { server } => {
+                self.host.use_server(server);
+                None
+            }
+            Request::Unsupported => problem("the TV's app is older than the phone's; update it"),
+        }
+    }
+
+    /// Ask the server for the songs and put them in the queue.
+    async fn load(&self, ids: Vec<String>, how: Load) -> Option<Message> {
+        let problem = |message: String| Some(Message::Problem { message });
+        let Some(session) = self.host.session() else {
+            return problem(NO_SERVER.into());
+        };
+        if matches!(how, Load::Append | Load::Next)
+            && session.snapshot().queue.len() + ids.len() > limits::QUEUE
+        {
+            return problem(format!("the queue holds at most {} songs", limits::QUEUE));
+        }
+        let client = session.client().clone();
+        let lookups = ids.iter().cloned().map(|id| {
+            let client = client.clone();
+            async move {
+                client
+                    .get_song(&id)
+                    .await
+                    .inspect_err(|e| tracing::debug!("TV receiver: song {id}: {e}"))
+                    .ok()
+                    .map(|c| infrasonic_core::track_from_child(&c))
+            }
+        });
+        let found: Vec<Option<infrasonic_engine::Track>> = futures::stream::iter(lookups)
+            .buffered(limits::PARALLEL_LOOKUPS)
+            .collect()
+            .await;
+        let missing = found.iter().filter(|t| t.is_none()).count();
+        let tracks: Vec<_> = found.iter().flatten().cloned().collect();
+        if !tracks.is_empty() {
+            session.send(match how {
+                Load::Set {
+                    start,
+                    position,
+                    play,
+                } => {
+                    // The same song as on the phone, or the next one found.
+                    let before = found.iter().take(start as usize).flatten().count();
+                    infrasonic_engine::Command::SetQueue {
+                        start: before.min(tracks.len() - 1),
+                        tracks,
+                        position: position.max(0.0),
+                        play,
+                    }
+                }
+                Load::Append => infrasonic_engine::Command::Append(tracks),
+                Load::Next => infrasonic_engine::Command::InsertNext(tracks),
+            });
+        }
+        (missing > 0).then(|| Message::Problem {
+            message: format!("{missing} of {} songs could not be loaded", ids.len()),
+        })
+    }
+}
+
+const NO_SERVER: &str = "the TV is not connected to a server";
+
+enum Load {
+    Set {
+        start: u32,
+        position: f64,
+        play: bool,
+    },
+    Append,
+    Next,
+}
+
+/// `a == b` in a time that does not depend on where they differ.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}

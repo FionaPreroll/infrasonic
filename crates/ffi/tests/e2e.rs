@@ -464,3 +464,248 @@ fn speed_crossfade_and_resume_settings() {
     assert_eq!(b.settings().resume_after_minutes, 0);
     assert_eq!(b.resume_position("x".into()), None);
 }
+
+#[derive(Default)]
+struct TvRecorder(Mutex<Vec<TvEvent>>);
+
+impl TvListener for TvRecorder {
+    fn on_tv_event(&self, event: TvEvent) {
+        self.0.lock().push(event);
+    }
+}
+
+#[derive(Default)]
+struct RemoteRecorder(Mutex<Vec<RemoteEvent>>);
+
+impl RemoteListener for RemoteRecorder {
+    fn on_remote_event(&self, event: RemoteEvent) {
+        self.0.lock().push(event);
+    }
+}
+
+impl RemoteRecorder {
+    fn wait(&self, what: &str, f: impl Fn(&[RemoteEvent]) -> bool) {
+        until(what, || f(&self.0.lock()));
+    }
+}
+
+/// Wait until `f` holds; CI runners are slow.
+fn until(what: &str, f: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < end {
+        if f() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("timed out waiting for {what}");
+}
+
+/// A TV receiving phones and a phone paired with it, both in this process.
+fn tv_and_phone(
+    dir: &tempfile::TempDir,
+) -> (Arc<Infrasonic>, Arc<TvRecorder>, Arc<Infrasonic>, u16) {
+    let tv = Infrasonic::with_null_output(
+        dir.path().join("tv/data").to_string_lossy().into(),
+        dir.path().join("tv/cache").to_string_lossy().into(),
+        1.0,
+    )
+    .expect("tv");
+    let events = Arc::new(TvRecorder::default());
+    let port = block(tv.clone().tv_start("Living room".into(), 0, events.clone())).expect("start");
+    let phone = app(dir, 1.0);
+    let code = tv.tv_open_pairing().expect("code");
+    let paired =
+        block(phone.remote_pair("127.0.0.1".into(), port, code, "Pixel".into())).expect("pair");
+    assert_eq!(paired.name, "Living room");
+    assert_eq!(Some(paired.id), tv.tv_id());
+    (tv, events, phone, port)
+}
+
+#[test]
+fn pairing_with_the_tv() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (tv, events, phone, port) = tv_and_phone(&dir);
+    assert_eq!(tv.tv_phones().len(), 1);
+    assert_eq!(tv.tv_phones()[0].name, "Pixel");
+    assert!(events.0.lock().contains(&TvEvent::PhonesChanged));
+    assert_eq!(phone.remote_tvs().len(), 1);
+    // The phone keeps the TV's token to itself: the app never sees it.
+    let tvs = std::fs::read_to_string(dir.path().join("data/remote/tvs.json")).expect("tvs");
+    assert!(tvs.contains("token"));
+
+    // Pairing is closed again, and a wrong code is said as such.
+    let e = block(phone.remote_pair("127.0.0.1".into(), port, "123456".into(), "Pixel".into()))
+        .expect_err("closed");
+    assert_eq!(
+        e,
+        TvError::Refused {
+            refusal: TvRefusal::PairingClosed
+        }
+    );
+    let code = tv.tv_open_pairing().expect("code");
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    let e = block(phone.remote_pair("127.0.0.1".into(), port, wrong.into(), "Pixel".into()))
+        .expect_err("wrong");
+    assert_eq!(
+        e,
+        TvError::Refused {
+            refusal: TvRefusal::WrongCode
+        }
+    );
+
+    // Without a server the TV still has a state for the phone, and says what it lacks.
+    let id = phone.remote_tvs()[0].id.clone();
+    let rec = Arc::new(RemoteRecorder::default());
+    let remote = block(phone.remote_connect(id.clone(), "127.0.0.1".into(), port, rec.clone()))
+        .expect("connect");
+    assert_eq!(remote.tv_name(), "Living room");
+    assert_eq!(remote.server(), None);
+    assert!(remote.queue().is_empty());
+    remote.command(PlayerCommand::Play).expect("send");
+    rec.wait("a problem", |ev| {
+        ev.iter()
+            .any(|e| matches!(e, RemoteEvent::Problem { message } if message.contains("server")))
+    });
+    let plain = ServerProfile {
+        id: "p".into(),
+        name: "home".into(),
+        url: "https://music.example".into(),
+        auth: ServerAuth::Plain {
+            username: "me".into(),
+            password: "secret".into(),
+        },
+        allow_self_signed: false,
+        pinned_certificate: None,
+    };
+    assert!(matches!(
+        remote.use_server(plain),
+        Err(TvError::Invalid { .. })
+    ));
+
+    // A forgotten phone is dropped and turned away.
+    tv.tv_forget_phone(tv.tv_phones()[0].id.clone())
+        .expect("forget");
+    rec.wait("the end", |ev| {
+        ev.iter().any(|e| matches!(e, RemoteEvent::Closed { .. }))
+    });
+    assert!(!remote.is_connected());
+    let e = block(phone.remote_connect(id.clone(), "127.0.0.1".into(), port, rec.clone()))
+        .expect_err("forgotten");
+    assert_eq!(
+        e,
+        TvError::Refused {
+            refusal: TvRefusal::UnknownPhone
+        }
+    );
+    phone.remote_forget_tv(id).expect("forget the TV");
+    assert!(phone.remote_tvs().is_empty());
+    tv.tv_stop();
+    assert_eq!(tv.tv_id(), None);
+}
+
+#[test]
+fn the_phone_plays_on_the_tv() {
+    for s in servers() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let (tv, events, phone, port) = tv_and_phone(&dir);
+        let p = profile(&s.url, token_auth("admin".into(), "admin".into()));
+        block(tv.connect(p.clone())).expect("tv connects");
+        block(phone.connect(p.clone())).expect("phone connects");
+        let albums = block(phone.album_list(AlbumListKind::ByName, 50, 0)).expect("albums");
+        let sine = albums
+            .iter()
+            .find(|x| x.name == library::SINE_ALBUM)
+            .expect("sine album");
+        let songs = block(phone.album(sine.id.clone())).expect("album").songs;
+        let mut ids: Vec<String> = songs.iter().map(|s| s.id.clone()).collect();
+
+        let id = phone.remote_tvs()[0].id.clone();
+        let rec = Arc::new(RemoteRecorder::default());
+        let remote = block(phone.remote_connect(id.clone(), "127.0.0.1".into(), port, rec.clone()))
+            .expect("connect");
+        assert_eq!(remote.server().as_deref(), Some("test"), "{}", s.name);
+
+        // Song ids go over, the TV loads the songs from its server; one it cannot find is
+        // left out and the phone hears about it.
+        ids.insert(1, "no-such-song".into());
+        remote.play(ids.clone(), 2).expect("play");
+        until("the TV plays", || {
+            tv.state().is_some_and(|st| {
+                st.state == PlayState::Playing
+                    && st.current.is_some_and(|c| c.song.id == songs[1].id)
+            })
+        });
+        assert_eq!(tv.queue().len(), songs.len(), "{}", s.name);
+        rec.wait("the missing song", |ev| {
+            ev.iter().any(
+                |e| matches!(e, RemoteEvent::Problem { message } if message.starts_with("1 of")),
+            )
+        });
+        // The phone shows what the TV plays.
+        until("the phone's mirror", || {
+            remote
+                .state()
+                .current
+                .is_some_and(|c| c.song.id == songs[1].id)
+                && remote.queue().len() == songs.len()
+        });
+        assert_eq!(remote.queue()[0].song.title, songs[0].title);
+
+        remote.command(PlayerCommand::Pause).expect("pause");
+        until("paused", || {
+            tv.state().is_some_and(|st| st.state == PlayState::Paused)
+                && remote.state().state == PlayState::Paused
+        });
+        remote
+            .command(PlayerCommand::SetVolume { volume: 30 })
+            .expect("volume");
+        rec.wait("the volume", |ev| {
+            ev.contains(&RemoteEvent::Player {
+                event: PlayerEvent::VolumeChanged { volume: 30 },
+            })
+        });
+        remote.enqueue(vec![songs[0].id.clone()]).expect("enqueue");
+        until("a longer queue", || {
+            tv.queue().len() == songs.len() + 1 && remote.queue().len() == songs.len() + 1
+        });
+
+        // The TV is the one truth: what changed while the phone was away is there when it
+        // comes back.
+        remote.close();
+        tv.command(PlayerCommand::PlayIndex { index: 0 })
+            .expect("play on the TV");
+        until("the TV's own change", || {
+            tv.state().is_some_and(|st| st.index == Some(0))
+        });
+        let remote = block(phone.remote_connect(id.clone(), "127.0.0.1".into(), port, rec.clone()))
+            .expect("again");
+        assert_eq!(remote.state().index, Some(0), "{}", s.name);
+        assert_eq!(remote.state().volume, 30, "{}", s.name);
+        assert_eq!(remote.queue().len(), songs.len() + 1, "{}", s.name);
+
+        // The phone hands over its server without the password.
+        remote.use_server(p.clone()).expect("use server");
+        until("the server on the TV", || {
+            events
+                .0
+                .lock()
+                .iter()
+                .any(|e| matches!(e, TvEvent::Server { .. }))
+        });
+        let handed = events
+            .0
+            .lock()
+            .iter()
+            .find_map(|e| match e {
+                TvEvent::Server { profile } => Some(profile.clone()),
+                _ => None,
+            })
+            .expect("server");
+        assert_eq!((handed.url, handed.auth), (p.url.clone(), p.auth.clone()));
+
+        // The TV's session ends: the phone sees it.
+        tv.disconnect();
+        until("no server on the phone", || remote.server().is_none());
+    }
+}

@@ -192,7 +192,8 @@ the player deploys it to GitHub Pages (https://fionapreroll.github.io/infrasonic
 | `crates/tui` | The `infrasonic` terminal player (ratatui). |
 | `crates/headless` | `infrasonic-headless`, a player without UI, also for `adb shell` on Android. |
 | `crates/visualizer` | Music visualizer: MilkDrop presets rendered with wgpu by [Lactea](https://github.com/FionaPreroll/lactea) from the audio the engine plays, on Android and in the browser (WebGPU). Presets from directories or ZIP archives; the preset library (favourites, lists), the check of the full collection and how each preset runs, for every player. |
-| `crates/ffi` | Kotlin interface of the core for the Android app (UniFFI): sessions, library, playback, downloads, settings, servers and the visualizer. |
+| `crates/remote` | The phone as a remote for a TV that plays itself: a LAN protocol over TLS 1.3 with the TV's pinned key, pairing with a six-digit code (SPAKE2), the TV's receiver and the phone's client. The phone sends commands and song ids, the TV streams from its own server and reports its state. How it works: `crates/remote/src/lib.rs`. |
+| `crates/ffi` | Kotlin interface of the core for the Android app (UniFFI): sessions, library, playback, downloads, settings, servers, the visualizer, and the TV's receiver and the phone's remote. |
 | `crates/e2e` | End-to-end and soak tests against real servers. |
 | `crates/web` | The web player: page, audio worker and visualizer worker (WebAssembly), assets in `www/`, container image in `docker/`. |
 | `vendor/opus-decoder` | opus-decoder 0.1.1 with a speed fix and an overflow fix, until they are released upstream. |

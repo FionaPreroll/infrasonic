@@ -1,0 +1,38 @@
+[package]
+name = "infrasonic-remote"
+description = "The phone remote for infrasonic on a TV: an encrypted LAN protocol, the TV's receiver and the phone's client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+infrasonic-core.workspace = true
+infrasonic-engine = { workspace = true, features = ["serde"] }
+infrasonic-subsonic.workspace = true
+tokio = { workspace = true, features = ["net", "io-util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+rustls.workspace = true
+# Keys, random numbers, SHA-256 and HMAC; rustls brings it already.
+ring = "0.17"
+# The pairing code: a password-authenticated key exchange, so that a six-digit code is safe
+# against someone in the middle. The pre-release, because 0.4 holds curve25519-dalek at 4
+# (advisory RUSTSEC-2026-0620); this one builds on the RustCrypto versions the workspace has.
+spake2 = { version = "0.5.0-pre.0", features = ["getrandom"] }
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+futures.workspace = true
+parking_lot.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["net", "io-util", "test-util"] }
+
+[lints]
+workspace = true

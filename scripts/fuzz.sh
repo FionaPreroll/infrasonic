@@ -43,9 +43,21 @@ seed_presets() {
   find ../android/app/src/main/assets/visualizer/presets -name '*.milk' -exec cp {} "$dir/" \;
 }
 
+# Typical messages between phone and TV.
+seed_remote() {
+  local dir=corpus/remote
+  mkdir -p "$dir"
+  printf '{"type":"hello","version":1,"phone":"00112233445566778899aabbccddeeff","token":"%064d"}' 0 > "$dir/hello"
+  printf '{"type":"play","ids":["tr-1","tr-2"],"start":1}' > "$dir/play"
+  printf '{"type":"command","command":{"type":"seek","seconds":12.5}}' > "$dir/seek"
+  printf '{"type":"use_server","server":{"name":"home","url":"https://music.example","credential":{"kind":"token","username":"u","token":"t","salt":"s"},"allow_self_signed":false,"pinned_certificate":null}}' > "$dir/server"
+  printf '{"type":"event","event":{"Position":{"position":1.5,"duration":3.0}},"status":{"state":"Playing","current":null,"current_index":0,"position":1.5,"duration":3.0,"volume":80,"repeat":"All","queue":[],"underruns":0,"replay_gain_db":null}}' > "$dir/event"
+}
+
 seed_decode
 seed_responses
 seed_presets
+seed_remote
 for t in "${TARGETS[@]}"; do
   echo "== $t ($SECS s)"
   cargo +nightly fuzz run "$t" -- -max_total_time="$SECS" -rss_limit_mb=2048 -timeout=10
