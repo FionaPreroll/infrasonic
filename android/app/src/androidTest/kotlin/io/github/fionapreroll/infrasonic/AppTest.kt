@@ -38,6 +38,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.UiDevice
 import io.github.fionapreroll.infrasonic.core.PlayState
+import io.github.fionapreroll.infrasonic.core.PlayerCommand
 import io.github.fionapreroll.infrasonic.core.presetName
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.ui.MainActivity
@@ -181,7 +182,10 @@ class AppTest {
         compose.onNode(hasClickLabel("Show presets")).tap()
         compose.waitUntilAtLeastOneExists(hasText("Plays from"), 10_000)
         screenshot("4e-preset-sheet")
-        // "For this song" gives the preset on screen to the song that plays, and takes it back.
+        // "For this song" gives the preset on screen to the song that plays, and takes it back. The songs last 4 s, so
+        // the next one could start between the taps: paused, the song stays.
+        compose.runOnUiThread { Graph.player.command(PlayerCommand.Pause) }
+        compose.waitUntil(10_000) { !Graph.player.isPlaying }
         val song = Graph.player.state.value!!.current!!.song.id
         compose.onNodeWithText("For this song").tap()
         compose.waitUntil(10_000) { Graph.presetLibrary.state.value.songs[song] == shown && Graph.core.visualizerHeld() }
