@@ -152,7 +152,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 - Android: a download queue. Its notification shows how far it is ("Downloading 12 of 340") with
   Pause and Cancel, a tap opens the downloads page, which shows the queue too and can take songs
   out of it. Songs you download go before the favorites still waiting; the favorites only download
-  over Wi-Fi. A paused queue stays paused until resumed, also after a restart.
+  over Wi-Fi. A paused queue stays paused until resumed, also after a restart. Songs that could
+  not be downloaded wait on the downloads page, and "Try again" there or in the notification
+  downloads them once more.
 
 ### Changed
 
@@ -189,6 +191,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 - Terminal player and Android: songs from Navidrome downloaded for offline use or loaded ahead
   with a bit rate limit are no longer cut off or fail; Navidrome cut a song it converted off
   where its estimated length ended.
+- Android: the download notification shows the progress also when the downloads start while
+  the app is in the background.
 - Web player: scrobbling follows the rules of the other players: skipping ahead in a song no
   longer counts as listening to it, a song of unknown length counts after four minutes, and the
   play is sent with the time the song started.

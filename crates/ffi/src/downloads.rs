@@ -2,8 +2,8 @@
 //! The download queue: the songs waiting to be downloaded for offline use, per server.
 //! [`crate::Infrasonic::run_downloads`] downloads them one after the other, so that no song is
 //! fetched twice at once and songs queued meanwhile simply join. Songs asked for go before the
-//! favorites the app keeps downloaded. The queue is saved after each change, so that it
-//! survives a restart.
+//! favorites the app keeps downloaded. Songs that fail stay, set aside until they are tried
+//! again. The queue is saved after each change, so that it survives a restart.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -26,6 +26,9 @@ pub struct DownloadQueue {
     /// Downloaded and failed since the queue was last empty.
     pub done: u32,
     pub failed: u32,
+    /// The songs that could not be downloaded, until they are tried again
+    /// ([`crate::Infrasonic::retry_downloads`]).
+    pub failed_songs: Vec<Song>,
 }
 
 /// How [`crate::Infrasonic::run_downloads`] ended.
@@ -44,6 +47,9 @@ struct Entry {
     song: Child,
     /// Queued to keep the favorites downloaded, not asked for.
     favorite: bool,
+    /// Could not be downloaded: set aside until it is tried again.
+    #[serde(default)]
+    failed: bool,
 }
 
 #[derive(Debug)]
@@ -74,27 +80,37 @@ impl Queue {
     }
 
     pub(crate) fn state(&self) -> DownloadQueue {
+        let songs = |failed: bool| {
+            self.entries
+                .iter()
+                .filter(|e| e.failed == failed)
+                .map(|e| Song::from(&e.song))
+                .collect()
+        };
         DownloadQueue {
-            songs: self.entries.iter().map(|e| Song::from(&e.song)).collect(),
+            songs: songs(false),
             current: self.current.clone(),
             done: self.done,
             failed: self.failed,
+            failed_songs: songs(true),
         }
     }
 
+    /// Whether no song waits (failed ones do not).
     pub(crate) fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.entries.iter().all(|e| e.failed)
     }
 
     /// A new round of downloads counts from zero.
     fn restart_counts(&mut self) {
-        if self.entries.is_empty() {
+        if self.is_empty() {
             (self.done, self.failed) = (0, 0);
         }
     }
 
     /// Queue songs asked for, after the others asked for and before the favorites. Songs that
-    /// are `pinned` or waiting already are left out, but a waiting favorite moves up.
+    /// are `pinned` or waiting already are left out, but a waiting favorite moves up, and a
+    /// failed song is tried again.
     pub(crate) fn add(&mut self, songs: Vec<Child>, pinned: &HashSet<String>) {
         self.restart_counts();
         for song in songs
@@ -102,8 +118,12 @@ impl Queue {
             .filter(|s| !s.is_dir && !pinned.contains(&s.id))
         {
             match self.entries.iter().position(|e| e.song.id == song.id) {
-                Some(i) if !self.entries[i].favorite => continue,
-                Some(i) => drop(self.entries.remove(i)),
+                Some(i) if !self.entries[i].favorite && !self.entries[i].failed => continue,
+                Some(i) => {
+                    if self.entries.remove(i).failed {
+                        self.failed = self.failed.saturating_sub(1);
+                    }
+                }
                 None if self.entries.len() >= MAX_SONGS => break,
                 None => {}
             }
@@ -115,19 +135,22 @@ impl Queue {
             let entry = Entry {
                 song,
                 favorite: false,
+                failed: false,
             };
             self.entries.insert(at, entry);
         }
         self.save();
     }
 
-    /// The favorites to keep downloaded: waiting favorites that are no longer among `songs`
-    /// leave the queue, the others that are not `pinned` join at its end.
+    /// The favorites to keep downloaded: queued favorites that are no longer among `songs`
+    /// leave the queue, failed ones are tried again, the others that are not `pinned` join at
+    /// its end.
     pub(crate) fn set_favorites(&mut self, songs: Vec<Child>, pinned: &HashSet<String>) {
         let wanted: HashSet<&str> = songs.iter().map(|s| s.id.as_str()).collect();
         self.entries
             .retain(|e| !e.favorite || wanted.contains(e.song.id.as_str()));
         self.restart_counts();
+        self.retry_where(|e| e.favorite);
         let mut queued: HashSet<String> = self.entries.iter().map(|e| e.song.id.clone()).collect();
         for song in songs {
             if self.entries.len() >= MAX_SONGS {
@@ -137,6 +160,7 @@ impl Queue {
                 self.entries.push(Entry {
                     song,
                     favorite: true,
+                    failed: false,
                 });
             }
         }
@@ -153,20 +177,40 @@ impl Queue {
         self.save();
     }
 
-    /// The next song to download: the first, or without `favorites` the first asked for.
+    /// Try the failed songs again.
+    pub(crate) fn retry(&mut self) {
+        self.restart_counts();
+        self.retry_where(|_| true);
+        self.save();
+    }
+
+    /// The failed songs `which` picks wait again, and no longer count as failed.
+    fn retry_where(&mut self, which: impl Fn(&Entry) -> bool) {
+        for e in self.entries.iter_mut().filter(|e| e.failed && which(e)) {
+            e.failed = false;
+            self.failed = self.failed.saturating_sub(1);
+        }
+    }
+
+    /// The next song to download: the first waiting, or without `favorites` the first asked
+    /// for.
     pub(crate) fn next(&self, favorites: bool) -> Option<Child> {
         self.entries
             .iter()
-            .find(|e| favorites || !e.favorite)
+            .find(|e| !e.failed && (favorites || !e.favorite))
             .map(|e| e.song.clone())
     }
 
-    /// A song was downloaded (`ok`) or failed for good; it leaves the queue.
+    /// A song was downloaded (`ok`) and leaves the queue, or it failed for good and waits for
+    /// a retry.
     pub(crate) fn finish(&mut self, id: &str, ok: bool) {
-        self.entries.retain(|e| e.song.id != id);
         if ok {
+            self.entries.retain(|e| e.song.id != id);
             self.done += 1;
         } else {
+            for e in self.entries.iter_mut().filter(|e| e.song.id == id) {
+                e.failed = true;
+            }
             self.failed += 1;
         }
         self.save();
@@ -222,6 +266,41 @@ mod tests {
         assert_eq!(q.next(false).unwrap().id, "a");
         q.set_favorites(vec![], &none);
         assert_eq!(ids(&q), ["a"]);
+    }
+
+    #[test]
+    fn failed_songs_wait_for_a_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let none = HashSet::new();
+        let mut q = queue(&dir);
+        q.add(vec![song("a"), song("b")], &none);
+        q.set_favorites(vec![song("f")], &none);
+        q.finish("a", false);
+        q.finish("f", false);
+        assert_eq!(ids(&q), ["b"]);
+        assert_eq!(q.next(true).unwrap().id, "b");
+        q.finish("b", true);
+        assert!(q.is_empty() && q.next(true).is_none());
+        // Kept over a restart.
+        let failed = |q: &Queue| -> Vec<String> {
+            q.state().failed_songs.into_iter().map(|s| s.id).collect()
+        };
+        let mut q = queue(&dir);
+        assert_eq!(failed(&q), ["a", "f"]);
+        // Asking again tries a song again, as does the favorites sync; "Try again" all.
+        q.add(vec![song("a")], &none);
+        assert_eq!(ids(&q), ["a"]);
+        assert_eq!(failed(&q), ["f"]);
+        q.set_favorites(vec![song("f")], &none);
+        q.add(vec![song("c")], &none);
+        assert_eq!(ids(&q), ["a", "c", "f"]);
+        q.finish("a", false);
+        q.finish("f", false);
+        assert_eq!((ids(&q), q.done, q.failed), (vec!["c".to_string()], 0, 2));
+        // Tried again, they count once they end again.
+        q.retry();
+        assert_eq!(ids(&q), ["a", "c", "f"]);
+        assert_eq!((q.done, q.failed), (0, 0));
     }
 
     #[test]

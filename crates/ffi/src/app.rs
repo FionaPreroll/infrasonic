@@ -1358,16 +1358,24 @@ impl Infrasonic {
         Ok(())
     }
 
+    /// Queue the songs that could not be downloaded again.
+    pub fn retry_downloads(&self) -> Result<()> {
+        self.download_queue_of_server()?.lock().retry();
+        self.downloads_changed();
+        Ok(())
+    }
+
     /// The download queue of the connected server.
     pub fn download_queue(&self) -> Result<DownloadQueue> {
         Ok(self.download_queue_of_server()?.lock().state())
     }
 
-    /// Download the queued songs one after the other until none is left; without `favorites`
+    /// Download the queued songs one after the other until none waits; without `favorites`
     /// (on a metered network) the favorites wait. A second call waits for the first.
     /// Cancelling the call stops the download at hand, and the song stays queued. Each song
     /// arrives as [`PlayerEvent::Pinned`], each change of the queue as
-    /// [`PlayerEvent::DownloadsChanged`]; songs that fail are counted, not reported one by one.
+    /// [`PlayerEvent::DownloadsChanged`]; songs that fail are set aside for
+    /// [`Infrasonic::retry_downloads`], not reported one by one.
     pub async fn run_downloads(&self, favorites: bool) -> Result<DownloadRun> {
         let mut task = self.download_task.lock().await;
         // The song of a cancelled run lets go of its file first.

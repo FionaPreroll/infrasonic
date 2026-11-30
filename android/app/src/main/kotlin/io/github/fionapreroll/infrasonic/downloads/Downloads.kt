@@ -38,7 +38,8 @@ import kotlinx.coroutines.launch
  * Downloads for offline use ("pinning"). The songs wait in the core's download queue, which a
  * WorkManager job downloads one after the other, also in the background and after a restart, so
  * that songs queued meanwhile simply join. Songs asked for go before the favorites, which only
- * download over Wi-Fi. The job's notification shows the progress and can pause or cancel.
+ * download over Wi-Fi. The job's notification shows the progress and can pause or cancel; songs
+ * that fail wait until they are tried again.
  */
 object Downloads {
     const val CHANNEL = "downloads"
@@ -52,6 +53,7 @@ object Downloads {
     internal const val PAUSE = "io.github.fionapreroll.infrasonic.downloads.PAUSE"
     internal const val RESUME = "io.github.fionapreroll.infrasonic.downloads.RESUME"
     internal const val CANCEL = "io.github.fionapreroll.infrasonic.downloads.CANCEL"
+    internal const val RETRY = "io.github.fionapreroll.infrasonic.downloads.RETRY"
 
     /** Download [songs], after those asked for before and before the favorites. */
     fun songs(context: Context, songs: List<Song>) {
@@ -120,6 +122,13 @@ object Downloads {
         context.getSystemService(NotificationManager::class.java).cancel(NOTICE_ID)
     }
 
+    /** Try the songs that failed again. */
+    fun retry(context: Context) {
+        runCatching { Graph.core.retryDownloads() }
+        context.getSystemService(NotificationManager::class.java).cancel(NOTICE_ID)
+        start(context, Graph.prefs.downloadOnWifiOnly.value)
+    }
+
     private fun stop(context: Context) {
         val wm = WorkManager.getInstance(context)
         wm.cancelUniqueWork(WORK)
@@ -144,11 +153,12 @@ object Downloads {
             .build()
     }
 
-    /** At the end of a run: how many songs could not be downloaded. */
+    /** At the end of a run: how many songs could not be downloaded, and Try again. */
     internal fun failed(context: Context, failed: Int) = notice(
         context,
         builder(context)
             .setContentTitle(context.resources.getQuantityString(R.plurals.downloads_failed, failed, failed))
+            .addAction(0, context.getString(R.string.retry), action(context, RETRY))
             .setAutoCancel(true),
     )
 
@@ -173,13 +183,15 @@ object Downloads {
         PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun notice(context: Context, n: NotificationCompat.Builder) {
+    private fun notice(context: Context, n: NotificationCompat.Builder) = show(context, NOTICE_ID, n.build())
+
+    internal fun show(context: Context, id: Int, n: Notification) {
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             return
         }
-        context.getSystemService(NotificationManager::class.java).notify(NOTICE_ID, n.build())
+        context.getSystemService(NotificationManager::class.java).notify(id, n)
     }
 }
 
@@ -209,15 +221,28 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         if (waiting.isEmpty()) return Result.success()
         // Favorites wait for Wi-Fi.
         val metered = applicationContext.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
-        val end = coroutineScope {
-            val progress = launch { Graph.player.downloads.collect { runCatching { setForeground(foreground(it)) } } }
-            try {
-                core.runDownloads(!metered)
-            } catch (e: FfiException) {
-                null
-            } finally {
-                progress.cancel()
+        val end = try {
+            coroutineScope {
+                val progress = launch {
+                    Graph.player.downloads.collect {
+                        val info = foreground(it)
+                        // Started in the background, Android does not allow a foreground job: the
+                        // progress shows all the same.
+                        runCatching { setForeground(info) }
+                            .onFailure { Downloads.show(applicationContext, Downloads.PROGRESS_ID, info.notification) }
+                    }
+                }
+                try {
+                    core.runDownloads(!metered)
+                } catch (e: FfiException) {
+                    null
+                } finally {
+                    progress.cancel()
+                }
             }
+        } finally {
+            // The plain one, if shown; WorkManager removes the one of its foreground job itself.
+            applicationContext.getSystemService(NotificationManager::class.java).cancel(Downloads.PROGRESS_ID)
         }
         return when (end) {
             DownloadRun.DONE -> {
@@ -247,6 +272,7 @@ class DownloadActions : BroadcastReceiver() {
                 Downloads.PAUSE -> Downloads.pause(app)
                 Downloads.RESUME -> Downloads.resume(app)
                 Downloads.CANCEL -> Downloads.cancel(app)
+                Downloads.RETRY -> Downloads.retry(app)
             }
             done.finish()
         }

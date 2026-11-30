@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
@@ -386,6 +387,7 @@ fun DownloadsScreen(back: Boolean = true) {
     val usage = remember(pinnedTick, tick) { Graph.core.cacheUsage() }
     val queue by Graph.player.downloads.collectAsState()
     val waiting = queue?.songs.orEmpty()
+    val failed = queue?.failedSongs.orEmpty()
     var showQueue by rememberSaveable { mutableStateOf(false) }
     Screen(stringResource(R.string.downloads), back = back, actions = {
         IconButton(enabled = songs.isNotEmpty(), onClick = { Graph.player.playShuffled(songs) }) {
@@ -402,16 +404,19 @@ fun DownloadsScreen(back: Boolean = true) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (songs.isEmpty() && waiting.isEmpty()) {
+        if (songs.isEmpty() && waiting.isEmpty() && failed.isEmpty()) {
             Empty(stringResource(R.string.no_downloads))
             return@Screen
         }
         val list = rememberLazyListState()
         FastScroll(list) {
         LazyColumn(state = list) {
-            queue?.takeIf { waiting.isNotEmpty() }?.let { q ->
+            queue?.takeIf { waiting.isNotEmpty() || failed.isNotEmpty() }?.let { q ->
                 item { DownloadQueueCard(q, showQueue) { showQueue = !showQueue } }
-                if (showQueue) items(waiting, key = { "waiting/${it.id}" }) { WaitingRow(it, it.id == q.current) }
+                if (showQueue) {
+                    items(waiting, key = { "waiting/${it.id}" }) { WaitingRow(it, it.id == q.current) }
+                    items(failed, key = { "failed/${it.id}" }) { WaitingRow(it, downloading = false, failed = true) }
+                }
             }
             if (songs.isNotEmpty()) {
                 item {
@@ -441,37 +446,54 @@ fun DownloadsScreen(back: Boolean = true) {
     }
 }
 
-/** How far the download queue is, Pause or Resume, Cancel, and a button for its songs. */
+/** How far the download queue is, Pause or Resume, Cancel, the songs that failed with Try again, and a button for the songs. */
 @Composable
 private fun DownloadQueueCard(q: DownloadQueue, open: Boolean, toggle: () -> Unit) {
     val context = LocalContext.current
     val paused by Graph.prefs.downloadsPaused.flow.collectAsState()
+    val waiting = q.songs.size
+    val failed = q.failedSongs.size
     val finished = (q.done + q.failed).toInt()
-    val total = finished + q.songs.size
+    val total = finished + waiting
     val current = q.songs.firstOrNull { it.id == q.current }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            when {
-                paused -> stringResource(R.string.downloads_paused)
-                current != null -> stringResource(R.string.downloads_progress, finished + 1, total)
-                else -> pluralStringResource(R.plurals.downloads_waiting, q.songs.size, q.songs.size)
-            },
-            style = MaterialTheme.typography.titleSmall,
-        )
-        if (current != null && !paused) {
+        if (waiting > 0) {
             Text(
-                "${current.title} · ${current.artist}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                when {
+                    paused -> stringResource(R.string.downloads_paused)
+                    current != null -> stringResource(R.string.downloads_progress, finished + 1, total)
+                    else -> pluralStringResource(R.plurals.downloads_waiting, waiting, waiting)
+                },
+                style = MaterialTheme.typography.titleSmall,
             )
+            if (current != null && !paused) {
+                Text(
+                    "${current.title} · ${current.artist}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            LinearProgressIndicator(progress = { finished.toFloat() / total }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
         }
-        LinearProgressIndicator(progress = { finished.toFloat() / total }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
+        if (failed > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    pluralStringResource(R.plurals.downloads_failed, failed, failed),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(onClick = { Downloads.retry(context) }) { Text(stringResource(R.string.retry)) }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(onClick = { if (paused) Downloads.resume(context) else Downloads.pause(context) }) {
-                Icon(if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, null)
-                Text(stringResource(if (paused) R.string.resume else R.string.pause), Modifier.padding(start = 4.dp))
+            if (waiting > 0) {
+                FilledTonalButton(onClick = { if (paused) Downloads.resume(context) else Downloads.pause(context) }) {
+                    Icon(if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, null)
+                    Text(stringResource(if (paused) R.string.resume else R.string.pause), Modifier.padding(start = 4.dp))
+                }
             }
             TextButton(onClick = { Downloads.cancel(context) }) { Text(stringResource(R.string.cancel)) }
             Spacer(Modifier.weight(1f))
@@ -482,14 +504,18 @@ private fun DownloadQueueCard(q: DownloadQueue, open: Boolean, toggle: () -> Uni
     }
 }
 
-/** A song of the download queue; one waiting can leave it. */
+/** A song of the download queue; one waiting or failed can leave it. */
 @Composable
-private fun WaitingRow(song: Song, downloading: Boolean) {
+private fun WaitingRow(song: Song, downloading: Boolean, failed: Boolean = false) {
     ListItem(
         headlineContent = { Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingContent = {
-            if (downloading) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) else Icon(Icons.Default.Schedule, null)
+            when {
+                downloading -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                failed -> Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.error)
+                else -> Icon(Icons.Default.Schedule, null)
+            }
         },
         trailingContent = {
             if (!downloading) {
