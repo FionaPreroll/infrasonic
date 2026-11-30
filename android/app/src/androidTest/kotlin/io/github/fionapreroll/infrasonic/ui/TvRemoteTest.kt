@@ -208,7 +208,9 @@ class TvRemoteTest {
             device.pressBack()
             compose.waitUntilAtLeastOneExists(hasText("Settings"), 10_000)
             pressUntil("the rail again", 4, inRail) { device.pressDPadLeft() }
-            pressUntil("Search in the rail", 8, hasText("Search") and inRail) { device.pressDPadUp() }
+            // ◀ lands on the rail's item nearest to where the focus was; More is the last item, Search the one above.
+            pressUntil("More in the rail again", 8, hasText("More") and inRail) { device.pressDPadDown() }
+            pressUntil("Search in the rail", 2, hasText("Search") and inRail) { device.pressDPadUp() }
             device.pressDPadCenter()
             device.pressDPadRight()
             compose.waitUntil("the search field with the focus", 10_000) { focused(hasSetTextAction()) }
