@@ -76,6 +76,7 @@ import io.github.fionapreroll.infrasonic.playback.EQ_BANDS
 import io.github.fionapreroll.infrasonic.playback.EQ_FREQS
 import io.github.fionapreroll.infrasonic.playback.EQ_MAX_DB
 import io.github.fionapreroll.infrasonic.ui.focusFrame
+import io.github.fionapreroll.infrasonic.ui.rememberKeyLevel
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -395,6 +396,7 @@ fun EqSlider(
     val colors = eqColors(enabled)
     val change by rememberUpdatedState(onChange)
     val setActive by rememberUpdatedState(onActive)
+    val keys = rememberKeyLevel(value)
     var focused by remember { mutableStateOf(false) }
     val rowShape = RoundedCornerShape(12.dp)
     Row(
@@ -424,8 +426,11 @@ fun EqSlider(
                     setActive(focused)
                 }
                 .onKeyEvent { e ->
-                    val v = eqKeyStep(e.nativeKeyEvent.keyCode, value, knob = false) ?: return@onKeyEvent false
-                    if (e.type == KeyEventType.KeyDown) change(v)
+                    val v = eqKeyStep(e.nativeKeyEvent.keyCode, keys.level, knob = false) ?: return@onKeyEvent false
+                    if (e.type == KeyEventType.KeyDown) {
+                        keys.level = v
+                        change(v)
+                    }
                     true
                 }
                 .focusable(enabled)
@@ -520,6 +525,7 @@ fun EqKnob(
     var sent by remember { mutableFloatStateOf(0f) }
     // Held by the remote's OK, not by a finger.
     var held by remember { mutableStateOf(false) }
+    val keys = rememberKeyLevel(value)
     fun hold(on: Boolean) {
         held = on
         active = on
@@ -541,8 +547,11 @@ fun EqKnob(
                         return@onKeyEvent true
                     }
                     if (!held) return@onKeyEvent false
-                    val v = eqKeyStep(code, current, knob = true) ?: return@onKeyEvent false
-                    if (e.type == KeyEventType.KeyDown) turn(v)
+                    val v = eqKeyStep(code, keys.level, knob = true) ?: return@onKeyEvent false
+                    if (e.type == KeyEventType.KeyDown) {
+                        keys.level = v
+                        turn(v)
+                    }
                     true
                 }
                 .focusable(enabled)

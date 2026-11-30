@@ -14,6 +14,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import io.github.fionapreroll.infrasonic.ui.focusFrame
+import io.github.fionapreroll.infrasonic.ui.rememberKeyLevel
 
 /** Where a slider at [value] goes on [keyCode]: ◀ ▶ a [step] down or up, within [range]; null for other keys. */
 fun sliderKeyStep(keyCode: Int, value: Float, range: ClosedFloatingPointRange<Float>, step: Float): Float? = when (keyCode) {
@@ -38,6 +39,7 @@ fun StepSlider(
     onValueChangeFinished: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
+    val keys = rememberKeyLevel(value)
     Slider(
         value,
         onValueChange,
@@ -48,8 +50,9 @@ fun StepSlider(
                 if (down) focus.moveFocus(if (code == KEYCODE_DPAD_UP) FocusDirection.Up else FocusDirection.Down)
                 return@onPreviewKeyEvent true
             }
-            val v = sliderKeyStep(code, value, valueRange, step) ?: return@onPreviewKeyEvent false
+            val v = sliderKeyStep(code, keys.level, valueRange, step) ?: return@onPreviewKeyEvent false
             if (down) {
+                keys.level = v
                 onValueChange(v)
                 onValueChangeFinished?.invoke()
             }

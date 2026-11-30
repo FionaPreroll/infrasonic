@@ -48,6 +48,19 @@ class TvKeysTest {
     }
 
     @Test
+    fun quickPressesStepOnBeforeTheLevelShows() {
+        val keys = KeyLevel(0f)
+        // Two presses before the next frame: the second starts where the first went.
+        keys.level = eqKeyStep(KeyEvent.KEYCODE_DPAD_RIGHT, keys.level, knob = false)!!
+        keys.show(0f)
+        keys.level = eqKeyStep(KeyEvent.KEYCODE_DPAD_LEFT, keys.level, knob = false)!!
+        assertEquals(0f, keys.level, 0f)
+        // A level set otherwise (a finger, a preset) is where the next key starts.
+        keys.show(3f)
+        assertEquals(3f, keys.level, 0f)
+    }
+
+    @Test
     fun aRowMovesOneAtATimeAndStopsAtTheEnds() {
         assertEquals(1, keyMoveTarget(0, 1, 3))
         assertEquals(1, keyMoveTarget(2, -1, 3))

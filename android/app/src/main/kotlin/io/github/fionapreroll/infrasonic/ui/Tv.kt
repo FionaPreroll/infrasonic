@@ -142,6 +142,26 @@ private class FocusFrameNode : Modifier.Node(), FocusEventModifierNode, DrawModi
     }
 }
 
+/**
+ * The level that a remote's ◀ ▶ step a slider or knob from: the one it shows, or the one the last key set until it shows
+ * that. A slow TV can handle the next press (or a held key's repeat) before the next frame, which would otherwise step
+ * from the old level again.
+ */
+class KeyLevel(private var shown: Float) {
+    var level = shown
+
+    /** The control shows [value] now: that is where the next key starts, unless it is the level shown before. */
+    fun show(value: Float) {
+        if (value == shown) return
+        shown = value
+        level = value
+    }
+}
+
+/** The [KeyLevel] of a control that shows [value]. */
+@Composable
+fun rememberKeyLevel(value: Float): KeyLevel = remember { KeyLevel(value) }.apply { show(value) }
+
 /** How often [KeepFocus] looks for something to focus while nothing has the focus (a page still loading, say). */
 private const val KEEP_FOCUS_MS = 100L
 
