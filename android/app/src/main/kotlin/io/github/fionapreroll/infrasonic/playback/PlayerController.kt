@@ -13,6 +13,7 @@ import io.github.fionapreroll.infrasonic.core.PlayerListener
 import io.github.fionapreroll.infrasonic.core.PlayerState
 import io.github.fionapreroll.infrasonic.core.QueueItem
 import io.github.fionapreroll.infrasonic.core.Song
+import io.github.fionapreroll.infrasonic.core.logMessage
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -138,6 +139,7 @@ class PlayerController(private val core: Infrasonic) : PlayerListener {
         try {
             block()
         } catch (e: FfiException) {
+            logMessage("warn", e.reason())
             _messages.tryEmit(e.reason())
         }
     }

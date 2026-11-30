@@ -65,7 +65,8 @@ object Graph {
     fun init(app: Application) {
         if (ready) return
         this.app = app
-        initLogging(if (BuildConfig.DEBUG) "debug" else "info")
+        initLogging(if (BuildConfig.DEBUG) "debug" else "info", app.filesDir.resolve("logs").path)
+        ErrorReport.logCrashes()
         // The preset lists were the app's own file until the core kept them.
         val oldLibrary = File(app.filesDir, "visualizer/library.json")
         val library = File(app.filesDir, "core/presets.json")

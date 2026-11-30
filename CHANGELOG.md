@@ -12,6 +12,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 - Terminal player: `E` saves an error report for the developer next to the log file: system,
   server, settings and the log, of earlier runs too. The log file is moved aside at 512 KiB.
+- Android: an error report for the developer in Settings › Troubleshooting: device, settings,
+  download and streaming errors, crashes, and how each visualizer preset ran (frame rate against
+  the one asked for, slowest second, longest frame, load time). Its log keeps earlier runs and
+  notes slow presets. Without a save dialog (many TVs) the report goes to the app's own folder
+  for `adb pull`, and `adb shell am start` makes one (see the README).
 - All players: plain lyrics with LRC time stamps (`[01:23.45]`) follow the song in the terminal
   and the web player too, as in the Android app.
 - Terminal player: the successor of STMPS, with the STMPS keys and pages for browsing by folder

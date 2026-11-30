@@ -23,27 +23,95 @@ pub use types::*;
 
 uniffi::setup_scaffolding!();
 
-/// Send log messages to logcat (Android) at this level: `error`, `warn`, `info`, `debug`
-/// or `trace`. Only the first call has an effect.
+use std::sync::{Arc, OnceLock};
+
+use infrasonic_core::diagnostics::{self, Journal};
+use infrasonic_visualizer::performance;
+use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::util::SubscriberInitExt as _;
+
+/// The journal of this process ([`init_logging`]).
+static JOURNAL: OnceLock<Arc<Journal>> = OnceLock::new();
+
+/// Log at `level` (`error`, `warn`, `info`, `debug` or `trace`): to logcat on Android, and into a
+/// journal in `log_dir` that keeps earlier runs too, for the error report
+/// ([`Infrasonic::error_report`]). Panics are logged as errors. Only the first call has an effect.
 #[uniffi::export]
-pub fn init_logging(level: String) {
-    #[cfg(target_os = "android")]
-    {
-        use tracing_subscriber::layer::SubscriberExt as _;
-        let filter: tracing_subscriber::filter::LevelFilter = level
-            .parse()
-            .unwrap_or(tracing_subscriber::filter::LevelFilter::INFO);
-        if let Ok(layer) = tracing_android::layer("infrasonic") {
-            let sub = tracing_subscriber::registry().with(layer).with(filter);
-            let _ = tracing::subscriber::set_global_default(sub);
-        }
+pub fn init_logging(level: String, log_dir: String) {
+    JOURNAL.get_or_init(|| {
+        let journal = Arc::new(Journal::with_file(
+            std::path::Path::new(&log_dir).join("infrasonic.log"),
+        ));
+        let filter: LevelFilter = level.parse().unwrap_or(LevelFilter::INFO);
+        let sink = Arc::clone(&journal);
+        let registry =
+            tracing_subscriber::registry().with(diagnostics::layer(move |l| sink.push(l)));
+        #[cfg(target_os = "android")]
+        let registry = registry.with(tracing_android::layer("infrasonic").ok());
+        let _ = registry.with(filter).try_init();
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            tracing::error!("panic: {info}");
+            previous(info);
+        }));
+        journal
+    });
+}
+
+/// Log a message of the app at `level`: `error`, `warn`, or anything else for `info`.
+#[uniffi::export]
+pub fn log_message(level: String, message: String) {
+    match level.as_str() {
+        "error" => tracing::error!(target: "app", "{message}"),
+        "warn" => tracing::warn!(target: "app", "{message}"),
+        _ => tracing::info!(target: "app", "{message}"),
     }
-    #[cfg(not(target_os = "android"))]
-    let _ = level;
+}
+
+#[uniffi::export]
+impl Infrasonic {
+    /// The error report for the developer: `about` (the app, the device and the settings that
+    /// matter, a `name: value` per line), how the visualizer's presets ran, and the log.
+    pub fn error_report(&self, about: String) -> String {
+        let presets = performance::table(&self.visualizer.performance());
+        let log = JOURNAL.get().map(|j| j.text()).unwrap_or_default();
+        diagnostics::report(
+            &about,
+            &[
+                ("Visualizer: presets, slowest first", &presets),
+                ("Log", &log),
+            ],
+        )
+    }
 }
 
 /// Version of the Rust library, e.g. `0.1.0`.
 #[uniffi::export]
 pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_error_report_holds_what_was_logged_and_the_presets() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = |p: &str| dir.path().join(p).to_string_lossy().into_owned();
+        init_logging("info".into(), path("logs"));
+        log_message("warn".into(), "the app saw a problem".into());
+        let app = Infrasonic::with_null_output(path("data"), path("cache"), 1.0).expect("app");
+        let report = app.error_report("App: infrasonic test\n".into());
+        assert!(report.starts_with("infrasonic error report"), "{report}");
+        assert!(report.contains("\nApp: infrasonic test\n"), "{report}");
+        assert!(report.contains("== Visualizer: presets, slowest first ==\n  fps"));
+        assert!(
+            report.contains("WARN  app: the app saw a problem"),
+            "{report}"
+        );
+        let file = std::fs::read_to_string(dir.path().join("logs/infrasonic.log")).expect("log");
+        assert!(file.contains("the app saw a problem"));
+    }
 }

@@ -493,6 +493,10 @@ fn forward_events(
                 let Some(ev) = PlayerEvent::from_session(ev) else {
                     continue;
                 };
+                // What the app shows as a problem goes into the error report too.
+                if let PlayerEvent::Error { message } = &ev {
+                    tracing::warn!("{message}");
+                }
                 let l = listener.read().clone();
                 if let Some(l) = l {
                     l.on_event(ev);
@@ -657,7 +661,10 @@ impl Infrasonic {
     pub async fn connect(&self, profile: ServerProfile) -> Result<ServerStatus> {
         let client = profile.client()?;
         let c = client.clone();
-        let info = self.run(async move { Ok(c.connect().await?) }).await?;
+        let info = self
+            .run(async move { Ok(c.connect().await?) })
+            .await
+            .inspect_err(|e| tracing::warn!("cannot connect to the server: {e}"))?;
         Ok(self.start(profile, client, info))
     }
 

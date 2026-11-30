@@ -8,6 +8,7 @@ import io.github.fionapreroll.infrasonic.core.Infrasonic
 import io.github.fionapreroll.infrasonic.core.PlayerEvent
 import io.github.fionapreroll.infrasonic.core.PlayerListener
 import io.github.fionapreroll.infrasonic.core.ServerProfile
+import io.github.fionapreroll.infrasonic.core.initLogging
 import io.github.fionapreroll.infrasonic.core.tokenAuth
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -65,6 +66,15 @@ class CoreBindingsTest {
                 fail("$name: wrong password accepted")
             } catch (e: FfiException.Auth) {
                 // expected
+            }
+            // A failed connection lands in the error report.
+            initLogging("info", tmp.newFolder("logs-$name").path)
+            try {
+                app.connect(profile(url, "wrong"))
+                fail("$name: wrong password accepted")
+            } catch (e: FfiException.Auth) {
+                val report = app.errorReport("App: test")
+                assertTrue(report, "WARN  infrasonic_ffi::app: cannot connect to the server" in report)
             }
 
             val status = app.connect(profile(url))

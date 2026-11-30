@@ -241,6 +241,18 @@ with `SHA256SUMS` and build provenance (`gh attestation verify`). With the secre
 `PLAY_SERVICE_ACCOUNT_JSON` it also uploads to the Google Play internal track. Store texts are in
 `fastlane/metadata/android`, the F-Droid recipe draft in `android/fdroid`.
 
+Settings › Troubleshooting exports an error report for the developer: device, settings, download
+and streaming errors, crashes, and how each visualizer preset ran (frame rate, slowest second,
+longest frame, load time). Where the device has no save dialog (many TVs), and from adb, it goes
+to the app's own folder:
+
+```sh
+adb shell am start -n io.github.fionapreroll.infrasonic/io.github.fionapreroll.infrasonic.data.ErrorReportActivity
+adb pull /sdcard/Android/data/io.github.fionapreroll.infrasonic/files/error-report.txt
+```
+
+Debug builds are `io.github.fionapreroll.infrasonic.debug` (the class name stays).
+
 `infrasonic-headless` still runs the engine without UI from `adb shell`
 (`scripts/android-play.sh`), handy for testing audio on a device.
 

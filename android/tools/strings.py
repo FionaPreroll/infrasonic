@@ -210,6 +210,15 @@ S = {
     "clear_song_cache_confirm": ("Delete cached songs? Downloads stay.", "Zwischengespeicherte Titel löschen? Downloads bleiben."),
     "clear_covers": ("Clear covers and pages", "Cover und Seiten leeren"),
     "clear_covers_confirm": ("Delete cached covers and pages? They load again when shown.", "Zwischengespeicherte Cover und Seiten löschen? Sie laden beim Anzeigen neu."),
+    "troubleshooting": ("Troubleshooting", "Fehleranalyse"),
+    "error_report": ("Export error report", "Fehlerbericht exportieren"),
+    "error_report_hint": (
+        "A text file for the developer: device, settings, download and streaming errors, crashes and how each visualizer preset ran",
+        "Eine Textdatei für die Entwicklerin: Gerät, Einstellungen, Download- und Streaming-Fehler, Abstürze und wie flüssig jedes Visualizer-Preset lief",
+    ),
+    "error_report_saved": ("Error report saved", "Fehlerbericht gespeichert"),
+    "error_report_saved_to": ("Error report saved to %1$s", "Fehlerbericht gespeichert unter %1$s"),
+    "error_report_failed": ("The error report could not be saved", "Der Fehlerbericht konnte nicht gespeichert werden"),
     "about": ("About", "Über"),
     "about_text": ("Free software under the GPL 3.0. Core %1$s.", "Freie Software unter der GPL 3.0. Kern %1$s."),
     # updates (GitHub build only)

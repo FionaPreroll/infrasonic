@@ -5,6 +5,8 @@ package io.github.fionapreroll.infrasonic.ui.screens
 
 import android.os.Build
 import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -45,15 +47,19 @@ import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.PlaybackSettings
 import io.github.fionapreroll.infrasonic.core.ReplayGainMode
 import io.github.fionapreroll.infrasonic.core.coreVersion
+import io.github.fionapreroll.infrasonic.data.ErrorReport
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.data.ThemeMode
 import io.github.fionapreroll.infrasonic.downloads.FavoriteDownloads
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
+import io.github.fionapreroll.infrasonic.ui.toast
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
 import io.github.fionapreroll.infrasonic.ui.components.SectionTitle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val bitRates = listOf(0, 320, 256, 192, 160, 128, 96, 64)
 private val formats = listOf("opus", "mp3", "aac", "")
@@ -273,6 +279,32 @@ fun SettingsScreen() {
                 modifier = Modifier.clickable { nav.navigate(Routes.VISUALIZER_SETTINGS) },
                 headlineContent = { Text(stringResource(R.string.visualizer)) },
                 supportingContent = { Text(stringResource(R.string.visualizer_settings_hint)) },
+            )
+
+            HorizontalDivider()
+            SectionTitle(stringResource(R.string.troubleshooting))
+            val saveReport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+                if (uri != null) {
+                    scope.launch {
+                        val saved = ErrorReport.save(context, uri)
+                        context.toast(if (saved) R.string.error_report_saved else R.string.error_report_failed)
+                    }
+                }
+            }
+            ListItem(
+                modifier = Modifier.clickable {
+                    if (ErrorReport.canPick(context)) {
+                        saveReport.launch(ErrorReport.fileName())
+                    } else {
+                        // No save dialog (many TVs): where adb fetches it.
+                        scope.launch {
+                            val file = withContext(Dispatchers.IO) { ErrorReport.saveForAdb(context) }
+                            if (file != null) context.toast(R.string.error_report_saved_to, file.path) else context.toast(R.string.error_report_failed)
+                        }
+                    }
+                },
+                headlineContent = { Text(stringResource(R.string.error_report)) },
+                supportingContent = { Text(stringResource(R.string.error_report_hint)) },
             )
 
             HorizontalDivider()

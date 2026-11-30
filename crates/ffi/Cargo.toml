@@ -34,6 +34,7 @@ tracing.workspace = true
 url.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 tracing-android = "0.2"
@@ -43,7 +44,6 @@ ndk-context = "0.1"
 # ANativeWindow of the visualizer's Surface (crates/ffi/src/android.rs).
 ndk = { version = "0.9", default-features = false, features = ["rwh_06"] }
 raw-window-handle = "0.6"
-tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
 
 [dev-dependencies]
 infrasonic-e2e = { path = "../e2e" }

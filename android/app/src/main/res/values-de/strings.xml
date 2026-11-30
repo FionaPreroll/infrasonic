@@ -195,6 +195,12 @@
     <string name="clear_song_cache_confirm">Zwischengespeicherte Titel löschen? Downloads bleiben.</string>
     <string name="clear_covers">Cover und Seiten leeren</string>
     <string name="clear_covers_confirm">Zwischengespeicherte Cover und Seiten löschen? Sie laden beim Anzeigen neu.</string>
+    <string name="troubleshooting">Fehleranalyse</string>
+    <string name="error_report">Fehlerbericht exportieren</string>
+    <string name="error_report_hint">Eine Textdatei für die Entwicklerin: Gerät, Einstellungen, Download- und Streaming-Fehler, Abstürze und wie flüssig jedes Visualizer-Preset lief</string>
+    <string name="error_report_saved">Fehlerbericht gespeichert</string>
+    <string name="error_report_saved_to">Fehlerbericht gespeichert unter %1$s</string>
+    <string name="error_report_failed">Der Fehlerbericht konnte nicht gespeichert werden</string>
     <string name="about">Über</string>
     <string name="about_text">Freie Software unter der GPL 3.0. Kern %1$s.</string>
     <string name="yes">Ja</string>
