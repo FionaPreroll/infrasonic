@@ -448,3 +448,24 @@ async fn a_pairing_link_pins_the_tv() {
         .expect("the right TV");
     assert_eq!(paired.id, tv.receiver.id());
 }
+
+#[tokio::test]
+async fn closing_sends_what_waits_first() {
+    let tv = Tv::start().await;
+    let paired = tv.paired_phone().await;
+    let (phone, mut updates) = connect(tv.addr(), &paired).await.expect("connect");
+    phone
+        .send(Request::Visualizer {
+            command: VisualizerCommand::Next,
+        })
+        .expect("send");
+    phone.close();
+    wait_update(&mut updates, |u| {
+        matches!(u, Update::Closed(None)).then_some(())
+    })
+    .await;
+    until("the last request", || {
+        tv.host.commands.lock().contains(&VisualizerCommand::Next)
+    })
+    .await;
+}

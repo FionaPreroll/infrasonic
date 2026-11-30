@@ -721,9 +721,12 @@ impl TvRemote {
             .is_some_and(remote::Connection::is_open)
     }
 
-    /// End the connection. (Not `close`: Kotlin objects of UniFFI have that already.)
+    /// End the connection once what was sent is out, e.g. a last pause. (Not `close`: Kotlin
+    /// objects of UniFFI have that already.)
     pub fn disconnect(&self) {
-        self.connection.lock().take();
+        if let Some(c) = self.connection.lock().take() {
+            c.close();
+        }
     }
 }
 

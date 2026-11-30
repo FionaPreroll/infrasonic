@@ -152,6 +152,7 @@ pub async fn connect(
         mirror,
         local,
         task: task.abort_handle(),
+        closing: false,
     };
     Ok((connection, received))
 }
@@ -164,15 +165,24 @@ pub struct Connection {
     /// The phone's end of the connection: where the TV reaches the phone.
     local: SocketAddr,
     task: tokio::task::AbortHandle,
+    /// [`Connection::close`]: the requests still waiting go out first.
+    closing: bool,
 }
 
 impl Drop for Connection {
     fn drop(&mut self) {
-        self.task.abort();
+        if !self.closing {
+            self.task.abort();
+        }
     }
 }
 
 impl Connection {
+    /// End the connection once the requests sent so far are out (dropping it ends it at once).
+    pub fn close(mut self) {
+        self.closing = true;
+    }
+
     /// Send a request; it fails at once if it breaks the limits or too many wait.
     pub fn send(&self, request: Request) -> Result<()> {
         request.check().map_err(Error::Invalid)?;
