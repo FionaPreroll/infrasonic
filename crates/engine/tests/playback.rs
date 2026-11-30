@@ -128,6 +128,24 @@ fn seek_works_for_lossy_formats() {
 }
 
 #[test]
+fn seeking_to_the_very_end_ends_the_song() {
+    // Vorbis has no packet for the last 2 ms of the length it gives; MP3 past its end.
+    for (name, to) in [("02 - Vorbis Song.ogg", 4.999), ("01 - MP3 Song.mp3", 5.5)] {
+        let mut dec = open(&file(&format!("{FORMATS}/{name}")));
+        dec.seek(to).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(decode_all(&mut dec).left.is_empty(), "{name}");
+        // And it seeks back from there.
+        dec.seek(3.0).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let d = decode_all(&mut dec);
+        let remaining = d.left.len() as f64 / f64::from(d.rate);
+        assert!(
+            (remaining - 2.0).abs() < 0.1,
+            "{name}: remaining {remaining}"
+        );
+    }
+}
+
+#[test]
 fn garbage_is_rejected() {
     let r = TrackDecoder::open(
         Box::new(StreamReader::from_bytes(vec![0x42; 4096])),

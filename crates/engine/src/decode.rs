@@ -4,7 +4,7 @@
 use opus_decoder::OpusDecoder;
 use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
-use symphonia::core::errors::Error as SymError;
+use symphonia::core::errors::{Error as SymError, SeekErrorKind};
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
@@ -313,16 +313,24 @@ impl TrackDecoder {
             .map_or(0.0, |(s, _)| s as f64 / f64::from(self.rate.max(1)));
         let time = Time::try_from_secs_f64(secs + offset)
             .ok_or_else(|| Error::Decode(format!("invalid seek position {secs}")))?;
-        let seeked = self
-            .format
-            .seek(
-                SeekMode::Accurate,
-                SeekTo::Time {
-                    time,
-                    track_id: Some(self.track_id),
-                },
-            )
-            .map_err(|e| Error::Decode(format!("seek: {e}")))?;
+        let to = SeekTo::Time {
+            time,
+            track_id: Some(self.track_id),
+        };
+        let seeked = match self.format.seek(SeekMode::Accurate, to) {
+            Ok(s) => s,
+            // Past the last packet, which can be a little before the length the container
+            // gives (2 ms in Vorbis), or past the end of a truncated file: the song is over.
+            Err(SymError::SeekError(SeekErrorKind::OutOfRange)) => {
+                self.eof = true;
+                return Ok(secs);
+            }
+            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                self.eof = true;
+                return Ok(secs);
+            }
+            Err(e) => return Err(Error::Decode(format!("seek: {e}"))),
+        };
         match &mut self.codec {
             Codec::Symphonia(d) => d.reset(),
             Codec::Opus(d) => d.reset(),

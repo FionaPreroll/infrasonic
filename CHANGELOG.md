@@ -188,6 +188,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   behind it.
 - Terminal player and Android: downloads for offline use pause while a song is loaded for
   playback, so that songs not downloaded yet play without waiting behind them.
+- All players: seeking into the last moment of a song goes on with the next one instead of
+  stopping with "requested seek timestamp is out-of-range".
 - Terminal player and Android: songs from Navidrome downloaded for offline use or loaded ahead
   with a bit rate limit are no longer cut off or fail; Navidrome cut a song it converted off
   where its estimated length ended.
