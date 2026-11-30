@@ -3,6 +3,7 @@ package io.github.fionapreroll.infrasonic.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -180,6 +181,9 @@ private fun EqColumns(left: @Composable ColumnScope.() -> Unit, right: @Composab
         }
     }
 }
+
+/** The tone knobs' size where there is room for it. */
+private val KNOB_SIZE = 88.dp
 
 private val SPECTRUM_SPEEDS = listOf(SpectrumSpeed.FAST, SpectrumSpeed.MEDIUM, SpectrumSpeed.SLOW)
 
@@ -373,21 +377,26 @@ fun EqualizerScreen(eq: EqualizerManager = Graph.equalizer) {
             }
 
             Panel(stringResource(R.string.eq_tone)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    for (t in Tone.entries) {
-                        EqKnob(
-                            label = toneLabel(t),
-                            value = t.level(gains),
-                            enabled = cur.enabled,
-                            onActive = { on ->
-                                activeTone = if (on) t else null
-                                toneStart = if (on) gains to t.level(gains) else null
-                            },
-                            onTurn = { v ->
-                                val (from, level) = toneStart ?: (gains to t.level(gains))
-                                eq.setGains(t.turn(from, v - level))
-                            },
-                        )
+                // Three knobs side by side, smaller where the column is narrow (the TV's, beside the bands).
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                    val knob = minOf(KNOB_SIZE, maxWidth / Tone.entries.size)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        for (t in Tone.entries) {
+                            EqKnob(
+                                label = toneLabel(t),
+                                value = t.level(gains),
+                                enabled = cur.enabled,
+                                onActive = { on ->
+                                    activeTone = if (on) t else null
+                                    toneStart = if (on) gains to t.level(gains) else null
+                                },
+                                onTurn = { v ->
+                                    val (from, level) = toneStart ?: (gains to t.level(gains))
+                                    eq.setGains(t.turn(from, v - level))
+                                },
+                                size = knob,
+                            )
+                        }
                     }
                 }
             }
