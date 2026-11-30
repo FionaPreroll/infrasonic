@@ -437,6 +437,12 @@
     <string name="visualizer_delay">Bildverzögerung für %1$s</string>
     <string name="visualizer_delay_hint">Damit das Bild zum Ton passt; jede Ausgabe behält ihre eigene, Bluetooth beginnt mit 200 ms.</string>
     <string name="visualizer_collections">Sammlungen</string>
+    <string name="relay">Weiterreichen an TVs</string>
+    <string name="relay_setting">Meinen Server an TVs weiterreichen</string>
+    <string name="relay_setting_hint">Für einen Server, den nur dieses Handy erreicht, z. B. im Tailnet: gekoppelte TVs im selben WLAN spielen über das Handy davon. Deine Anmeldung bleibt auf dem Handy.</string>
+    <string name="relay_running">Reicht Musik an TVs weiter</string>
+    <string name="relay_running_hint">Bleibt an, solange TVs von deinem Server spielen</string>
+    <string name="relay_stop">Beenden</string>
     <string name="percent">%1$d %%</string>
     <string name="seconds_value">%1$s s</string>
     <string name="milliseconds_value">%1$d ms</string>

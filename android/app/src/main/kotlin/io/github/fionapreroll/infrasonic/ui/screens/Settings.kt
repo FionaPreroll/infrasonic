@@ -52,9 +52,11 @@ import io.github.fionapreroll.infrasonic.data.ErrorReport
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.data.ThemeMode
 import io.github.fionapreroll.infrasonic.downloads.FavoriteDownloads
+import io.github.fionapreroll.infrasonic.remote.RelayService
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
+import io.github.fionapreroll.infrasonic.ui.isTv
 import io.github.fionapreroll.infrasonic.ui.toast
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
 import io.github.fionapreroll.infrasonic.ui.components.SectionTitle
@@ -207,6 +209,15 @@ fun SettingsScreen() {
                 { if (it == 0) stringResource(R.string.off) else it.toString() },
                 stringResource(R.string.preload_hint),
             ) { n -> update { it.copy(preloadSongs = n.toUInt()) } }
+
+            if (!context.isTv()) {
+                HorizontalDivider()
+                SectionTitle(stringResource(R.string.relay))
+                val relay by RelayService.isRunning.collectAsState()
+                Toggle(stringResource(R.string.relay_setting), stringResource(R.string.relay_setting_hint), relay) {
+                    if (it) RelayService.start(context) else RelayService.stop(context)
+                }
+            }
 
             HorizontalDivider()
             SectionTitle(stringResource(R.string.storage))

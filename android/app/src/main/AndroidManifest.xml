@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- The relay for TVs (remote/RelayService.kt): a connected device; Android 14 asks for
+         CHANGE_NETWORK_STATE besides for that type. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Only for the battery of Bluetooth headphones and speakers over the visualizer, asked for when switched on. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -114,6 +118,12 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+
+        <!-- Passes the phone's server on to TVs in the WLAN while switched on. -->
+        <service
+            android:name=".remote.RelayService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- Keeps the in-app language choice before Android 13. -->
         <service
