@@ -218,8 +218,8 @@ jobs:
   # The GitHub build as an unsigned release APK with every ABI, next to android-app: on pull requests
   # to check R8 and the ABIs the emulator does not run, on main if the app changed since the
   # release android-latest, for android-latest to sign and publish.
-  android-release-build:
-    name: Android release build (unsigned)
+  android-release-apk:
+    name: Android release APK (unsigned)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
@@ -229,22 +229,6 @@ jobs:
         with:
           # The GitHub build's number is the number of commits (android/app/build.gradle.kts).
           fetch-depth: 0
-      - run: rustup show
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-on-failure: true
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          cache-provider: basic
-      # The host library, from which the Kotlin bindings are generated, links ALSA through cpal.
-      - name: System libraries
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
-      - name: SDK, NDK, Rust targets
-        run: scripts/android-sdk.sh
       # Whether what goes into the app changed since the commit android-latest points at. Only then
       # is there a new release, so installed apps are offered an update only when something in it
       # is new. Without the tag it counts as changed.
@@ -261,6 +245,25 @@ jobs:
           fi
           echo "Released from $(git rev-parse --short android-latest 2>/dev/null || echo nothing), app changed: $changed"
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          # A run that builds nothing would save a cache without the build, and a key once saved
+          # is never written again.
+          save-if: ${{ steps.changed.outputs.changed != 'false' }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+      # The host library, from which the Kotlin bindings are generated, links ALSA through cpal.
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - name: SDK, NDK, Rust targets
+        run: scripts/android-sdk.sh
       # Never with the signing key: this job runs the build scripts. android-latest signs the APK.
       - name: GitHub build for android-latest (unsigned)
         if: steps.changed.outputs.changed != 'false'
@@ -285,8 +288,8 @@ jobs:
   # environment android-release, and it runs none of the repository's build scripts.
   android-latest:
     name: Android release android-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.android-release-build.outputs.changed == 'true'
-    needs: [lint, test, web, android, android-app, android-release-build, deny]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.android-release-apk.outputs.changed == 'true'
+    needs: [lint, test, web, android, android-app, android-release-apk, deny]
     runs-on: ubuntu-24.04
     environment: android-release
     permissions:

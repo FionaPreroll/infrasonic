@@ -131,6 +131,8 @@ struct Active {
 }
 
 type Listener = Arc<RwLock<Option<Arc<dyn PlayerListener>>>>;
+/// The receiver for phones while the app is a TV (crates/ffi/src/tv.rs).
+pub(crate) type TvReceiver = Arc<RwLock<Option<Arc<infrasonic_remote::Receiver>>>>;
 
 /// The app's connection to infrasonic: server, library and player.
 #[derive(uniffi::Object)]
@@ -141,6 +143,7 @@ pub struct Infrasonic {
     output: Output,
     active: RwLock<Option<Active>>,
     listener: Listener,
+    pub(crate) tv: TvReceiver,
     settings: Mutex<PlaybackSettings>,
     /// The equalizer, if on. The app keeps presets and chooses one per output device.
     equalizer: Mutex<Option<EqualizerSettings>>,
@@ -326,6 +329,7 @@ impl Infrasonic {
             output,
             active: RwLock::new(None),
             listener: Arc::new(RwLock::new(None)),
+            tv: Arc::new(RwLock::new(None)),
             settings: Mutex::new(settings),
             equalizer: Mutex::new(None),
             speed: Mutex::new(1.0),
@@ -342,6 +346,13 @@ impl Infrasonic {
         }))
     }
 
+    /// Phones get the whole state again: the session began or ended.
+    fn tv_resync(&self) {
+        if let Some(tv) = self.tv.read().clone() {
+            tv.resync();
+        }
+    }
+
     fn queue_file(&self) -> Option<PathBuf> {
         let key = self.active.read().as_ref()?.profile.key();
         Some(self.data_dir.join("queue").join(format!("{key}.json")))
@@ -353,10 +364,20 @@ impl Infrasonic {
         T: Send + 'static,
         F: Future<Output = Result<T>> + Send + 'static,
     {
-        self.rt.spawn(f).await.map_err(join_error)?
+        self.run_with(f).await
     }
 
-    fn session(&self) -> Result<Arc<Session>> {
+    /// [`Self::run`] for calls with errors of their own.
+    pub(crate) async fn run_with<T, E, F>(&self, f: F) -> Result<T, E>
+    where
+        T: Send + 'static,
+        E: From<FfiError> + Send + 'static,
+        F: Future<Output = Result<T, E>> + Send + 'static,
+    {
+        self.rt.spawn(f).await.map_err(|e| E::from(join_error(e)))?
+    }
+
+    pub(crate) fn session(&self) -> Result<Arc<Session>> {
         self.active
             .read()
             .as_ref()
@@ -461,22 +482,29 @@ impl Infrasonic {
             points: resume.points(),
         });
         let resume = Arc::new(Mutex::new(resume));
-        forward_events(events, self.listener.clone(), resume.clone());
+        forward_events(
+            events,
+            self.listener.clone(),
+            self.tv.clone(),
+            resume.clone(),
+        );
         let old = self.active.write().replace(Active {
             profile,
             session: Arc::new(session),
             resume,
         });
         drop(old);
+        self.tv_resync();
         status
     }
 }
 
-/// Deliver session events to the listener from a thread of their own, so that a slow
-/// listener never holds up the runtime. Ends when the session is gone.
+/// Deliver session events to the listener and to the phones from a thread of their own, so
+/// that a slow listener never holds up the runtime. Ends when the session is gone.
 fn forward_events(
     mut events: mpsc::UnboundedReceiver<SessionEvent>,
     listener: Listener,
+    tv: TvReceiver,
     resume: Arc<Mutex<ResumeStore>>,
 ) {
     let _ = std::thread::Builder::new()
@@ -489,6 +517,10 @@ fn forward_events(
                 }) = &ev
                 {
                     resume.lock().set(id, *position);
+                }
+                let receiver = tv.read().clone();
+                if let (SessionEvent::Engine(e), Some(tv)) = (&ev, receiver) {
+                    tv.engine_event(e);
                 }
                 let Some(ev) = PlayerEvent::from_session(ev) else {
                     continue;
@@ -680,6 +712,7 @@ impl Infrasonic {
         if let Some(a) = old {
             a.session.send(Command::Stop);
         }
+        self.tv_resync();
     }
 
     /// Id of the connected server profile.

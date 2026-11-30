@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Limits for everything a peer sends, and the timing of a connection.
+
+use std::time::Duration;
+
+/// A frame before the TV knows the phone: `hello`, `pair` and the pairing confirmation.
+pub const FRAME_BEFORE_AUTH: usize = 4 * 1024;
+/// A frame from a paired phone: room for [`IDS`] ids of [`ID_LEN`] bytes.
+pub const FRAME_TO_TV: usize = 512 * 1024;
+/// A frame from the TV: a snapshot holds the whole queue.
+pub const FRAME_TO_PHONE: usize = 16 * 1024 * 1024;
+
+/// Song ids in one request.
+pub const IDS: usize = 1000;
+/// Bytes of one id (songs, presets).
+pub const ID_LEN: usize = 256;
+/// Songs a phone may make the TV's queue hold.
+pub const QUEUE: usize = 5000;
+/// Characters of a name (phone, TV) and of a server's fields.
+pub const NAME: usize = 64;
+pub const URL: usize = 2048;
+pub const FIELD: usize = 512;
+
+/// Phones a TV keeps paired.
+pub const PHONES: usize = 16;
+/// Connections of paired phones at once.
+pub const CONNECTIONS: usize = 8;
+/// Connections that have not said who they are yet.
+pub const HANDSHAKES: usize = 4;
+
+/// Wrong codes before the TV shows a new one, and before it closes pairing.
+pub const WRONG_CODES_PER_CODE: u32 = 3;
+pub const WRONG_CODES: u32 = 10;
+
+/// From the TCP connection to `welcome` or `paired`.
+pub const HANDSHAKE_TIME: Duration = Duration::from_secs(10);
+/// A connection that says nothing for this long is gone.
+pub const IDLE_TIME: Duration = Duration::from_secs(45);
+/// How often a phone says it is still there.
+pub const PING_EVERY: Duration = Duration::from_secs(15);
+/// How often the TV looks at the visualizer's preset.
+pub const VISUALIZER_EVERY: Duration = Duration::from_millis(500);
+/// Songs the TV asks its server for at once.
+pub const PARALLEL_LOOKUPS: usize = 8;

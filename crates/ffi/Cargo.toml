@@ -26,6 +26,7 @@ infrasonic-core = { workspace = true }
 infrasonic-engine = { workspace = true, features = ["cpal-output"] }
 infrasonic-subsonic.workspace = true
 infrasonic-visualizer.workspace = true
+infrasonic-remote = { path = "../remote" }
 uniffi = "0.33"
 tokio.workspace = true
 thiserror.workspace = true

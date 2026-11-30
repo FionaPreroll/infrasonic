@@ -1,0 +1,421 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! A TV receiver and phones in one process, without a server: pairing, keys, tokens, limits.
+//! Playing songs from a server is tested in `crates/ffi/tests/tv.rs`.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use infrasonic_engine::Event;
+use parking_lot::Mutex;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+
+use crate::wire::{Hello, Refusal};
+use crate::*;
+
+#[derive(Default)]
+struct FakeHost {
+    visualizer: Mutex<VisualizerState>,
+    commands: Mutex<Vec<VisualizerCommand>>,
+    servers: Mutex<Vec<ServerHandover>>,
+    codes: Mutex<Vec<Option<Code>>>,
+}
+
+impl Host for FakeHost {
+    fn session(&self) -> Option<Arc<infrasonic_core::Session>> {
+        None
+    }
+    fn visualizer(&self) -> VisualizerState {
+        self.visualizer.lock().clone()
+    }
+    fn visualizer_command(&self, command: VisualizerCommand) {
+        self.commands.lock().push(command);
+    }
+    fn use_server(&self, server: ServerHandover) {
+        self.servers.lock().push(server);
+    }
+    fn pairing(&self, code: Option<Code>) {
+        self.codes.lock().push(code);
+    }
+    fn phones_changed(&self) {}
+}
+
+struct Tv {
+    receiver: Receiver,
+    host: Arc<FakeHost>,
+    _dir: tempfile::TempDir,
+}
+
+impl Tv {
+    async fn start() -> Self {
+        let dir = tempfile::tempdir().expect("dir");
+        let host = Arc::new(FakeHost::default());
+        let receiver = Receiver::start(localhost(0), dir.path(), "Living room", host.clone())
+            .await
+            .expect("receiver");
+        Self {
+            receiver,
+            host,
+            _dir: dir,
+        }
+    }
+
+    fn addr(&self) -> SocketAddr {
+        localhost(self.receiver.port())
+    }
+
+    async fn paired_phone(&self) -> PairedTv {
+        let code = self.receiver.open_pairing().expect("code");
+        pair(self.addr(), &code, "Phone").await.expect("pair")
+    }
+}
+
+fn localhost(port: u16) -> SocketAddr {
+    SocketAddr::from(([127, 0, 0, 1], port))
+}
+
+/// Wait until `f` holds; CI runners are slow.
+async fn until(what: &str, f: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+async fn next(updates: &mut mpsc::UnboundedReceiver<Update>) -> Update {
+    tokio::time::timeout(Duration::from_secs(10), updates.recv())
+        .await
+        .expect("an update in time")
+        .expect("an update")
+}
+
+/// Skip updates until one that `f` takes.
+async fn wait_update<T>(
+    updates: &mut mpsc::UnboundedReceiver<Update>,
+    f: impl Fn(Update) -> Option<T>,
+) -> T {
+    loop {
+        if let Some(t) = f(next(updates).await) {
+            return t;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_paired_phone_connects_and_controls_the_tv() {
+    let tv = Tv::start().await;
+    let paired = tv.paired_phone().await;
+    assert_eq!(paired.name, "Living room");
+    assert_eq!(paired.id, tv.receiver.id());
+    assert_eq!(tv.receiver.phones().len(), 1);
+    assert_eq!(tv.receiver.phones()[0].name, "Phone");
+    assert_eq!(
+        *tv.host.codes.lock(),
+        vec![None],
+        "pairing closes after a phone paired"
+    );
+
+    *tv.host.visualizer.lock() = VisualizerState {
+        preset: Some("Geiss/Cosmic".into()),
+        held: false,
+    };
+    let (phone, mut updates) = connect(tv.addr(), &paired).await.expect("connect");
+    assert_eq!(phone.tv_name(), "Living room");
+    assert_eq!(phone.state().server, None);
+    assert_eq!(
+        phone.state().visualizer.preset.as_deref(),
+        Some("Geiss/Cosmic")
+    );
+
+    phone
+        .send(Request::Visualizer {
+            command: VisualizerCommand::Hold { on: true },
+        })
+        .expect("send");
+    until("the visualizer command", || {
+        !tv.host.commands.lock().is_empty()
+    })
+    .await;
+    assert_eq!(
+        tv.host.commands.lock()[0],
+        VisualizerCommand::Hold { on: true }
+    );
+
+    // The TV reports what changes, the visualizer by looking at it.
+    tv.host.visualizer.lock().held = true;
+    let v = wait_update(&mut updates, |u| match u {
+        Update::Visualizer(v) => Some(v),
+        _ => None,
+    })
+    .await;
+    assert!(v.held);
+    assert!(phone.state().visualizer.held);
+    tv.receiver.engine_event(&Event::VolumeChanged(40));
+    let e = wait_update(&mut updates, |u| match u {
+        Update::Event(e) => Some(e),
+        _ => None,
+    })
+    .await;
+    assert_eq!(e, Event::VolumeChanged(40));
+
+    // Without a server the TV says so instead of failing silently.
+    phone
+        .send(Request::Play {
+            ids: vec!["song-1".into()],
+            start: 0,
+        })
+        .expect("send");
+    let p = wait_update(&mut updates, |u| match u {
+        Update::Problem(p) => Some(p),
+        _ => None,
+    })
+    .await;
+    assert!(p.contains("not connected"), "{p}");
+
+    let server = ServerHandover {
+        name: "home".into(),
+        url: "https://music.example".into(),
+        credential: Credential::ApiKey {
+            key: wire::Secret("key".into()),
+        },
+        allow_self_signed: false,
+        pinned_certificate: None,
+    };
+    phone
+        .send(Request::UseServer {
+            server: server.clone(),
+        })
+        .expect("send");
+    until("the server", || !tv.host.servers.lock().is_empty()).await;
+    assert_eq!(tv.host.servers.lock()[0], server);
+}
+
+#[tokio::test]
+async fn pairing_needs_the_code_shown_and_stops_after_wrong_ones() {
+    let tv = Tv::start().await;
+    let wrong = Code::parse("000000").expect("code");
+    let closed = pair(tv.addr(), &wrong, "Phone").await;
+    assert!(
+        matches!(closed, Err(Error::Refused(Refusal::PairingClosed))),
+        "{closed:?}"
+    );
+
+    let code = tv.receiver.open_pairing().expect("code");
+    let wrong = if code.as_str() == "000000" {
+        "111111"
+    } else {
+        "000000"
+    };
+    let wrong = Code::parse(wrong).expect("code");
+    for _ in 0..limits::WRONG_CODES_PER_CODE {
+        let r = pair(tv.addr(), &wrong, "Phone").await;
+        assert!(
+            matches!(r, Err(Error::Refused(Refusal::WrongCode))),
+            "{r:?}"
+        );
+    }
+    // After three wrong codes the TV shows a new one; the old one is no good any more.
+    let codes = tv.host.codes.lock().clone();
+    let Some(Some(new)) = codes.last().cloned() else {
+        panic!("no new code: {codes:?}");
+    };
+    if new != code {
+        let r = pair(tv.addr(), &code, "Phone").await;
+        assert!(
+            matches!(r, Err(Error::Refused(Refusal::WrongCode))),
+            "{r:?}"
+        );
+    }
+    // Ten wrong codes in all close pairing until the TV opens it again.
+    for _ in 0..limits::WRONG_CODES {
+        let _ = pair(tv.addr(), &wrong, "Phone").await;
+    }
+    assert_eq!(tv.host.codes.lock().last(), Some(&None));
+    let r = pair(tv.addr(), &new, "Phone").await;
+    assert!(
+        matches!(r, Err(Error::Refused(Refusal::PairingClosed))),
+        "{r:?}"
+    );
+    assert!(tv.receiver.phones().is_empty());
+    let code = tv.receiver.open_pairing().expect("code");
+    pair(tv.addr(), &code, "Phone").await.expect("pair");
+}
+
+#[tokio::test]
+async fn a_phone_accepts_only_the_tv_it_paired_with() {
+    let tv = Tv::start().await;
+    let paired = tv.paired_phone().await;
+    // Another TV, which knows the phone's token (it copied the TV's phones), but not its key.
+    let dir = tempfile::tempdir().expect("dir");
+    std::fs::copy(
+        tv._dir.path().join("phones.json"),
+        dir.path().join("phones.json"),
+    )
+    .expect("copy");
+    let other = Receiver::start(localhost(0), dir.path(), "Fake", tv.host.clone())
+        .await
+        .expect("receiver");
+    let r = connect(localhost(other.port()), &paired).await;
+    assert!(matches!(r, Err(Error::Io(_) | Error::Tls(_))), "{r:?}");
+    connect(tv.addr(), &paired).await.expect("the right TV");
+}
+
+#[tokio::test]
+async fn a_wrong_token_or_a_forgotten_phone_is_refused() {
+    let tv = Tv::start().await;
+    let paired = tv.paired_phone().await;
+    let mut wrong = paired.clone();
+    wrong.token = wire::Secret("00".repeat(32));
+    let r = connect(tv.addr(), &wrong).await;
+    assert!(
+        matches!(r, Err(Error::Refused(Refusal::UnknownPhone))),
+        "{r:?}"
+    );
+
+    let (phone, mut updates) = connect(tv.addr(), &paired).await.expect("connect");
+    tv.receiver.forget(&paired.phone).expect("forget");
+    wait_update(&mut updates, |u| {
+        matches!(u, Update::Closed(_)).then_some(())
+    })
+    .await;
+    assert!(!phone.is_open());
+    let r = connect(tv.addr(), &paired).await;
+    assert!(
+        matches!(r, Err(Error::Refused(Refusal::UnknownPhone))),
+        "{r:?}"
+    );
+}
+
+#[tokio::test]
+async fn phones_stay_paired_across_restarts() {
+    let dir = tempfile::tempdir().expect("dir");
+    let host = Arc::new(FakeHost::default());
+    let start = || Receiver::start(localhost(0), dir.path(), "TV", host.clone());
+    let receiver = start().await.expect("receiver");
+    let code = receiver.open_pairing().expect("code");
+    let paired = pair(localhost(receiver.port()), &code, "Phone")
+        .await
+        .expect("pair");
+    drop(receiver);
+    let receiver = start().await.expect("again");
+    connect(localhost(receiver.port()), &paired)
+        .await
+        .expect("connect after a restart");
+}
+
+/// TLS to the TV as a phone does, for messages the phone API would not send.
+async fn raw(tv: &Tv) -> tokio_rustls::client::TlsStream<TcpStream> {
+    let (config, _) = tls::client_config(None).expect("config");
+    let tcp = TcpStream::connect(tv.addr()).await.expect("tcp");
+    tokio_rustls::TlsConnector::from(config)
+        .connect(
+            rustls::pki_types::ServerName::IpAddress(tv.addr().ip().into()),
+            tcp,
+        )
+        .await
+        .expect("tls")
+}
+
+#[tokio::test]
+async fn another_protocol_version_is_refused() {
+    let tv = Tv::start().await;
+    let paired = tv.paired_phone().await;
+    let mut s = raw(&tv).await;
+    let hello = Hello::Hello {
+        version: PROTOCOL_VERSION + 1,
+        phone: paired.phone,
+        token: paired.token,
+    };
+    wire::write_message(&mut s, &hello).await.expect("write");
+    let answer: wire::Answer = wire::read_message(&mut s, limits::FRAME_TO_PHONE)
+        .await
+        .expect("answer");
+    assert_eq!(
+        answer,
+        wire::Answer::Refused {
+            reason: Refusal::Version
+        }
+    );
+}
+
+#[tokio::test]
+async fn strangers_cannot_send_much() {
+    let tv = Tv::start().await;
+    // A frame larger than a stranger may send ends the connection unread.
+    let mut s = raw(&tv).await;
+    s.write_all(&(64 * 1024u32).to_be_bytes())
+        .await
+        .expect("write");
+    s.write_all(&[b' '; 1024]).await.expect("write");
+    let mut buf = [0u8; 16];
+    let n = s.read(&mut buf).await.unwrap_or(0);
+    assert_eq!(n, 0, "the TV closes the connection");
+
+    // Strangers that say nothing take only a few places; the TV turns more away.
+    let idle: Vec<TcpStream> =
+        futures::future::join_all((0..limits::HANDSHAKES).map(|_| TcpStream::connect(tv.addr())))
+            .await
+            .into_iter()
+            .map(|r| r.expect("tcp"))
+            .collect();
+    let code = tv.receiver.open_pairing().expect("code");
+    // The TV may not have seen all of them yet; wait until it turns one away.
+    let mut turned_away = false;
+    for _ in 0..100 {
+        if pair(tv.addr(), &code, "Phone").await.is_err() {
+            turned_away = true;
+            break;
+        }
+        // A pairing that went through closes pairing; open it again.
+        tv.receiver
+            .forget(&tv.receiver.phones()[0].id)
+            .expect("forget");
+        tv.receiver.open_pairing().expect("code");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(turned_away);
+    drop(idle);
+    let code = tv.receiver.open_pairing().expect("code");
+    let mut paired = None;
+    for _ in 0..500 {
+        if let Ok(p) = pair(tv.addr(), &code, "Phone").await {
+            paired = Some(p);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        paired.is_some(),
+        "places are free again once the strangers left"
+    );
+}
+
+/// The engine's events and snapshot are part of the protocol: a change here needs a new
+/// [`PROTOCOL_VERSION`].
+#[test]
+fn the_engine_types_keep_their_json() {
+    let event = Message::Event {
+        event: Event::Position {
+            position: 1.5,
+            duration: Some(3.0),
+        },
+        status: infrasonic_engine::Snapshot::default(),
+    };
+    assert_eq!(
+        serde_json::to_string(&event).expect("json"),
+        r#"{"type":"event","event":{"Position":{"position":1.5,"duration":3.0}},"status":{"state":"Stopped","current":null,"current_index":null,"position":0.0,"duration":null,"volume":0,"repeat":"Off","queue":[],"underruns":0,"replay_gain_db":null}}"#
+    );
+    let entry = infrasonic_engine::QueueEntry {
+        uid: 7,
+        track: infrasonic_engine::Track::new("id", "Title"),
+    };
+    assert_eq!(
+        serde_json::to_string(&entry).expect("json"),
+        r#"{"uid":7,"track":{"id":"id","title":"Title","artist":"","album":"","duration":null,"suffix":null,"content_type":null,"cover_art":null,"track_number":null,"disc_number":null,"year":null,"genre":null,"bit_rate":null,"album_id":null,"artist_id":null,"starred":false,"rating":null,"replay_gain":null}}"#
+    );
+}

@@ -1,0 +1,596 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The phone as a remote for the TV (`crates/remote`): on the TV the receiver phones connect
+//! to, on the phone the pairing and a [`TvRemote`] that works like the local player.
+
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Weak};
+
+use infrasonic_core::{Session, SessionEvent};
+use infrasonic_remote::{self as remote, Request};
+use parking_lot::Mutex;
+
+use crate::app::{Infrasonic, PlayerCommand, read_json};
+use crate::presets::PresetChange;
+use crate::types::*;
+
+/// What the TV's receiver tells the TV's app. Called on a background thread; keep it short.
+#[uniffi::export(with_foreign)]
+pub trait TvListener: Send + Sync {
+    fn on_tv_event(&self, event: TvEvent);
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum TvEvent {
+    /// Show this pairing code, a new one after wrong codes; `None`: pairing closed, after a
+    /// phone paired or too many wrong codes.
+    Pairing { code: Option<String> },
+    /// A phone paired; [`Infrasonic::tv_phones`] lists them.
+    PhonesChanged,
+    /// A phone hands the TV its server (an API key or a salted token, no password). The app
+    /// asks the user, then saves and connects it.
+    Server { profile: ServerProfile },
+    /// A phone starred or skipped a preset; the library is saved, the app plays it again.
+    PresetLibraryChanged,
+}
+
+/// A phone the TV knows.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PairedPhone {
+    pub id: String,
+    pub name: String,
+}
+
+/// A TV this phone paired with. The token it connects with stays in the Rust library.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PairedTv {
+    /// The id of the TV's key (also in its mDNS announcement).
+    pub id: String,
+    pub name: String,
+}
+
+/// What the TV reports to the phone. Called on a background thread; keep it short.
+#[uniffi::export(with_foreign)]
+pub trait RemoteListener: Send + Sync {
+    fn on_remote_event(&self, event: RemoteEvent);
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum RemoteEvent {
+    /// As from the local player; [`TvRemote::state`] is already up to date.
+    Player {
+        event: PlayerEvent,
+    },
+    /// The queue or everything changed: read [`TvRemote::state`] and [`TvRemote::queue`].
+    State,
+    Visualizer {
+        preset: Option<String>,
+        held: bool,
+    },
+    /// A request failed on the TV, e.g. songs it could not find.
+    Problem {
+        message: String,
+    },
+    /// The connection ended; `reason` if not on purpose. Connect again for the TV's state.
+    Closed {
+        reason: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum TvVisualizerCommand {
+    Next,
+    Previous,
+    Hold { on: bool },
+    Show { id: String },
+    Favorite { id: String, on: bool },
+    Skip { id: String, on: bool },
+}
+
+/// Why the TV turned the phone away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TvRefusal {
+    /// Phone and TV need the same app version.
+    Version,
+    /// The TV forgot this phone: pair again.
+    UnknownPhone,
+    PairingClosed,
+    WrongCode,
+    Busy,
+    TooManyPhones,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum TvError {
+    #[error("the TV refused: {refusal:?}")]
+    Refused { refusal: TvRefusal },
+    /// No connection, no answer in time, or a TV that is not the paired one.
+    #[error("{reason}")]
+    Network { reason: String },
+    /// Not possible: no such TV, too many songs, no receiver running, ...
+    #[error("{reason}")]
+    Invalid { reason: String },
+}
+
+type TvResult<T> = std::result::Result<T, TvError>;
+
+impl From<remote::Error> for TvError {
+    fn from(e: remote::Error) -> Self {
+        use remote::Refusal as R;
+        match e {
+            remote::Error::Refused(r) => Self::Refused {
+                refusal: match r {
+                    R::Version => TvRefusal::Version,
+                    R::UnknownPhone => TvRefusal::UnknownPhone,
+                    R::PairingClosed => TvRefusal::PairingClosed,
+                    R::WrongCode => TvRefusal::WrongCode,
+                    R::Busy => TvRefusal::Busy,
+                    R::TooManyPhones => TvRefusal::TooManyPhones,
+                    R::Other => TvRefusal::Other,
+                },
+            },
+            remote::Error::Invalid(reason) => Self::Invalid { reason },
+            e => Self::Network {
+                reason: e.to_string(),
+            },
+        }
+    }
+}
+
+impl From<FfiError> for TvError {
+    fn from(e: FfiError) -> Self {
+        Self::Invalid {
+            reason: e.to_string(),
+        }
+    }
+}
+
+fn invalid(reason: &str) -> TvError {
+    TvError::Invalid {
+        reason: reason.into(),
+    }
+}
+
+fn socket_address(address: &str, port: u16) -> TvResult<SocketAddr> {
+    let ip: IpAddr = address
+        .parse()
+        .map_err(|_| invalid("the TV's address is no IP address"))?;
+    Ok(SocketAddr::new(ip, port))
+}
+
+/// The TV side's link to the app: the playing session, the visualizer, the app's listener.
+struct TvHost {
+    app: Weak<Infrasonic>,
+    listener: Arc<dyn TvListener>,
+}
+
+impl remote::Host for TvHost {
+    fn session(&self) -> Option<Arc<Session>> {
+        self.app.upgrade()?.session().ok()
+    }
+
+    fn visualizer(&self) -> remote::VisualizerState {
+        let Some(app) = self.app.upgrade() else {
+            return remote::VisualizerState::default();
+        };
+        remote::VisualizerState {
+            preset: app.visualizer.current_preset(),
+            held: app.visualizer.held(),
+        }
+    }
+
+    fn visualizer_command(&self, command: remote::VisualizerCommand) {
+        use remote::VisualizerCommand as V;
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        let change = match command {
+            V::Next => return app.visualizer.next(),
+            V::Previous => return app.visualizer.previous(),
+            V::Hold { on } => return app.visualizer.hold(on),
+            V::Show { id } => return app.visualizer.show(&id),
+            V::Favorite { id, on } => PresetChange::Favorite { id, on },
+            V::Skip { id, on } => PresetChange::Skip { id, on },
+        };
+        app.change_preset_library(vec![change]);
+        if let Err(e) = app.save_preset_library() {
+            tracing::warn!("{e}");
+        }
+        self.listener.on_tv_event(TvEvent::PresetLibraryChanged);
+    }
+
+    fn use_server(&self, server: remote::ServerHandover) {
+        let auth = match server.credential {
+            remote::Credential::ApiKey { key } => ServerAuth::ApiKey { key: key.0 },
+            remote::Credential::Token {
+                username,
+                token,
+                salt,
+            } => ServerAuth::Token {
+                username,
+                token: token.0,
+                salt,
+            },
+        };
+        let profile = ServerProfile {
+            id: infrasonic_core::cache::server_key(&server.url, auth.username()),
+            name: server.name,
+            url: server.url,
+            auth,
+            allow_self_signed: server.allow_self_signed,
+            pinned_certificate: server.pinned_certificate,
+        };
+        self.listener.on_tv_event(TvEvent::Server { profile });
+    }
+
+    fn pairing(&self, code: Option<remote::Code>) {
+        self.listener.on_tv_event(TvEvent::Pairing {
+            code: code.map(|c| c.as_str().to_string()),
+        });
+    }
+
+    fn phones_changed(&self) {
+        self.listener.on_tv_event(TvEvent::PhonesChanged);
+    }
+}
+
+const TVS_FILE: &str = "remote/tvs.json";
+
+/// On the TV.
+#[uniffi::export]
+impl Infrasonic {
+    /// Let paired phones control this player, on `port` (0: any free port). Returns the port,
+    /// for the mDNS announcement. A receiver that runs already is replaced.
+    pub async fn tv_start(
+        self: Arc<Self>,
+        name: String,
+        port: u16,
+        listener: Arc<dyn TvListener>,
+    ) -> TvResult<u16> {
+        let host = Arc::new(TvHost {
+            app: Arc::downgrade(&self),
+            listener,
+        });
+        let dir = self.data_dir.join("tv");
+        let addr = SocketAddr::from(([0, 0, 0, 0], port));
+        let receiver = self
+            .run_with(async move {
+                remote::Receiver::start(addr, &dir, &name, host)
+                    .await
+                    .map_err(TvError::from)
+            })
+            .await?;
+        let port = receiver.port();
+        *self.tv.write() = Some(Arc::new(receiver));
+        Ok(port)
+    }
+
+    /// Stop receiving phones; connected ones are dropped.
+    pub fn tv_stop(&self) {
+        self.tv.write().take();
+    }
+
+    /// The id of this TV's key, which paired phones know it by; `None` when not receiving.
+    pub fn tv_id(&self) -> Option<String> {
+        Some(self.tv.read().as_ref()?.id().to_string())
+    }
+
+    /// Let one phone pair; returns the code to show.
+    pub fn tv_open_pairing(&self) -> TvResult<String> {
+        let tv = self.tv.read();
+        let tv = tv
+            .as_ref()
+            .ok_or_else(|| invalid("the TV is not receiving"))?;
+        Ok(tv.open_pairing()?.as_str().to_string())
+    }
+
+    pub fn tv_close_pairing(&self) {
+        if let Some(tv) = self.tv.read().as_ref() {
+            tv.close_pairing();
+        }
+    }
+
+    pub fn tv_phones(&self) -> Vec<PairedPhone> {
+        let Some(tv) = self.tv.read().clone() else {
+            return Vec::new();
+        };
+        tv.phones()
+            .into_iter()
+            .map(|p| PairedPhone {
+                id: p.id,
+                name: p.name,
+            })
+            .collect()
+    }
+
+    /// Forget a phone; it is disconnected and has to pair again.
+    pub fn tv_forget_phone(&self, id: String) -> TvResult<()> {
+        let tv = self.tv.read().clone();
+        let tv = tv.ok_or_else(|| invalid("the TV is not receiving"))?;
+        Ok(tv.forget(&id)?)
+    }
+}
+
+/// On the phone.
+#[uniffi::export]
+impl Infrasonic {
+    /// Pair with the TV at `address` (an IP address, no host name) and `port`, with the code
+    /// it shows.
+    pub async fn remote_pair(
+        &self,
+        address: String,
+        port: u16,
+        code: String,
+        phone_name: String,
+    ) -> TvResult<PairedTv> {
+        let addr = socket_address(&address, port)?;
+        let code = remote::Code::parse(&code).ok_or_else(|| invalid("the code has six digits"))?;
+        let tv = self
+            .run_with(async move {
+                remote::pair(addr, &code, &phone_name)
+                    .await
+                    .map_err(TvError::from)
+            })
+            .await?;
+        let mut tvs = self.stored_tvs();
+        tvs.retain(|t| t.id != tv.id);
+        tvs.push(tv.clone());
+        self.store_tvs(&tvs)?;
+        Ok(PairedTv {
+            id: tv.id,
+            name: tv.name,
+        })
+    }
+
+    /// The TVs this phone paired with.
+    pub fn remote_tvs(&self) -> Vec<PairedTv> {
+        self.stored_tvs()
+            .into_iter()
+            .map(|t| PairedTv {
+                id: t.id,
+                name: t.name,
+            })
+            .collect()
+    }
+
+    /// Forget a TV; pairing with it again needs a new code.
+    pub fn remote_forget_tv(&self, id: String) -> TvResult<()> {
+        let mut tvs = self.stored_tvs();
+        tvs.retain(|t| t.id != id);
+        self.store_tvs(&tvs)
+    }
+
+    /// Connect to the paired TV `id` at `address` and `port`. The TV's state is there when
+    /// this returns; `listener` hears what changes.
+    pub async fn remote_connect(
+        &self,
+        id: String,
+        address: String,
+        port: u16,
+        listener: Arc<dyn RemoteListener>,
+    ) -> TvResult<Arc<TvRemote>> {
+        let addr = socket_address(&address, port)?;
+        let tv = self
+            .stored_tvs()
+            .into_iter()
+            .find(|t| t.id == id)
+            .ok_or_else(|| invalid("this phone is not paired with that TV"))?;
+        let (connection, updates) = self
+            .run_with(async move { remote::connect(addr, &tv).await.map_err(TvError::from) })
+            .await?;
+        forward_updates(updates, listener);
+        Ok(Arc::new(TvRemote {
+            connection: Mutex::new(Some(connection)),
+        }))
+    }
+}
+
+impl Infrasonic {
+    fn stored_tvs(&self) -> Vec<remote::PairedTv> {
+        read_json(&self.data_dir.join(TVS_FILE)).unwrap_or_default()
+    }
+
+    fn store_tvs(&self, tvs: &[remote::PairedTv]) -> TvResult<()> {
+        remote::save_json(&self.data_dir.join(TVS_FILE), &tvs).map_err(|e| TvError::Invalid {
+            reason: format!("cannot keep the TVs: {e}"),
+        })
+    }
+}
+
+/// Deliver what the TV reports from a thread of its own, like the local player's events.
+fn forward_updates(
+    mut updates: tokio::sync::mpsc::UnboundedReceiver<remote::Update>,
+    listener: Arc<dyn RemoteListener>,
+) {
+    let _ = std::thread::Builder::new()
+        .name("infrasonic-remote".into())
+        .spawn(move || {
+            while let Some(update) = updates.blocking_recv() {
+                let event = match update {
+                    remote::Update::Event(e) => {
+                        match PlayerEvent::from_session(SessionEvent::Engine(e)) {
+                            Some(event) => RemoteEvent::Player { event },
+                            None => continue,
+                        }
+                    }
+                    remote::Update::State => RemoteEvent::State,
+                    remote::Update::Visualizer(v) => RemoteEvent::Visualizer {
+                        preset: v.preset,
+                        held: v.held,
+                    },
+                    remote::Update::Problem(message) => RemoteEvent::Problem { message },
+                    remote::Update::Closed(reason) => RemoteEvent::Closed { reason },
+                };
+                listener.on_remote_event(event);
+            }
+        });
+}
+
+/// A connection to a TV: commands go there, its state comes from there.
+#[derive(Debug, uniffi::Object)]
+pub struct TvRemote {
+    connection: Mutex<Option<remote::Connection>>,
+}
+
+impl TvRemote {
+    fn send(&self, request: Request) -> TvResult<()> {
+        let c = self.connection.lock();
+        let c = c
+            .as_ref()
+            .ok_or_else(|| invalid("the connection to the TV is closed"))?;
+        Ok(c.send(request)?)
+    }
+
+    fn snapshot(&self) -> remote::wire::State {
+        self.connection
+            .lock()
+            .as_ref()
+            .map(remote::Connection::state)
+            .unwrap_or_default()
+    }
+}
+
+#[uniffi::export]
+impl TvRemote {
+    pub fn command(&self, command: PlayerCommand) -> TvResult<()> {
+        self.send(Request::Command {
+            command: command.into(),
+        })
+    }
+
+    /// Replace the TV's queue with these songs and play from `start`.
+    pub fn play(&self, ids: Vec<String>, start: u32) -> TvResult<()> {
+        self.send(Request::Play { ids, start })
+    }
+
+    /// Replace the TV's queue without playing, at `position` seconds of `start`.
+    pub fn set_queue(&self, ids: Vec<String>, start: u32, position: f64) -> TvResult<()> {
+        self.send(Request::SetQueue {
+            ids,
+            start,
+            position,
+        })
+    }
+
+    pub fn enqueue(&self, ids: Vec<String>) -> TvResult<()> {
+        self.send(Request::Enqueue { ids })
+    }
+
+    pub fn enqueue_next(&self, ids: Vec<String>) -> TvResult<()> {
+        self.send(Request::EnqueueNext { ids })
+    }
+
+    pub fn visualizer(&self, command: TvVisualizerCommand) -> TvResult<()> {
+        use remote::VisualizerCommand as V;
+        let command = match command {
+            TvVisualizerCommand::Next => V::Next,
+            TvVisualizerCommand::Previous => V::Previous,
+            TvVisualizerCommand::Hold { on } => V::Hold { on },
+            TvVisualizerCommand::Show { id } => V::Show { id },
+            TvVisualizerCommand::Favorite { id, on } => V::Favorite { id, on },
+            TvVisualizerCommand::Skip { id, on } => V::Skip { id, on },
+        };
+        self.send(Request::Visualizer { command })
+    }
+
+    /// Hand the TV this server. Only an API key or a salted token go; a profile that needs
+    /// the password is refused, the TV logs in itself then.
+    pub fn use_server(&self, profile: ServerProfile) -> TvResult<()> {
+        let credential = match profile.auth {
+            ServerAuth::ApiKey { key } => remote::Credential::ApiKey {
+                key: remote::wire::Secret(key),
+            },
+            ServerAuth::Token {
+                username,
+                token,
+                salt,
+            } => remote::Credential::Token {
+                username,
+                token: remote::wire::Secret(token),
+                salt,
+            },
+            ServerAuth::Plain { .. } => {
+                return Err(invalid("this server needs the password; log in on the TV"));
+            }
+        };
+        self.send(Request::UseServer {
+            server: remote::ServerHandover {
+                name: profile.name,
+                url: profile.url,
+                credential,
+                allow_self_signed: profile.allow_self_signed,
+                pinned_certificate: profile.pinned_certificate,
+            },
+        })
+    }
+
+    pub fn state(&self) -> PlayerState {
+        PlayerState::from(&self.snapshot().snapshot)
+    }
+
+    pub fn queue(&self) -> Vec<QueueItem> {
+        self.snapshot()
+            .snapshot
+            .queue
+            .iter()
+            .map(QueueItem::from)
+            .collect()
+    }
+
+    /// Name of the server the TV plays from, if it has one.
+    pub fn server(&self) -> Option<String> {
+        self.snapshot().server
+    }
+
+    pub fn visualizer_preset(&self) -> Option<String> {
+        self.snapshot().visualizer.preset
+    }
+
+    pub fn visualizer_held(&self) -> bool {
+        self.snapshot().visualizer.held
+    }
+
+    pub fn tv_name(&self) -> String {
+        self.connection
+            .lock()
+            .as_ref()
+            .map(remote::Connection::tv_name)
+            .unwrap_or_default()
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.connection
+            .lock()
+            .as_ref()
+            .is_some_and(remote::Connection::is_open)
+    }
+
+    /// End the connection. (Not `close`: Kotlin objects of UniFFI have that already.)
+    pub fn disconnect(&self) {
+        self.connection.lock().take();
+    }
+}
+
+impl From<PlayerCommand> for remote::Command {
+    fn from(c: PlayerCommand) -> Self {
+        match c {
+            PlayerCommand::Play => Self::Play,
+            PlayerCommand::Pause => Self::Pause,
+            PlayerCommand::TogglePause => Self::TogglePause,
+            PlayerCommand::Stop => Self::Stop,
+            PlayerCommand::Next => Self::Next,
+            PlayerCommand::Previous => Self::Previous,
+            PlayerCommand::Seek { seconds } => Self::Seek { seconds },
+            PlayerCommand::SeekBy { seconds } => Self::SeekBy { seconds },
+            PlayerCommand::PlayIndex { index } => Self::PlayIndex { index },
+            PlayerCommand::Remove { index } => Self::Remove { index },
+            PlayerCommand::Move { from, to } => Self::Move { from, to },
+            PlayerCommand::Clear => Self::Clear,
+            PlayerCommand::Shuffle => Self::Shuffle,
+            PlayerCommand::SetRepeat { repeat } => Self::SetRepeat {
+                repeat: repeat.into(),
+            },
+            PlayerCommand::SetVolume { volume } => Self::SetVolume { volume },
+        }
+    }
+}
