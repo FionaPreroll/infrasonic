@@ -34,7 +34,10 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: rustup show && rustup target add ${{ matrix.target }}
+      # A tag's cache serves no later tag, so only main saves one (see ci.yml).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --release --locked -p infrasonic --target ${{ matrix.target }}
       - name: Package
         shell: bash
