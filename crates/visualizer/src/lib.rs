@@ -22,6 +22,7 @@ mod builtin;
 pub mod bundle;
 pub mod library;
 mod order;
+pub mod performance;
 mod playlist;
 mod render;
 
@@ -34,6 +35,7 @@ use crossbeam_channel::Sender;
 use infrasonic_engine::scope::Scope;
 pub use order::Order;
 use parking_lot::Mutex;
+pub use performance::PresetPerformance;
 pub use playlist::{Collections, preset_name};
 
 /// How the visualizer renders.
@@ -202,6 +204,8 @@ pub(crate) struct Shared {
     pub(crate) current: Option<String>,
     /// Frames presented per second, over the last second; 0 while nothing renders.
     pub(crate) fps: f32,
+    /// How each preset ran.
+    pub(crate) performance: performance::Performance,
     /// Why the last attach could not render, if it could not.
     pub(crate) error: Option<String>,
     /// How much later than the scope gets it the audio is heard ([`Visualizer::set_latency`]).
@@ -463,6 +467,7 @@ impl Visualizer {
             s.session += 1;
             s.current = None;
             s.fps = 0.0;
+            s.performance.end_showing();
         }
         #[cfg(not(target_arch = "wasm32"))]
         r.stop();
@@ -522,6 +527,11 @@ impl Visualizer {
     /// Frames presented per second, over the last second; 0 while nothing renders.
     pub fn fps(&self) -> f32 {
         self.shared.lock().fps
+    }
+
+    /// How each preset ran so far (see [`performance::table`]).
+    pub fn performance(&self) -> Vec<PresetPerformance> {
+        self.shared.lock().performance.all()
     }
 
     /// Why rendering stopped or could not start, if it did.

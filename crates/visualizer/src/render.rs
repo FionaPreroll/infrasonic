@@ -17,6 +17,7 @@ use parking_lot::Mutex;
 use web_time::Instant;
 
 use crate::builtin::{Scene, Scenes};
+use crate::performance::Span;
 use crate::playlist::preset_name;
 use crate::{Collections, Limits, MAX_DELAY_MS, Request, Settings, Shared};
 
@@ -451,10 +452,13 @@ impl Session {
         self.gpu.queue.submit(Some(enc.finish()));
         self.gpu.queue.present(frame);
         self.frame = self.frame.wrapping_add(1);
-        if let Some(fps) = self.rate.frame(Instant::now())
+        if let Some(span) = self.rate.frame(Instant::now())
             && let Some(mut s) = current(shared, self.session)
         {
-            s.fps = fps;
+            s.fps = span.fps();
+            if let Some(id) = &self.on_screen {
+                s.performance.add(id, span, self.settings.fps.clamp(1, 120));
+            }
         }
         Ok(())
     }
@@ -577,6 +581,7 @@ impl Session {
             if self.on_screen.as_ref() == Some(&id) {
                 return;
             }
+            let started = Instant::now();
             match load_item(
                 &mut self.engine,
                 &mut self.scene,
@@ -587,6 +592,7 @@ impl Session {
                 Ok(()) => {
                     if let Some(mut s) = current(shared, self.session) {
                         s.current = Some(id.clone());
+                        s.performance.loaded(&id, started.elapsed());
                     }
                     self.on_screen = Some(id);
                     return;
@@ -605,31 +611,51 @@ impl Session {
     }
 }
 
-/// Counts the frames presented, for the rate the host shows: once a second, the frames per second since the last time.
+/// Counts the frames presented, for the rate the host shows and the performance of the preset on screen: once a
+/// second, the frames since the last time and the longest wait between two of them. A wait longer than [`PAUSE`] (the
+/// browser asks for no frames while the page is hidden) is no frame of the preset: the count starts anew.
 #[derive(Debug)]
 struct FrameRate {
     since: Instant,
+    last: Instant,
     frames: u32,
+    longest: Duration,
 }
+
+/// The longest wait between two frames that is still counted.
+const PAUSE: Duration = Duration::from_secs(2);
 
 impl FrameRate {
     fn new(now: Instant) -> Self {
         Self {
             since: now,
+            last: now,
             frames: 0,
+            longest: Duration::ZERO,
         }
     }
 
-    /// A frame was presented `now`; a second after the last rate, the new one.
-    fn frame(&mut self, now: Instant) -> Option<f32> {
+    /// A frame was presented `now`; a second after the last count, the new one.
+    fn frame(&mut self, now: Instant) -> Option<Span> {
+        let wait = now.saturating_duration_since(self.last);
+        if wait > PAUSE {
+            *self = Self::new(now);
+            return None;
+        }
+        self.last = now;
         self.frames += 1;
+        self.longest = self.longest.max(wait);
         let elapsed = now.duration_since(self.since);
         if elapsed < Duration::from_secs(1) {
             return None;
         }
-        let fps = self.frames as f32 / elapsed.as_secs_f32();
+        let span = Span {
+            seconds: elapsed.as_secs_f32(),
+            frames: self.frames,
+            longest: self.longest,
+        };
         *self = Self::new(now);
-        Some(fps)
+        Some(span)
     }
 }
 
@@ -823,15 +849,26 @@ mod tests {
         let mut rate = FrameRate::new(start);
         let at = |n: u32| start + Duration::from_secs_f64(f64::from(n) / 60.0);
         assert_eq!((1..60).filter_map(|n| rate.frame(at(n))).count(), 0);
-        let fps = rate.frame(at(60)).expect("a rate after a second");
-        assert!((fps - 60.0).abs() < 0.1, "{fps}");
-        // the next second at half the rate
+        let span = rate.frame(at(60)).expect("a rate after a second");
+        assert!((span.fps() - 60.0).abs() < 0.1, "{span:?}");
+        // the next second at half the rate, with a stutter
         assert_eq!(
-            (1..30).filter_map(|n| rate.frame(at(60 + 2 * n))).count(),
+            (1..30)
+                .filter(|n| *n != 10)
+                .filter_map(|n| rate.frame(at(60 + 2 * n)))
+                .count(),
             0
         );
-        let fps = rate.frame(at(120)).expect("a rate after the next second");
-        assert!((fps - 30.0).abs() < 0.1, "{fps}");
+        let span = rate.frame(at(120)).expect("a rate after the next second");
+        assert!((span.fps() - 29.0).abs() < 0.1, "{span:?}");
+        assert_eq!(span.longest, at(82) - at(78));
+        // a pause (the page hidden) is not counted
+        let later = at(120) + PAUSE * 2;
+        assert!(rate.frame(later).is_none());
+        let span = (1..=60)
+            .find_map(|n| rate.frame(later + ms(n * 1000 / 60)))
+            .expect("a rate a second after the pause");
+        assert!((span.fps() - 60.0).abs() < 1.0, "{span:?}");
     }
 
     #[test]
