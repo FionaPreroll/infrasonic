@@ -43,10 +43,13 @@ class TvPlayerTest {
     @Before
     fun noTouchMode() {
         instrumentation.setInTouchMode(false)
-        // The window hears of it a moment later, and the player asks for the focus only once, when it opens.
-        compose.waitUntil("the window out of touch mode", 10_000) {
-            compose.runOnUiThread { !compose.activity.window.decorView.isInTouchMode }
-        }
+        // The player asks for the focus only once, when it opens, so its window has to be out of touch mode by then.
+        // The window may hear of the change late or not at all; a key of the remote ends touch mode as on a TV (on the
+        // still empty window, where it moves nothing).
+        val window = { compose.activity.window.decorView }
+        compose.waitUntil("the window with the focus", 10_000) { compose.runOnUiThread { window().hasWindowFocus() } }
+        if (compose.runOnUiThread { window().isInTouchMode }) device.pressDPadDown()
+        compose.waitUntil("the window out of touch mode", 10_000) { compose.runOnUiThread { !window().isInTouchMode } }
     }
 
     @After
