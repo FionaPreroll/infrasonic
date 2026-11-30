@@ -672,7 +672,7 @@ fn the_phone_plays_on_the_tv() {
 
         // The TV is the one truth: what changed while the phone was away is there when it
         // comes back.
-        remote.close();
+        remote.disconnect();
         tv.command(PlayerCommand::PlayIndex { index: 0 })
             .expect("play on the TV");
         until("the TV's own change", || {
