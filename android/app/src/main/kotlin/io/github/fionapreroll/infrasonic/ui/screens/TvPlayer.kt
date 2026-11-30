@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -60,12 +62,14 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.PlayState
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.ui.PlayerView
 import io.github.fionapreroll.infrasonic.ui.components.Cover
+import io.github.fionapreroll.infrasonic.ui.components.SidePanel
 import io.github.fionapreroll.infrasonic.ui.components.formatTime
 
 /**
@@ -100,6 +104,7 @@ private fun TvNowPlaying(onVisualizer: () -> Unit) {
     // The focus starts on ⏯, or on the visualizer while nothing plays.
     val first = remember { FocusRequester() }
     LaunchedEffect(song == null) { first.requestFocus() }
+    var panel by rememberSaveable { mutableStateOf<TvPanel?>(null) }
     Row(
         Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 27.dp).testTag("tv-player"),
         horizontalArrangement = Arrangement.spacedBy(48.dp),
@@ -120,9 +125,9 @@ private fun TvNowPlaying(onVisualizer: () -> Unit) {
                 Spacer(Modifier.height(32.dp))
                 Progress(st?.duration ?: song.duration?.toDouble())
             }
-            Spacer(Modifier.height(32.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                if (song != null) {
+            if (song != null) {
+                Spacer(Modifier.height(32.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     TvButton(Icons.Default.SkipPrevious, stringResource(R.string.previous)) { Graph.player.previous() }
                     TvButton(
                         if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -131,11 +136,26 @@ private fun TvNowPlaying(onVisualizer: () -> Unit) {
                     ) { Graph.player.togglePause() }
                     TvButton(Icons.Default.SkipNext, stringResource(R.string.next)) { Graph.player.next() }
                 }
-                TvButton(Icons.Default.AutoAwesome, stringResource(R.string.visualizer), if (song == null) Modifier.focusRequester(first) else Modifier, onVisualizer)
+            }
+            // Below the song's buttons, smaller: what else the player shows.
+            Spacer(Modifier.height(24.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                val small = 56.dp
+                TvButton(Icons.Default.AutoAwesome, stringResource(R.string.visualizer), if (song == null) Modifier.focusRequester(first) else Modifier, small, onVisualizer)
+                TvButton(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.queue_short), size = small) { panel = TvPanel.Queue }
+                if (song != null) TvButton(Icons.Default.Lyrics, stringResource(R.string.lyrics), size = small) { panel = TvPanel.Lyrics }
             }
         }
     }
+    when (panel) {
+        TvPanel.Queue -> SidePanel({ panel = null }) { QueuePane() }
+        TvPanel.Lyrics -> if (song != null) SidePanel({ panel = null }) { LyricsPane(song) }
+        null -> {}
+    }
 }
+
+/** What the TV player shows in a panel at the side. */
+private enum class TvPanel { Queue, Lyrics }
 
 /** Where the song is; on its own, so that the position does not redraw the rest of the player. */
 @Composable
@@ -153,13 +173,13 @@ private fun Progress(duration: Double?) {
 
 /** A round button that grows and fills with the accent colour while it has the focus, to be seen from the sofa. */
 @Composable
-private fun TvButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun TvButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, size: Dp = 72.dp, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
-        modifier = modifier.size(72.dp).graphicsLayer {
+        modifier = modifier.size(size).graphicsLayer {
             scaleX = if (focused) 1.15f else 1f
             scaleY = scaleX
         },
@@ -168,7 +188,7 @@ private fun TvButton(icon: ImageVector, label: String, modifier: Modifier = Modi
         contentColor = if (focused) colors.onPrimary else colors.onSurface,
         interactionSource = interaction,
     ) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(36.dp)) }
+        Box(contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(size / 2)) }
     }
 }
 

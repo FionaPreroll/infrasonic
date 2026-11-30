@@ -68,6 +68,7 @@ import io.github.fionapreroll.infrasonic.downloads.Downloads
 import io.github.fionapreroll.infrasonic.playback.reason
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
+import io.github.fionapreroll.infrasonic.ui.onMenuKey
 import io.github.fionapreroll.infrasonic.ui.toast
 import kotlinx.coroutines.launch
 
@@ -190,7 +191,7 @@ fun SectionTitle(text: String) {
     )
 }
 
-/** A song in a list: tap plays the list from here, the menu has everything else. */
+/** A song in a list: tap plays the list from here, the menu (also the remote's ☰ key) has everything else. */
 @Composable
 fun SongRow(
     song: Song,
@@ -201,8 +202,9 @@ fun SongRow(
 ) {
     val pinnedTick by Graph.player.pinned.collectAsState()
     val pinned = remember(song.id, pinnedTick) { Graph.core.isPinned(song.id) }
+    var menu by remember { mutableStateOf(false) }
     ListItem(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.onMenuKey { menu = true }.clickable(onClick = onClick),
         leadingContent = {
             if (showCover) {
                 Cover(song.coverArt, Modifier.size(48.dp), size = 96, corner = 4.dp)
@@ -222,21 +224,26 @@ fun SongRow(
                 )
             }
         },
-        trailingContent = { SongMenu(song, pinned, extraMenu) },
+        trailingContent = { SongMenu(song, pinned, menu, { menu = it }, extraMenu) },
     )
 }
 
 @Composable
-fun SongMenu(song: Song, pinned: Boolean, extra: (@Composable (close: () -> Unit) -> Unit)? = null) {
-    var open by remember { mutableStateOf(false) }
+fun SongMenu(
+    song: Song,
+    pinned: Boolean,
+    open: Boolean,
+    onOpen: (Boolean) -> Unit,
+    extra: (@Composable (close: () -> Unit) -> Unit)? = null,
+) {
     var addTo by remember { mutableStateOf(false) }
     val nav = LocalNav.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val player = Graph.player
-    IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
-    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-        val close = { open = false }
+    IconButton(onClick = { onOpen(true) }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
+    DropdownMenu(expanded = open, onDismissRequest = { onOpen(false) }) {
+        val close = { onOpen(false) }
         DropdownMenuItem(text = { Text(stringResource(R.string.play_next)) }, onClick = { player.enqueueNext(listOf(song)); close() })
         DropdownMenuItem(text = { Text(stringResource(R.string.add_to_queue)) }, onClick = { player.enqueue(listOf(song)); close() })
         DropdownMenuItem(

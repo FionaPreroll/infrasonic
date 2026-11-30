@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.fionapreroll.infrasonic.ui.components
 
+import android.view.KeyEvent.KEYCODE_DPAD_CENTER
+import android.view.KeyEvent.KEYCODE_DPAD_DOWN
+import android.view.KeyEvent.KEYCODE_DPAD_LEFT
+import android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+import android.view.KeyEvent.KEYCODE_DPAD_UP
+import android.view.KeyEvent.KEYCODE_ENTER
+import android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
@@ -43,6 +52,10 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -62,6 +75,8 @@ import io.github.fionapreroll.infrasonic.core.equalizerResponse
 import io.github.fionapreroll.infrasonic.playback.EQ_BANDS
 import io.github.fionapreroll.infrasonic.playback.EQ_FREQS
 import io.github.fionapreroll.infrasonic.playback.EQ_MAX_DB
+import io.github.fionapreroll.infrasonic.ui.focusFrame
+import io.github.fionapreroll.infrasonic.ui.rememberKeyLevel
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -98,6 +113,23 @@ fun dbText(v: Float): String {
 }
 
 private fun halfDb(v: Float) = ((v * 2).roundToInt() / 2f).coerceIn(-EQ_MAX_DB, EQ_MAX_DB)
+
+/**
+ * The level that a remote's key sets on a slider or knob at [value]: ◀ ▶ half a dB down or up, on a [knob] also ▼ ▲
+ * (a knob in a row is taken hold of first, so that ◀ ▶ move between knobs otherwise); null for other keys.
+ */
+fun eqKeyStep(keyCode: Int, value: Float, knob: Boolean): Float? {
+    val by = when (keyCode) {
+        KEYCODE_DPAD_LEFT -> -0.5f
+        KEYCODE_DPAD_RIGHT -> 0.5f
+        KEYCODE_DPAD_DOWN -> if (knob) -0.5f else return null
+        KEYCODE_DPAD_UP -> if (knob) 0.5f else return null
+        else -> return null
+    }
+    return halfDb(value + by)
+}
+
+private fun isOk(keyCode: Int) = keyCode == KEYCODE_DPAD_CENTER || keyCode == KEYCODE_ENTER || keyCode == KEYCODE_NUMPAD_ENTER
 
 private const val DISABLED = 0.38f
 
@@ -348,7 +380,8 @@ private fun DrawScope.bubble(
 
 /**
  * A slider from −12 to +12 dB, filled from the middle. It follows the finger only once it moves
- * sideways (vertical swipes scroll the page); a double tap sets 0 dB.
+ * sideways (vertical swipes scroll the page); a double tap sets 0 dB. With a remote, ◀ ▶ set it
+ * while it has the focus, which marks it [active] like a finger does.
  */
 @Composable
 fun EqSlider(
@@ -363,6 +396,8 @@ fun EqSlider(
     val colors = eqColors(enabled)
     val change by rememberUpdatedState(onChange)
     val setActive by rememberUpdatedState(onActive)
+    val keys = rememberKeyLevel(value)
+    var focused by remember { mutableStateOf(false) }
     val rowShape = RoundedCornerShape(12.dp)
     Row(
         modifier
@@ -384,6 +419,21 @@ fun EqSlider(
                 .weight(1f)
                 .height(40.dp)
                 .testTag("eq-slider-$label")
+                .focusFrame()
+                .onFocusChanged {
+                    if (it.isFocused == focused) return@onFocusChanged
+                    focused = it.isFocused
+                    setActive(focused)
+                }
+                .onKeyEvent { e ->
+                    val v = eqKeyStep(e.nativeKeyEvent.keyCode, keys.level, knob = false) ?: return@onKeyEvent false
+                    if (e.type == KeyEventType.KeyDown) {
+                        keys.level = v
+                        change(v)
+                    }
+                    true
+                }
+                .focusable(enabled)
                 .semantics {
                     contentDescription = label
                     stateDescription = dbText(value)
@@ -449,7 +499,8 @@ fun EqSlider(
 
 /**
  * A rotary knob from −12 to +12 dB with 0 dB at the top. Turned by dragging sideways (or in a
- * circle once it turns; right and up is more), a double tap sets 0 dB.
+ * circle once it turns; right and up is more), a double tap sets 0 dB. With a remote, OK takes
+ * hold of it, ◀ ▶ ▼ ▲ turn it, and OK or Back let go.
  */
 @Composable
 fun EqKnob(
@@ -472,12 +523,38 @@ fun EqKnob(
     var active by remember { mutableStateOf(false) }
     var target by remember { mutableFloatStateOf(0f) }
     var sent by remember { mutableFloatStateOf(0f) }
+    // Held by the remote's OK, not by a finger.
+    var held by remember { mutableStateOf(false) }
+    val keys = rememberKeyLevel(value)
+    fun hold(on: Boolean) {
+        held = on
+        active = on
+        setActive(on)
+    }
+    BackHandler(held) { hold(false) }
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(
             Modifier
                 .size(size)
                 .testTag("eq-knob-$label")
+                .focusFrame()
+                .onFocusChanged { if (!it.isFocused && held) hold(false) }
+                .onKeyEvent { e ->
+                    val code = e.nativeKeyEvent.keyCode
+                    if (isOk(code)) {
+                        if (e.type == KeyEventType.KeyUp) hold(!held)
+                        return@onKeyEvent true
+                    }
+                    if (!held) return@onKeyEvent false
+                    val v = eqKeyStep(code, keys.level, knob = true) ?: return@onKeyEvent false
+                    if (e.type == KeyEventType.KeyDown) {
+                        keys.level = v
+                        turn(v)
+                    }
+                    true
+                }
+                .focusable(enabled)
                 .semantics {
                     contentDescription = label
                     stateDescription = dbText(value)

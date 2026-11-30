@@ -3,6 +3,7 @@
 
 package io.github.fionapreroll.infrasonic.ui.screens
 
+import io.github.fionapreroll.infrasonic.ui.components.StepSlider
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -53,7 +54,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -574,7 +574,7 @@ fun JukeboxScreen() {
             IconButton(onClick = { send(JukeboxCommand.Clear) }) { Icon(Icons.Default.Delete, stringResource(R.string.clear_queue)) }
         }
         var gain by remember(s.gain) { mutableStateOf(s.gain) }
-        Slider(gain, { gain = it }, Modifier.padding(horizontal = 24.dp), onValueChangeFinished = { send(JukeboxCommand.SetGain(gain)) })
+        StepSlider(gain, { gain = it }, 0.05f, Modifier.padding(horizontal = 24.dp), onValueChangeFinished = { send(JukeboxCommand.SetGain(gain)) })
         FilledTonalButton(
             onClick = {
                 val ids = Graph.player.queue.value.map { it.song.id }

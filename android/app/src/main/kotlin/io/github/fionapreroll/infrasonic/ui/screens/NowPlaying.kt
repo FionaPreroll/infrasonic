@@ -47,7 +47,7 @@ import io.github.fionapreroll.infrasonic.ui.components.BatteryIndicator
 import io.github.fionapreroll.infrasonic.ui.components.batteryShown
 import io.github.fionapreroll.infrasonic.ui.components.rememberBluetoothBattery
 import io.github.fionapreroll.infrasonic.ui.components.rememberPhoneBattery
-import io.github.fionapreroll.infrasonic.ui.components.dragHandle
+import io.github.fionapreroll.infrasonic.ui.components.DragHandle
 import io.github.fionapreroll.infrasonic.ui.components.rememberReorder
 import io.github.fionapreroll.infrasonic.ui.components.reorderRow
 import kotlin.math.roundToInt
@@ -135,7 +135,6 @@ import io.github.fionapreroll.infrasonic.ui.navBarPadding
 import io.github.fionapreroll.infrasonic.ui.toast
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.TextButton
@@ -588,8 +587,9 @@ private fun Controls(song: Song, onPicture: OnPicture? = null) {
     }
 }
 
+/** The song's lyrics, the line that is sung in the middle; a line seeks to it. Also the TV player's. */
 @Composable
-private fun LyricsPane(song: Song) {
+internal fun LyricsPane(song: Song) {
     // The position between the player's updates, so that lines change on time.
     val ms by produceState(0L, song.id) {
         while (true) {
@@ -632,8 +632,9 @@ private fun LyricsPane(song: Song) {
     }
 }
 
+/** The queue: a row plays, its handle moves it. Also the TV player's. */
 @Composable
-private fun QueuePane() {
+internal fun QueuePane() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val queue by Graph.player.queue.collectAsState()
@@ -690,11 +691,7 @@ private fun QueuePane() {
                                 IconButton(onClick = { Graph.player.command(PlayerCommand.Remove(i.toUInt())) }) {
                                     Icon(Icons.Default.Close, stringResource(R.string.remove))
                                 }
-                                Icon(
-                                    Icons.Default.DragHandle,
-                                    stringResource(R.string.drag_to_move),
-                                    Modifier.padding(8.dp).testTag("drag-$i").dragHandle(reorder, q.uid) { queue.indexOfFirst { it.uid == q.uid } },
-                                )
+                                DragHandle(reorder, q.uid, Modifier.testTag("drag-$i")) { queue.indexOfFirst { it.uid == q.uid } }
                             }
                         },
                     )

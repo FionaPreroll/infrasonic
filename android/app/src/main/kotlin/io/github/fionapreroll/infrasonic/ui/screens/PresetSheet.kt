@@ -44,7 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import io.github.fionapreroll.infrasonic.ui.components.Sheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -254,7 +254,7 @@ fun PresetSheet(status: VisualizerStatus, actions: PresetActions, onDismiss: () 
     val scroll = rememberLazyListState()
     val searchAt = listOfNotNull(id, id?.takeIf { it == OSCILLOSCOPE || it == WATERFALL }).size + 1
     LaunchedEffect(query.isBlank()) { if (query.isNotBlank()) scroll.animateScrollToItem(searchAt) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    Sheet(onDismiss) {
         Box {
             LazyColumn(Modifier.fillMaxWidth().testTag("preset-sheet"), scroll, PaddingValues(bottom = 24.dp)) {
                 if (id != null) {

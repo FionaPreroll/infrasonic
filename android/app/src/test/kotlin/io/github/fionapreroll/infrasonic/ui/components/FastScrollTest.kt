@@ -49,4 +49,28 @@ class FastScrollTest {
         assertNull(initial(""))
         assertNull(initial(null))
     }
+
+    @Test
+    fun pageKeysJumpByLetters() {
+        // A A A B B C
+        val letters = listOf("A", "A", "A", "B", "B", "C")
+        val label = { i: Int -> letters.getOrNull(i) }
+        assertEquals(3, pageJump(0, 2, 6, forward = true, label))
+        assertEquals(3, pageJump(1, 2, 6, forward = true, label))
+        assertEquals(5, pageJump(3, 2, 6, forward = true, label))
+        assertEquals(5, pageJump(5, 2, 6, forward = true, label))
+        // back: to the start of this letter, from there to the one before
+        assertEquals(3, pageJump(4, 2, 6, forward = false, label))
+        assertEquals(0, pageJump(3, 2, 6, forward = false, label))
+        assertEquals(0, pageJump(0, 2, 6, forward = false, label))
+    }
+
+    @Test
+    fun pageKeysJumpByScreensWithoutLetters() {
+        assertEquals(9, pageJump(0, 10, 100, forward = true, null))
+        assertEquals(90, pageJump(100, 10, 100, forward = false, null))
+        assertEquals(0, pageJump(5, 10, 100, forward = false, null))
+        assertEquals(99, pageJump(95, 10, 100, forward = true, null))
+        assertEquals(0, pageJump(0, 10, 0, forward = true, null))
+    }
 }

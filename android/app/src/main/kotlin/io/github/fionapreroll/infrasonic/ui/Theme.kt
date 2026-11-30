@@ -3,13 +3,20 @@ package io.github.fionapreroll.infrasonic.ui
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.material.ripple.RippleAlpha
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import io.github.fionapreroll.infrasonic.data.ThemeMode
@@ -31,7 +38,16 @@ private fun ColorScheme.black() = copy(
     surfaceContainerHighest = Color(0xFF202020),
 )
 
-/** The app's colours; a [tv] is dark unless the user picks light, since it is mostly watched with the lights low. */
+/**
+ * How strongly Material's components show the focus on a TV: their whole area in the accent colour, which a remote's
+ * user sees from the sofa (on a phone the focus is a faint shade, if it shows at all).
+ */
+private val TvRipple = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0.28f, hoveredAlpha = 0.08f, pressedAlpha = 0.32f)
+
+/**
+ * The app's colours; a [tv] is dark unless the user picks light, since it is mostly watched with the lights low, and
+ * shows the focus clearly ([TvFocusIndication], [LocalFocusFrame]).
+ */
 @Composable
 fun InfrasonicTheme(mode: ThemeMode, dynamic: Boolean, tv: Boolean, content: @Composable () -> Unit) {
     val dark = when (mode) {
@@ -45,5 +61,19 @@ fun InfrasonicTheme(mode: ThemeMode, dynamic: Boolean, tv: Boolean, content: @Co
         dark -> Dark
         else -> Light
     }
-    MaterialTheme(colorScheme = if (mode == ThemeMode.Black) base.black() else base, content = content)
+    val colors = if (mode == ThemeMode.Black) base.black() else base
+    MaterialTheme(colorScheme = colors) {
+        if (tv) TvFocus(colors.primary, content) else content()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TvFocus(accent: Color, content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalRippleConfiguration provides RippleConfiguration(accent, TvRipple),
+        LocalIndication provides TvFocusIndication(accent, ripple()),
+        LocalFocusFrame provides accent,
+        content = content,
+    )
 }
