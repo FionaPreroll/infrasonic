@@ -10,6 +10,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: the app runs on Android TV, Google TV and Fire TV, with a banner on the TV's home
+  screen. There it is dark and opens with a player for the remote: the cover beside the song and
+  large buttons for D-pad and OK, and the visualizer over the whole screen, where ◀ ▶ change the
+  preset, ▲ ▼ open the preset list, OK shows the song and the preset, and OK held or ☰ holds
+  the preset. Where a device has no save dialog, the error report says the `adb pull` command.
 - Terminal player: `E` saves an error report for the developer next to the log file: system,
   server, settings and the log, of earlier runs too. The log file is moved aside at 512 KiB.
 - Android: an error report for the developer in Settings › Troubleshooting: device, settings,

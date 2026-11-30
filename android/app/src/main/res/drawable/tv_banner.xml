@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app on a TV's home screen: 320 × 180 px at xhdpi, the launcher icon on the brand colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp"
+    android:height="90dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="@color/brand"
+        android:pathData="M0,0h320v180h-320z" />
+    <group
+        android:scaleX="0.3"
+        android:scaleY="0.3"
+        android:translateX="83.2"
+        android:translateY="13.2">
+        <path
+            android:pathData="M136,256c0,-66 54,-120 120,-120M86,256c0,-94 76,-170 170,-170M376,256c0,66 -54,120 -120,120M426,256c0,94 -76,170 -170,170"
+            android:strokeWidth="28"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M256,204a52,52 0,1 0,0.01 0z" />
+    </group>
+</vector>

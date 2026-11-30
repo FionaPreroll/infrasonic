@@ -205,8 +205,9 @@ device through `crates/ffi` (UniFFI bindings). It has the library, playlists, se
 podcasts, bookmarks, shares and the server jukebox; downloads for offline use with separate bit
 rates for Wi-Fi, mobile data and downloads; notification, lock screen, Bluetooth resume, Android
 Auto with voice search and a home screen widget; a MilkDrop visualizer, also on a TV or second
-screen; several servers, self-signed certificates, Material You themes and English and German
-texts. Android 8 or newer.
+screen; a player for the remote on Android TV, Google TV and Fire TV (the same APK); several
+servers, self-signed certificates, Material You themes and English and German texts. Android 8
+or newer (Fire OS 7 or newer).
 
 The visualizer (the button in the player) renders MilkDrop presets with the Lactea engine from
 what the engine plays, so it needs no microphone permission. Presets are code from many authors:

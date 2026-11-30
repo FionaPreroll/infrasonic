@@ -92,6 +92,10 @@ import io.github.fionapreroll.infrasonic.ui.screens.PresetBrowserScreen
 import io.github.fionapreroll.infrasonic.ui.screens.PresetBundleDialog
 import io.github.fionapreroll.infrasonic.ui.screens.VisualizerSettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.SharesScreen
+import io.github.fionapreroll.infrasonic.ui.screens.TvPlayerScreen
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collectLatest
@@ -215,6 +219,8 @@ fun AppRoot() {
             }
         }
     }
+    val tv = LocalTv.current
+    if (tv && start == Routes.HOME) OpenPlayerWhenBack(nav)
     UpdateDialog()
     PresetBundleDialog()
     CompositionLocalProvider(LocalNav provides nav) {
@@ -260,7 +266,7 @@ fun AppRoot() {
                     composable(Routes.PLAYLISTS) { PlaylistsScreen() }
                     composable(Routes.SEARCH) { SearchScreen() }
                     composable(Routes.MORE) { MoreScreen() }
-                    composable(Routes.NOW) { NowPlayingScreen() }
+                    composable(Routes.NOW) { if (tv) TvPlayerScreen() else NowPlayingScreen() }
                     composable(Routes.SERVERS) { ServersScreen() }
                     composable("server/{id}") { ServerEditScreen(it.arg("id")) }
                     composable("album/{id}") { AlbumScreen(it.arg("id")) }
@@ -282,6 +288,21 @@ fun AppRoot() {
                 }
             }
         }
+    }
+}
+
+/**
+ * On a TV the player is the way in: it opens once the queue of the last time is back, over the albums, which Back
+ * leads to. Once per start, and not if the user went elsewhere in the meantime.
+ */
+@Composable
+private fun OpenPlayerWhenBack(nav: NavHostController) {
+    var opened by rememberSaveable { mutableStateOf(false) }
+    if (opened) return
+    LaunchedEffect(Unit) {
+        Graph.player.state.first { it?.current != null }
+        if (nav.currentDestination?.route == Routes.HOME) nav.navigate(Routes.NOW)
+        opened = true
     }
 }
 

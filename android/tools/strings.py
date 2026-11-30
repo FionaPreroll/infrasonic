@@ -219,6 +219,10 @@ S = {
     "error_report_saved": ("Error report saved", "Fehlerbericht gespeichert"),
     "error_report_saved_to": ("Error report saved to %1$s", "Fehlerbericht gespeichert unter %1$s"),
     "error_report_failed": ("The error report could not be saved", "Der Fehlerbericht konnte nicht gespeichert werden"),
+    "error_report_adb": (
+        "This device has no save dialog, so the report is in the app's folder. Fetch it from a computer with adb:",
+        "Dieses Gerät hat keinen Speichern-Dialog, deshalb liegt der Bericht im Ordner der App. Hol ihn von einem Computer mit adb:",
+    ),
     "about": ("About", "Über"),
     "about_text": ("Free software under the GPL 3.0. Core %1$s.", "Freie Software unter der GPL 3.0. Kern %1$s."),
     # updates (GitHub build only)
@@ -483,6 +487,10 @@ S = {
     "visualizer_hd_hint": ("Full screen resolution, uses more battery", "Volle Bildschirmauflösung, braucht mehr Akku"),
     "visualizer_fps": ("Frame rate", "Bildrate"),
     "visualizer_fps_value": ("%1$d fps", "%1$d fps"),
+    "tv_visualizer_keys": (
+        "◀ ▶ preset · ▲ ▼ presets · OK song and preset, held: keep the preset · Back: player",
+        "◀ ▶ Preset · ▲ ▼ Presets · OK Titel und Preset, gehalten: Preset festhalten · Zurück: Player",
+    ),
     "visualizer_show_fps": ("Show the frame rate", "Bildrate anzeigen"),
     "visualizer_show_fps_hint": ("In full screen and on the TV, beside the battery", "Im Vollbild und auf dem Fernseher neben dem Akku"),
     "visualizer_saver_hint": (

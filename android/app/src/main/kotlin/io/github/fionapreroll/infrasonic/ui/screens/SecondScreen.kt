@@ -21,6 +21,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -43,6 +47,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
 import androidx.lifecycle.Lifecycle
@@ -50,11 +55,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.Song
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.ui.components.Cover
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.max
 
 /** The name of the second screen that is connected, null while there is none or the app is in the background. */
 val secondScreen = MutableStateFlow<String?>(null)
@@ -99,7 +106,7 @@ fun SecondScreenVisualizer() {
         presentation.setContentView(
             FrameLayout(context).apply {
                 addView(visualizerSurface(context) { side })
-                addView(ComposeView(context).apply { setContent { SecondScreenOverlay(status) } })
+                addView(ComposeView(context).apply { setContent { PictureOverlay(status) } })
                 // Compose finds these from its view up; a presentation, a window of its own, has none.
                 setViewTreeLifecycleOwner(activity)
                 setViewTreeSavedStateRegistryOwner(activity)
@@ -153,11 +160,12 @@ private const val TITLE_MS = 8_000L
 fun secondScreenTitle(setting: Int, songStarting: Boolean): Boolean = setting == 2 || (setting == 1 && songStarting)
 
 /**
- * Over the picture on the second screen, as the settings say: the frame rate and the batteries at the top right, the
- * song with its cover at the bottom left. Nobody touches it, so it does not wait for a touch.
+ * Over the visualizer's picture on a second screen or a TV, as the settings say: the frame rate and the batteries at the
+ * top right, the song with its cover at the bottom left. With [info] (OK on the TV's remote) the song shows anyway, and
+ * the preset at the bottom right. Nobody touches it, so it does not wait for a touch.
  */
 @Composable
-private fun SecondScreenOverlay(status: VisualizerStatus) {
+fun PictureOverlay(status: VisualizerStatus, info: Boolean = false) {
     val prefs = Graph.prefs
     val item = Graph.player.state.collectAsState().value?.current
     val setting by prefs.visualizerScreenTitle.flow.collectAsState()
@@ -168,19 +176,30 @@ private fun SecondScreenOverlay(status: VisualizerStatus) {
         delay(TITLE_MS)
         starting = false
     }
-    val title by animateFloatAsState(if (item != null && secondScreenTitle(setting, starting)) 1f else 0f, tween(800), label = "title")
+    val title by animateFloatAsState(if (item != null && (info || secondScreenTitle(setting, starting))) 1f else 0f, tween(800), label = "title")
+    val preset by animateFloatAsState(if (info) 1f else 0f, tween(400), label = "preset")
     MaterialTheme(colorScheme = darkColorScheme()) {
         Box(Modifier.fillMaxSize().testTag("second-screen")) {
             Box(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.35f).alpha(title)
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.35f).alpha(max(title, preset))
                     .background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))),
             )
             // TVs may cut off the edges of the picture: all stays 5 % inside.
             Box(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 27.dp)) {
                 VisualizerIndicators(status.fps, awake = false, barsHidden = true, Modifier.align(Alignment.TopEnd))
                 item?.let { SongTitle(it.song, cover, Modifier.align(Alignment.BottomStart).alpha(title).testTag("second-screen-title")) }
+                if (preset > 0f) PresetName(status, Modifier.align(Alignment.BottomEnd).alpha(preset))
             }
         }
+    }
+}
+
+/** The preset on screen, with a lock while it is held. */
+@Composable
+private fun PresetName(status: VisualizerStatus, modifier: Modifier) {
+    Row(modifier.widthIn(max = 360.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (status.held) Icon(Icons.Default.Lock, stringResource(R.string.visualizer_held), Modifier.padding(end = 8.dp), tint = Color.White)
+        Text(presetLabel(status.preset), color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
