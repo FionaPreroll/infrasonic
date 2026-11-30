@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.fionapreroll.infrasonic.ui
+
+import android.graphics.Bitmap
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.navigation.compose.rememberNavController
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.services.storage.TestStorage
+import androidx.test.uiautomator.UiDevice
+import io.github.fionapreroll.infrasonic.R
+import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.ui.screens.TvPlayerScreen
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The TV's player by the keys of a remote, sent as real key presses: the focus starts on a button, ▶ and OK open the
+ * visualizer, ◀ ▶ change its preset, ☰ holds it, ▲ opens the preset list and Back closes it, then the visualizer.
+ */
+@RunWith(AndroidJUnit4::class)
+class TvPlayerTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(instrumentation)
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @After
+    fun cleanUp() {
+        Graph.prefs.visualizerOnOpen.value = 0
+        Graph.prefs.visualizerShown.value = false
+        if (Graph.core.visualizerHeld()) Graph.core.visualizerHold(false)
+    }
+
+    private fun text(id: Int): String = instrumentation.targetContext.getString(id)
+
+    private fun focused(matcher: androidx.compose.ui.test.SemanticsMatcher) =
+        compose.onAllNodes(matcher and isFocused()).fetchSemanticsNodes().isNotEmpty()
+
+    private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun theRemoteWorksThePlayerAndTheVisualizer() {
+        // The player opens with the cover.
+        Graph.prefs.visualizerOnOpen.value = 1
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CompositionLocalProvider(LocalTv provides true, LocalNav provides rememberNavController()) { TvPlayerScreen() }
+            }
+        }
+        compose.waitUntil("a button with the focus", 10_000) { compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
+
+        // ⏮ ⏯ ⏭ while a song plays, then the visualizer button
+        val visualizerButton = hasContentDescription(text(R.string.visualizer))
+        repeat(3) { if (!focused(visualizerButton)) device.pressDPadRight() }
+        compose.waitUntil("the focus on the visualizer button", 10_000) { focused(visualizerButton) }
+        InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { bmp ->
+            TestStorage().openOutputFile("screenshots/tv-player.png").use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        device.pressDPadCenter()
+        compose.waitUntil("the visualizer with the focus", 10_000) { focused(hasTestTag("visualizer")) }
+        compose.waitUntil("a preset", 30_000) { Graph.core.visualizerPreset() != null }
+
+        val before = Graph.core.visualizerPreset()
+        device.pressDPadRight()
+        compose.waitUntil("the next preset", 30_000) { Graph.core.visualizerPreset() != before }
+
+        device.pressMenu()
+        compose.waitUntil("the preset held", 10_000) { Graph.core.visualizerHeld() }
+        device.pressMenu()
+        compose.waitUntil("the preset let go", 10_000) { !Graph.core.visualizerHeld() }
+
+        device.pressDPadUp()
+        compose.waitUntil("the preset list", 10_000) { shown("preset-sheet") }
+        device.pressBack()
+        compose.waitUntil("the visualizer with the focus again", 10_000) { !shown("preset-sheet") && focused(hasTestTag("visualizer")) }
+
+        device.pressBack()
+        compose.waitUntil("the player again", 10_000) { shown("tv-player") && !shown("visualizer") }
+    }
+}

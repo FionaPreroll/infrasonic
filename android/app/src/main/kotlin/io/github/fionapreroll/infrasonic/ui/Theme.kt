@@ -31,10 +31,11 @@ private fun ColorScheme.black() = copy(
     surfaceContainerHighest = Color(0xFF202020),
 )
 
+/** The app's colours; a [tv] is dark unless the user picks light, since it is mostly watched with the lights low. */
 @Composable
-fun InfrasonicTheme(mode: ThemeMode, dynamic: Boolean, content: @Composable () -> Unit) {
+fun InfrasonicTheme(mode: ThemeMode, dynamic: Boolean, tv: Boolean, content: @Composable () -> Unit) {
     val dark = when (mode) {
-        ThemeMode.System -> isSystemInDarkTheme()
+        ThemeMode.System -> tv || isSystemInDarkTheme()
         ThemeMode.Light -> false
         ThemeMode.Dark, ThemeMode.Black -> true
     }

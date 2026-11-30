@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import io.github.fionapreroll.infrasonic.BuildConfig
@@ -86,6 +87,8 @@ fun SettingsScreen() {
     val wifiOnly by prefs.downloadOnWifiOnly.flow.collectAsState()
     val offline by prefs.offlineMode.flow.collectAsState()
     var clearing by remember { mutableStateOf<Clear?>(null) }
+    // Where the error report went on a device without a save dialog, until the dialog with the adb command closes.
+    var savedForAdb by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val nav = LocalNav.current
     var cacheTick by remember { mutableIntStateOf(0) }
@@ -299,7 +302,7 @@ fun SettingsScreen() {
                         // No save dialog (many TVs): where adb fetches it.
                         scope.launch {
                             val file = withContext(Dispatchers.IO) { ErrorReport.saveForAdb(context) }
-                            if (file != null) context.toast(R.string.error_report_saved_to, file.path) else context.toast(R.string.error_report_failed)
+                            if (file != null) savedForAdb = file.path else context.toast(R.string.error_report_failed)
                         }
                     }
                 },
@@ -326,6 +329,19 @@ fun SettingsScreen() {
             cacheTick++
         }
         null -> {}
+    }
+    savedForAdb?.let { path ->
+        AlertDialog(
+            onDismissRequest = { savedForAdb = null },
+            confirmButton = { TextButton(onClick = { savedForAdb = null }) { Text(stringResource(R.string.ok)) } },
+            title = { Text(stringResource(R.string.error_report_saved)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.error_report_adb))
+                    Text("adb pull $path", Modifier.padding(top = 12.dp), fontFamily = FontFamily.Monospace)
+                }
+            },
+        )
     }
 }
 

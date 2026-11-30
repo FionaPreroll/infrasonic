@@ -16,6 +16,7 @@ import androidx.annotation.StringRes
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
@@ -57,12 +58,15 @@ class MainActivity : AppCompatActivity() {
             FavoriteDownloads.schedule(applicationContext)
             publishShortcuts()
         }
+        val tv = isTv()
         setContent {
             val theme by Graph.prefs.theme.flow.collectAsState()
             val dynamic by Graph.prefs.dynamicColor.flow.collectAsState()
-            InfrasonicTheme(theme, dynamic) {
-                AppRoot()
-                SecondScreenVisualizer()
+            InfrasonicTheme(theme, dynamic, tv) {
+                CompositionLocalProvider(LocalTv provides tv) {
+                    AppRoot()
+                    SecondScreenVisualizer()
+                }
             }
         }
     }

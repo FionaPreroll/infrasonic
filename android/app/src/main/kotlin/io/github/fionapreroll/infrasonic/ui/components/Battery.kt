@@ -113,7 +113,9 @@ fun rememberPhoneBattery(): Charge? {
         val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
         val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, 0)
-        charge = if (level >= 0 && scale > 0) {
+        // TVs report a battery that is not there.
+        val present = i.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)
+        charge = if (present && level >= 0 && scale > 0) {
             Charge(level * 100 / scale, status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL)
         } else {
             null
