@@ -194,8 +194,10 @@ fun NowPlayingScreen() {
     }
 
     val showing = view.visualizer && pane == Pane.Main
-    // While a second screen shows the visualizer, the phone shows the cover, and the visualizer bar over it.
-    val casting = onSecondScreen.collectAsState().value != null
+    // While a second screen or a TV shows the visualizer, the phone shows the cover, and the visualizer bar over it.
+    val presentation by onSecondScreen.collectAsState()
+    val playingOnTv by Graph.tv.tvName.collectAsState()
+    val casting = presentation != null || playingOnTv != null
     val size = view.onPhone(casting)
     val full = showing && size == VisualizerSize.Full
     val large = showing && size == VisualizerSize.Large
@@ -274,6 +276,7 @@ fun NowPlayingScreen() {
         if (!full) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).navBarPadding()) {
                 PlayerTopBar(over = large) {
+                    PlayOnButton()
                     CastButton()
                     IconToggleButton(showing, { on ->
                         pane = Pane.Main

@@ -66,6 +66,7 @@ import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.PresetChange
 import io.github.fionapreroll.infrasonic.core.PresetLibrary
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.visualizer.VisualizerControl
 import io.github.fionapreroll.infrasonic.ui.Screen
 import io.github.fionapreroll.infrasonic.ui.onMenuKey
 import io.github.fionapreroll.infrasonic.ui.components.Empty
@@ -156,7 +157,7 @@ private fun PresetsTab(library: PresetLibrary, playing: String?) {
                 modifier = Modifier.onMenuKey { select(id) }.combinedClickable(
                     onLongClickLabel = stringResource(R.string.visualizer_select),
                     onLongClick = { select(id) },
-                ) { if (selected.isEmpty()) Graph.core.visualizerShow(id) else select(id) },
+                ) { if (selected.isEmpty()) VisualizerControl.show(id) else select(id) },
                 leading = if (selected.isEmpty()) null else ({ Checkbox(id in selected, { select(id) }) }),
             ) {
                 Row {
@@ -317,7 +318,7 @@ private fun ListEditor(key: String, library: PresetLibrary, playing: String?, on
                             }.takeIf { i < list.presets.size - 1 },
                         )
                     }
-                    .clickable { Graph.core.visualizerShow(id) },
+                    .clickable { VisualizerControl.show(id) },
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ Graph.presetLibrary.change(PresetChange.Remove(key, id)) }) { Icon(Icons.Default.Close, stringResource(R.string.remove)) }

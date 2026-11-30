@@ -60,6 +60,13 @@
                 <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- A TV's pairing link (infrasonic://tv?…), from the QR code it shows, opened by the camera. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="infrasonic" android:host="tv" />
+            </intent-filter>
         </activity>
 
         <!-- The error report for adb (`adb shell am start`); only the shell holds DUMP. -->
@@ -77,6 +84,18 @@
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <!-- The visualizer as the screensaver (Daydream), of TVs above all. -->
+        <service
+            android:name=".visualizer.VisualizerDream"
+            android:exported="true"
+            android:label="@string/dream_name"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </service>
 

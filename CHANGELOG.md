@@ -16,6 +16,15 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   relay alone, never the server's login; the relay answers only devices in the home network,
   passes on only what a player needs, and forgetting the TV on the phone shuts it out. A
   notification shows while it runs and stops it.
+- Android: the phone as the remote of a TV with infrasonic. "Play on …" in the player finds the
+  TVs in the network, pairs one with the code it shows (or its QR code, or its address), and
+  hands it what plays, at the same song and second; the TV then plays from its own server and
+  renders the visualizer itself. The phone's player, notification, widget and volume keys
+  control the TV, the visualizer's gestures and preset sheet its visualizer, and several phones
+  can control one TV. Choosing the phone again takes the queue back; a lost connection is tried
+  again by itself. A TV without a server can get the phone's (a token or API key, never the
+  password), also when it is set up for the first time.
+- Android: the visualizer as the screensaver (Daydream), on TVs above all.
 - Android: the app runs on Android TV, Google TV and Fire TV, with a banner on the TV's home
   screen. There it is dark and opens with a player for the remote: the cover beside the song and
   large buttons for D-pad and OK, and the visualizer over the whole screen, where ◀ ▶ change the

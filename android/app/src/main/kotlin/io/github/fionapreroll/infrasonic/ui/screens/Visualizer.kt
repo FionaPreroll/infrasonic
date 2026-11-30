@@ -115,6 +115,7 @@ import io.github.fionapreroll.infrasonic.core.PresetLibrary
 import io.github.fionapreroll.infrasonic.core.VisualizerSettings
 import io.github.fionapreroll.infrasonic.core.presetName
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.visualizer.VisualizerControl
 import io.github.fionapreroll.infrasonic.ui.VisualizerSize
 import io.github.fionapreroll.infrasonic.ui.components.Cover
 import io.github.fionapreroll.infrasonic.ui.swipeStep
@@ -239,7 +240,14 @@ fun rememberVisualizer(): VisualizerStatus {
     LaunchedEffect(Unit) {
         while (true) {
             val core = Graph.core
-            status = VisualizerStatus(core.visualizerPreset(), core.visualizerError(), core.visualizerHeld(), core.visualizerFps())
+            // While a TV plays, the preset is the TV's, and there is no picture here to count frames of.
+            val here = Graph.tv.remote == null
+            status = VisualizerStatus(
+                VisualizerControl.preset(),
+                core.visualizerError().takeIf { here },
+                VisualizerControl.held(),
+                if (here) core.visualizerFps() else 0f,
+            )
             delay(500)
         }
     }
@@ -320,7 +328,10 @@ fun LightStatusIcons(dark: Boolean) {
 fun VisualizerSurfaceView(modifier: Modifier = Modifier) {
     val side = rememberRendering().side
     val current by rememberUpdatedState(side)
-    val screen by onSecondScreen.collectAsState()
+    // A second screen or a TV the phone plays on shows it.
+    val second by onSecondScreen.collectAsState()
+    val tv by Graph.tv.tvName.collectAsState()
+    val screen = second ?: tv
     screen?.let {
         OnSecondScreen(it, modifier)
         return
@@ -507,7 +518,7 @@ fun VisualizerFrame(
                     onDoubleTap = actions::favoriteShown,
                     onLongPress = toggleHold,
                     onSwipe = {
-                        if (it > 0) Graph.core.visualizerNext() else Graph.core.visualizerPrevious()
+                        if (it > 0) VisualizerControl.next() else VisualizerControl.previous()
                         awake.wake()
                     },
                     onPinch = onPinch,
@@ -590,7 +601,7 @@ fun BoxScope.PresetArrows(alpha: Float, blocked: Boolean, awake: Awake) {
     @Composable
     fun Arrow(next: Boolean) {
         Guarded(blocked, awake, Modifier.align(if (next) Alignment.CenterEnd else Alignment.CenterStart).padding(4.dp).alpha(alpha)) {
-            IconButton(onClick = { if (next) Graph.core.visualizerNext() else Graph.core.visualizerPrevious() }) {
+            IconButton(onClick = { if (next) VisualizerControl.next() else VisualizerControl.previous() }) {
                 Icon(
                     if (next) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                     stringResource(if (next) R.string.visualizer_next else R.string.visualizer_previous),

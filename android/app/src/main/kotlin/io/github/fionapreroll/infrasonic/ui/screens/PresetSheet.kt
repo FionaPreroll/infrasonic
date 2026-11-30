@@ -90,6 +90,7 @@ import io.github.fionapreroll.infrasonic.core.coverColours
 import io.github.fionapreroll.infrasonic.core.presetCategory
 import io.github.fionapreroll.infrasonic.core.visualizerSchemeColours
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.visualizer.VisualizerControl
 import io.github.fionapreroll.infrasonic.data.UiPrefs
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
@@ -137,7 +138,7 @@ class PresetActions(val snackbar: SnackbarHostState, private val scope: Coroutin
 
     /** A double tap on the picture: the preset on screen becomes a favourite or no longer one, and a star says which. */
     fun favoriteShown() {
-        val id = Graph.core.visualizerPreset() ?: return
+        val id = VisualizerControl.preset() ?: return
         val on = id !in Graph.presetLibrary.state.value.favorites
         Graph.presetLibrary.change(PresetChange.Favorite(id, on))
         flash(if (on) Icons.Default.Star else Icons.Default.StarBorder)
@@ -145,13 +146,13 @@ class PresetActions(val snackbar: SnackbarHostState, private val scope: Coroutin
 
     /** Hold the preset on screen, or let it go. */
     fun hold(on: Boolean) {
-        Graph.core.visualizerHold(on)
+        VisualizerControl.hold(on)
         SongPresets.byHand()
     }
 
     /** A long press on the picture: the preset on screen is held or let go, and a lock says which. */
     fun holdShown() {
-        val on = !Graph.core.visualizerHeld()
+        val on = !VisualizerControl.held()
         hold(on)
         flash(if (on) Icons.Default.Lock else Icons.Default.LockOpen)
     }
@@ -163,7 +164,7 @@ class PresetActions(val snackbar: SnackbarHostState, private val scope: Coroutin
             snackbar.currentSnackbarData?.dismiss()
             if (snackbar.showSnackbar(skipped, undo, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
                 Graph.presetLibrary.change(PresetChange.Skip(id, false))
-                Graph.core.visualizerShow(id)
+                VisualizerControl.show(id)
             }
         }
     }
@@ -265,7 +266,7 @@ fun PresetSheet(status: VisualizerStatus, actions: PresetActions, onDismiss: () 
                 item { Column { PlaysFrom(library, ids) } }
                 item { PresetSearchField(query) { query = it } }
                 items(shown, key = { it }) { p ->
-                    PresetRow(p, playing = p == id, favorite = p in library.favorites, Modifier.clickable { Graph.core.visualizerShow(p) })
+                    PresetRow(p, playing = p == id, favorite = p in library.favorites, Modifier.clickable { VisualizerControl.show(p) })
                 }
                 if (shown.isEmpty()) item { Empty(stringResource(R.string.visualizer_none_found)) }
                 item {

@@ -13,6 +13,8 @@ import io.github.fionapreroll.infrasonic.core.PlayerListener
 import io.github.fionapreroll.infrasonic.core.PlayerState
 import io.github.fionapreroll.infrasonic.core.QueueItem
 import io.github.fionapreroll.infrasonic.core.Song
+import io.github.fionapreroll.infrasonic.core.TvException
+import io.github.fionapreroll.infrasonic.core.TvRemote
 import io.github.fionapreroll.infrasonic.core.logMessage
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +27,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 /**
  * The app's view of the Rust player: state as flows for the UI, change callbacks for the media
  * session, and the commands. Events from Rust arrive on a background thread and are handled on
- * the main thread.
+ * the main thread. While a TV plays instead of this device ([useTv]), state and commands are the
+ * TV's, so that the screens, the notification and the widget control it.
  */
 class PlayerController(private val core: Infrasonic) : PlayerListener {
     private val main = Handler(Looper.getMainLooper())
@@ -69,13 +72,41 @@ class PlayerController(private val core: Infrasonic) : PlayerListener {
 
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 
+    /** The TV that plays instead of this device, while there is one. */
+    private var tv: TvRemote? = null
+
+    /** A TV plays, not this device. */
+    val onTv get() = tv != null
+
+    /** Play on [remote] from now on, or here again (null); the state is read anew. */
+    fun useTv(remote: TvRemote?) {
+        tv = remote
+        refresh()
+    }
+
+    /** An event of the TV that plays ([useTv]). */
+    fun onTvEvent(event: PlayerEvent) {
+        if (tv != null) handle(event)
+    }
+
+    /** Say [message] to the user. */
+    fun say(message: String) {
+        _messages.tryEmit(message)
+    }
+
     /** Called on the main thread after every change except position updates. */
     fun addListener(l: () -> Unit) = listeners.add(l)
     fun removeListener(l: () -> Unit) = listeners.remove(l)
 
     override fun onEvent(event: PlayerEvent) {
-        main.post { handle(event) }
+        main.post {
+            // While a TV plays, only what is about this device's downloads.
+            val own = event is PlayerEvent.Pinned || event is PlayerEvent.DownloadsChanged || event is PlayerEvent.Scrobbled
+            if (tv == null || own) handle(event)
+        }
     }
+
+    private fun currentQueue(): List<QueueItem> = tv?.queue() ?: core.queue()
 
     private fun handle(e: PlayerEvent) {
         when (e) {
@@ -95,9 +126,9 @@ class PlayerController(private val core: Infrasonic) : PlayerListener {
             }
             is PlayerEvent.Scrobbled -> return
             is PlayerEvent.Error -> _messages.tryEmit(e.message)
-            is PlayerEvent.QueueChanged -> _queue.value = core.queue()
+            is PlayerEvent.QueueChanged -> _queue.value = currentQueue()
             is PlayerEvent.TrackChanged -> {
-                _queue.value = core.queue()
+                _queue.value = currentQueue()
                 onTrack(e.item)
             }
             is PlayerEvent.StateChanged -> if (e.state == PlayState.PAUSED || e.state == PlayState.STOPPED) onPaused()
@@ -109,7 +140,7 @@ class PlayerController(private val core: Infrasonic) : PlayerListener {
     }
 
     private fun refreshState() {
-        val s = core.state()
+        val s = tv?.state() ?: core.state()
         _state.value = s
         if (s != null) {
             _position.value = s.position
@@ -119,7 +150,7 @@ class PlayerController(private val core: Infrasonic) : PlayerListener {
 
     /** Read everything again (after connecting). */
     fun refresh() {
-        _queue.value = core.queue()
+        _queue.value = currentQueue()
         refreshDownloads()
         refreshState()
         listeners.forEach { it() }
@@ -129,11 +160,15 @@ class PlayerController(private val core: Infrasonic) : PlayerListener {
     fun positionNow(): Double {
         val s = _state.value ?: return 0.0
         if (s.state != PlayState.PLAYING) return _position.value
-        val p = _position.value + (System.nanoTime() - positionAt) / 1e9 * core.speed()
+        val speed = if (tv != null) 1.0 else core.speed().toDouble()
+        val p = _position.value + (System.nanoTime() - positionAt) / 1e9 * speed
         return s.duration?.let { p.coerceAtMost(it) } ?: p
     }
 
     val isPlaying get() = _state.value?.state.let { it == PlayState.PLAYING || it == PlayState.BUFFERING }
+
+    /** This device plays: it needs the audio focus. */
+    val playsHere get() = tv == null && isPlaying
 
     private fun guard(block: () -> Unit) {
         try {
@@ -141,15 +176,25 @@ class PlayerController(private val core: Infrasonic) : PlayerListener {
         } catch (e: FfiException) {
             logMessage("warn", e.reason())
             _messages.tryEmit(e.reason())
+        } catch (e: TvException) {
+            logMessage("warn", e.toString())
+            _messages.tryEmit(e.reason())
         }
     }
 
-    fun play(songs: List<Song>, start: Int = 0) = guard { if (songs.isNotEmpty()) core.play(songs, start.toUInt()) }
+    private fun ids(songs: List<Song>) = songs.map { it.id }
+
+    fun play(songs: List<Song>, start: Int = 0) = guard {
+        if (songs.isEmpty()) return@guard
+        tv?.play(ids(songs), start.toUInt()) ?: core.play(songs, start.toUInt())
+    }
     fun playShuffled(songs: List<Song>) = play(songs.shuffled())
-    fun enqueue(songs: List<Song>) = guard { core.enqueue(songs) }
-    fun enqueueNext(songs: List<Song>) = guard { core.enqueueNext(songs) }
-    fun setQueue(songs: List<Song>, start: Int, position: Double) = guard { core.setQueue(songs, start.toUInt(), position) }
-    fun command(c: PlayerCommand) = guard { core.command(c) }
+    fun enqueue(songs: List<Song>) = guard { tv?.enqueue(ids(songs)) ?: core.enqueue(songs) }
+    fun enqueueNext(songs: List<Song>) = guard { tv?.enqueueNext(ids(songs)) ?: core.enqueueNext(songs) }
+    fun setQueue(songs: List<Song>, start: Int, position: Double) = guard {
+        tv?.handOver(ids(songs), start.toUInt(), position, false) ?: core.setQueue(songs, start.toUInt(), position)
+    }
+    fun command(c: PlayerCommand) = guard { tv?.command(c) ?: core.command(c) }
     fun togglePause() = command(if (isPlaying) PlayerCommand.Pause else PlayerCommand.Play)
     fun next() = command(PlayerCommand.Next)
     fun previous() = command(PlayerCommand.Previous)
@@ -160,7 +205,7 @@ class PlayerController(private val core: Infrasonic) : PlayerListener {
     }
 
     fun saveLocalQueue() {
-        if (_queue.value.isEmpty()) return
+        if (_queue.value.isEmpty() || tv != null) return
         runCatching { core.saveLocalQueue() }
     }
 
@@ -170,6 +215,13 @@ class PlayerController(private val core: Infrasonic) : PlayerListener {
         setQueue(q.songs, q.index.toInt(), q.position)
         return true
     }
+}
+
+/** A message for the user. */
+fun TvException.reason(): String = when (this) {
+    is TvException.Refused -> refusal.name
+    is TvException.Network -> reason
+    is TvException.Invalid -> reason
 }
 
 /** A message for the user. */

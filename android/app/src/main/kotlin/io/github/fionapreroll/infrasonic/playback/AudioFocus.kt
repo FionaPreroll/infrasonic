@@ -69,7 +69,8 @@ class AudioFocus(private val context: Context, private val controller: PlayerCon
             abandonLater = false
             am.abandonAudioFocusRequest(request)
         }
-        if (controller.isPlaying) {
+        // While a TV plays, this device leaves the audio to other apps.
+        if (controller.playsHere) {
             if (!hasFocus) {
                 val r = am.requestAudioFocus(request)
                 hasFocus = r == AudioManager.AUDIOFOCUS_REQUEST_GRANTED

@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
@@ -21,7 +22,9 @@ import kotlinx.coroutines.guava.future
 /**
  * A Media3 player backed by the Rust engine, for the media session: notification, lock
  * screen, Bluetooth, Android Auto and other controllers. The queue and state live in Rust;
- * this class only describes them and forwards commands.
+ * this class only describes them and forwards commands. While a TV plays
+ * ([PlayerController.onTv]), it is a remote player whose device volume is the TV's, so that the
+ * phone's volume keys turn the TV up and down.
  */
 @OptIn(UnstableApi::class)
 class RustPlayer(private val controller: PlayerController) : SimpleBasePlayer(Looper.getMainLooper()) {
@@ -39,6 +42,12 @@ class RustPlayer(private val controller: PlayerController) : SimpleBasePlayer(Lo
         COMMAND_GET_TIMELINE, COMMAND_GET_METADATA, COMMAND_SET_MEDIA_ITEM, COMMAND_CHANGE_MEDIA_ITEMS,
         COMMAND_GET_AUDIO_ATTRIBUTES, COMMAND_RELEASE,
     ).build()
+
+    private val tvCommands = commands.buildUpon().addAll(
+        COMMAND_GET_DEVICE_VOLUME, COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS, COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS,
+    ).build()
+
+    private val tvDevice = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(VOLUME_STEPS).build()
 
     private val attributes = AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)
@@ -63,7 +72,7 @@ class RustPlayer(private val controller: PlayerController) : SimpleBasePlayer(Lo
         }
         val posMs = (controller.positionNow() * 1000).toLong()
         val b = State.Builder()
-            .setAvailableCommands(commands)
+            .setAvailableCommands(if (controller.onTv) tvCommands else commands)
             .setPlayWhenReady(playing, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setPlaybackState(playbackState)
             .setAudioAttributes(attributes)
@@ -81,6 +90,10 @@ class RustPlayer(private val controller: PlayerController) : SimpleBasePlayer(Lo
                 if (st?.state == PlayState.PLAYING) PositionSupplier.getExtrapolating(posMs, 1f)
                 else PositionSupplier.getConstant(posMs),
             )
+        if (controller.onTv) {
+            val volume = st?.volume?.toInt() ?: 100
+            b.setDeviceInfo(tvDevice).setDeviceVolume(volume / VOLUME_STEP).setIsDeviceMuted(volume == 0)
+        }
         if (playlist.isNotEmpty()) {
             b.setCurrentMediaItemIndex((st?.index?.toInt() ?: 0).coerceIn(0, playlist.size - 1))
         }
@@ -179,8 +192,28 @@ class RustPlayer(private val controller: PlayerController) : SimpleBasePlayer(Lo
         return done()
     }
 
+    private fun setTvVolume(volume: Int): ListenableFuture<*> {
+        controller.command(PlayerCommand.SetVolume(volume.coerceIn(0, 100).toUByte()))
+        return done()
+    }
+
+    private fun tvVolume() = controller.state.value?.volume?.toInt() ?: 100
+
+    override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int) = setTvVolume(deviceVolume * VOLUME_STEP)
+
+    override fun handleIncreaseDeviceVolume(flags: Int) = setTvVolume(tvVolume() + VOLUME_STEP)
+
+    override fun handleDecreaseDeviceVolume(flags: Int) = setTvVolume(tvVolume() - VOLUME_STEP)
+
+    /** Muting turns the TV down to nothing; unmuting is a step up from there. */
+    override fun handleSetDeviceMuted(muted: Boolean, flags: Int) = setTvVolume(if (muted) 0 else VOLUME_STEP)
+
     override fun handleRelease(): ListenableFuture<*> {
         controller.removeListener(onChange)
         return done()
     }
 }
+
+/** The TV's volume (0–100) in steps of the phone's volume keys. */
+private const val VOLUME_STEP = 5
+private const val VOLUME_STEPS = 100 / VOLUME_STEP

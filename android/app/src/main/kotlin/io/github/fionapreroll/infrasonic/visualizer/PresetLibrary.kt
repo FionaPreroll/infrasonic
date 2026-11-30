@@ -44,12 +44,21 @@ class PresetLibraryStore(private val core: Infrasonic, private val scope: Corout
 
     fun change(vararg changes: PresetChange) = change(changes.toList())
 
+    /** Hears every change, e.g. to tell the TV the phone controls. */
+    var onChange: (List<PresetChange>) -> Unit = {}
+
     fun change(changes: List<PresetChange>) {
         _state.value = core.changePresetLibrary(changes)
+        onChange(changes)
         scope.launch(Dispatchers.IO) {
             saving.withLock {
                 runCatching { core.savePresetLibrary() }.onFailure { Log.w("infrasonic", "cannot save the preset lists", it) }
             }
         }
+    }
+
+    /** Read the library again after the core changed it (a phone starred a preset on the TV). */
+    fun reload() {
+        _state.value = core.presetLibrary()
     }
 }

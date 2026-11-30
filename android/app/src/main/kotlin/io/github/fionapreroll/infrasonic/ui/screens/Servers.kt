@@ -36,6 +36,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -193,6 +194,7 @@ fun ServerEditScreen(id: String) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (first) Text(stringResource(R.string.welcome), style = MaterialTheme.typography.bodyLarge)
+            if (first && Graph.receiver != null) SetUpWithPhone()
             OutlinedTextField(
                 url,
                 {
@@ -308,3 +310,19 @@ fun ServerEditScreen(id: String) {
 
 /** `ab12cd…` → `AB:12:CD:…`, as certificate viewers show fingerprints. */
 private fun groupedFingerprint(hex: String): String = hex.uppercase().chunked(2).joinToString(":")
+
+/**
+ * On a TV the first time: pair a phone, which hands over its server (no password), instead of typing it all with the
+ * remote; once the TV has it, on to the player.
+ */
+@Composable
+private fun SetUpWithPhone() {
+    val nav = LocalNav.current
+    var pairing by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { pairing = true }) { Text(stringResource(R.string.tv_setup_with_phone)) }
+    if (pairing) TvPairingPanel { pairing = false }
+    val profiles by Graph.servers.profiles.collectAsState()
+    LaunchedEffect(profiles.isEmpty()) {
+        if (profiles.isNotEmpty()) nav.navigate(Routes.HOME) { popUpTo(0) }
+    }
+}
