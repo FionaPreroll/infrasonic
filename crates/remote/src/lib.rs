@@ -35,6 +35,7 @@
 
 mod identity;
 pub mod limits;
+mod link;
 mod pairing;
 mod phone;
 pub mod relay;
@@ -47,6 +48,7 @@ mod tls;
 mod tv;
 pub mod wire;
 
+pub use link::Link;
 pub use pairing::Code;
 pub use phone::{Connection, PairedTv, Update, connect, pair};
 pub use relay::{Relay, Upstream};

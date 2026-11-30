@@ -68,7 +68,7 @@ impl Tv {
 
     async fn paired_phone(&self) -> PairedTv {
         let code = self.receiver.open_pairing().expect("code");
-        pair(self.addr(), &code, "Phone").await.expect("pair")
+        pair(self.addr(), &code, "Phone", None).await.expect("pair")
     }
 }
 
@@ -199,7 +199,7 @@ async fn a_paired_phone_connects_and_controls_the_tv() {
 async fn pairing_needs_the_code_shown_and_stops_after_wrong_ones() {
     let tv = Tv::start().await;
     let wrong = Code::parse("000000").expect("code");
-    let closed = pair(tv.addr(), &wrong, "Phone").await;
+    let closed = pair(tv.addr(), &wrong, "Phone", None).await;
     assert!(
         matches!(closed, Err(Error::Refused(Refusal::PairingClosed))),
         "{closed:?}"
@@ -213,7 +213,7 @@ async fn pairing_needs_the_code_shown_and_stops_after_wrong_ones() {
     };
     let wrong = Code::parse(wrong).expect("code");
     for _ in 0..limits::WRONG_CODES_PER_CODE {
-        let r = pair(tv.addr(), &wrong, "Phone").await;
+        let r = pair(tv.addr(), &wrong, "Phone", None).await;
         assert!(
             matches!(r, Err(Error::Refused(Refusal::WrongCode))),
             "{r:?}"
@@ -225,7 +225,7 @@ async fn pairing_needs_the_code_shown_and_stops_after_wrong_ones() {
         panic!("no new code: {codes:?}");
     };
     if new != code {
-        let r = pair(tv.addr(), &code, "Phone").await;
+        let r = pair(tv.addr(), &code, "Phone", None).await;
         assert!(
             matches!(r, Err(Error::Refused(Refusal::WrongCode))),
             "{r:?}"
@@ -233,17 +233,17 @@ async fn pairing_needs_the_code_shown_and_stops_after_wrong_ones() {
     }
     // Ten wrong codes in all close pairing until the TV opens it again.
     for _ in 0..limits::WRONG_CODES {
-        let _ = pair(tv.addr(), &wrong, "Phone").await;
+        let _ = pair(tv.addr(), &wrong, "Phone", None).await;
     }
     assert_eq!(tv.host.codes.lock().last(), Some(&None));
-    let r = pair(tv.addr(), &new, "Phone").await;
+    let r = pair(tv.addr(), &new, "Phone", None).await;
     assert!(
         matches!(r, Err(Error::Refused(Refusal::PairingClosed))),
         "{r:?}"
     );
     assert!(tv.receiver.phones().is_empty());
     let code = tv.receiver.open_pairing().expect("code");
-    pair(tv.addr(), &code, "Phone").await.expect("pair");
+    pair(tv.addr(), &code, "Phone", None).await.expect("pair");
 }
 
 #[tokio::test]
@@ -298,7 +298,7 @@ async fn phones_stay_paired_across_restarts() {
     let start = || Receiver::start(localhost(0), dir.path(), "TV", host.clone());
     let receiver = start().await.expect("receiver");
     let code = receiver.open_pairing().expect("code");
-    let paired = pair(localhost(receiver.port()), &code, "Phone")
+    let paired = pair(localhost(receiver.port()), &code, "Phone", None)
         .await
         .expect("pair");
     drop(receiver);
@@ -367,7 +367,7 @@ async fn strangers_cannot_send_much() {
     // The TV may not have seen all of them yet; wait until it turns one away.
     let mut turned_away = false;
     for _ in 0..100 {
-        if pair(tv.addr(), &code, "Phone").await.is_err() {
+        if pair(tv.addr(), &code, "Phone", None).await.is_err() {
             turned_away = true;
             break;
         }
@@ -383,7 +383,7 @@ async fn strangers_cannot_send_much() {
     let code = tv.receiver.open_pairing().expect("code");
     let mut paired = None;
     for _ in 0..500 {
-        if let Ok(p) = pair(tv.addr(), &code, "Phone").await {
+        if let Ok(p) = pair(tv.addr(), &code, "Phone", None).await {
             paired = Some(p);
             break;
         }
@@ -418,4 +418,33 @@ fn the_engine_types_keep_their_json() {
         serde_json::to_string(&entry).expect("json"),
         r#"{"uid":7,"track":{"id":"id","title":"Title","artist":"","album":"","duration":null,"suffix":null,"content_type":null,"cover_art":null,"track_number":null,"disc_number":null,"year":null,"genre":null,"bit_rate":null,"album_id":null,"artist_id":null,"starred":false,"rating":null,"replay_gain":null}}"#
     );
+}
+
+#[tokio::test]
+async fn the_tv_knows_which_phones_are_connected() {
+    let tv = Tv::start().await;
+    let paired = tv.paired_phone().await;
+    assert!(!tv.receiver.is_connected(&paired.phone));
+    let (a, _a) = connect(tv.addr(), &paired).await.expect("connect");
+    let (b, _b) = connect(tv.addr(), &paired).await.expect("a second time");
+    assert!(tv.receiver.is_connected(&paired.phone));
+    drop(a);
+    drop(b);
+    until("both gone", || !tv.receiver.is_connected(&paired.phone)).await;
+}
+
+#[tokio::test]
+async fn a_pairing_link_pins_the_tv() {
+    let tv = Tv::start().await;
+    let other = Tv::start().await;
+    let code = tv.receiver.open_pairing().expect("code");
+    let r = pair(tv.addr(), &code, "Phone", Some(other.receiver.id())).await;
+    assert!(
+        matches!(r, Err(Error::Io(_))),
+        "the TLS handshake fails: {r:?}"
+    );
+    let paired = pair(tv.addr(), &code, "Phone", Some(tv.receiver.id()))
+        .await
+        .expect("the right TV");
+    assert_eq!(paired.id, tv.receiver.id());
 }

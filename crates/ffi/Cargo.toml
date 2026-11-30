@@ -28,6 +28,8 @@ infrasonic-subsonic.workspace = true
 infrasonic-visualizer.workspace = true
 infrasonic-remote = { path = "../remote" }
 uniffi = "0.33"
+# The QR code a TV shows for pairing.
+qrcode = { version = "0.15", default-features = false }
 tokio.workspace = true
 thiserror.workspace = true
 parking_lot.workspace = true

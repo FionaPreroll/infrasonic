@@ -24,7 +24,7 @@ pub enum TvEvent {
     /// Show this pairing code, a new one after wrong codes; `None`: pairing closed, after a
     /// phone paired or too many wrong codes.
     Pairing { code: Option<String> },
-    /// A phone paired; [`Infrasonic::tv_phones`] lists them.
+    /// A phone paired, connected or went; [`Infrasonic::tv_phones`] lists them.
     PhonesChanged,
     /// A phone hands the TV its server (an API key or a salted token, no password). The app
     /// asks the user, then saves and connects it.
@@ -38,6 +38,8 @@ pub enum TvEvent {
 pub struct PairedPhone {
     pub id: String,
     pub name: String,
+    /// It is connected now.
+    pub connected: bool,
 }
 
 /// A TV this phone paired with. The token it connects with stays in the Rust library.
@@ -308,6 +310,7 @@ impl Infrasonic {
         tv.phones()
             .into_iter()
             .map(|p| PairedPhone {
+                connected: tv.is_connected(&p.id),
                 id: p.id,
                 name: p.name,
             })
@@ -322,23 +325,83 @@ impl Infrasonic {
     }
 }
 
+/// What a TV's pairing link says.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TvLink {
+    pub address: String,
+    pub port: u16,
+    /// The id of the TV's key: pair with [`Infrasonic::remote_pair`]'s `expected_id`.
+    pub id: String,
+    pub code: String,
+}
+
+/// The pairing link in `link` (from a QR code), if it is one.
+#[uniffi::export]
+pub fn remote_parse_link(link: String) -> Option<TvLink> {
+    remote::Link::parse(&link).map(|l| TvLink {
+        address: l.addr.ip().to_string(),
+        port: l.addr.port(),
+        id: l.id,
+        code: l.code.as_str().to_string(),
+    })
+}
+
+/// A QR code: `size` × `size` modules, row by row, `true` dark. Draw a quiet zone of four
+/// modules around it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct QrCode {
+    pub size: u32,
+    pub modules: Vec<bool>,
+}
+
+/// `text` as a QR code; `None` if it is too long for one.
+#[uniffi::export]
+pub fn qr_code(text: String) -> Option<QrCode> {
+    let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
+    Some(QrCode {
+        size: code.width() as u32,
+        modules: code
+            .to_colors()
+            .into_iter()
+            .map(|c| c == qrcode::Color::Dark)
+            .collect(),
+    })
+}
+
+/// On the TV: its pairing link.
+#[uniffi::export]
+impl Infrasonic {
+    /// The link for the TV's QR code: this TV at `address` with the pairing `code`.
+    pub fn tv_pairing_link(&self, address: String, code: String) -> TvResult<String> {
+        let tv = self.tv.read().clone();
+        let tv = tv.ok_or_else(|| invalid("the TV is not receiving"))?;
+        let link = remote::Link {
+            addr: socket_address(&address, tv.port())?,
+            id: tv.id().to_string(),
+            code: remote::Code::parse(&code).ok_or_else(|| invalid("the code has six digits"))?,
+        };
+        Ok(link.to_uri())
+    }
+}
+
 /// On the phone.
 #[uniffi::export]
 impl Infrasonic {
     /// Pair with the TV at `address` (an IP address, no host name) and `port`, with the code
-    /// it shows.
+    /// it shows. With `expected_id` (from its pairing link) only the TV with that key.
     pub async fn remote_pair(
         &self,
         address: String,
         port: u16,
         code: String,
         phone_name: String,
+        expected_id: Option<String>,
     ) -> TvResult<PairedTv> {
         let addr = socket_address(&address, port)?;
         let code = remote::Code::parse(&code).ok_or_else(|| invalid("the code has six digits"))?;
         let tv = self
             .run_with(async move {
-                remote::pair(addr, &code, &phone_name)
+                remote::pair(addr, &code, &phone_name, expected_id.as_deref())
                     .await
                     .map_err(TvError::from)
             })
@@ -547,6 +610,22 @@ impl TvRemote {
             start,
             position,
         })
+    }
+
+    /// Hand this phone's queue to the TV: `ids` at `position` seconds of `index`, playing if
+    /// `play`. A queue longer than the TV takes loses songs at its ends.
+    pub fn hand_over(
+        &self,
+        ids: Vec<String>,
+        index: u32,
+        position: f64,
+        play: bool,
+    ) -> TvResult<()> {
+        let c = self.connection.lock();
+        let c = c
+            .as_ref()
+            .ok_or_else(|| invalid("the connection to the TV is closed"))?;
+        Ok(c.hand_over(&ids, index as usize, position, play)?)
     }
 
     pub fn enqueue(&self, ids: Vec<String>) -> TvResult<()> {
