@@ -10,6 +10,12 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: a phone can pass its server on to paired TVs in the same WLAN (Settings › Relay for
+  TVs), for a server only the phone reaches, e.g. one in a tailnet: the TV plays from it through
+  the phone without joining the tailnet. The TV gets the phone's address and a token for the
+  relay alone, never the server's login; the relay answers only devices in the home network,
+  passes on only what a player needs, and forgetting the TV on the phone shuts it out. A
+  notification shows while it runs and stops it.
 - Android: the app runs on Android TV, Google TV and Fire TV, with a banner on the TV's home
   screen. There it is dark and opens with a player for the remote: the cover beside the song and
   large buttons for D-pad and OK, and the visualizer over the whole screen, where ◀ ▶ change the

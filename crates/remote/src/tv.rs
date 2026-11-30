@@ -297,7 +297,7 @@ impl Shared {
         self.phones
             .lock()
             .iter()
-            .any(|p| p.id == phone && same(p.token_sha256.as_bytes(), hash.as_bytes()))
+            .any(|p| p.id == phone && crate::same(p.token_sha256.as_bytes(), hash.as_bytes()))
     }
 
     async fn pair(&self, stream: &mut Stream, name: String, spake: &str) -> Result<()> {
@@ -609,9 +609,4 @@ enum Load {
     },
     Append,
     Next,
-}
-
-/// `a == b` in a time that does not depend on where they differ.
-fn same(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }

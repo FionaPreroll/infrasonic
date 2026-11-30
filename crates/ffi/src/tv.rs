@@ -234,7 +234,18 @@ impl remote::Host for TvHost {
     }
 }
 
+/// The relay's way to the phone's server: whichever the app is connected to now.
+struct PhoneUpstream(Weak<Infrasonic>);
+
+impl remote::Upstream for PhoneUpstream {
+    fn client(&self) -> Option<infrasonic_subsonic::Client> {
+        Some(self.0.upgrade()?.session().ok()?.client().clone())
+    }
+}
+
 const TVS_FILE: &str = "remote/tvs.json";
+/// The relay's key, certificate and the hashes of the TVs' tokens.
+const RELAY_DIR: &str = "remote/relay";
 
 /// On the TV.
 #[uniffi::export]
@@ -353,8 +364,13 @@ impl Infrasonic {
             .collect()
     }
 
-    /// Forget a TV; pairing with it again needs a new code.
+    /// Forget a TV; pairing with it again needs a new code. It reaches nothing through the
+    /// relay any more.
     pub fn remote_forget_tv(&self, id: String) -> TvResult<()> {
+        match self.relay.read().as_ref() {
+            Some(relay) => relay.revoke(&id)?,
+            None => remote::relay::revoke(&self.data_dir.join(RELAY_DIR), &id)?,
+        }
         let mut tvs = self.stored_tvs();
         tvs.retain(|t| t.id != id);
         self.store_tvs(&tvs)
@@ -380,8 +396,67 @@ impl Infrasonic {
             .await?;
         forward_updates(updates, listener);
         Ok(Arc::new(TvRemote {
+            tv: id,
             connection: Mutex::new(Some(connection)),
         }))
+    }
+
+    /// Pass the phone's server on to paired TVs in the LAN, on `port` (0: any free port), for
+    /// a server the TVs cannot reach themselves (e.g. one in a tailnet). The app keeps it
+    /// running in a foreground service. Returns the port; a relay that runs already is
+    /// replaced.
+    pub async fn relay_start(self: Arc<Self>, port: u16) -> TvResult<u16> {
+        let dir = self.data_dir.join(RELAY_DIR);
+        let upstream = Arc::new(PhoneUpstream(Arc::downgrade(&self)));
+        let addr = SocketAddr::from(([0, 0, 0, 0], port));
+        let relay = self
+            .run_with(async move {
+                remote::Relay::start(addr, &dir, upstream)
+                    .await
+                    .map_err(TvError::from)
+            })
+            .await?;
+        let port = relay.port();
+        *self.relay.write() = Some(Arc::new(relay));
+        Ok(port)
+    }
+
+    /// Stop passing the server on; the TVs keep their tokens for the next start.
+    pub fn relay_stop(&self) {
+        self.relay.write().take();
+    }
+
+    pub fn relay_running(&self) -> bool {
+        self.relay.read().is_some()
+    }
+
+    /// Hand the connected TV this phone's server through the relay: the TV gets the phone's
+    /// address, a new token for the relay only and the relay's certificate to pin. The
+    /// server's credentials stay on the phone.
+    pub fn remote_use_relay(&self, remote: Arc<TvRemote>) -> TvResult<()> {
+        let relay = self
+            .relay
+            .read()
+            .clone()
+            .ok_or_else(|| invalid("the relay is not running"))?;
+        let name = self.session()?.profile_name().to_string();
+        let local = {
+            let c = remote.connection.lock();
+            let c = c
+                .as_ref()
+                .ok_or_else(|| invalid("the connection to the TV is closed"))?;
+            c.local_addr()
+        };
+        let token = relay.grant(&remote.tv)?;
+        remote.send(Request::UseServer {
+            server: remote::ServerHandover {
+                name,
+                url: format!("https://{}", SocketAddr::new(local.ip(), relay.port())),
+                credential: remote::Credential::ApiKey { key: token },
+                allow_self_signed: true,
+                pinned_certificate: Some(relay.certificate().to_string()),
+            },
+        })
     }
 }
 
@@ -429,6 +504,8 @@ fn forward_updates(
 /// A connection to a TV: commands go there, its state comes from there.
 #[derive(Debug, uniffi::Object)]
 pub struct TvRemote {
+    /// The id of the TV's key.
+    tv: String,
     connection: Mutex<Option<remote::Connection>>,
 }
 

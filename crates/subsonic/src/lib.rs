@@ -532,18 +532,48 @@ impl Client {
         p
     }
 
+    /// A request for `endpoint` with this client's authentication, to pass on another
+    /// client's request (the phone's relay for a TV): `GET` with `params` in the URL, or with
+    /// `form` a `POST` with them in the body. It goes through [`Client::stream_http`], since a
+    /// stream may take minutes.
+    pub fn rest_request(
+        &self,
+        endpoint: &str,
+        params: &[(&str, String)],
+        form: bool,
+    ) -> reqwest::RequestBuilder {
+        let http = &self.inner.stream_http;
+        if form {
+            self.form_request(http, endpoint, params)
+        } else {
+            http.get(self.url(endpoint, params))
+        }
+    }
+
+    /// A `POST` with the parameters in the body, for long parameter lists.
+    fn form_request(
+        &self,
+        http: &reqwest::Client,
+        endpoint: &str,
+        params: &[(&str, String)],
+    ) -> reqwest::RequestBuilder {
+        let url = self
+            .inner
+            .base
+            .join(&format!("rest/{endpoint}"))
+            .unwrap_or_else(|_| self.inner.base.clone());
+        let mut body = self.common_params();
+        body.extend(params.iter().map(|(k, v)| (*k, v.clone())));
+        http.post(url).form(&body)
+    }
+
     async fn fetch(&self, endpoint: &str, params: &[(&str, String)]) -> Result<Vec<u8>> {
         // Long parameter lists (playlists, play queue) go into a form body when supported.
         let long = params.len() > 40 || params.iter().map(|(_, v)| v.len()).sum::<usize>() > 1500;
         let resp = if long && self.supports("formPost") {
-            let url = self
-                .inner
-                .base
-                .join(&format!("rest/{endpoint}"))
-                .unwrap_or_else(|_| self.inner.base.clone());
-            let mut form: Vec<(&str, String)> = self.common_params();
-            form.extend(params.iter().map(|(k, v)| (*k, v.clone())));
-            self.inner.http.post(url).form(&form).send().await?
+            self.form_request(&self.inner.http, endpoint, params)
+                .send()
+                .await?
         } else {
             self.inner
                 .http

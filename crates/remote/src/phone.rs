@@ -136,6 +136,7 @@ pub async fn connect(
         }
     })
     .await??;
+    let local = stream.get_ref().0.local_addr()?;
     let mirror = Arc::new(Mutex::new(Mirror { name, state }));
     let (requests, to_send) = mpsc::channel(32);
     let (updates, received) = mpsc::unbounded_channel();
@@ -143,6 +144,7 @@ pub async fn connect(
     let connection = Connection {
         requests,
         mirror,
+        local,
         task: task.abort_handle(),
     };
     Ok((connection, received))
@@ -153,6 +155,8 @@ pub async fn connect(
 pub struct Connection {
     requests: mpsc::Sender<Request>,
     mirror: Arc<Mutex<Mirror>>,
+    /// The phone's end of the connection: where the TV reaches the phone.
+    local: SocketAddr,
     task: tokio::task::AbortHandle,
 }
 
@@ -185,6 +189,11 @@ impl Connection {
 
     pub fn is_open(&self) -> bool {
         !self.requests.is_closed()
+    }
+
+    /// The phone's address as the TV sees it, e.g. for the relay.
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local
     }
 }
 
