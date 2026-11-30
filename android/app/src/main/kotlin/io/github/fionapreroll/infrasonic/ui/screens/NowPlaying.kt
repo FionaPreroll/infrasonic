@@ -69,6 +69,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -193,7 +195,9 @@ fun NowPlayingScreen() {
     }
 
     val showing = view.visualizer && pane == Pane.Main
-    val size = view.shown
+    // While a second screen shows the visualizer, the phone shows the cover, and the visualizer bar over it.
+    val casting = onSecondScreen.collectAsState().value != null
+    val size = view.onPhone(casting)
     val full = showing && size == VisualizerSize.Full
     val large = showing && size == VisualizerSize.Large
     // Back leaves full screen, as in videos; otherwise it leaves the player, back to the queue or the album.
@@ -207,7 +211,7 @@ fun NowPlayingScreen() {
     HideSystemBars(full && hideBars)
     LightStatusIcons(full || large)
     // On a second screen, that one changes it.
-    FollowSongs(showing && onSecondScreen.collectAsState().value == null)
+    FollowSongs(showing && !casting)
 
     // Where the cover is and where the controls start, for the visualizer below them.
     var screen by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -235,7 +239,9 @@ fun NowPlayingScreen() {
                 awake,
                 status.held,
                 actions,
-                onPinch = { if (it > 0) change(view.bigger()) else view.smaller()?.let(::change) },
+                onPinch = {
+                    if (!casting) if (it > 0) change(view.bigger()) else view.smaller()?.let(::change)
+                },
                 corner = if (size == VisualizerSize.InCover) COVER_CORNER else 0.dp,
                 behind = MaterialTheme.colorScheme.background,
                 shade = if (large) 120.dp else 0.dp,
@@ -256,7 +262,7 @@ fun NowPlayingScreen() {
                         blocked,
                         awake,
                         actions,
-                        onSize = { change(view.bigger()) },
+                        onSize = { change(view.bigger()) }.takeIf { !casting },
                         Modifier.align(Alignment.BottomCenter).padding(12.dp),
                     )
                 }
@@ -269,6 +275,7 @@ fun NowPlayingScreen() {
         if (!full) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).navBarPadding()) {
                 PlayerTopBar(over = large) {
+                    CastButton()
                     IconToggleButton(showing, { on ->
                         pane = Pane.Main
                         change(view.copy(visualizer = on).turned(landscape, auto))
@@ -333,6 +340,21 @@ private fun PlayerTopBar(over: Boolean, actions: @Composable RowScope.() -> Unit
     )
 }
 
+/** While a second screen is connected: the visualizer there (highlighted), or back on the phone. */
+@Composable
+private fun CastButton() {
+    val screen = secondScreen.collectAsState().value ?: return
+    val pref = Graph.prefs.visualizerSecondScreen
+    val on by pref.flow.collectAsState()
+    IconButton(onClick = { pref.value = !on }) {
+        Icon(
+            if (on) Icons.Default.CastConnected else Icons.Default.Cast,
+            stringResource(if (on) R.string.visualizer_cast_stop else R.string.visualizer_cast, screen),
+            tint = if (on) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+        )
+    }
+}
+
 @Composable
 private fun EqualizerButton() {
     val nav = LocalNav.current
@@ -386,7 +408,7 @@ fun FullScreenControls(
                 Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBarsIgnoringVisibility)
                     .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)).padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterEnd,
-            ) { Status(status.fps, awake.on, barsHidden) }
+            ) { VisualizerIndicators(status.fps, awake.on, barsHidden) }
         }
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
@@ -395,7 +417,7 @@ fun FullScreenControls(
         ) {
             Guarded(blocked, awake, Modifier.alpha(alpha)) { SizeButton(full = true, onLeave) }
             Spacer(Modifier.weight(1f))
-            if (!barsHidden) Status(status.fps, awake.on, barsHidden)
+            if (!barsHidden) VisualizerIndicators(status.fps, awake.on, barsHidden)
             Guarded(blocked, awake, Modifier.alpha(alpha)) { SaverButton(actions) }
         }
         Column(
@@ -414,9 +436,12 @@ fun FullScreenControls(
     }
 }
 
-/** The frame rate and the batteries at the top right of the full-screen visualizer, a little dimmed while the controls rest. */
+/**
+ * The frame rate and the batteries at the top right of the full-screen visualizer and the second screen, a little
+ * dimmed while the controls rest.
+ */
 @Composable
-private fun Status(fps: Float, awake: Boolean, barsHidden: Boolean) {
+fun VisualizerIndicators(fps: Float, awake: Boolean, barsHidden: Boolean, modifier: Modifier = Modifier) {
     val prefs = Graph.prefs
     val showFps by prefs.visualizerShowFps.flow.collectAsState()
     val setting by prefs.visualizerBattery.flow.collectAsState()
@@ -425,7 +450,7 @@ private fun Status(fps: Float, awake: Boolean, barsHidden: Boolean) {
     val phone = if (setting > 0 && barsHidden) rememberPhoneBattery() else null
     val device = if (bluetooth) rememberBluetoothBattery() else null
     Row(
-        Modifier.alpha(if (awake) 1f else 0.7f).padding(end = 8.dp),
+        modifier.alpha(if (awake) 1f else 0.7f).padding(end = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

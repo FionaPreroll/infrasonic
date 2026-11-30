@@ -12,6 +12,12 @@ data class PlayerView(val visualizer: Boolean, val size: VisualizerSize, val sid
     /** The size on screen. */
     val shown: VisualizerSize get() = if (sideways) VisualizerSize.Full else size
 
+    /**
+     * The size on the phone: [shown], but in the cover while a second screen shows the visualizer ([casting]); the
+     * phone then shows the cover, with the visualizer bar as the remote.
+     */
+    fun onPhone(casting: Boolean): VisualizerSize = if (casting) VisualizerSize.InCover else shown
+
     /** One size bigger (⤢, two fingers apart). */
     fun bigger(): PlayerView = when (shown) {
         VisualizerSize.InCover -> copy(size = VisualizerSize.Large)

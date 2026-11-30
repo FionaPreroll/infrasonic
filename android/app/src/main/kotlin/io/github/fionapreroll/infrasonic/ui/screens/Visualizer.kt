@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.EnergySavingsLeaf
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -47,7 +48,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.outlined.EnergySavingsLeaf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -116,6 +116,7 @@ import io.github.fionapreroll.infrasonic.core.VisualizerSettings
 import io.github.fionapreroll.infrasonic.core.presetName
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.ui.VisualizerSize
+import io.github.fionapreroll.infrasonic.ui.components.Cover
 import io.github.fionapreroll.infrasonic.ui.swipeStep
 import io.github.fionapreroll.infrasonic.visualizer.BundleState
 import io.github.fionapreroll.infrasonic.visualizer.OSCILLOSCOPE
@@ -337,22 +338,26 @@ fun visualizerSurface(context: Context, side: () -> Int?) = SurfaceView(context)
     addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ -> fit(v as SurfaceView, r - l, b - t, side()) }
 }
 
-/** In place of the picture: the name of the [screen] that shows it. */
+/** In place of the picture: the cover of the song that plays, and at its top the name of the [screen] that shows it. */
 @Composable
 private fun OnSecondScreen(screen: String, modifier: Modifier) {
-    Column(
-        modifier.background(Color.Black).padding(8.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(Icons.Default.Tv, null, Modifier.size(40.dp), tint = Color.White.copy(alpha = 0.7f))
-        Text(
-            stringResource(R.string.visualizer_shown_on, screen),
-            Modifier.padding(top = 8.dp),
-            color = Color.White.copy(alpha = 0.7f),
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-        )
+    val song = Graph.player.state.collectAsState().value?.current?.song
+    Box(modifier) {
+        Cover(song?.coverArt, Modifier.fillMaxSize(), size = 800, corner = 0.dp)
+        Row(
+            Modifier.align(Alignment.TopCenter).padding(12.dp).background(OVERLAY, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.CastConnected, null, Modifier.size(16.dp), tint = Color.White)
+            Text(
+                stringResource(R.string.visualizer_shown_on, screen),
+                Modifier.padding(start = 6.dp),
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -601,8 +606,8 @@ fun BoxScope.PresetArrows(alpha: Float, blocked: Boolean, awake: Awake) {
 
 /**
  * The visualizer bar: ⊘ to skip the preset, its name (with a note if it is the song's own, a lock while it is held) to
- * open the preset sheet, ★ to make it a favourite, and the size button (⤢, in full screen ⤡). Its messages come up
- * above it, while the preset sheet is closed.
+ * open the preset sheet, ★ to make it a favourite, and the size button (⤢, in full screen ⤡) if there is [onSize]. Its
+ * messages come up above it, while the preset sheet is closed.
  */
 @Composable
 fun VisualizerBar(
@@ -612,7 +617,7 @@ fun VisualizerBar(
     blocked: Boolean,
     awake: Awake,
     actions: PresetActions,
-    onSize: () -> Unit,
+    onSize: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val library by Graph.presetLibrary.state.collectAsState()
@@ -624,7 +629,7 @@ fun VisualizerBar(
 }
 
 @Composable
-private fun BarRow(status: VisualizerStatus, size: VisualizerSize, library: PresetLibrary, song: String?, actions: PresetActions, onSize: () -> Unit) {
+private fun BarRow(status: VisualizerStatus, size: VisualizerSize, library: PresetLibrary, song: String?, actions: PresetActions, onSize: (() -> Unit)?) {
     val id = status.preset
     val favorite = id != null && id in library.favorites
     Row(
@@ -668,7 +673,7 @@ private fun BarRow(status: VisualizerStatus, size: VisualizerSize, library: Pres
                 tint = Color.White,
             )
         }
-        SizeButton(size == VisualizerSize.Full, onSize)
+        onSize?.let { SizeButton(size == VisualizerSize.Full, it) }
     }
 }
 

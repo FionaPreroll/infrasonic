@@ -88,6 +88,15 @@ fun VisualizerSettingsScreen() {
             PrefToggle(prefs.visualizerLandscapeFull, R.string.visualizer_landscape)
             PrefToggle(prefs.visualizerKeepOn, R.string.visualizer_keep_on, R.string.visualizer_keep_on_hint)
             PrefToggle(prefs.visualizerSecondScreen, R.string.visualizer_second_screen, R.string.visualizer_second_screen_hint)
+            val titles = listOf(R.string.off, R.string.visualizer_screen_title_start, R.string.visualizer_screen_title_always)
+            val screenTitle by prefs.visualizerScreenTitle.flow.collectAsState()
+            Choice(
+                stringResource(R.string.visualizer_screen_title),
+                titles.indices.toList(),
+                screenTitle,
+                { stringResource(titles[it]) },
+                hint = stringResource(R.string.visualizer_screen_title_hint),
+            ) { prefs.visualizerScreenTitle.value = it }
 
             HorizontalDivider()
             SectionTitle(stringResource(R.string.visualizer_controls))

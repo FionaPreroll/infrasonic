@@ -135,10 +135,13 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   with their counts and order, new lists, and your own lists to play, rename, delete and edit by
   dragging and removing presets.
 - Android: the visualizer on a TV or second screen: while one is connected by cable or by screen
-  mirroring (Miracast) and the app is open, it shows only the visualizer, full screen. The phone
-  stays the player, and swiping, ★, ⊘ and the preset sheet on it change what the TV shows.
-  Settings › Visualizer › On a TV or second screen turns it off. A TV the screen is mirrored to
-  has an equalizer of its own instead of the phone speaker's.
+  mirroring (Miracast) and the app is open, it shows the visualizer full screen, with the song's
+  title for a few seconds when a song starts (or always, or never, in Settings › Visualizer), and
+  the cover, the frame rate and the batteries as set for full screen. The phone stays the player
+  and shows the cover; the visualizer bar over it, and swiping on it, change what the TV shows.
+  The cast button in the player, or Settings › Visualizer › On a TV or second screen, sends the
+  visualizer to the TV or keeps it on the phone. A TV the screen is mirrored to has an equalizer
+  of its own instead of the phone speaker's.
 - Android: the visualizer renders at 15 frames a second too, and at 90 or 120 where the display
   runs at them; the frame rate can show beside the battery in full screen. The leaf there, or
   Settings › Visualizer, saves energy with 15 frames a second at half the resolution.

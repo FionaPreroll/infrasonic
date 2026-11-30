@@ -123,6 +123,9 @@ class UiPrefs(context: Context) {
     /** A second screen (a TV by cable or screen mirroring) shows the visualizer while the app is open. */
     val visualizerSecondScreen = boolPref("visualizer_second_screen", true)
 
+    /** The song's title on the second screen: 0 never, 1 for a while when a song starts, 2 always. */
+    val visualizerScreenTitle = intPref("visualizer_screen_title", 1)
+
     /**
      * The controls over the full-screen visualizer, in percent: how much they show after a while ([visualizerRest])
      * and after a touch ([visualizerTouch]), the title and the visualizer bar apart from the buttons
@@ -137,13 +140,13 @@ class UiPrefs(context: Context) {
     /** A tap on invisible controls only shows them. */
     val visualizerFirstTouchShows = boolPref("visualizer_first_touch_shows", true)
 
-    /** A small cover beside the title in full screen. */
+    /** A small cover beside the title in full screen and on the second screen. */
     val visualizerCover = boolPref("visualizer_cover", false)
 
     /** Full screen hides the status and navigation bars. */
     val visualizerHideBars = boolPref("visualizer_hide_bars", true)
 
-    /** The phone's battery in full screen: 0 never, 1 below 20 %, 2 always; and the Bluetooth device's. */
+    /** The phone's battery in full screen and on the second screen: 0 never, 1 below 20 %, 2 always; and the Bluetooth device's. */
     val visualizerBattery = intPref("visualizer_battery", 1)
     val visualizerBluetoothBattery = boolPref("visualizer_bluetooth_battery", false)
 

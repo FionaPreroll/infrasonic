@@ -44,6 +44,15 @@ class PlayerViewTest {
     }
 
     @Test
+    fun whileASecondScreenShowsItThePhoneStaysInTheCover() {
+        assertEquals(InCover, PlayerView(true, Full).onPhone(casting = true))
+        assertEquals(InCover, inCover.turned(landscape = true, auto = true).onPhone(casting = true))
+        // Afterwards the size chosen before.
+        assertEquals(Full, PlayerView(true, Full).onPhone(casting = false))
+        assertEquals(Large, PlayerView(true, Large).onPhone(casting = false))
+    }
+
+    @Test
     fun theSettingChoosesWhatThePlayerOpensWith() {
         assertEquals(PlayerView(true, Large), PlayerView.opening(0, lastShown = true, lastSize = 1))
         assertEquals(PlayerView(false, Large), PlayerView.opening(1, lastShown = true, lastSize = 1))
