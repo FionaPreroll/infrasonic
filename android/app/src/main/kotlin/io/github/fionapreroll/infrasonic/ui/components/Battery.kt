@@ -88,10 +88,13 @@ val BLUETOOTH_PERMISSION: String? = if (Build.VERSION.SDK_INT >= 31) Manifest.pe
 fun Context.mayReadBluetooth(): Boolean =
     BLUETOOTH_PERMISSION == null || ContextCompat.checkSelfPermission(this, BLUETOOTH_PERMISSION) == PackageManager.PERMISSION_GRANTED
 
-/** A broadcast receiver for [actions] while the composition lasts; [onReceive] gets the sticky intent first, if any. */
+/**
+ * A broadcast receiver for [actions] while the composition lasts; [onReceive] gets the sticky intent first, if any.
+ * It is the app's: a second screen's context goes with the screen, and its receivers before the composition.
+ */
 @Composable
 private fun Broadcasts(vararg actions: String, onReceive: (Intent) -> Unit) {
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) = onReceive(intent)
