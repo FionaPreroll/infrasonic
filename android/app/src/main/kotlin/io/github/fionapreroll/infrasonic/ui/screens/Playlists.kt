@@ -48,6 +48,7 @@ import io.github.fionapreroll.infrasonic.core.SearchResult
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.downloads.Downloads
 import io.github.fionapreroll.infrasonic.ui.LocalNav
+import io.github.fionapreroll.infrasonic.ui.LocalTv
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
@@ -187,6 +188,8 @@ fun SearchScreen() {
         keyboard?.show()
         list.animateScrollToItem(0)
     }
+    // On a TV the field takes the remote's focus as Search opens, for OK to bring up the keyboard.
+    if (LocalTv.current) LaunchedEffect(Unit) { focus.requestFocus() }
     Screen(stringResource(R.string.search), back = false) {
         OutlinedTextField(
             query,

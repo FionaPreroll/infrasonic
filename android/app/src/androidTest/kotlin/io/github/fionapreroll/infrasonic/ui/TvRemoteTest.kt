@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.printToLog
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
@@ -86,7 +88,17 @@ class TvRemoteTest {
             if (focused(matcher)) return
             key()
         }
-        compose.waitUntil(what, 5_000) { focused(matcher) }
+        waitFocused(what, 5_000, matcher)
+    }
+
+    /** Wait until [matcher] has the focus; if it does not, the log shows what has it. */
+    private fun waitFocused(what: String, ms: Long, matcher: SemanticsMatcher) {
+        try {
+            compose.waitUntil(what, ms) { focused(matcher) }
+        } catch (e: ComposeTimeoutException) {
+            runCatching { compose.onAllNodes(isFocused()).printToLog("TvRemoteTest") }
+            throw e
+        }
     }
 
     private fun screenshot(name: String) {
@@ -204,7 +216,7 @@ class TvRemoteTest {
             device.pressDPadLeft()
             compose.waitUntil("the band back", 5_000) { eq.state.value.current.levels == before }
 
-            // Back to More, then Search from the rail; its field takes the focus to type.
+            // Back to More, then Search from the rail; its field takes the focus, to type.
             device.pressBack()
             compose.waitUntilAtLeastOneExists(hasText("Settings"), 10_000)
             pressUntil("the rail again", 4, inRail) { device.pressDPadLeft() }
@@ -212,8 +224,7 @@ class TvRemoteTest {
             pressUntil("More in the rail again", 8, hasText("More") and inRail) { device.pressDPadDown() }
             pressUntil("Search in the rail", 2, hasText("Search") and inRail) { device.pressDPadUp() }
             device.pressDPadCenter()
-            device.pressDPadRight()
-            compose.waitUntil("the search field with the focus", 10_000) { focused(hasSetTextAction()) }
+            waitFocused("the search field with the focus", 10_000, hasSetTextAction())
             screenshot("tv-3-search")
         } finally {
             eq.setEnabled(wasOn)
