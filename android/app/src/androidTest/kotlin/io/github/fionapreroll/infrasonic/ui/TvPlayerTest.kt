@@ -18,6 +18,7 @@ import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.ui.screens.TvPlayerScreen
 import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,8 +35,16 @@ class TvPlayerTest {
     @get:Rule
     val compose = createComposeRule()
 
+    /**
+     * A TV has no touchscreen, so it is never in touch mode, where Compose gives the focus to no button; the emulator
+     * is a phone and starts in it.
+     */
+    @Before
+    fun noTouchMode() = instrumentation.setInTouchMode(false)
+
     @After
     fun cleanUp() {
+        instrumentation.setInTouchMode(true)
         Graph.prefs.visualizerOnOpen.value = 0
         Graph.prefs.visualizerShown.value = false
         if (Graph.core.visualizerHeld()) Graph.core.visualizerHold(false)
