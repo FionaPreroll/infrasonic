@@ -432,6 +432,9 @@
     <string name="visualizer_fps">Frame rate</string>
     <string name="visualizer_fps_value">%1$d fps</string>
     <string name="tv_visualizer_keys">◀ ▶ preset · ▲ ▼ presets · OK song and preset, held: keep the preset · Back: player</string>
+    <string name="tv_player">Player</string>
+    <string name="tv_move">Move (OK, then ▲ ▼)</string>
+    <string name="tv_put_down">Put down here (OK)</string>
     <string name="visualizer_show_fps">Show the frame rate</string>
     <string name="visualizer_show_fps_hint">In full screen and on the TV, beside the battery</string>
     <string name="visualizer_saver_hint">15 fps at half the resolution. The leaf in full screen switches it on and off.</string>

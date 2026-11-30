@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.fionapreroll.infrasonic.ui.components
 
+import android.view.KeyEvent.KEYCODE_CHANNEL_DOWN
+import android.view.KeyEvent.KEYCODE_CHANNEL_UP
+import android.view.KeyEvent.KEYCODE_PAGE_DOWN
+import android.view.KeyEvent.KEYCODE_PAGE_UP
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,15 +32,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
@@ -45,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -67,6 +81,31 @@ fun jumpIndex(fraction: Float, total: Int, visible: Int): Int {
     if (fraction >= 0.999f) return total - 1
     val range = (total - visible).coerceAtLeast(0)
     return (fraction.coerceIn(0f, 1f) * range).roundToInt().coerceIn(0, total - 1)
+}
+
+/**
+ * Where a page key (a remote's channel keys, a keyboard's page keys) jumps from the list's top item [first]: with a
+ * [label] (initial letters), to the next letter, or back to the start of this letter or the previous one; without, a
+ * screen of [visible] items on or back.
+ */
+fun pageJump(first: Int, visible: Int, total: Int, forward: Boolean, label: ((Int) -> String?)?): Int {
+    if (total <= 0) return 0
+    val last = total - 1
+    var i = first.coerceIn(0, last)
+    if (label == null) {
+        val page = (visible - 1).coerceAtLeast(1)
+        return (if (forward) i + page else i - page).coerceIn(0, last)
+    }
+    val here = label(i)
+    if (forward) {
+        while (i < last && label(i) == here) i++
+        return i
+    }
+    // Back: to the start of this letter, or from its start to the start of the one before.
+    if (i > 0 && label(i - 1) != here) i--
+    val section = label(i)
+    while (i > 0 && label(i - 1) == section) i--
+    return i
 }
 
 /** Lists of more than two screens get a scroller; for shorter ones a flick is enough. */
@@ -119,7 +158,8 @@ private fun LazyGridState.scrollable() = object : Scrollable {
 /**
  * A list with a fast scroller on the right edge: the thumb shows up while the list scrolls and can
  * be dragged to anywhere in it. [label] names the item at the top (an initial letter, say); the
- * name is shown beside the thumb while it is dragged.
+ * name is shown beside the thumb while it is dragged. A remote's channel keys jump instead
+ * ([pageJump]), and the focus goes to the top row.
  */
 @Composable
 fun FastScroll(state: LazyListState, modifier: Modifier = Modifier, label: ((Int) -> String?)? = null, content: @Composable () -> Unit) {
@@ -172,9 +212,32 @@ private fun FastScrollBox(list: Scrollable, modifier: Modifier, label: ((Int) ->
     val thumbWidth by animateDpAsState(if (dragging) 8.dp else 4.dp, label = "thumb")
     val labelOf by rememberUpdatedState(label)
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val rows = remember { FocusRequester() }
+    val pageKeys = Modifier.onKeyEvent { e ->
+        val forward = when (e.nativeKeyEvent.keyCode) {
+            KEYCODE_PAGE_DOWN, KEYCODE_CHANNEL_DOWN -> true
+            KEYCODE_PAGE_UP, KEYCODE_CHANNEL_UP -> false
+            else -> return@onKeyEvent false
+        }
+        if (e.type == KeyEventType.KeyDown) {
+            val p = list.position
+            val to = pageJump(p.first.toInt(), p.visible, p.total, forward, labelOf)
+            scope.launch {
+                list.jumpTo(to)
+                // The row that had the focus is out of sight now: the focus goes to the top one, once it is laid out.
+                focus.clearFocus()
+                withFrameNanos {}
+                withFrameNanos {}
+                rows.requestFocus()
+            }
+        }
+        true
+    }
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        content()
+    BoxWithConstraints(modifier.fillMaxSize().then(pageKeys)) {
+        Box(Modifier.focusRequester(rows).focusGroup()) { content() }
         if (alpha == 0f) return@BoxWithConstraints
         val density = LocalDensity.current
         val track = with(density) { (maxHeight - THUMB_HEIGHT).toPx() }.coerceAtLeast(1f)

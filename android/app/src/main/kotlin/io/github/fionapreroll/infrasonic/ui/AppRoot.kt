@@ -33,6 +33,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
@@ -53,6 +55,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -228,65 +233,129 @@ fun AppRoot() {
         val route = entry?.destination?.route ?: ""
         val tab = remember(entry) { nav.currentTab() }
         val fullScreen = route == Routes.NOW || route.startsWith("server/")
-        Scaffold(
-            // The player's visualizer runs behind the status bar, or over the whole screen beside a display cutout
-            // (notch, camera hole) too; the player keeps its texts and buttons clear of the bars and the cutout.
-            contentWindowInsets = if (route == Routes.NOW) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
-            snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = {
-                if (!fullScreen) {
-                    Column {
-                        MiniPlayer { nav.navigate(Routes.NOW) }
-                        NavigationBar {
-                            tabs.forEach { t ->
-                                NavigationBarItem(
-                                    selected = t.route == tab,
-                                    onClick = { nav.openTab(t.route) },
-                                    icon = { Icon(t.icon, null) },
-                                    label = { Text(stringResource(t.label), maxLines = 1) },
-                                )
+        if (tv) {
+            TvFrame(tab, fullScreen, snackbar) { Pages(nav, start, it) }
+        } else {
+            Scaffold(
+                // The player's visualizer runs behind the status bar, or over the whole screen beside a display cutout
+                // (notch, camera hole) too; the player keeps its texts and buttons clear of the bars and the cutout.
+                contentWindowInsets = if (route == Routes.NOW) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+                snackbarHost = { SnackbarHost(snackbar) },
+                bottomBar = {
+                    if (!fullScreen) {
+                        Column {
+                            MiniPlayer { nav.navigate(Routes.NOW) }
+                            NavigationBar {
+                                tabs.forEach { t ->
+                                    NavigationBarItem(
+                                        selected = t.route == tab,
+                                        onClick = { nav.openTab(t.route) },
+                                        icon = { Icon(t.icon, null) },
+                                        label = { Text(stringResource(t.label), maxLines = 1) },
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            },
-        ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
-                if (!fullScreen) ConnectionBanner()
-                val animate by Graph.prefs.pageTransitions.flow.collectAsState()
-                NavHost(
-                    nav,
-                    start,
-                    Modifier.weight(1f),
-                    enterTransition = { if (animate) fadeIn(tween(PAGE_FADE_MS)) else EnterTransition.None },
-                    exitTransition = { if (animate) fadeOut(tween(PAGE_FADE_MS)) else ExitTransition.None },
-                ) {
-                    composable(Routes.HOME) { HomeScreen() }
-                    composable(Routes.ARTISTS) { ArtistsScreen() }
-                    composable(Routes.PLAYLISTS) { PlaylistsScreen() }
-                    composable(Routes.SEARCH) { SearchScreen() }
-                    composable(Routes.MORE) { MoreScreen() }
-                    composable(Routes.NOW) { if (tv) TvPlayerScreen() else NowPlayingScreen() }
-                    composable(Routes.SERVERS) { ServersScreen() }
-                    composable("server/{id}") { ServerEditScreen(it.arg("id")) }
-                    composable("album/{id}") { AlbumScreen(it.arg("id")) }
-                    composable("artist/{id}") { ArtistScreen(it.arg("id")) }
-                    composable("playlist/{id}") { PlaylistScreen(it.arg("id")) }
-                    composable(Routes.GENRES) { GenresScreen() }
-                    composable("genre/{name}") { GenreScreen(it.arg("name")) }
-                    composable("folder/{id}") { FolderScreen(it.arg("id").takeIf { id -> id != "-" }) }
-                    composable(Routes.PODCASTS) { PodcastsScreen() }
-                    composable("podcast/{id}") { PodcastScreen(it.arg("id")) }
-                    composable(Routes.BOOKMARKS) { BookmarksScreen() }
-                    composable(Routes.SHARES) { SharesScreen() }
-                    composable(Routes.DOWNLOADS) { DownloadsScreen() }
-                    composable(Routes.JUKEBOX) { JukeboxScreen() }
-                    composable(Routes.SETTINGS) { SettingsScreen() }
-                    composable(Routes.EQUALIZER) { EqualizerScreen() }
-                    composable(Routes.VISUALIZER_SETTINGS) { VisualizerSettingsScreen() }
-                    composable(Routes.PRESET_BROWSER) { PresetBrowserScreen() }
+                },
+            ) { padding ->
+                Column(Modifier.fillMaxSize().padding(padding)) {
+                    if (!fullScreen) ConnectionBanner()
+                    Pages(nav, start, Modifier.weight(1f))
                 }
             }
+        }
+    }
+}
+
+/** The app's pages by their routes. */
+@Composable
+private fun Pages(nav: NavHostController, start: String, modifier: Modifier) {
+    val tv = LocalTv.current
+    val animate by Graph.prefs.pageTransitions.flow.collectAsState()
+    NavHost(
+        nav,
+        start,
+        modifier,
+        enterTransition = { if (animate) fadeIn(tween(PAGE_FADE_MS)) else EnterTransition.None },
+        exitTransition = { if (animate) fadeOut(tween(PAGE_FADE_MS)) else ExitTransition.None },
+    ) {
+        composable(Routes.HOME) { HomeScreen() }
+        composable(Routes.ARTISTS) { ArtistsScreen() }
+        composable(Routes.PLAYLISTS) { PlaylistsScreen() }
+        composable(Routes.SEARCH) { SearchScreen() }
+        composable(Routes.MORE) { MoreScreen() }
+        composable(Routes.NOW) { if (tv) TvPlayerScreen() else NowPlayingScreen() }
+        composable(Routes.SERVERS) { ServersScreen() }
+        composable("server/{id}") { ServerEditScreen(it.arg("id")) }
+        composable("album/{id}") { AlbumScreen(it.arg("id")) }
+        composable("artist/{id}") { ArtistScreen(it.arg("id")) }
+        composable("playlist/{id}") { PlaylistScreen(it.arg("id")) }
+        composable(Routes.GENRES) { GenresScreen() }
+        composable("genre/{name}") { GenreScreen(it.arg("name")) }
+        composable("folder/{id}") { FolderScreen(it.arg("id").takeIf { id -> id != "-" }) }
+        composable(Routes.PODCASTS) { PodcastsScreen() }
+        composable("podcast/{id}") { PodcastScreen(it.arg("id")) }
+        composable(Routes.BOOKMARKS) { BookmarksScreen() }
+        composable(Routes.SHARES) { SharesScreen() }
+        composable(Routes.DOWNLOADS) { DownloadsScreen() }
+        composable(Routes.JUKEBOX) { JukeboxScreen() }
+        composable(Routes.SETTINGS) { SettingsScreen() }
+        composable(Routes.EQUALIZER) { EqualizerScreen() }
+        composable(Routes.VISUALIZER_SETTINGS) { VisualizerSettingsScreen() }
+        composable(Routes.PRESET_BROWSER) { PresetBrowserScreen() }
+    }
+}
+
+/**
+ * The TV's frame: the tabs as a rail at the left, with the player above them, and the page beside it, clear of the
+ * edges a TV may cut off; the player and the server's page take the whole screen. The remote's focus starts in the
+ * page, and goes back to it whenever nothing has it (a tile that had it opened another page, say). Left goes to the
+ * rail from anywhere in a page.
+ */
+@Composable
+private fun TvFrame(tab: String?, fullScreen: Boolean, snackbar: SnackbarHostState, pages: @Composable (Modifier) -> Unit) {
+    val page = remember { FocusRequester() }
+    Scaffold(contentWindowInsets = WindowInsets(0), snackbarHost = { SnackbarHost(snackbar) }) { padding ->
+        KeepFocus(Modifier.fillMaxSize().padding(padding), target = page) {
+            Row(Modifier.fillMaxSize()) {
+                if (!fullScreen) TvRail(tab)
+                val safe = if (fullScreen) Modifier else Modifier.padding(end = TvSafeHorizontal, top = TvSafeVertical, bottom = TvSafeVertical)
+                Column(Modifier.weight(1f).then(safe).focusRequester(page).focusGroup()) {
+                    if (!fullScreen) ConnectionBanner()
+                    pages(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/** The tabs of the bottom bar, as a rail for the remote; above them the player, while there is a song. */
+@Composable
+private fun TvRail(tab: String?) {
+    val nav = LocalNav.current
+    val song = Graph.player.state.collectAsState().value?.current?.song
+    NavigationRail(
+        Modifier.padding(start = TvSafeHorizontal / 2, top = TvSafeVertical, bottom = TvSafeVertical).testTag("tv-rail"),
+        header = {
+            if (song != null) {
+                NavigationRailItem(
+                    selected = false,
+                    onClick = { nav.navigate(Routes.NOW) },
+                    icon = { Cover(song.coverArt, Modifier.size(32.dp), size = 96, corner = 4.dp) },
+                    label = { Text(stringResource(R.string.tv_player), maxLines = 1) },
+                )
+            }
+        },
+        windowInsets = WindowInsets(0),
+    ) {
+        tabs.forEach { t ->
+            NavigationRailItem(
+                selected = t.route == tab,
+                onClick = { nav.openTab(t.route) },
+                icon = { Icon(t.icon, null) },
+                label = { Text(stringResource(t.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
         }
     }
 }
@@ -321,7 +390,8 @@ fun Screen(
         TopAppBar(
             title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = {
-                if (back) {
+                // A TV's remote has its own Back key.
+                if (back && !LocalTv.current) {
                     IconButton(onClick = { nav.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                     }

@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.content.Context
 import android.os.Bundle
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.annotation.StringRes
@@ -70,6 +71,32 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
+    /**
+     * A game controller's shoulder buttons, triggers and Start, and a remote's search key ([controllerKey]), where the
+     * screen has no use for them. Held, the triggers keep moving in the song.
+     */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val key = controllerKey(keyCode) ?: return super.onKeyDown(keyCode, event)
+        val player = Graph.player
+        if (key == ControllerKey.Rewind || key == ControllerKey.Forward) {
+            val by = if (key == ControllerKey.Forward) CONTROLLER_SEEK_SECONDS else -CONTROLLER_SEEK_SECONDS
+            player.seek((player.positionNow() + by).coerceIn(0.0, player.state.value?.duration ?: Double.MAX_VALUE))
+            return true
+        }
+        if (event.repeatCount > 0) return true
+        when (key) {
+            ControllerKey.Previous -> player.previous()
+            ControllerKey.Next -> player.next()
+            ControllerKey.PlayPause -> player.togglePause()
+            ControllerKey.Search -> openRoute.tryEmit(Routes.SEARCH)
+            ControllerKey.Rewind, ControllerKey.Forward -> {}
+        }
+        return true
+    }
+
+    /** Letting go of a key of [onKeyDown]: so that Android does not take the search key or Start for itself. */
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = controllerKey(keyCode) != null || super.onKeyUp(keyCode, event)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

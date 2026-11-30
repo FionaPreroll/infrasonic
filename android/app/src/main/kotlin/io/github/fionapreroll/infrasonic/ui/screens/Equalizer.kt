@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -35,7 +36,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import io.github.fionapreroll.infrasonic.ui.components.Sheet
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -71,6 +72,7 @@ import io.github.fionapreroll.infrasonic.playback.FLAT
 import io.github.fionapreroll.infrasonic.playback.OutputDevice
 import io.github.fionapreroll.infrasonic.playback.OutputKind
 import io.github.fionapreroll.infrasonic.playback.Tone
+import io.github.fionapreroll.infrasonic.ui.LocalTv
 import io.github.fionapreroll.infrasonic.ui.Screen
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
 import io.github.fionapreroll.infrasonic.ui.components.EQ_BAND_LABELS
@@ -160,6 +162,25 @@ private fun Panel(title: String?, action: (@Composable () -> Unit)? = null, cont
     }
 }
 
+/**
+ * The equalizer's panels one below the other; on a TV, which is wide and low, the [left] ones (switches, curve, tone)
+ * beside the [right] ones (the bands), each column scrolling on its own.
+ */
+@Composable
+private fun EqColumns(left: @Composable ColumnScope.() -> Unit, right: @Composable ColumnScope.() -> Unit) {
+    if (LocalTv.current) {
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 6.dp), content = left)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 6.dp), content = right)
+        }
+    } else {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+            left()
+            right()
+        }
+    }
+}
+
 private val SPECTRUM_SPEEDS = listOf(SpectrumSpeed.FAST, SpectrumSpeed.MEDIUM, SpectrumSpeed.SLOW)
 
 /**
@@ -193,7 +214,7 @@ private fun SpectrumSheet(onDismiss: () -> Unit) {
     val speed by prefs.eqSpectrumSpeed.flow.collectAsState()
     val peaks by prefs.eqSpectrumPeaks.flow.collectAsState()
     val itemColors = ListItemDefaults.colors(containerColor = Color.Transparent)
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    Sheet(onDismiss) {
         Column(Modifier.padding(bottom = 24.dp)) {
             ListItem(
                 modifier = Modifier.clickable { prefs.eqSpectrum.value = !show },
@@ -272,7 +293,7 @@ fun EqualizerScreen(eq: EqualizerManager = Graph.equalizer) {
             IconButton(onClick = { deleting = preset }) { Icon(Icons.Default.Delete, stringResource(R.string.eq_delete_preset)) }
         }
     }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+        EqColumns({
             Panel(null) {
                 ListItem(
                     modifier = Modifier.clickable { eq.setEnabled(!cur.enabled) },
@@ -370,7 +391,7 @@ fun EqualizerScreen(eq: EqualizerManager = Graph.equalizer) {
                     }
                 }
             }
-
+        }) {
             Panel(stringResource(R.string.eq_bands)) {
                 EqSlider(
                     stringResource(R.string.eq_preamp),

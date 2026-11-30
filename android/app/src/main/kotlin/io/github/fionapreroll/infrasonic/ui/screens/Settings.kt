@@ -3,6 +3,7 @@
 
 package io.github.fionapreroll.infrasonic.ui.screens
 
+import io.github.fionapreroll.infrasonic.ui.components.StepSlider
 import android.os.Build
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,7 +23,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -169,7 +169,7 @@ fun SettingsScreen() {
             ) { m -> update { it.copy(replayGain = m) } }
             Labeled(stringResource(R.string.replay_gain_preamp, "%+.1f".format(core.replayGainPreamp))) {
                 var v by remember(core.replayGainPreamp) { mutableStateOf(core.replayGainPreamp) }
-                Slider(v, { v = (it * 2).toInt() / 2f }, valueRange = -15f..15f, onValueChangeFinished = { update { s -> s.copy(replayGainPreamp = v) } })
+                StepSlider(v, { v = (it * 2).toInt() / 2f }, 0.5f, valueRange = -15f..15f, onValueChangeFinished = { update { s -> s.copy(replayGainPreamp = v) } })
             }
             Toggle(stringResource(R.string.prevent_clipping), null, core.preventClipping) { b -> update { it.copy(preventClipping = b) } }
             Toggle(stringResource(R.string.scrobble), stringResource(R.string.scrobble_hint), core.scrobble) { b -> update { it.copy(scrobble = b) } }

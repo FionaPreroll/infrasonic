@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
@@ -68,9 +67,10 @@ import io.github.fionapreroll.infrasonic.core.PresetChange
 import io.github.fionapreroll.infrasonic.core.PresetLibrary
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.ui.Screen
+import io.github.fionapreroll.infrasonic.ui.onMenuKey
 import io.github.fionapreroll.infrasonic.ui.components.Empty
 import io.github.fionapreroll.infrasonic.ui.components.TextInputDialog
-import io.github.fionapreroll.infrasonic.ui.components.dragHandle
+import io.github.fionapreroll.infrasonic.ui.components.DragHandle
 import io.github.fionapreroll.infrasonic.ui.components.rememberReorder
 import io.github.fionapreroll.infrasonic.ui.components.reorderRow
 import io.github.fionapreroll.infrasonic.visualizer.ALL
@@ -152,7 +152,8 @@ private fun PresetsTab(library: PresetLibrary, playing: String?) {
                 id,
                 playing = id == playing,
                 favorite = favorite,
-                modifier = Modifier.combinedClickable(
+                // ☰ on a remote selects, as a long press does (OK held long does too).
+                modifier = Modifier.onMenuKey { select(id) }.combinedClickable(
                     onLongClickLabel = stringResource(R.string.visualizer_select),
                     onLongClick = { select(id) },
                 ) { if (selected.isEmpty()) Graph.core.visualizerShow(id) else select(id) },
@@ -320,11 +321,7 @@ private fun ListEditor(key: String, library: PresetLibrary, playing: String?, on
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ Graph.presetLibrary.change(PresetChange.Remove(key, id)) }) { Icon(Icons.Default.Close, stringResource(R.string.remove)) }
-                    Icon(
-                        Icons.Default.DragHandle,
-                        stringResource(R.string.drag_to_move),
-                        Modifier.padding(8.dp).dragHandle(reorder, id) { Graph.presetLibrary.state.value.list(key)?.presets?.indexOf(id) ?: -1 },
-                    )
+                    DragHandle(reorder, id) { Graph.presetLibrary.state.value.list(key)?.presets?.indexOf(id) ?: -1 }
                 }
             }
         }

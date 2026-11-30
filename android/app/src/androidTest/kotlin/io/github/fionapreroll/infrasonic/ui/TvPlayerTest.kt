@@ -68,9 +68,10 @@ class TvPlayerTest {
         }
         compose.waitUntil("a button with the focus", 10_000) { compose.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
 
-        // ⏮ ⏯ ⏭ while a song plays, then the visualizer button
+        // ⏮ ⏯ ⏭ while a song plays, below them the visualizer button first
         val visualizerButton = hasContentDescription(text(R.string.visualizer))
-        repeat(3) { if (!focused(visualizerButton)) device.pressDPadRight() }
+        if (!focused(visualizerButton)) device.pressDPadDown()
+        repeat(2) { if (!focused(visualizerButton)) device.pressDPadLeft() }
         compose.waitUntil("the focus on the visualizer button", 10_000) { focused(visualizerButton) }
         InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { bmp ->
             TestStorage().openOutputFile("screenshots/tv-player.png").use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }

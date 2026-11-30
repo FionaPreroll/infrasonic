@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.fionapreroll.infrasonic.ui.screens
 
+import io.github.fionapreroll.infrasonic.ui.components.StepSlider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
@@ -22,7 +23,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -247,9 +247,10 @@ private fun SliderRow(
             }
             Text(label(value), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
         }
-        Slider(
+        StepSlider(
             value.toFloat(),
             { onValue(((it / step).roundToInt() * step).coerceIn(range)) },
+            step.toFloat(),
             valueRange = range.first.toFloat()..range.last.toFloat(),
             steps = (range.last - range.first) / step - 1,
         )

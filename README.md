@@ -205,9 +205,17 @@ device through `crates/ffi` (UniFFI bindings). It has the library, playlists, se
 podcasts, bookmarks, shares and the server jukebox; downloads for offline use with separate bit
 rates for Wi-Fi, mobile data and downloads; notification, lock screen, Bluetooth resume, Android
 Auto with voice search and a home screen widget; a MilkDrop visualizer, also on a TV or second
-screen; a player for the remote on Android TV, Google TV and Fire TV (the same APK); several
-servers, self-signed certificates, Material You themes and English and German texts. Android 8
-or newer (Fire OS 7 or newer).
+screen; on Android TV, Google TV and Fire TV (the same APK) the whole app for a remote or a game
+controller, with a rail of tabs, side panels and a player for the TV; several servers,
+self-signed certificates, Material You themes and English and German texts. Android 8 or newer
+(Fire OS 7 or newer).
+
+On a TV, `LocalTv` switches the screens to their TV form and `InfrasonicTheme` draws a frame
+around what has the focus (`ui/Tv.kt`); `KeepFocus` gives the focus back to the page or panel
+when what had it goes away. What needs a finger on a phone has a key instead: `DragHandle`
+(Reorder.kt) moves rows, `StepSlider` and the equalizer's controls take ◀ ▶, `onMenuKey` stands
+in for a long press, `Sheet` is a `SidePanel` on a TV. New screens use these, so that they work
+with the remote too.
 
 The visualizer (the button in the player) renders MilkDrop presets with the Lactea engine from
 what the engine plays, so it needs no microphone permission. Presets are code from many authors:

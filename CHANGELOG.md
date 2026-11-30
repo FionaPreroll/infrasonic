@@ -15,6 +15,16 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   large buttons for D-pad and OK, and the visualizer over the whole screen, where ◀ ▶ change the
   preset, ▲ ▼ open the preset list, OK shows the song and the preset, and OK held or ☰ holds
   the preset. Where a device has no save dialog, the error report says the `adb pull` command.
+- Android: the whole app works with a TV's remote or a game controller. On a TV the tabs are a
+  rail at the left, every element shows a clear frame while it has the focus, and pages and
+  panels keep clear of the screen's edges. The preset list and the spectrum options open as a
+  panel at the side, the equalizer shows its bands beside the curve, and the TV's player has
+  the queue and the lyrics in a panel. Without touch: the handle of a row in the queue or a
+  preset list picks it up with OK and ▲ ▼ move it, ◀ ▶ set sliders and equalizer bands in fixed
+  steps (OK takes hold of a tone knob), ☰ opens a song's menu and selects presets, and the
+  channel or page keys jump a letter in sorted lists. A controller's L1 and R1 skip songs, L2
+  and R2 seek, Start plays and pauses; the search key, or the Search tab, opens search with
+  the keyboard, since a Fire TV's voice key goes to Alexa.
 - Terminal player: `E` saves an error report for the developer next to the log file: system,
   server, settings and the log, of earlier runs too. The log file is moved aside at 512 KiB.
 - Android: an error report for the developer in Settings › Troubleshooting: device, settings,

@@ -431,6 +431,9 @@
     <string name="visualizer_fps">Bildrate</string>
     <string name="visualizer_fps_value">%1$d fps</string>
     <string name="tv_visualizer_keys">◀ ▶ Preset · ▲ ▼ Presets · OK Titel und Preset, gehalten: Preset festhalten · Zurück: Player</string>
+    <string name="tv_player">Player</string>
+    <string name="tv_move">Verschieben (OK, dann ▲ ▼)</string>
+    <string name="tv_put_down">Hier ablegen (OK)</string>
     <string name="visualizer_show_fps">Bildrate anzeigen</string>
     <string name="visualizer_show_fps_hint">Im Vollbild und auf dem Fernseher neben dem Akku</string>
     <string name="visualizer_saver_hint">15 fps bei halber Auflösung. Das Blatt im Vollbild schaltet es ein und aus.</string>

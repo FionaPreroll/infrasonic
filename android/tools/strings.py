@@ -491,6 +491,9 @@ S = {
         "◀ ▶ preset · ▲ ▼ presets · OK song and preset, held: keep the preset · Back: player",
         "◀ ▶ Preset · ▲ ▼ Presets · OK Titel und Preset, gehalten: Preset festhalten · Zurück: Player",
     ),
+    "tv_player": ("Player", "Player"),
+    "tv_move": ("Move (OK, then ▲ ▼)", "Verschieben (OK, dann ▲ ▼)"),
+    "tv_put_down": ("Put down here (OK)", "Hier ablegen (OK)"),
     "visualizer_show_fps": ("Show the frame rate", "Bildrate anzeigen"),
     "visualizer_show_fps_hint": ("In full screen and on the TV, beside the battery", "Im Vollbild und auf dem Fernseher neben dem Akku"),
     "visualizer_saver_hint": (
