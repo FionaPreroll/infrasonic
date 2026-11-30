@@ -2,13 +2,14 @@
 package io.github.fionapreroll.infrasonic.ui
 
 import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -33,14 +34,20 @@ class TvPlayerTest {
     private val device = UiDevice.getInstance(instrumentation)
 
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     /**
      * A TV has no touchscreen, so it is never in touch mode, where Compose gives the focus to no button; the emulator
      * is a phone and starts in it.
      */
     @Before
-    fun noTouchMode() = instrumentation.setInTouchMode(false)
+    fun noTouchMode() {
+        instrumentation.setInTouchMode(false)
+        // The window hears of it a moment later, and the player asks for the focus only once, when it opens.
+        compose.waitUntil("the window out of touch mode", 10_000) {
+            compose.runOnUiThread { !compose.activity.window.decorView.isInTouchMode }
+        }
+    }
 
     @After
     fun cleanUp() {
