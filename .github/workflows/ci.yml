@@ -159,21 +159,19 @@ jobs:
           retention-days: 14
 
   # The Android app: the GitHub build (debug) through lint, the JVM tests and the emulator, the store
-  # build through lint. On main, if the app changed since the release android-latest, also the GitHub
-  # build as an unsigned release APK, which android-latest signs and publishes.
+  # build through lint. The Rust library only for the emulator's ABI; android-release builds all.
   android-app:
     name: Android app (build, lint, tests, emulator)
     runs-on: ubuntu-24.04
     timeout-minutes: 120
-    outputs:
-      changed: ${{ steps.changed.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The GitHub build's number is the number of commits (android/app/build.gradle.kts).
-          fetch-depth: 0
       - run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Also when the emulator test fails; otherwise the oldest cache, often this one, makes
+          # room for the other jobs' caches and the next run builds Rust from scratch.
+          cache-on-failure: true
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -191,7 +189,9 @@ jobs:
       - name: Pull server images
         run: docker pull deluan/navidrome:latest && docker pull sentriz/gonic:latest
       - name: Build, lint, unit tests against Navidrome and gonic
-        run: scripts/e2e-servers.sh android/gradlew -p android :app:assembleGithubDebug :app:lintGithubDebug :app:lintStoreDebug :app:testGithubDebugUnitTest --console=plain
+        run: |
+          scripts/e2e-servers.sh android/gradlew -p android :app:assembleGithubDebug :app:lintGithubDebug \
+            :app:lintStoreDebug :app:testGithubDebugUnitTest -Pinfrasonic.abis=x86_64 --console=plain
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -214,6 +214,37 @@ jobs:
             android/app/build/reports/
             android/app/build/outputs/connected_android_test_additional_output/
           retention-days: 14
+
+  # The GitHub build as an unsigned release APK with every ABI, next to android-app: on pull requests
+  # to check R8 and the ABIs the emulator does not run, on main if the app changed since the
+  # release android-latest, for android-latest to sign and publish.
+  android-release-build:
+    name: Android release build (unsigned)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      changed: ${{ steps.changed.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The GitHub build's number is the number of commits (android/app/build.gradle.kts).
+          fetch-depth: 0
+      - run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+      # The host library, from which the Kotlin bindings are generated, links ALSA through cpal.
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - name: SDK, NDK, Rust targets
+        run: scripts/android-sdk.sh
       # Whether what goes into the app changed since the commit android-latest points at. Only then
       # is there a new release, so installed apps are offered an update only when something in it
       # is new. Without the tag it counts as changed.
@@ -232,7 +263,7 @@ jobs:
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
       # Never with the signing key: this job runs the build scripts. android-latest signs the APK.
       - name: GitHub build for android-latest (unsigned)
-        if: steps.changed.outputs.changed == 'true'
+        if: steps.changed.outputs.changed != 'false'
         run: |
           if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
             echo "shallow clone: the build number would be wrong" >&2; exit 1
@@ -254,8 +285,8 @@ jobs:
   # environment android-release, and it runs none of the repository's build scripts.
   android-latest:
     name: Android release android-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.android-app.outputs.changed == 'true'
-    needs: [lint, test, web, android, android-app, deny]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.android-release-build.outputs.changed == 'true'
+    needs: [lint, test, web, android, android-app, android-release-build, deny]
     runs-on: ubuntu-24.04
     environment: android-release
     permissions:
