@@ -6,10 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.printToLog
 import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -74,7 +76,12 @@ class TvPlayerTest {
     private fun move(press: () -> Boolean) {
         val from = focusedNode()
         press()
-        compose.waitUntil("the focus moved", 10_000) { focusedNode() != from }
+        try {
+            compose.waitUntil("the focus moved", 10_000) { focusedNode() != from }
+        } catch (e: ComposeTimeoutException) {
+            runCatching { compose.onAllNodes(isFocused()).printToLog("TvPlayerTest") }
+            throw e
+        }
     }
 
     private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
