@@ -27,6 +27,9 @@
 //! the songs. Credentials leave the phone only when the user hands the TV a server
 //! ([`ServerHandover`]): an API key or a salted token, never a password.
 //!
+//! **Relay**: when the TV cannot reach the server, e.g. one only the phone reaches through a
+//! tailnet, the phone passes the TV's Subsonic requests on ([`relay`]).
+//!
 //! Everything a peer sends has limits ([`limits`]): frame sizes (4 KiB before a phone is
 //! known), the number and length of ids, connections, time.
 
@@ -34,6 +37,9 @@ mod identity;
 pub mod limits;
 mod pairing;
 mod phone;
+pub mod relay;
+#[cfg(test)]
+mod relay_tests;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -43,6 +49,7 @@ pub mod wire;
 
 pub use pairing::Code;
 pub use phone::{Connection, PairedTv, Update, connect, pair};
+pub use relay::{Relay, Upstream};
 pub use store::{load_json, save_json};
 pub use tv::{Host, PairedPhone, Receiver};
 pub use wire::{
@@ -97,4 +104,9 @@ fn sha256(data: &[u8]) -> [u8; 32] {
     let mut out = [0u8; 32];
     out.copy_from_slice(d.as_ref());
     out
+}
+
+/// `a == b` in a time that does not depend on where they differ.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }

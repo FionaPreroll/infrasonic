@@ -42,3 +42,10 @@ pub const PING_EVERY: Duration = Duration::from_secs(15);
 pub const VISUALIZER_EVERY: Duration = Duration::from_millis(500);
 /// Songs the TV asks its server for at once.
 pub const PARALLEL_LOOKUPS: usize = 8;
+
+/// Connections to the phone's relay at once; a TV's player keeps a few open.
+pub const RELAY_CONNECTIONS: usize = 32;
+/// The request line and headers of a request to the relay.
+pub const RELAY_HEADERS: usize = 16 * 1024;
+/// A form body of a request to the relay: room for a saved queue of [`QUEUE`] ids.
+pub const RELAY_FORM: usize = 512 * 1024;

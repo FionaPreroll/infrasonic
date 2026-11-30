@@ -709,3 +709,78 @@ fn the_phone_plays_on_the_tv() {
         until("no server on the phone", || remote.server().is_none());
     }
 }
+
+#[test]
+fn the_tv_plays_through_the_phones_relay() {
+    for s in servers() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let (tv, events, phone, port) = tv_and_phone(&dir);
+        let p = profile(&s.url, token_auth("admin".into(), "admin".into()));
+        block(phone.connect(p.clone())).expect("phone connects");
+        let relay_port = block(phone.clone().relay_start(0)).expect("relay");
+        assert!(phone.relay_running());
+
+        let id = phone.remote_tvs()[0].id.clone();
+        let rec = Arc::new(RemoteRecorder::default());
+        let remote = block(phone.remote_connect(id.clone(), "127.0.0.1".into(), port, rec.clone()))
+            .expect("connect");
+        phone
+            .remote_use_relay(remote.clone())
+            .expect("hand over the relay");
+        until("the relay on the TV", || {
+            events
+                .0
+                .lock()
+                .iter()
+                .any(|e| matches!(e, TvEvent::Server { .. }))
+        });
+        let handed = events
+            .0
+            .lock()
+            .iter()
+            .find_map(|e| match e {
+                TvEvent::Server { profile } => Some(profile.clone()),
+                _ => None,
+            })
+            .expect("server");
+        // The TV gets the phone and a token of the relay, never the server's credentials.
+        assert_eq!(handed.url, format!("https://127.0.0.1:{relay_port}"));
+        assert!(
+            matches!(handed.auth, ServerAuth::ApiKey { .. }),
+            "{}",
+            s.name
+        );
+        assert!(handed.allow_self_signed && handed.pinned_certificate.is_some());
+
+        // The TV plays from the server behind the phone.
+        block(tv.connect(handed.clone())).expect("the TV connects to the relay");
+        let albums = block(tv.album_list(AlbumListKind::ByName, 50, 0)).expect("albums");
+        let sine = albums
+            .iter()
+            .find(|x| x.name == library::SINE_ALBUM)
+            .expect("sine album");
+        let songs = block(tv.album(sine.id.clone())).expect("album").songs;
+        remote
+            .play(songs.iter().map(|s| s.id.clone()).collect(), 0)
+            .expect("play");
+        until("the TV plays through the relay", || {
+            tv.state().is_some_and(|st| {
+                st.state == PlayState::Playing
+                    && st.current.is_some_and(|c| c.song.id == songs[0].id)
+                    && st.position > 0.5
+            })
+        });
+
+        // Forgetting the TV on the phone shuts it out of the relay.
+        remote.disconnect();
+        phone.remote_forget_tv(id).expect("forget");
+        assert!(
+            block(tv.album_list(AlbumListKind::ByName, 50, 0)).is_err(),
+            "{}",
+            s.name
+        );
+        phone.relay_stop();
+        assert!(!phone.relay_running());
+        tv.disconnect();
+    }
+}

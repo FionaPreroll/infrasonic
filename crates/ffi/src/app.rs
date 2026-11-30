@@ -144,6 +144,8 @@ pub struct Infrasonic {
     active: RwLock<Option<Active>>,
     listener: Listener,
     pub(crate) tv: TvReceiver,
+    /// The relay for TVs while the app is a phone that passes its server on (crates/ffi/src/tv.rs).
+    pub(crate) relay: RwLock<Option<Arc<infrasonic_remote::Relay>>>,
     settings: Mutex<PlaybackSettings>,
     /// The equalizer, if on. The app keeps presets and chooses one per output device.
     equalizer: Mutex<Option<EqualizerSettings>>,
@@ -330,6 +332,7 @@ impl Infrasonic {
             active: RwLock::new(None),
             listener: Arc::new(RwLock::new(None)),
             tv: Arc::new(RwLock::new(None)),
+            relay: RwLock::new(None),
             settings: Mutex::new(settings),
             equalizer: Mutex::new(None),
             speed: Mutex::new(1.0),

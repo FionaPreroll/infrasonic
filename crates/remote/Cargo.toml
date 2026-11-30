@@ -29,9 +29,19 @@ futures.workspace = true
 parking_lot.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+# The relay (src/relay.rs): an HTTPS server for the TV in front of the phone's server.
+reqwest.workspace = true
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+url.workspace = true
+# The relay's self-signed certificate, which the TV pins like any server's own certificate.
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+wiremock.workspace = true
 tokio = { workspace = true, features = ["net", "io-util", "test-util"] }
 
 [lints]
