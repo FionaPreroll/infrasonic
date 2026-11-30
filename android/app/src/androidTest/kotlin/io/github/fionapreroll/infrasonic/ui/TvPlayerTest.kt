@@ -62,6 +62,18 @@ class TvPlayerTest {
     private fun focused(matcher: androidx.compose.ui.test.SemanticsMatcher) =
         compose.onAllNodes(matcher and isFocused()).fetchSemanticsNodes().isNotEmpty()
 
+    private fun focusedNode() = compose.onAllNodes(isFocused()).fetchSemanticsNodes().singleOrNull()?.id
+
+    /**
+     * Press a key that moves the focus, and wait until it has: the press only queues the key, and the next look at the
+     * focus would otherwise see where it was and press once too often.
+     */
+    private fun move(press: () -> Boolean) {
+        val from = focusedNode()
+        press()
+        compose.waitUntil("the focus moved", 10_000) { focusedNode() != from }
+    }
+
     private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
 
     @Test
@@ -77,8 +89,8 @@ class TvPlayerTest {
 
         // ⏮ ⏯ ⏭ while a song plays, below them the visualizer button first
         val visualizerButton = hasContentDescription(text(R.string.visualizer))
-        if (!focused(visualizerButton)) device.pressDPadDown()
-        repeat(2) { if (!focused(visualizerButton)) device.pressDPadLeft() }
+        if (!focused(visualizerButton)) move { device.pressDPadDown() }
+        repeat(2) { if (!focused(visualizerButton)) move { device.pressDPadLeft() } }
         compose.waitUntil("the focus on the visualizer button", 10_000) { focused(visualizerButton) }
         InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?.let { bmp ->
             TestStorage().openOutputFile("screenshots/tv-player.png").use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
