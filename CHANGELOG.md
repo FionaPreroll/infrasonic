@@ -10,6 +10,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: a TV that plays through the phone's relay also plays the songs the phone has itself,
+  downloaded or in its cache, while the server cannot be reached: the phone hands them over
+  from its storage, which is also quicker than the server.
 - Android: a phone can pass its server on to paired TVs in the same WLAN (Settings › Relay for
   TVs), for a server only the phone reaches, e.g. one in a tailnet: the TV plays from it through
   the phone without joining the tailnet. The TV gets the phone's address and a token for the

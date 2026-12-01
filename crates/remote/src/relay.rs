@@ -34,7 +34,7 @@ use hyper::body::{Frame, Incoming};
 use hyper::header::{self, HeaderName};
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
-use infrasonic_subsonic::Client;
+use infrasonic_subsonic::{Child, Client};
 use parking_lot::Mutex;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use serde::{Deserialize, Serialize};
@@ -105,6 +105,20 @@ const DOWN: &[HeaderName] = &[
 pub trait Upstream: Send + Sync + 'static {
     /// The client of the server the phone uses now, if it has one.
     fn client(&self) -> Option<Client>;
+
+    /// The song `id` as the phone has it on its own (pinned or cached, with what it knows
+    /// about it): the TV gets it from the phone instead of the server, so it plays also while
+    /// the server cannot be reached.
+    fn local_song(&self, _id: &str) -> Option<LocalSong> {
+        None
+    }
+}
+
+/// A song on the phone: its metadata and its file.
+#[derive(Debug, Clone)]
+pub struct LocalSong {
+    pub song: Child,
+    pub file: PathBuf,
 }
 
 /// Passes the requests of TVs on to the phone's server while it lives.
@@ -428,6 +442,9 @@ impl Shared {
                 "the phone's relay does not know this TV (any more)".into(),
             ));
         }
+        if let Some(answer) = self.local(endpoint, &params, &headers).await {
+            return answer;
+        }
         params.retain(|(k, _)| !REPLACED.contains(&k.as_str()));
         let params: Vec<(&str, String)> = params
             .iter()
@@ -456,6 +473,127 @@ impl Shared {
         down.body(StreamBody::new(chunks.map_err(BoxError::from)).boxed_unsync())
             .map_err(|_| Refused::Status(StatusCode::BAD_GATEWAY))
     }
+}
+
+impl Shared {
+    /// The answer from the phone itself for a song it has: its metadata and its file. Faster
+    /// than the server, and the only way while the server cannot be reached.
+    async fn local(
+        &self,
+        endpoint: &str,
+        params: &[(String, String)],
+        headers: &[(HeaderName, header::HeaderValue)],
+    ) -> Option<Result<Response<Body>, Refused>> {
+        let param = |name: &str| {
+            params
+                .iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.as_str())
+        };
+        // A transcoding that starts later in the song is for the server.
+        let offset = param("timeOffset").is_some_and(|t| t != "0");
+        if !(endpoint == "getSong" || endpoint == "stream" && !offset) {
+            return None;
+        }
+        let local = self.upstream.local_song(param("id")?)?;
+        tracing::debug!(endpoint, "relay: from the phone");
+        if endpoint == "getSong" {
+            let body = serde_json::json!({
+                "subsonic-response": {
+                    "status": "ok",
+                    "version": infrasonic_subsonic::API_VERSION,
+                    "song": local.song,
+                }
+            });
+            return Some(Ok(answer(
+                StatusCode::OK,
+                "application/json",
+                Bytes::from(body.to_string()),
+            )));
+        }
+        let range = headers
+            .iter()
+            .find(|(name, _)| name == header::RANGE)
+            .and_then(|(_, v)| v.to_str().ok());
+        Some(send_file(&local, range).await)
+    }
+}
+
+/// A song's file, whole or the one range asked for, chunk by chunk as the TV reads.
+async fn send_file(local: &LocalSong, range: Option<&str>) -> Result<Response<Body>, Refused> {
+    use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
+    let gone = |e: std::io::Error| {
+        tracing::debug!("relay: {}: {e}", local.file.display());
+        Refused::Status(StatusCode::NOT_FOUND)
+    };
+    let mut file = tokio::fs::File::open(&local.file).await.map_err(gone)?;
+    let len = file.metadata().await.map_err(gone)?.len();
+    let content_type = local
+        .song
+        .content_type
+        .as_deref()
+        .unwrap_or("application/octet-stream");
+    let mut response = Response::builder()
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::ACCEPT_RANGES, "bytes");
+    let (first, count) = match range.and_then(|r| byte_range(r, len)) {
+        None => (0, len),
+        Some(Ok((first, last))) => {
+            response = response
+                .status(StatusCode::PARTIAL_CONTENT)
+                .header(header::CONTENT_RANGE, format!("bytes {first}-{last}/{len}"));
+            (first, last - first + 1)
+        }
+        Some(Err(())) => {
+            return Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(header::CONTENT_RANGE, format!("bytes */{len}"))
+                .body(
+                    Full::new(Bytes::new())
+                        .map_err(|e| match e {})
+                        .boxed_unsync(),
+                )
+                .map_err(|_| Refused::Status(StatusCode::INTERNAL_SERVER_ERROR));
+        }
+    };
+    file.seek(std::io::SeekFrom::Start(first))
+        .await
+        .map_err(gone)?;
+    let chunks = futures::stream::try_unfold(file.take(count), |mut f| async move {
+        let mut chunk = vec![0; limits::RELAY_CHUNK];
+        let n = f.read(&mut chunk).await?;
+        chunk.truncate(n);
+        Ok::<_, std::io::Error>((n > 0).then(|| (Frame::data(Bytes::from(chunk)), f)))
+    });
+    response
+        .header(header::CONTENT_LENGTH, count)
+        .body(StreamBody::new(chunks.map_err(BoxError::from)).boxed_unsync())
+        .map_err(|_| Refused::Status(StatusCode::INTERNAL_SERVER_ERROR))
+}
+
+/// The one range of a `Range` header in a file of `len` bytes, as first and last byte.
+/// `None` where it asks for no range or several (the whole file then), `Err` for one that
+/// lies beyond the file.
+pub fn byte_range(header: &str, len: u64) -> Option<Result<(u64, u64), ()>> {
+    let (from, to) = header.strip_prefix("bytes=")?.trim().split_once('-')?;
+    if to.contains(',') {
+        return None;
+    }
+    let last = len.checked_sub(1);
+    let (first, last) = match (from.trim(), to.trim()) {
+        // The last bytes.
+        ("", n) => match n.parse::<u64>().ok()? {
+            0 => return Some(Err(())),
+            n => (len.saturating_sub(n), last?),
+        },
+        (a, "") => (a.parse().ok()?, last?),
+        (a, b) => (a.parse().ok()?, b.parse::<u64>().ok()?.min(last?)),
+    };
+    Some(if first <= last {
+        Ok((first, last))
+    } else {
+        Err(())
+    })
 }
 
 /// A form body, at most [`limits::RELAY_FORM`] bytes, sent within [`limits::HANDSHAKE_TIME`].

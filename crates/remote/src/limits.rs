@@ -49,3 +49,5 @@ pub const RELAY_CONNECTIONS: usize = 32;
 pub const RELAY_HEADERS: usize = 16 * 1024;
 /// A form body of a request to the relay: room for a saved queue of [`QUEUE`] ids.
 pub const RELAY_FORM: usize = 512 * 1024;
+/// Bytes of a song file the relay reads at a time.
+pub const RELAY_CHUNK: usize = 64 * 1024;
