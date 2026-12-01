@@ -459,6 +459,8 @@
     <string name="remote_forget">Vergessen</string>
     <string name="remote_forget_confirm">„%1$s“ vergessen? Neu koppeln braucht einen neuen Code.</string>
     <string name="remote_disconnect">Trennen, der TV spielt weiter</string>
+    <string name="remote_no_server">Noch kein Server</string>
+    <string name="remote_nothing_plays">Dort läuft noch nichts</string>
     <string name="remote_add">TV über seine Adresse hinzufügen</string>
     <string name="remote_help">Öffne infrasonic auf dem TV und wähle „Handy koppeln“. Kein TV zu sehen? Scanne den QR-Code auf dem TV mit der Kamera oder gib die Adresse darunter ein.</string>
     <string name="remote_pair_title">Mit TV koppeln</string>

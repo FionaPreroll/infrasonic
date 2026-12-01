@@ -20,6 +20,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ConnectedTv
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
@@ -71,6 +73,7 @@ import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.PlayState
 import io.github.fionapreroll.infrasonic.data.Connection
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.remote.PlayingOn
 import io.github.fionapreroll.infrasonic.ui.components.Cover
 import io.github.fionapreroll.infrasonic.ui.screens.AlbumScreen
 import io.github.fionapreroll.infrasonic.ui.screens.ArtistScreen
@@ -434,7 +437,12 @@ private fun ConnectionBanner() {
 private fun MiniPlayer(onOpen: () -> Unit) {
     val st by Graph.player.state.collectAsState()
     val position by Graph.player.position.collectAsState()
-    val item = st?.current ?: return
+    val on by Graph.tv.on.collectAsState()
+    val item = st?.current
+    if (item == null) {
+        if (on !is PlayingOn.Here) TvBar(on, onOpen)
+        return
+    }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column {
             val d = st?.duration ?: item.song.duration?.toDouble()
@@ -484,6 +492,33 @@ private fun MiniPlayer(onOpen: () -> Unit) {
                 }
                 IconButton(onClick = { Graph.player.next() }) { Icon(Icons.Default.SkipNext, stringResource(R.string.next)) }
             }
+        }
+    }
+}
+
+/**
+ * The bar while the phone plays on a TV that plays nothing: the TV has no server yet, or nothing in its queue, or the
+ * phone is still connecting. It leads to the player as ever, and lets go of the TV at once.
+ */
+@Composable
+private fun TvBar(on: PlayingOn, onOpen: () -> Unit) {
+    val name by Graph.tv.tvName.collectAsState()
+    val status = when {
+        on is PlayingOn.Connecting -> on.lost?.let { stringResource(R.string.remote_reconnecting, it) } ?: stringResource(R.string.remote_connecting)
+        (on as? PlayingOn.Tv)?.remote?.server() == null -> stringResource(R.string.remote_no_server)
+        else -> stringResource(R.string.remote_nothing_plays)
+    }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(
+            Modifier.fillMaxWidth().testTag("miniplayer").clickable(onClick = onOpen).padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.ConnectedTv, null, Modifier.size(44.dp).padding(8.dp), tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                Text(status, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton(onClick = { Graph.tv.disconnect() }) { Icon(Icons.Default.LinkOff, stringResource(R.string.remote_disconnect)) }
         }
     }
 }

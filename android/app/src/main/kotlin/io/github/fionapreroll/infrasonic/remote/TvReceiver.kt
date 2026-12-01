@@ -19,6 +19,7 @@ import io.github.fionapreroll.infrasonic.core.ServerProfile
 import io.github.fionapreroll.infrasonic.core.TvEvent
 import io.github.fionapreroll.infrasonic.core.TvException
 import io.github.fionapreroll.infrasonic.core.TvListener
+import io.github.fionapreroll.infrasonic.data.Connection
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.playback.PlaybackService
 import io.github.fionapreroll.infrasonic.playback.reason
@@ -137,12 +138,23 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
         return true
     }
 
+    /**
+     * A TV without a server it can use takes the one a paired phone hands it without asking: it has none to lose, and
+     * nobody has to pick up the remote (a phone's relay, above all, which the phone hands over on its own).
+     */
+    private suspend fun takeFirst(profile: ServerProfile): Boolean {
+        if (Graph.servers.active() != null && Graph.servers.connection.value !is Connection.Failed) return false
+        Graph.servers.save(profile)
+        Graph.servers.select(profile.id)
+        return true
+    }
+
     override fun onTvEvent(event: TvEvent) {
         scope.launch {
             when (event) {
                 is TvEvent.Pairing -> _code.value = event.code
                 is TvEvent.PhonesChanged -> _phones.value = core.tvPhones()
-                is TvEvent.Server -> if (!update(event.profile)) server.value = event.profile
+                is TvEvent.Server -> if (!update(event.profile) && !takeFirst(event.profile)) server.value = event.profile
                 is TvEvent.PresetLibraryChanged -> Graph.presetLibrary.reload()
             }
         }

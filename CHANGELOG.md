@@ -10,6 +10,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: a TV that plays through the phone's relay also plays the songs the phone has itself,
+  downloaded or in its cache, while the server cannot be reached: the phone hands them over
+  from its storage, which is also quicker than the server.
 - Android: a phone can pass its server on to paired TVs in the same WLAN (Settings › Relay for
   TVs), for a server only the phone reaches, e.g. one in a tailnet: the TV plays from it through
   the phone without joining the tailnet. The TV gets the phone's address and a token for the
@@ -200,6 +203,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Android: while the phone's relay for TVs runs, a TV without a server gets it as soon as the
+  phone connects, and takes it without asking; there is no dialog on the phone or the TV any
+  more. A TV with no usable server takes a server a paired phone hands it without asking, too.
 - Android: the full preset collection stays as it was downloaded instead of being unpacked, so it
   takes about 30 MB of storage instead of about 110 MB.
 - All players: the songs after the playing one are downloaded one at a time, once the playing
@@ -222,6 +228,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android: while the phone plays on a TV that plays nothing (no server yet, an empty queue, or
+  still connecting), the bar above the tabs shows the TV, opens the player and disconnects from
+  the TV with one tap; before, there was no way to the player then. What played on the phone
+  goes over once the TV has a server, also when it gets the phone's server or relay only then;
+  before, the TV said it had no server and the queue was lost.
 - Android: turning "Download favorites" off and on while songs were downloading no longer shows
   one "already downloading" message after another; each song downloads once, and turning the
   setting off takes the favorites still waiting out of the queue. Songs that cannot be downloaded

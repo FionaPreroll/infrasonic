@@ -82,6 +82,11 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
     /** A pairing link from a QR code, waiting for the user. */
     val link = MutableStateFlow<TvLink?>(null)
 
+    /** What played here, for a TV that cannot look songs up yet: it goes over once the TV has a server. */
+    private var pending: HandOver? = null
+
+    private data class HandOver(val ids: List<String>, val index: Int, val position: Double, val playing: Boolean)
+
     private var job: Job? = null
 
     /** Counts connections, so that what an old one reports is not taken for the current one's. */
@@ -177,6 +182,7 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         _tvName.value = null
         _visualizer.value = null to false
         offerServer.value = null
+        pending = null
     }
 
     private fun connect(tv: PairedTv, handOver: Boolean, lost: String? = null) {
@@ -228,24 +234,36 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
 
     private fun connected(tv: PairedTv, remote: TvRemote, handOver: Boolean, gen: Int) {
         if (gen != generation) return remote.disconnect()
-        if (handOver && player.queue.value.isNotEmpty()) {
-            val queue = player.queue.value
-            val index = player.state.value?.index?.toInt() ?: 0
-            val playing = player.isPlaying
-            val position = player.positionNow()
-            player.command(PlayerCommand.Pause)
-            runCatching { remote.handOver(queue.map { it.song.id }, index.toUInt(), position, playing) }
-                .onFailure { player.say((it as? TvException)?.reason() ?: it.toString()) }
+        val handing = if (handOver && player.queue.value.isNotEmpty()) {
+            HandOver(player.queue.value.map { it.song.id }, player.state.value?.index?.toInt() ?: 0, player.positionNow(), player.isPlaying)
+                .also { player.command(PlayerCommand.Pause) }
+        } else {
+            null
         }
         player.useTv(remote)
         _on.value = PlayingOn.Tv(tv, remote)
         _visualizer.value = remote.visualizerPreset() to remote.visualizerHeld()
-        if (addresses.getBoolean(RELAYED + tv.id, false) && RelayService.isRunning.value) {
-            // The TV plays through this phone, whose address may have changed since: the TV takes it without asking.
-            runCatching { RelayService.handOver(remote) }.onFailure { logMessage("info", "relay for ${tv.name}: $it") }
-        } else {
-            offerServerTo(tv, remote)
+        // While the relay runs, a TV without a server gets it at once: through this phone it needs no login, and a
+        // server only the phone reaches (a tailnet) is no use to it anyway. One that played through this phone before
+        // gets it again, as the phone's address may have changed. The TV takes it without asking.
+        val relay = RelayService.isRunning.value && (addresses.getBoolean(RELAYED + tv.id, false) || remote.server() == null)
+        val relayed = relay && runCatching { RelayService.handOver(remote) }
+            .onSuccess { addresses.edit { putBoolean(RELAYED + tv.id, true) } }
+            .onFailure { logMessage("info", "relay for ${tv.name}: $it") }
+            .isSuccess
+        if (!relayed) offerServerTo(tv, remote)
+        // A TV without a server cannot look the songs up yet, and one that takes the relay connects anew first: then
+        // they go over with its next state.
+        when {
+            handing == null -> {}
+            remote.server() == null || relayed -> pending = handing
+            else -> handOver(remote, handing)
         }
+    }
+
+    private fun handOver(remote: TvRemote, h: HandOver) {
+        runCatching { remote.handOver(h.ids, h.index.toUInt(), h.position, h.playing) }
+            .onFailure { player.say((it as? TvException)?.reason() ?: it.toString()) }
     }
 
     private fun offerServerTo(tv: PairedTv, remote: TvRemote) {
@@ -271,7 +289,13 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
             is RemoteEvent.Player -> player.onTvEvent(event.event)
             is RemoteEvent.State -> {
                 player.refresh()
-                (_on.value as? PlayingOn.Tv)?.let { offerServerTo(it.tv, it.remote) }
+                (_on.value as? PlayingOn.Tv)?.let { on ->
+                    if (on.remote.server() != null) pending?.let {
+                        pending = null
+                        handOver(on.remote, it)
+                    }
+                    offerServerTo(on.tv, on.remote)
+                }
             }
             is RemoteEvent.Visualizer -> _visualizer.value = event.preset to event.held
             is RemoteEvent.Problem -> player.say(event.message)

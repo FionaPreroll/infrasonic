@@ -13,7 +13,7 @@ publish = false
 infrasonic-core.workspace = true
 infrasonic-engine = { workspace = true, features = ["serde"] }
 infrasonic-subsonic.workspace = true
-tokio = { workspace = true, features = ["net", "io-util"] }
+tokio = { workspace = true, features = ["net", "io-util", "fs"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 rustls.workspace = true
 # Keys, random numbers, SHA-256 and HMAC; rustls brings it already.

@@ -193,6 +193,12 @@ impl Session {
         self.provider.cache()
     }
 
+    /// The file the song `id` plays from without the server, if there is one (see
+    /// [`AudioCache::lookup`]).
+    pub fn local_file(&self, id: &str) -> Option<std::path::PathBuf> {
+        self.provider.local_file(id)
+    }
+
     /// Whether the server answered on connect (false for [`Session::offline`]).
     pub fn is_online(&self) -> bool {
         !self.info.version.is_empty()

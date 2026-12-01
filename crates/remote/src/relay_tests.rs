@@ -347,3 +347,96 @@ fn only_home_networks_reach_the_relay() {
         assert!(!relay::in_home_network(ip.parse().expect("ip")), "{ip}");
     }
 }
+
+/// A phone whose server cannot be reached, with songs of its own.
+struct ServerDown(Vec<relay::LocalSong>);
+
+impl Upstream for ServerDown {
+    fn client(&self) -> Option<Client> {
+        // Nothing listens on the discard port.
+        Some(upstream("http://127.0.0.1:9"))
+    }
+
+    fn local_song(&self, id: &str) -> Option<relay::LocalSong> {
+        self.0.iter().find(|s| s.song.id == id).cloned()
+    }
+}
+
+#[tokio::test]
+async fn a_tv_plays_the_phones_songs_while_the_server_is_down() {
+    let dir = tempfile::tempdir().expect("dir");
+    let file = dir.path().join("song");
+    let audio: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&file, &audio).expect("song");
+    let song = ss::Child {
+        id: "s1".into(),
+        title: "On the phone".into(),
+        content_type: Some("audio/flac".into()),
+        duration: Some(3),
+        ..Default::default()
+    };
+    let phone = Arc::new(ServerDown(vec![relay::LocalSong { song, file }]));
+    let relay = Relay::start("127.0.0.1:0".parse().expect("addr"), dir.path(), phone)
+        .await
+        .expect("relay");
+    let token = relay.grant("tv-1").expect("grant");
+    let tv = tv(&relay, &token.0);
+
+    let found = tv.get_song("s1").await.expect("the phone's song");
+    assert_eq!(
+        (found.title.as_str(), found.duration),
+        ("On the phone", Some(3))
+    );
+    // A song the phone does not have needs the server.
+    tv.get_song("s2").await.expect_err("not on the phone");
+
+    let url = tv.stream_url("s1", &StreamOptions::default());
+    let get = |range: Option<&str>| {
+        let request = tv.stream_http().get(url.clone());
+        match range {
+            Some(r) => request.header("Range", r),
+            None => request,
+        }
+        .send()
+    };
+    let whole = get(None).await.expect("whole");
+    assert_eq!(whole.status(), 200);
+    assert_eq!(whole.headers()["content-type"], "audio/flac");
+    assert_eq!(whole.headers()["accept-ranges"], "bytes");
+    assert_eq!(whole.bytes().await.expect("bytes"), audio);
+
+    let part = get(Some("bytes=100000-100999")).await.expect("part");
+    assert_eq!(part.status(), 206);
+    assert_eq!(
+        part.headers()["content-range"],
+        "bytes 100000-100999/200000"
+    );
+    assert_eq!(part.bytes().await.expect("bytes"), audio[100_000..101_000]);
+
+    let rest = get(Some("bytes=199990-")).await.expect("rest");
+    assert_eq!(rest.bytes().await.expect("bytes"), audio[199_990..]);
+    let end = get(Some("bytes=-5")).await.expect("end");
+    assert_eq!(end.bytes().await.expect("bytes"), audio[199_995..]);
+
+    let past = get(Some("bytes=300000-")).await.expect("past");
+    assert_eq!(past.status(), 416);
+    assert_eq!(past.headers()["content-range"], "bytes */200000");
+}
+
+#[test]
+fn byte_ranges_are_one_range_within_the_file() {
+    let r = |h| relay::byte_range(h, 100);
+    assert_eq!(r("bytes=0-9"), Some(Ok((0, 9))));
+    assert_eq!(r("bytes=90-"), Some(Ok((90, 99))));
+    assert_eq!(r("bytes=90-500"), Some(Ok((90, 99))));
+    assert_eq!(r("bytes=-10"), Some(Ok((90, 99))));
+    assert_eq!(r("bytes=-500"), Some(Ok((0, 99))));
+    assert_eq!(r("bytes=100-"), Some(Err(())));
+    assert_eq!(r("bytes=9-0"), Some(Err(())));
+    assert_eq!(r("bytes=-0"), Some(Err(())));
+    // Several ranges, other units and nonsense: the whole file.
+    assert_eq!(r("bytes=0-9,20-29"), None);
+    assert_eq!(r("items=0-9"), None);
+    assert_eq!(r("bytes=x-9"), None);
+    assert_eq!(relay::byte_range("bytes=0-", 0), None);
+}

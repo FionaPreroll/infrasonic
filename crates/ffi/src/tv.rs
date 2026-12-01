@@ -243,6 +243,21 @@ impl remote::Upstream for PhoneUpstream {
     fn client(&self) -> Option<infrasonic_subsonic::Client> {
         Some(self.0.upgrade()?.session().ok()?.client().clone())
     }
+
+    /// A song with a file here: what is known about it from the pinned songs or the queue.
+    fn local_song(&self, id: &str) -> Option<remote::relay::LocalSong> {
+        let session = self.0.upgrade()?.session().ok()?;
+        let file = session.local_file(id)?;
+        let song = session
+            .cache()
+            .and_then(|c| c.pinned().into_iter().find(|s| s.id == id))
+            .or_else(|| {
+                let queue = session.snapshot().queue;
+                let entry = queue.iter().find(|e| e.track.id == id)?;
+                Some(infrasonic_subsonic::Child::from(&Song::from(&entry.track)))
+            })?;
+        Some(remote::relay::LocalSong { song, file })
+    }
 }
 
 const TVS_FILE: &str = "remote/tvs.json";

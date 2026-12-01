@@ -146,6 +146,13 @@ impl HttpSourceProvider {
     pub fn set_options(&self, options: StreamOptions) {
         *self.options.write() = options;
     }
+
+    /// The file the song `id` would play from without the server: pinned, or cached as
+    /// streamed now.
+    pub fn local_file(&self, id: &str) -> Option<std::path::PathBuf> {
+        let v = variant(&self.options.read());
+        self.cache()?.lookup(id, &v)
+    }
 }
 
 impl SourceProvider for HttpSourceProvider {
