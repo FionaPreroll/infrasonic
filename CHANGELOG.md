@@ -203,6 +203,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Android: while the phone's relay for TVs runs, a TV without a server gets it as soon as the
+  phone connects, and takes it without asking; there is no dialog on the phone or the TV any
+  more. A TV with no usable server takes a server a paired phone hands it without asking, too.
 - Android: the full preset collection stays as it was downloaded instead of being unpacked, so it
   takes about 30 MB of storage instead of about 110 MB.
 - All players: the songs after the playing one are downloaded one at a time, once the playing

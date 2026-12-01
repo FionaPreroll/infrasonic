@@ -243,9 +243,14 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         player.useTv(remote)
         _on.value = PlayingOn.Tv(tv, remote)
         _visualizer.value = remote.visualizerPreset() to remote.visualizerHeld()
-        // The TV plays through this phone, whose address may have changed since: the TV takes it without asking.
-        val relayed = addresses.getBoolean(RELAYED + tv.id, false) && RelayService.isRunning.value &&
-            runCatching { RelayService.handOver(remote) }.onFailure { logMessage("info", "relay for ${tv.name}: $it") }.isSuccess
+        // While the relay runs, a TV without a server gets it at once: through this phone it needs no login, and a
+        // server only the phone reaches (a tailnet) is no use to it anyway. One that played through this phone before
+        // gets it again, as the phone's address may have changed. The TV takes it without asking.
+        val relay = RelayService.isRunning.value && (addresses.getBoolean(RELAYED + tv.id, false) || remote.server() == null)
+        val relayed = relay && runCatching { RelayService.handOver(remote) }
+            .onSuccess { addresses.edit { putBoolean(RELAYED + tv.id, true) } }
+            .onFailure { logMessage("info", "relay for ${tv.name}: $it") }
+            .isSuccess
         if (!relayed) offerServerTo(tv, remote)
         // A TV without a server cannot look the songs up yet, and one that takes the relay connects anew first: then
         // they go over with its next state.
