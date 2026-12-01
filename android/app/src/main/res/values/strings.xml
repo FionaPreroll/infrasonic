@@ -482,6 +482,8 @@
     <string name="remote_server_hint">Hand it your server “%1$s”? The TV gets a token or API key, never your password.</string>
     <string name="remote_server_plain">Your server “%1$s” needs the password, which stays on this phone. Log in on the TV instead.</string>
     <string name="remote_server_give">Hand over</string>
+    <string name="remote_server_relay">Through this phone</string>
+    <string name="remote_server_relay_hint">Or the TV plays through this phone, for a server only the phone reaches. Your login stays here.</string>
     <string name="remote_server_not_now">Not now</string>
     <string name="tv_pair_phone">Pair phone</string>
     <string name="tv_setup_with_phone">Set up with your phone</string>

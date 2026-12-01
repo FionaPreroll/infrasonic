@@ -481,6 +481,8 @@
     <string name="remote_server_hint">Deinen Server „%1$s“ übergeben? Der TV bekommt ein Token oder einen API-Key, nie dein Passwort.</string>
     <string name="remote_server_plain">Dein Server „%1$s“ braucht das Passwort, und das bleibt auf dem Handy. Melde dich stattdessen auf dem TV an.</string>
     <string name="remote_server_give">Übergeben</string>
+    <string name="remote_server_relay">Über dieses Handy</string>
+    <string name="remote_server_relay_hint">Oder der TV spielt über dieses Handy, für einen Server, den nur das Handy erreicht. Deine Anmeldung bleibt hier.</string>
     <string name="remote_server_not_now">Nicht jetzt</string>
     <string name="tv_pair_phone">Handy koppeln</string>
     <string name="tv_setup_with_phone">Mit dem Handy einrichten</string>

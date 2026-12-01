@@ -4,6 +4,7 @@ package io.github.fionapreroll.infrasonic.ui.screens
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,8 +49,8 @@ import io.github.fionapreroll.infrasonic.core.ServerAuth
 import io.github.fionapreroll.infrasonic.core.TvException
 import io.github.fionapreroll.infrasonic.core.TvRefusal
 import io.github.fionapreroll.infrasonic.data.Graph
-import io.github.fionapreroll.infrasonic.playback.reason
 import io.github.fionapreroll.infrasonic.remote.PlayingOn
+import io.github.fionapreroll.infrasonic.remote.RelayService
 import io.github.fionapreroll.infrasonic.ui.LocalTv
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
 import kotlinx.coroutines.launch
@@ -291,17 +292,31 @@ private fun HandServerToTv(tv: PairedTv, onDone: () -> Unit) {
         return
     }
     val plain = profile.auth is ServerAuth.Plain
+    // Through the relay the TV needs no login of its own, not even for a server that wants the password.
+    val relay by RelayService.isRunning.collectAsState()
     AlertDialog(
         onDismissRequest = onDone,
         title = { Text(stringResource(R.string.remote_server_title, tv.name)) },
-        text = { Text(stringResource(if (plain) R.string.remote_server_plain else R.string.remote_server_hint, profile.name)) },
+        text = {
+            Column {
+                Text(stringResource(if (plain) R.string.remote_server_plain else R.string.remote_server_hint, profile.name))
+                if (relay) Text(stringResource(R.string.remote_server_relay_hint), Modifier.padding(top = 8.dp))
+            }
+        },
         confirmButton = {
-            if (!plain) {
-                TextButton(onClick = {
-                    runCatching { Graph.tv.remote?.useServer(profile) }
-                        .onFailure { Graph.player.say((it as? TvException)?.reason() ?: it.toString()) }
-                    onDone()
-                }) { Text(stringResource(R.string.remote_server_give)) }
+            Row {
+                if (relay) {
+                    TextButton(onClick = {
+                        Graph.tv.handServer(tv, profile, viaRelay = true)
+                        onDone()
+                    }) { Text(stringResource(R.string.remote_server_relay)) }
+                }
+                if (!plain) {
+                    TextButton(onClick = {
+                        Graph.tv.handServer(tv, profile, viaRelay = false)
+                        onDone()
+                    }) { Text(stringResource(R.string.remote_server_give)) }
+                }
             }
         },
         dismissButton = {

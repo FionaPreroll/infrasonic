@@ -566,6 +566,11 @@ S = {
         "Dein Server „%1$s“ braucht das Passwort, und das bleibt auf dem Handy. Melde dich stattdessen auf dem TV an.",
     ),
     "remote_server_give": ("Hand over", "Übergeben"),
+    "remote_server_relay": ("Through this phone", "Über dieses Handy"),
+    "remote_server_relay_hint": (
+        "Or the TV plays through this phone, for a server only the phone reaches. Your login stays here.",
+        "Oder der TV spielt über dieses Handy, für einen Server, den nur das Handy erreicht. Deine Anmeldung bleibt hier.",
+    ),
     "remote_server_not_now": ("Not now", "Nicht jetzt"),
     # the TV's side of pairing
     "tv_pair_phone": ("Pair phone", "Handy koppeln"),
