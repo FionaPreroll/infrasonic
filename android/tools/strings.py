@@ -529,6 +529,8 @@ S = {
     "remote_forget": ("Forget", "Vergessen"),
     "remote_forget_confirm": ("Forget “%1$s”? Pairing again needs a new code.", "„%1$s“ vergessen? Neu koppeln braucht einen neuen Code."),
     "remote_disconnect": ("Disconnect, the TV plays on", "Trennen, der TV spielt weiter"),
+    "remote_no_server": ("No server yet", "Noch kein Server"),
+    "remote_nothing_plays": ("Nothing plays there yet", "Dort läuft noch nichts"),
     "remote_add": ("Add a TV by its address", "TV über seine Adresse hinzufügen"),
     "remote_help": (
         "Open infrasonic on the TV and choose “Pair phone”. No TV here? Scan the QR code on the TV with the camera, or enter the address shown under it.",

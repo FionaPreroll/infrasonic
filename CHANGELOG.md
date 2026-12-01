@@ -225,6 +225,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android: while the phone plays on a TV that plays nothing (no server yet, an empty queue, or
+  still connecting), the bar above the tabs shows the TV, opens the player and disconnects from
+  the TV with one tap; before, there was no way to the player then. What played on the phone
+  goes over once the TV has a server, also when it gets the phone's server or relay only then;
+  before, the TV said it had no server and the queue was lost.
 - Android: turning "Download favorites" off and on while songs were downloading no longer shows
   one "already downloading" message after another; each song downloads once, and turning the
   setting off takes the favorites still waiting out of the queue. Songs that cannot be downloaded

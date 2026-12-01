@@ -460,6 +460,8 @@
     <string name="remote_forget">Forget</string>
     <string name="remote_forget_confirm">Forget “%1$s”? Pairing again needs a new code.</string>
     <string name="remote_disconnect">Disconnect, the TV plays on</string>
+    <string name="remote_no_server">No server yet</string>
+    <string name="remote_nothing_plays">Nothing plays there yet</string>
     <string name="remote_add">Add a TV by its address</string>
     <string name="remote_help">Open infrasonic on the TV and choose “Pair phone”. No TV here? Scan the QR code on the TV with the camera, or enter the address shown under it.</string>
     <string name="remote_pair_title">Pair with a TV</string>
