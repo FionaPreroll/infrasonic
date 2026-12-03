@@ -426,8 +426,11 @@ fn converted_songs_stream_whole_and_seek() {
             .cloned()
             .collect();
         assert!(errors.is_empty(), "{}: {errors:?}", s.name);
-        // Both songs went into the cache, as they came.
-        assert_eq!(a.cache_usage().cached_files, 2, "{}", s.name);
+        // Both songs go into the cache, as they came. The last one is stored just after the
+        // player read its end, so it may still be on its way when the queue ends.
+        until(&format!("{}: both songs cached", s.name), || {
+            a.cache_usage().cached_files == 2
+        });
     }
 }
 
