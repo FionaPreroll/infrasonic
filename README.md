@@ -265,9 +265,10 @@ with `SHA256SUMS` and build provenance (`gh attestation verify`). With the secre
 `fastlane/metadata/android`, the F-Droid recipe draft in `android/fdroid`.
 
 Settings › Troubleshooting exports an error report for the developer: device, settings, download
-and streaming errors, crashes, and how each visualizer preset ran (frame rate, slowest second,
-longest frame, the GPU's time for a frame, load time, first frame after the load, longest frame
-while it blended in). Where the device has no save dialog (many TVs), and from adb, it goes
+and streaming errors, crashes, and how each visualizer preset ran (frame rate and picture size
+asked for, frame rate reached, slowest second, longest frame, the GPU's time for a frame, load
+time, first frame after the load, longest frame while it blended in) and what the visualizer's
+Auto setting knows of the device. Where the device has no save dialog (many TVs), and from adb, it goes
 to the app's own folder:
 
 ```sh

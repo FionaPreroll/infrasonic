@@ -149,7 +149,11 @@ pub fn settings() -> impl IntoView {
             {t("vis.hd")}
         </label>
         <p class="hint muted">{t("vis.hd_hint")}</p>
-        {choice("vis.fps", vec![(15, "vis.fps_15"), (20, "vis.fps_20"), (30, "vis.fps_30"), (60, "vis.fps_60")], |p| p.fps, |p, v| p.fps = v)}
+        {choice("vis.fps", vec![(0, "vis.fps_auto"), (15, "vis.fps_15"), (20, "vis.fps_20"), (30, "vis.fps_30"), (60, "vis.fps_60")], |p| p.fps, |p, v| p.fps = v)}
+        {move || (vis.prefs.with(|p| p.fps) == 0).then(|| view! {
+            <p class="hint muted">{t("vis.fps_auto_hint")}</p>
+            <button class="chip" on:click=move |_| vis.remeasure()>{t("vis.remeasure")}</button>
+        })}
         {slider("vis.delay", (0, MAX_PICTURE_DELAY_MS, 10), |p| p.delay_ms, |p, v| p.delay_ms = v, |v| format!("{v} ms"))}
         <p class="hint muted">{t("vis.delay_hint")}</p>
 

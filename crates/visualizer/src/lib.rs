@@ -18,6 +18,7 @@
 //! exceeds them is skipped.
 
 pub mod archive;
+mod auto;
 mod builtin;
 pub mod bundle;
 pub mod library;
@@ -30,6 +31,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub use archive::{Archive, ReadAt};
+pub use auto::{AutoMemory, Remembered};
 pub use builtin::{OSCILLOSCOPE, WATERFALL, cover_colours};
 use crossbeam_channel::Sender;
 use infrasonic_engine::scope::Scope;
@@ -42,8 +44,11 @@ pub use playlist::{Collections, preset_name};
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Frames per second; the display's own rate caps it.
+    /// Frames per second; the display's own rate caps it. 0: Auto, the frame rate and the resolution each preset runs
+    /// at on this device ([`AutoMemory`]).
     pub fps: u32,
+    /// The display's refresh rate, for Auto; 0 if unknown.
+    pub display_hz: f32,
     /// Seconds a preset stays before the next one blends in; 0 = until changed by hand.
     pub preset_seconds: f32,
     /// Seconds the blend into the next preset takes; 0 cuts.
@@ -59,6 +64,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             fps: 30,
+            display_hz: 0.0,
             preset_seconds: 30.0,
             transition_seconds: 2.5,
             delay_ms: 0,
@@ -67,6 +73,10 @@ impl Default for Settings {
         }
     }
 }
+
+/// The longest file of Auto's memory read ([`Visualizer::keep_auto_memory`]).
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_MEMORY_FILE: u64 = 4 << 20;
 
 /// The longest [`Settings::delay_ms`].
 pub const MAX_DELAY_MS: u32 = 1000;
@@ -208,11 +218,29 @@ pub(crate) struct Shared {
     pub(crate) performance: performance::Performance,
     /// Why the last attach could not render, if it could not.
     pub(crate) error: Option<String>,
+    /// What Auto found on this device.
+    pub(crate) auto: AutoMemory,
+    /// Auto's benchmark runs.
+    pub(crate) benchmarking: bool,
+    /// How the preset on screen renders.
+    pub(crate) rendering: Option<Rendering>,
     /// How much later than the scope gets it the audio is heard ([`Visualizer::set_latency`]).
     pub(crate) latency_ms: u32,
     /// Bumped on every attach and detach: only the render thread of the current attach reports here, not one that
     /// outlived its detach (see [`DETACH_WAIT`]).
     pub(crate) session: u64,
+}
+
+/// How the visualizer renders the preset on screen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rendering {
+    /// Frames per second asked for (the display's rate caps them).
+    pub fps: f32,
+    /// The picture's size; the display scales it up to the window.
+    pub width: u32,
+    pub height: u32,
+    /// Auto chose them.
+    pub auto: bool,
 }
 
 /// Requests to the render thread.
@@ -235,6 +263,9 @@ pub struct Visualizer {
     scope: Arc<Scope>,
     shared: Arc<Mutex<Shared>>,
     running: Mutex<Option<Running>>,
+    /// The file that keeps Auto's memory, and the memory as it was last read or written.
+    #[cfg(not(target_arch = "wasm32"))]
+    kept: Mutex<Option<(PathBuf, AutoMemory)>>,
 }
 
 #[derive(Debug)]
@@ -292,6 +323,8 @@ impl Visualizer {
             scope,
             shared: Arc::default(),
             running: Mutex::new(None),
+            #[cfg(not(target_arch = "wasm32"))]
+            kept: Mutex::new(None),
         }
     }
 
@@ -467,10 +500,15 @@ impl Visualizer {
             s.session += 1;
             s.current = None;
             s.fps = 0.0;
+            s.rendering = None;
+            s.benchmarking = false;
             s.performance.end_showing();
         }
         #[cfg(not(target_arch = "wasm32"))]
-        r.stop();
+        {
+            r.stop();
+            self.save_auto_memory();
+        }
         // In the browser the renderer and its surface go with it.
         #[cfg(target_arch = "wasm32")]
         drop(r);
@@ -537,6 +575,88 @@ impl Visualizer {
     /// Why rendering stopped or could not start, if it did.
     pub fn error(&self) -> Option<String> {
         self.shared.lock().error.clone()
+    }
+
+    /// How the preset on screen renders; `None` while nothing renders.
+    pub fn rendering(&self) -> Option<Rendering> {
+        self.shared.lock().rendering
+    }
+
+    /// What Auto found on this device so far, for the host to keep.
+    pub fn auto_memory(&self) -> AutoMemory {
+        self.shared.lock().auto.clone()
+    }
+
+    /// What Auto found before, as [`Self::auto_memory`] gave it.
+    pub fn set_auto_memory(&self, memory: AutoMemory) {
+        let mut s = self.shared.lock();
+        s.auto = memory;
+        s.generation += 1;
+    }
+
+    /// Keep Auto's memory in the file at `path`: read it now, and write it on every detach that follows a change.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn keep_auto_memory(&self, path: PathBuf) {
+        use std::io::Read;
+        let mut json = String::new();
+        if let Ok(f) = std::fs::File::open(&path) {
+            // a few hundred kB for the most presets it keeps
+            let _ = f.take(MAX_MEMORY_FILE).read_to_string(&mut json);
+        }
+        let memory = AutoMemory::from_json(&json);
+        self.set_auto_memory(memory.clone());
+        *self.kept.lock() = Some((path, memory));
+    }
+
+    /// Write Auto's memory to its file if it changed.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn save_auto_memory(&self) {
+        let mut kept = self.kept.lock();
+        let Some((path, saved)) = kept.as_mut() else {
+            return;
+        };
+        let memory = self.auto_memory();
+        if memory == *saved {
+            return;
+        }
+        let part = path.with_extension("part");
+        let written =
+            std::fs::write(&part, memory.to_json()).and_then(|()| std::fs::rename(&part, &*path));
+        match written {
+            Ok(()) => *saved = memory,
+            Err(e) => tracing::warn!("cannot keep {}: {e}", path.display()),
+        }
+    }
+
+    /// For the error report: how the visualizer renders now, and what Auto knows of this device.
+    pub fn summary(&self) -> String {
+        let s = self.shared.lock();
+        let now = s.rendering.map_or_else(
+            || "not rendering".to_owned(),
+            |r| {
+                let by = if r.auto { " (Auto)" } else { "" };
+                format!("{:.0} fps at {}x{}{by}", r.fps, r.width, r.height)
+            },
+        );
+        let start = s.auto.start.map_or_else(
+            || "not measured".to_owned(),
+            |i| auto::describe(s.settings.display_hz, usize::from(i)),
+        );
+        format!(
+            "now {now}; Auto on {}: {} presets remembered, new ones start at {start}",
+            s.auto.device,
+            s.auto.presets.len()
+        )
+    }
+
+    /// Forget what Auto found and measure this device anew.
+    pub fn remeasure(&self) {
+        self.set_auto_memory(AutoMemory::default());
+    }
+
+    /// Auto measures this device: the host may say so.
+    pub fn benchmarking(&self) -> bool {
+        self.shared.lock().benchmarking
     }
 
     /// A preset chosen ends holding.
@@ -723,6 +843,36 @@ mod tests {
             ..Order::default()
         });
         assert_eq!(v.held(), shown != "A/1.milk");
+    }
+
+    #[test]
+    fn auto_s_memory_is_kept_in_its_file() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("auto.json");
+        let v = Visualizer::new(Scope::new());
+        v.keep_auto_memory(path.clone());
+        assert_eq!(v.auto_memory(), AutoMemory::default());
+        v.save_auto_memory();
+        assert!(!path.exists(), "nothing changed, nothing written");
+        let mut m = AutoMemory {
+            device: "Mali-G52 (Gl)".into(),
+            start: Some(2),
+            ..AutoMemory::default()
+        };
+        m.presets
+            .insert("A/1.milk".into(), Remembered { level: 3, best: 1 });
+        v.set_auto_memory(m.clone());
+        v.save_auto_memory();
+        let again = Visualizer::new(Scope::new());
+        again.keep_auto_memory(path);
+        assert_eq!(again.auto_memory(), m);
+        assert!(
+            again
+                .summary()
+                .contains("1 presets remembered, new ones start at 30 fps, 1280 px")
+        );
+        again.remeasure();
+        assert_eq!(again.auto_memory(), AutoMemory::default());
     }
 
     #[test]

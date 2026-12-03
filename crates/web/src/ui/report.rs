@@ -102,11 +102,15 @@ fn about(app: App) -> String {
     };
     let v = app.vis.prefs.get_untracked();
     let visualizer = if super::vis::supported() {
+        let fps = match v.fps {
+            0 => "Auto".to_owned(),
+            n => format!("{n} fps"),
+        };
         format!(
-            "{} fps, HD {}, {} s per preset",
-            v.fps,
+            "{fps}, HD {}, {} s per preset; {}",
             if v.hd { "on" } else { "off" },
-            v.seconds
+            v.seconds,
+            app.vis.summary.get_value()
         )
     } else {
         "no WebGPU here".into()

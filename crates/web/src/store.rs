@@ -23,6 +23,9 @@ const VISUALIZER: &str = "infrasonic.visualizer";
 const LIBRARY: &str = "infrasonic.presets";
 #[cfg(target_arch = "wasm32")]
 const LOG: &str = "infrasonic.log";
+/// What the visualizer's Auto found on this device.
+#[cfg(target_arch = "wasm32")]
+const AUTO: &str = "infrasonic.visualizer-auto";
 
 /// A saved server login.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -259,7 +262,8 @@ pub struct VisPrefs {
     pub blend: u32,
     /// A new preset with every new song.
     pub new_on_song: bool,
-    /// Render at the screen's resolution instead of at most 1280 pixels; frames a second.
+    /// Render at the screen's resolution instead of at most 1280 pixels; frames a second (0: Auto, as each preset
+    /// runs best on this device).
     pub hd: bool,
     pub fps: u32,
     /// Milliseconds the picture waits for the sound, besides the latency the player measures.
@@ -315,7 +319,7 @@ impl Default for VisPrefs {
             blend: 25,
             new_on_song: false,
             hd: false,
-            fps: 30,
+            fps: 0,
             delay_ms: 0,
             scope_view: ScopeView::Wave,
             afterglow: Afterglow::Short,
@@ -336,7 +340,9 @@ impl VisPrefs {
     /// The visualizer's settings, with `cover`'s colours for the cover scheme.
     pub fn settings(&self, cover: Option<([u8; 3], [u8; 3])>) -> infrasonic_visualizer::Settings {
         infrasonic_visualizer::Settings {
-            fps: self.fps.clamp(1, 120),
+            // 0: Auto
+            fps: self.fps.min(120),
+            display_hz: 0.0,
             preset_seconds: self.seconds as f32,
             transition_seconds: self.blend as f32 / 10.0,
             delay_ms: self.delay_ms.min(MAX_PICTURE_DELAY_MS),
@@ -432,6 +438,20 @@ impl VisPrefs {
     pub fn save(&self) -> bool {
         save(VISUALIZER, self)
     }
+}
+
+/// What the visualizer's Auto found, as the browser keeps it.
+#[cfg(target_arch = "wasm32")]
+pub fn load_auto() -> infrasonic_visualizer::AutoMemory {
+    storage()
+        .and_then(|s| s.get_item(AUTO).ok().flatten())
+        .map(|t| infrasonic_visualizer::AutoMemory::from_json(&t))
+        .unwrap_or_default()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn save_auto(memory: &infrasonic_visualizer::AutoMemory) -> bool {
+    keep(AUTO, &memory.to_json())
 }
 
 /// The preset library as the browser keeps it.

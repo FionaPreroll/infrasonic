@@ -198,10 +198,16 @@ fun Guarded(blocked: Boolean, awake: Awake, modifier: Modifier = Modifier, conte
 }
 
 /**
- * The id of the preset on screen, why the visualizer cannot run if it cannot, whether the preset is held, and the
- * frames it renders a second.
+ * The id of the preset on screen, why the visualizer cannot run if it cannot, whether the preset is held, the frames
+ * it renders a second, and whether Auto measures the device.
  */
-data class VisualizerStatus(val preset: String? = null, val error: String? = null, val held: Boolean = false, val fps: Float = 0f)
+data class VisualizerStatus(
+    val preset: String? = null,
+    val error: String? = null,
+    val held: Boolean = false,
+    val fps: Float = 0f,
+    val measuring: Boolean = false,
+)
 
 /** What the visualizer shows, with its settings applied (the delay of the output that plays). */
 @Composable
@@ -220,13 +226,14 @@ fun rememberVisualizer(): VisualizerStatus {
         .map { it.flow.collectAsState().value }
     val cover = rememberCoverColours(SceneScheme.Cover.ordinal in schemes)
     var status by remember { mutableStateOf(VisualizerStatus()) }
+    val hz = LocalView.current.display?.refreshRate ?: 0f
     LaunchedEffect(Unit) { Presets.prepare(context.applicationContext) }
-    LaunchedEffect(seconds, blend, fps, delayMs, scene, cover) {
+    LaunchedEffect(seconds, blend, fps, hz, delayMs, scene, cover) {
         VisualizerSurface.fps = fps
         val (oscilloscope, waterfall) = sceneSettings(prefs, cover)
         withContext(Dispatchers.IO) {
             Graph.core.visualizerSetSettings(
-                VisualizerSettings(fps.toUInt(), seconds.toFloat(), blend / 10f, delayMs.toUInt(), oscilloscope, waterfall),
+                VisualizerSettings(fps.toUInt(), hz, seconds.toFloat(), blend / 10f, delayMs.toUInt(), oscilloscope, waterfall),
             )
         }
     }
@@ -247,6 +254,7 @@ fun rememberVisualizer(): VisualizerStatus {
                 core.visualizerError().takeIf { here },
                 VisualizerControl.held(),
                 if (here) core.visualizerFps() else 0f,
+                here && core.visualizerBenchmarking(),
             )
             delay(500)
         }
@@ -796,12 +804,14 @@ private fun BoxScope.BrightnessFlash(brightness: Brightness) {
     }
 }
 
-/** Why the visualizer cannot run, over its picture. */
+/** Why the visualizer cannot run, over its picture; else, while Auto measures the device, that it does. */
 @Composable
-fun BoxScope.VisualizerError(error: String?) {
-    error?.let {
+fun BoxScope.VisualizerError(error: String?, measuring: Boolean = false) {
+    val text = error?.let { stringResource(R.string.visualizer_unavailable, it) }
+        ?: stringResource(R.string.visualizer_measuring).takeIf { measuring }
+    text?.let {
         Text(
-            stringResource(R.string.visualizer_unavailable, it),
+            it,
             Modifier.align(Alignment.Center).padding(16.dp),
             color = Color.White,
             textAlign = TextAlign.Center,

@@ -212,6 +212,8 @@ pub fn page() -> impl IntoView {
             {move || vis.error.get().map(|e| view! {
                 <p class="vis-message">{e}</p>
             })}
+            {move || (vis.error.with(Option::is_none) && vis.measuring.get())
+                .then(|| view! { <p class="vis-message">{t("vis.measuring")}</p> })}
             {move || needs_engine().then(|| view! { <p class="vis-message">{t("vis.needs_engine")}</p> })}
             <Labels/>
             <Flash/>

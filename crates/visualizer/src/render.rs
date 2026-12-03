@@ -16,10 +16,11 @@ use lactea::{Engine, EngineConfig, FrameClock, Transition};
 use parking_lot::Mutex;
 use web_time::Instant;
 
+use crate::auto::{BENCHMARK_SECONDS, Benchmark, Governor};
 use crate::builtin::{Scene, Scenes};
 use crate::performance::Span;
 use crate::playlist::preset_name;
-use crate::{Collections, Limits, MAX_DELAY_MS, Request, Settings, Shared};
+use crate::{Collections, Limits, MAX_DELAY_MS, Rendering, Request, Settings, Shared};
 
 /// Audio kept for the next frame at most; anything older is dropped (the reader fell behind, e.g. after a stall).
 const MAX_PCM_SECONDS: f64 = 0.25;
@@ -32,6 +33,8 @@ const DEFAULT_RATE: u32 = 48_000;
 const LOAD_RETRIES: u32 = 8;
 /// How often the GPU's time for a frame is measured ([`GpuClock`]).
 const GPU_SAMPLE_EVERY: Duration = Duration::from_secs(2);
+/// After a load the preset's first second says nothing to Auto (the load's own frames, shaders compiled late).
+const SETTLING: Duration = Duration::from_secs(1);
 /// The longest the render thread waits for the GPU while measuring.
 #[cfg(not(target_arch = "wasm32"))]
 const GPU_WAIT: Duration = Duration::from_secs(1);
@@ -109,6 +112,8 @@ pub(crate) struct Gpu {
     lost: Arc<Mutex<Option<String>>>,
     /// Whether the surface took its configuration: only then may a frame be drawn.
     configured: bool,
+    /// The graphics adapter and its backend, for Auto's memory.
+    adapter: String,
 }
 
 /// The display handle of the window, for the instance (GLES needs it to present).
@@ -250,6 +255,7 @@ impl Gpu {
             config,
             lost,
             configured: false,
+            adapter: format!("{} ({:?})", info.name, info.backend),
         };
         gpu.configure();
         if !gpu.configured {
@@ -356,8 +362,7 @@ impl Runner {
             }
         }
         let now = Instant::now();
-        let period =
-            Duration::from_secs_f64(1.0 / f64::from(self.session.settings.fps.clamp(1, 120)));
+        let period = Duration::from_secs_f64(1.0 / f64::from(self.session.fps()));
         // Due a quarter of a frame early: the display's frames come with some jitter.
         if now + period / 4 < self.next {
             return Ok(true);
@@ -397,6 +402,12 @@ struct Session {
     /// The preset on screen was loaded and has not been drawn yet.
     fresh: bool,
     gpu_clock: GpuClock,
+    /// Auto's governor, with [`Settings::fps`] 0, and the display rate it was made for.
+    governor: Option<(Governor, f32)>,
+    /// Auto's benchmark while it runs, and when its preset on screen came (none yet: it starts).
+    benchmark: Option<(Benchmark, Option<Instant>)>,
+    /// The engine's picture where it is smaller than the window.
+    upscale: Option<Upscale>,
     /// The attach this session renders for ([`Shared::session`]).
     session: u64,
     /// A scene of the visualizer's own on screen instead of the engine's preset, and their GPU state.
@@ -451,11 +462,15 @@ impl Session {
             blend: None,
             fresh: false,
             gpu_clock: GpuClock::new(now),
+            governor: None,
+            benchmark: None,
+            upscale: None,
             session,
             scene: None,
             scenes: None,
         };
         session.resume(shared);
+        session.follow_auto(shared)?;
         Ok(session)
     }
 
@@ -465,13 +480,16 @@ impl Session {
             Request::Stop => return Ok(false),
             Request::Resize(w, h) => {
                 if self.gpu.resize(w, h) {
-                    self.engine
-                        .resize(w, h)
-                        .map_err(|e| format!("cannot resize: {e}"))?;
+                    self.fit()?;
                     if let Some(scenes) = &mut self.scenes {
                         scenes.resize(&self.gpu.target());
                     }
                 }
+            }
+            Request::Next | Request::Previous | Request::Show(_) if self.benchmark.is_some() => {
+                // A preset chosen ends the benchmark with what it measured so far.
+                self.end_benchmark(shared)?;
+                return self.handle(r, shared);
             }
             Request::Next => self.switch(Switch::Next, false, shared),
             Request::Previous => self.switch(Switch::Previous, false, shared),
@@ -491,8 +509,10 @@ impl Session {
             return Err(format!("the graphics device was lost ({why})"));
         }
         self.follow_shared(shared)?;
+        self.benchmark_on(shared)?;
         let preset_seconds = f64::from(self.settings.preset_seconds);
         if preset_seconds > 0.0
+            && self.benchmark.is_none()
             && !self.held
             && self.shown_since.elapsed().as_secs_f64() >= preset_seconds
         {
@@ -509,6 +529,8 @@ impl Session {
             time: self.start.elapsed().as_secs_f64(),
             frame: self.frame,
         };
+        // what presets see as `fps`
+        self.engine.set_fps(self.fps().round() as u32);
         match self.scene {
             Some(scene) => {
                 let target = self.gpu.target();
@@ -520,10 +542,21 @@ impl Session {
                     &self.settings,
                 );
             }
-            None => self.engine.render(&mut enc, &view, clock),
+            None => match &self.upscale {
+                Some(up) => {
+                    self.engine.render(&mut enc, &up.view, clock);
+                    up.draw(&mut enc, &view);
+                }
+                None => self.engine.render(&mut enc, &view, clock),
+            },
         }
-        // The first frame after a load may compile shaders: it says nothing about the GPU's time for a frame.
-        let measure = !self.fresh && self.gpu_clock.due(&self.gpu.device, drawing);
+        let encoded = drawing.elapsed().as_secs_f32();
+        // The first frame after a load may compile shaders: it says nothing about the GPU's time for a frame. The
+        // benchmark measures every frame.
+        let measure = !self.fresh
+            && self
+                .gpu_clock
+                .due(&self.gpu.device, drawing, self.benchmark.is_some());
         let submitted = self.gpu.queue.submit(Some(enc.finish()));
         if measure {
             self.gpu_clock
@@ -543,6 +576,15 @@ impl Session {
         let gpu = self.gpu_clock.took();
         let span = self.rate.frame(now);
         let fresh = std::mem::take(&mut self.fresh);
+        if let Some((benchmark, _)) = &mut self.benchmark {
+            if let Some(took) = gpu {
+                benchmark.frame(encoded, took.as_secs_f32());
+            }
+            return Ok(());
+        }
+        let quiet = fresh || self.blend.is_some() || self.shown_since.elapsed() < SETTLING;
+        let window = (self.gpu.config.width, self.gpu.config.height);
+        let (fps, (width, height)) = (self.fps(), self.picture());
         let (Some(id), Some(mut s)) = (&self.on_screen, current(shared, self.session)) else {
             return Ok(());
         };
@@ -555,11 +597,170 @@ impl Session {
         if let Some(took) = gpu {
             s.performance.gpu(id, took);
         }
+        let mut moved = None;
+        if let Some((governor, _)) = &mut self.governor {
+            if !fresh && !measure {
+                governor.cpu(encoded);
+            }
+            if let Some(took) = gpu {
+                governor.gpu(took.as_secs_f32());
+            }
+            if let Some(span) = &span {
+                moved = governor.span(span, quiet, window, &mut s.auto);
+            }
+        }
         if let Some(span) = span {
             s.fps = span.fps();
-            s.performance.add(id, span, self.settings.fps.clamp(1, 120));
+            s.performance
+                .add(id, span, fps.round() as u32, width.max(height));
+            s.rendering = Some(Rendering {
+                fps,
+                width,
+                height,
+                auto: self.governor.is_some(),
+            });
+        }
+        drop(s);
+        if moved.is_some() {
+            self.fit()?;
         }
         Ok(())
+    }
+
+    /// Frames per second asked for: as set, or Auto's for the preset on screen (the slower one's of the two while
+    /// they blend), or as many as the display shows while the benchmark runs.
+    fn fps(&self) -> f32 {
+        if self.benchmark.is_some() {
+            return 120.0;
+        }
+        match &self.governor {
+            Some((g, _)) => {
+                let fps = g.level().fps;
+                self.blend.as_ref().map_or(fps, |b| fps.min(b.fps))
+            }
+            None => self.settings.fps.clamp(1, 120) as f32,
+        }
+    }
+
+    /// The size of the preset's picture: Auto's for the preset on screen, else the window's.
+    fn picture(&self) -> (u32, u32) {
+        let (w, h) = (self.gpu.config.width, self.gpu.config.height);
+        match &self.governor {
+            Some((g, _)) if self.benchmark.is_none() && self.scene.is_none() => {
+                g.level().size(w, h)
+            }
+            _ => (w, h),
+        }
+    }
+
+    /// Bring the engine to the picture's size and frame rate: smaller than the window, it renders into the
+    /// [`Upscale`]. A new size clears the presets' pictures.
+    fn fit(&mut self) -> Result<(), String> {
+        let (w, h) = self.picture();
+        let window = (self.gpu.config.width, self.gpu.config.height);
+        if self.engine.window_size() != (w, h) {
+            self.engine
+                .resize(w, h)
+                .map_err(|e| format!("cannot resize: {e}"))?;
+        }
+        let fitting = self
+            .upscale
+            .as_ref()
+            .is_some_and(|u| u.size == (w, h) && u.format == self.gpu.config.format);
+        if (w, h) == window {
+            self.upscale = None;
+        } else if !fitting {
+            self.upscale = Some(Upscale::new(
+                &self.gpu.device,
+                self.gpu.config.format,
+                (w, h),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Follow [`Settings::fps`] and the display's rate into Auto and out of it; on a device Auto knows nothing of,
+    /// start the benchmark.
+    fn follow_auto(&mut self, shared: &Mutex<Shared>) -> Result<(), String> {
+        // Phones that switch between 60 and 120 Hz report rates a little off.
+        let hz = self.settings.display_hz.round();
+        if self.settings.fps != 0 {
+            self.governor = None;
+            self.benchmark = None;
+            if let Some(mut s) = current(shared, self.session) {
+                s.benchmarking = false;
+            }
+            return self.fit();
+        }
+        let Some(mut s) = current(shared, self.session) else {
+            return Ok(());
+        };
+        s.auto.for_device(&self.gpu.adapter);
+        if self.governor.as_ref().is_none_or(|(_, made)| *made != hz) {
+            let mut governor = Governor::new(hz);
+            if let Some(id) = &self.on_screen {
+                governor.enter(id, &s.auto);
+            }
+            self.governor = Some((governor, hz));
+        }
+        if self.benchmark.is_none() && s.auto.is_new() {
+            self.benchmark = Benchmark::new(|id| self.collections.contains(id)).map(|b| (b, None));
+            s.benchmarking = self.benchmark.is_some();
+        }
+        drop(s);
+        self.fit()
+    }
+
+    /// Run the benchmark on: its next preset once the one on screen had its time, and at its end the start level and
+    /// the order's preset.
+    fn benchmark_on(&mut self, shared: &Mutex<Shared>) -> Result<(), String> {
+        let Some((benchmark, since)) = &mut self.benchmark else {
+            return Ok(());
+        };
+        match since {
+            Some(t) if t.elapsed().as_secs_f32() < BENCHMARK_SECONDS => return Ok(()),
+            Some(_) => benchmark.at += 1,
+            None => {}
+        }
+        *since = Some(Instant::now());
+        if let Some(id) = benchmark.presets.get(benchmark.at).cloned() {
+            self.fit()?;
+            match load_item(
+                &mut self.engine,
+                &mut self.scene,
+                &self.collections,
+                &id,
+                Transition::Cut,
+            ) {
+                Ok(()) => {
+                    self.fresh = true;
+                    self.on_screen = Some(id);
+                }
+                Err(e) => tracing::warn!("benchmark: cannot show preset {id}: {e}"),
+            }
+            return Ok(());
+        }
+        self.end_benchmark(shared)
+    }
+
+    /// End the benchmark: presets not seen yet start at the level it found (at 30 fps at the window's size if it
+    /// measured nothing, ended early), and the order's preset comes back.
+    fn end_benchmark(&mut self, shared: &Mutex<Shared>) -> Result<(), String> {
+        let Some((benchmark, _)) = self.benchmark.take() else {
+            return Ok(());
+        };
+        let window = (self.gpu.config.width, self.gpu.config.height);
+        let start = self
+            .governor
+            .as_ref()
+            .and_then(|(g, _)| g.start_from(&benchmark, window));
+        if let Some(mut s) = current(shared, self.session) {
+            s.auto.start = Some(start.map_or(1, |l| u8::try_from(l).unwrap_or(u8::MAX)));
+            s.benchmarking = false;
+        }
+        tracing::info!("visualizer: Auto starts presets at level {start:?}");
+        self.resume(shared);
+        self.fit()
     }
 
     /// Take up changes the host made: collections and limits rebuild the engine, settings apply at once, and a
@@ -583,6 +784,7 @@ impl Session {
         self.generation = generation;
         let rebuild = collections != self.collections || limits != self.limits;
         self.settings = settings;
+        self.follow_auto(shared)?;
         if rebuild {
             self.collections = collections;
             self.limits = limits;
@@ -684,6 +886,17 @@ impl Session {
             let blends = matches!(transition, Transition::Soft { .. })
                 && self.scene.is_none()
                 && self.on_screen.is_some();
+            let leaving = self.fps();
+            if let Some((governor, _)) = &mut self.governor
+                && let Some(s) = current(shared, self.session)
+            {
+                governor.enter(&id, &s.auto);
+            }
+            if Scene::from_name(&id).is_none()
+                && let Err(e) = self.fit()
+            {
+                tracing::warn!("visualizer: {e}");
+            }
             match load_item(
                 &mut self.engine,
                 &mut self.scene,
@@ -702,7 +915,11 @@ impl Session {
                         from: now,
                         until: now
                             + Duration::from_secs_f64(f64::from(self.settings.transition_seconds)),
+                        fps: leaving,
                     });
+                    if let Err(e) = self.fit() {
+                        tracing::warn!("visualizer: {e}");
+                    }
                     self.on_screen = Some(id);
                     return;
                 }
@@ -774,11 +991,12 @@ enum Switch {
     Show(String),
 }
 
-/// A blend into the next preset, from when it was loaded until it ends.
+/// A blend into the next preset, from when it was loaded until it ends, at the frame rate of the preset before.
 #[derive(Debug)]
 struct Blend {
     from: Instant,
     until: Instant,
+    fps: f32,
 }
 
 impl Blend {
@@ -786,6 +1004,123 @@ impl Blend {
     /// before it waits for, is measured on its own.
     fn counts(&self, last: Instant, now: Instant) -> bool {
         last >= self.from && now <= self.until && now - last <= PAUSE
+    }
+}
+
+/// The preset's picture at a smaller size than the window (Auto's [`crate::auto::Level::side`]): the engine renders into it, and
+/// it is drawn over the window, scaled up smoothly.
+struct Upscale {
+    view: wgpu::TextureView,
+    size: (u32, u32),
+    format: wgpu::TextureFormat,
+    pipeline: wgpu::RenderPipeline,
+    group: wgpu::BindGroup,
+}
+
+const UPSCALE: &str = r"
+@group(0) @binding(0) var picture: texture_2d<f32>;
+@group(0) @binding(1) var scaling: sampler;
+struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex fn vs(@builtin(vertex_index) i: u32) -> Out {
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return Out(vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv);
+}
+@fragment fn fs(o: Out) -> @location(0) vec4<f32> { return textureSample(picture, scaling, o.uv); }
+";
+
+impl Upscale {
+    fn new(
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        (width, height): (u32, u32),
+    ) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("picture"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("upscale"),
+            source: wgpu::ShaderSource::Wgsl(UPSCALE.into()),
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("upscale"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(format.into())],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("upscale"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("upscale"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&sampler),
+                },
+            ],
+        });
+        Self {
+            view,
+            size: (width, height),
+            format,
+            pipeline,
+            group,
+        }
+    }
+
+    /// Draw the picture over `out`.
+    fn draw(&self, enc: &mut wgpu::CommandEncoder, out: &wgpu::TextureView) {
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("upscale"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: out,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.group, &[]);
+        pass.draw(0..3, 0..1);
     }
 }
 
@@ -810,9 +1145,9 @@ impl GpuClock {
         }
     }
 
-    /// Whether the next submit is measured; then (natively) once the GPU is idle.
-    fn due(&mut self, device: &wgpu::Device, now: Instant) -> bool {
-        if now < self.next {
+    /// Whether the next submit is measured (`always`, or every while); then (natively) once the GPU is idle.
+    fn due(&mut self, device: &wgpu::Device, now: Instant, always: bool) -> bool {
+        if now < self.next && !always {
             return false;
         }
         self.next = now + GPU_SAMPLE_EVERY;
@@ -1001,7 +1336,12 @@ pub(crate) fn new_engine(
         height: target.height,
         output_format: target.format,
         sample_rate: spec.sample_rate,
-        fps: settings.fps.clamp(1, 120),
+        // Auto sets it with the preset's level
+        fps: if settings.fps == 0 {
+            30
+        } else {
+            settings.fps.clamp(1, 120)
+        },
         auto_compat: true,
         // the host decides when to change presets
         preset_duration: 1e9,
@@ -1063,6 +1403,7 @@ mod tests {
         let blend = Blend {
             from: t + ms(500),
             until: t + ms(3000),
+            fps: 30.0,
         };
         // the frame that waited for the load
         assert!(!blend.counts(t, t + ms(520)));
@@ -1081,8 +1422,8 @@ mod tests {
         };
         let start = Instant::now();
         let mut clock = GpuClock::new(start);
-        assert!(!clock.due(&device, start));
-        assert!(clock.due(&device, start + GPU_SAMPLE_EVERY));
+        assert!(!clock.due(&device, start, false));
+        assert!(clock.due(&device, start + GPU_SAMPLE_EVERY, false));
         let texture = picture(&device, 256, 256);
         let view = texture.create_view(&Default::default());
         let mut enc = device.create_command_encoder(&Default::default());
@@ -1103,7 +1444,47 @@ mod tests {
         let took = clock.took().expect("measured at once");
         assert!(took < GPU_WAIT, "{took:?}");
         assert_eq!(clock.took(), None, "reported once");
-        assert!(!clock.due(&device, start + GPU_SAMPLE_EVERY + ms(100)));
+        assert!(!clock.due(&device, start + GPU_SAMPLE_EVERY + ms(100), false));
+        assert!(clock.due(&device, start + GPU_SAMPLE_EVERY + ms(100), true));
+    }
+
+    #[test]
+    fn a_smaller_picture_fills_the_window() {
+        let Some((device, queue)) = device() else {
+            eprintln!("SKIP: no wgpu adapter");
+            return;
+        };
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let up = Upscale::new(&device, format, (4, 2));
+        let window = picture(&device, 16, 8);
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &up.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 1.0,
+                        g: 0.0,
+                        b: 0.5,
+                        a: 1.0,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        up.draw(&mut enc, &window.create_view(&Default::default()));
+        queue.submit(Some(enc.finish()));
+        let px = pixels(&device, &queue, &window);
+        assert_eq!(px.len(), 16 * 8);
+        assert!(
+            px.iter()
+                .all(|p| p[0] == 255 && p[1] == 0 && p[2].abs_diff(128) <= 1),
+            "{:?}",
+            &px[..4]
+        );
     }
 
     #[test]

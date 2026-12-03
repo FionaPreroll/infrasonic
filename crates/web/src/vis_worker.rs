@@ -39,7 +39,7 @@ struct State {
     visible: bool,
     scheduled: bool,
     /// What the page was told last.
-    reported: (Option<String>, bool, Option<String>),
+    reported: (Option<String>, bool, Option<String>, bool),
     /// Bumped by every `Collections`, so that a slow load does not win over a newer one.
     loading: u32,
     /// The canvas and its size in pixels, to open the graphics device on again.
@@ -90,7 +90,7 @@ pub fn start() {
             spec: None,
             visible: false,
             scheduled: false,
-            reported: (None, false, None),
+            reported: (None, false, None, false),
             loading: 0,
             canvas: None,
             reopened: Vec::new(),
@@ -187,6 +187,8 @@ fn handle(m: ToVisualizer, extra: Extra) {
         ToVisualizer::Next => vis.next(),
         ToVisualizer::Previous => vis.previous(),
         ToVisualizer::Show { id } => vis.show(&id),
+        ToVisualizer::Auto { memory } => vis.set_auto_memory(memory),
+        ToVisualizer::Remeasure => vis.remeasure(),
         ToVisualizer::Hold { on } => {
             vis.hold(on);
             report();
@@ -304,11 +306,15 @@ fn report_performance() {
         if due {
             s.performance_at = now;
         }
-        due.then(|| s.vis.performance())
+        due.then(|| (s.vis.performance(), s.vis.auto_memory(), s.vis.summary()))
     })
     .flatten();
-    if let Some(presets) = due {
-        post(&FromVisualizer::Performance { presets });
+    if let Some((presets, auto, summary)) = due {
+        post(&FromVisualizer::Performance {
+            presets,
+            auto,
+            summary,
+        });
     }
 }
 
@@ -322,18 +328,24 @@ fn report() {
         {
             error = None;
         }
-        let now = (s.vis.current_preset(), s.vis.held(), error);
+        let now = (
+            s.vis.current_preset(),
+            s.vis.held(),
+            error,
+            s.vis.benchmarking(),
+        );
         (now != s.reported).then(|| {
             s.reported = now.clone();
             now
         })
     })
     .flatten();
-    if let Some((current, held, error)) = changed {
+    if let Some((current, held, error, measuring)) = changed {
         post(&FromVisualizer::State {
             current,
             held,
             error,
+            measuring,
         });
     }
 }

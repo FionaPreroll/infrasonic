@@ -267,7 +267,7 @@ private fun TvVisualizer() {
         actions,
         onPinch = {},
     ) {
-        VisualizerError(status.error)
+        VisualizerError(status.error, status.measuring)
         PictureOverlay(status, info = awake.on)
         if (awake.on) {
             Text(

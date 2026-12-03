@@ -10,6 +10,7 @@ import android.view.Display
 import io.github.fionapreroll.infrasonic.BuildConfig
 import io.github.fionapreroll.infrasonic.core.coreVersion
 import io.github.fionapreroll.infrasonic.core.logMessage
+import io.github.fionapreroll.infrasonic.visualizer.AUTO
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -94,7 +95,7 @@ object ErrorReport {
             Network: ${if (Graph.network.metered.value) "metered" else "not metered"}
             Streaming: Wi-Fi ${rate(p.wifiBitRate.value)}, mobile ${rate(p.mobileBitRate.value)}, downloads ${rate(p.pinBitRate.value)}, format ${p.format.value.ifEmpty { "server's" }}
             Downloads: offline mode ${on(p.offlineMode.value)}, Wi-Fi only ${on(p.downloadOnWifiOnly.value)}, favorites ${on(p.autoFavorites.value)}, paused ${on(p.downloadsPaused.value)}
-            Visualizer: ${p.visualizerFps.value} fps, energy saving ${on(p.visualizerSaver.value)}, HD ${on(p.visualizerHd.value)}, second screen ${on(p.visualizerSecondScreen.value)}
+            Visualizer: ${p.visualizerFps.value.takeIf { it != AUTO }?.let { "$it fps" } ?: "Auto"}, energy saving ${on(p.visualizerSaver.value)}, HD ${on(p.visualizerHd.value)}, second screen ${on(p.visualizerSecondScreen.value)}
         """.trimIndent()
     }
 }

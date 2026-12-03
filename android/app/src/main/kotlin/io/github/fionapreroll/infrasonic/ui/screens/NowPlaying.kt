@@ -252,7 +252,7 @@ fun NowPlayingScreen() {
                 shade = if (large) 120.dp else 0.dp,
                 brightness = if (full) rememberBrightness() else null,
             ) {
-                VisualizerError(status.error)
+                VisualizerError(status.error, status.measuring)
                 if (status.preset == WATERFALL && prefs.visualizerFallLabels.flow.collectAsState().value) {
                     // below the title bar (large) or the size button (full screen)
                     val bars = if (size == VisualizerSize.InCover) 0.dp else WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding() + 64.dp

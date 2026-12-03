@@ -10,6 +10,14 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- All players: the visualizer's frame rate can be Auto, now the default for new installs. Auto
+  runs each preset at the best frame rate and resolution the device holds with it: a preset that
+  falls behind goes down a step (30 fps, then the picture at 1280, 960 and 640 pixels, then 20 and
+  15 fps), one with room to spare tries a step up, and the device remembers where each preset
+  landed, so a heavy preset stutters at most the first time. The first time, a short measurement
+  of three starter presets says where new presets start ("Measuring this device"); Settings ›
+  Visualizer › Measure this device again repeats it. The error report shows the step of each
+  preset.
 - Android: the visualizer's frame rate can also be 20 fps, and 24 fps where the display runs at
   48 or 120 Hz (at 60 Hz, 24 fps would stutter more than 20). The web player offers 15 and 20
   fps too.

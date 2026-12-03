@@ -23,8 +23,9 @@ pub struct PresetPerformance {
     pub seconds: f32,
     /// Frames presented in them.
     pub frames: u32,
-    /// The frame rate asked for, the last time it was on screen.
+    /// The frame rate asked for, and the longest side of the picture, the last time it was on screen.
     pub target_fps: u32,
+    pub side: u32,
     /// Frames per second in its slowest second.
     pub slowest_fps: f32,
     /// The longest time between two of its frames, in milliseconds (a stutter).
@@ -88,8 +89,8 @@ struct Showing {
 }
 
 impl Performance {
-    /// Preset `id` was on screen for `span`, at `target_fps` asked for.
-    pub(crate) fn add(&mut self, id: &str, span: Span, target_fps: u32) {
+    /// Preset `id` was on screen for `span`, at `target_fps` asked for and a picture of `side` pixels at most.
+    pub(crate) fn add(&mut self, id: &str, span: Span, target_fps: u32, side: u32) {
         if self.showing.as_ref().is_some_and(|s| s.id != id) {
             self.end_showing();
         }
@@ -111,6 +112,7 @@ impl Performance {
         p.seconds += span.seconds;
         p.frames += span.frames;
         p.target_fps = target_fps;
+        p.side = side;
         p.longest_frame_ms = p.longest_frame_ms.max(millis(span.longest));
     }
 
@@ -178,6 +180,7 @@ impl Performance {
                 seconds: 0.0,
                 frames: 0,
                 target_fps: 0,
+                side: 0,
                 slowest_fps: 0.0,
                 longest_frame_ms: 0,
                 load_ms: 0,
@@ -204,7 +207,7 @@ pub fn table(presets: &[PresetPerformance]) -> String {
             .then(b.load_ms.cmp(&a.load_ms))
     });
     let mut out = String::from(
-        "  fps  asked  slowest  longest frame  gpu ms  load ms  first frame  blend frame  seconds  preset\n",
+        "  fps  asked  side  slowest  longest frame  gpu ms  load ms  first frame  blend frame  seconds  preset\n",
     );
     for p in rows {
         let gpu = if p.gpu_frames > 0 {
@@ -214,9 +217,10 @@ pub fn table(presets: &[PresetPerformance]) -> String {
         };
         let _ = writeln!(
             out,
-            "{:>5.1}  {:>5}  {:>7.1}  {:>10} ms  {:>6}  {:>7}  {:>8} ms  {:>8} ms  {:>7.0}  {}",
+            "{:>5.1}  {:>5}  {:>4}  {:>7.1}  {:>10} ms  {:>6}  {:>7}  {:>8} ms  {:>8} ms  {:>7.0}  {}",
             p.fps(),
             p.target_fps,
+            p.side,
             p.slowest_fps,
             p.longest_frame_ms,
             gpu,
@@ -246,9 +250,9 @@ mod tests {
     fn seconds_add_up_per_preset() {
         let mut p = Performance::default();
         p.loaded("A/heavy.milk", Duration::from_millis(900));
-        p.add("A/heavy.milk", span(20, 120), 60);
-        p.add("A/heavy.milk", span(10, 400), 60);
-        p.add("A/light.milk", span(60, 17), 60);
+        p.add("A/heavy.milk", span(20, 120), 60, 1920);
+        p.add("A/heavy.milk", span(10, 400), 60, 1920);
+        p.add("A/light.milk", span(60, 17), 60, 1920);
         p.loaded("A/heavy.milk", Duration::from_millis(300));
         p.first_frame("A/heavy.milk", Duration::from_millis(250));
         p.blend_frame("A/heavy.milk", Duration::from_millis(90));
@@ -276,6 +280,7 @@ mod tests {
             [
                 "15.0",
                 "60",
+                "1920",
                 "10.0",
                 "400",
                 "ms",
@@ -291,14 +296,14 @@ mod tests {
             "{table}"
         );
         assert!(lines[2].ends_with("A/light.milk"), "{table}");
-        assert_eq!(lines[2].split_whitespace().nth(5), Some("-"), "{table}");
+        assert_eq!(lines[2].split_whitespace().nth(6), Some("-"), "{table}");
     }
 
     #[test]
     fn a_preset_only_loaded_comes_last() {
         let mut p = Performance::default();
         p.loaded("A/broken.milk", Duration::from_millis(5));
-        p.add("A/slow.milk", span(1, 1000), 30);
+        p.add("A/slow.milk", span(1, 1000), 30, 1920);
         let table = table(&p.all());
         assert!(
             table
@@ -318,10 +323,10 @@ mod tests {
     fn the_presets_measured_shortest_make_way() {
         let mut p = Performance::default();
         for i in 0..MAX_PRESETS {
-            p.add(&format!("{i}.milk"), span(60, 17), 60);
+            p.add(&format!("{i}.milk"), span(60, 17), 60, 1920);
         }
-        p.add("0.milk", span(60, 17), 60);
-        p.add("new.milk", span(60, 17), 60);
+        p.add("0.milk", span(60, 17), 60, 1920);
+        p.add("new.milk", span(60, 17), 60, 1920);
         let all = p.all();
         assert_eq!(all.len(), MAX_PRESETS);
         assert!(all.iter().any(|x| x.id == "0.milk"), "seen longest stays");
