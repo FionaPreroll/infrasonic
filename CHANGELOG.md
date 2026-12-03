@@ -229,6 +229,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- All players: songs that the server converts to a lower bit rate while it sends them (the
+  bit rate limit for streaming) no longer end early with Navidrome, and the copy kept in the
+  cache is whole; before, Navidrome cut them where its estimate of their length ended, and a
+  phone passed such a cut copy on to its TV. Opus and Vorbis songs also start sooner.
 - All players: Opus songs decode about twelve times faster. On a slow device, such as a Fire TV,
   decoding took longer than the song and the sound dropped out about every second.
 - All players: an Ogg song (Opus, Vorbis) whose file ends early, e.g. a download the server cut
