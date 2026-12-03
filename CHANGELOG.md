@@ -10,6 +10,7 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: the error report says how often the audio ran dry while playing, for dropouts.
 - Android: a TV that plays through the phone's relay also plays the songs the phone has itself,
   downloaded or in its cache, while the server cannot be reached: the phone hands them over
   from its storage, which is also quicker than the server.
