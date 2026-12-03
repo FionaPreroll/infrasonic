@@ -43,6 +43,9 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
     private val _phones = MutableStateFlow<List<PairedPhone>>(emptyList())
     val phones: StateFlow<List<PairedPhone>> = _phones.asStateFlow()
 
+    /** A phone asks for the visualizer over the screen (true) or for the player (false), until the player does it. */
+    val visualizer = MutableStateFlow<Boolean?>(null)
+
     /** A server a phone handed over, until the user takes it or not. */
     val server = MutableStateFlow<ServerProfile?>(null)
 
@@ -156,6 +159,7 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
                 is TvEvent.PhonesChanged -> _phones.value = core.tvPhones()
                 is TvEvent.Server -> if (!update(event.profile) && !takeFirst(event.profile)) server.value = event.profile
                 is TvEvent.PresetLibraryChanged -> Graph.presetLibrary.reload()
+                is TvEvent.ShowVisualizer -> visualizer.value = event.on
             }
         }
     }

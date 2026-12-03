@@ -396,6 +396,8 @@
     <string name="visualizer_keep_on_hint">While the visualizer shows</string>
     <string name="visualizer_second_screen">On a TV or second screen</string>
     <string name="visualizer_second_screen_hint">A screen connected by cable or screen mirroring (Miracast) shows the visualizer while the app is open; the phone stays the player, with the cover. The cast button in the player switches it too.</string>
+    <string name="visualizer_on_tv">Visualizer on the TV</string>
+    <string name="visualizer_on_tv_hint">When playback moves to a TV, or you open the visualizer while a TV plays, the TV shows it over its screen.</string>
     <string name="visualizer_shown_on">Showing on “%1$s”</string>
     <string name="visualizer_cast">Show the visualizer on “%1$s”</string>
     <string name="visualizer_cast_stop">Stop showing the visualizer on “%1$s”</string>

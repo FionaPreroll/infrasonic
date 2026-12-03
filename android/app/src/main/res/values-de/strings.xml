@@ -395,6 +395,8 @@
     <string name="visualizer_keep_on_hint">Solange der Visualizer zu sehen ist</string>
     <string name="visualizer_second_screen">Auf Fernseher oder zweitem Bildschirm</string>
     <string name="visualizer_second_screen_hint">Ein Bildschirm per Kabel oder Bildschirmübertragung (Miracast) zeigt den Visualizer, solange die App offen ist; das Handy bleibt der Player mit Cover. Der Cast-Knopf im Player schaltet das auch.</string>
+    <string name="visualizer_on_tv">Visualizer auf dem TV</string>
+    <string name="visualizer_on_tv_hint">Wenn die Wiedergabe auf einen TV wechselt oder du den Visualizer öffnest, während ein TV spielt, zeigt der TV ihn bildschirmfüllend.</string>
     <string name="visualizer_shown_on">Läuft auf „%1$s“</string>
     <string name="visualizer_cast">Visualizer auf „%1$s“ zeigen</string>
     <string name="visualizer_cast_stop">Visualizer nicht mehr auf „%1$s“ zeigen</string>

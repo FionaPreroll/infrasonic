@@ -230,6 +230,10 @@ pub enum Request {
     Visualizer {
         command: VisualizerCommand,
     },
+    /// Show the visualizer over the TV's screen, or the player again.
+    ShowVisualizer {
+        on: bool,
+    },
     /// Use this server from now on; the TV's app decides.
     UseServer {
         server: ServerHandover,
@@ -248,7 +252,9 @@ impl Wire for Request {
             | Self::EnqueueNext { ids } => check_ids(ids),
             Self::Visualizer { command } => command.check(),
             Self::UseServer { server } => server.check(),
-            Self::Ping | Self::Command { .. } | Self::Unsupported => Ok(()),
+            Self::Ping | Self::Command { .. } | Self::ShowVisualizer { .. } | Self::Unsupported => {
+                Ok(())
+            }
         }
     }
 }

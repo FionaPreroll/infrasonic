@@ -31,6 +31,8 @@ pub enum TvEvent {
     Server { profile: ServerProfile },
     /// A phone starred or skipped a preset; the library is saved, the app plays it again.
     PresetLibraryChanged,
+    /// A phone asks for the visualizer over the whole screen, or for the player again.
+    ShowVisualizer { on: bool },
 }
 
 /// A phone the TV knows.
@@ -199,6 +201,10 @@ impl remote::Host for TvHost {
             tracing::warn!("{e}");
         }
         self.listener.on_tv_event(TvEvent::PresetLibraryChanged);
+    }
+
+    fn show_visualizer(&self, on: bool) {
+        self.listener.on_tv_event(TvEvent::ShowVisualizer { on });
     }
 
     fn use_server(&self, server: remote::ServerHandover) {
@@ -662,6 +668,11 @@ impl TvRemote {
             TvVisualizerCommand::Skip { id, on } => V::Skip { id, on },
         };
         self.send(Request::Visualizer { command })
+    }
+
+    /// Show the visualizer over the TV's screen, or its player again.
+    pub fn show_visualizer(&self, on: bool) -> TvResult<()> {
+        self.send(Request::ShowVisualizer { on })
     }
 
     /// Hand the TV this server. Only an API key or a salted token go; a profile that needs

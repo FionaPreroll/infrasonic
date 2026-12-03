@@ -25,6 +25,7 @@ import io.github.fionapreroll.infrasonic.core.TvRefusal
 import io.github.fionapreroll.infrasonic.core.TvRemote
 import io.github.fionapreroll.infrasonic.core.TvVisualizerCommand
 import io.github.fionapreroll.infrasonic.core.logMessage
+import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.playback.PlayerController
 import io.github.fionapreroll.infrasonic.playback.reason
 import kotlinx.coroutines.CancellationException
@@ -154,6 +155,11 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         runCatching { remote?.visualizer(command) }
     }
 
+    /** Show the visualizer over the TV's screen, if the settings say so. */
+    fun showVisualizer() {
+        if (Graph.prefs.tvVisualizer.value) runCatching { remote?.showVisualizer(true) }
+    }
+
     /** Stars and skips of presets count on the TV too (it keeps its own library). */
     fun presetsChanged(changes: List<PresetChange>) {
         if (remote == null) return
@@ -263,6 +269,7 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
 
     private fun handOver(remote: TvRemote, h: HandOver) {
         runCatching { remote.handOver(h.ids, h.index.toUInt(), h.position, h.playing) }
+            .onSuccess { showVisualizer() }
             .onFailure { player.say((it as? TvException)?.reason() ?: it.toString()) }
     }
 

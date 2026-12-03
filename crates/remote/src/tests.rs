@@ -19,6 +19,7 @@ use crate::*;
 struct FakeHost {
     visualizer: Mutex<VisualizerState>,
     commands: Mutex<Vec<VisualizerCommand>>,
+    shown: Mutex<Vec<bool>>,
     servers: Mutex<Vec<ServerHandover>>,
     codes: Mutex<Vec<Option<Code>>>,
 }
@@ -32,6 +33,9 @@ impl Host for FakeHost {
     }
     fn visualizer_command(&self, command: VisualizerCommand) {
         self.commands.lock().push(command);
+    }
+    fn show_visualizer(&self, on: bool) {
+        self.shown.lock().push(on);
     }
     fn use_server(&self, server: ServerHandover) {
         self.servers.lock().push(server);
@@ -145,6 +149,14 @@ async fn a_paired_phone_connects_and_controls_the_tv() {
         tv.host.commands.lock()[0],
         VisualizerCommand::Hold { on: true }
     );
+
+    phone
+        .send(Request::ShowVisualizer { on: true })
+        .expect("send");
+    until("the visualizer on the TV's screen", || {
+        *tv.host.shown.lock() == [true]
+    })
+    .await;
 
     // The TV reports what changes, the visualizer by looking at it.
     tv.host.visualizer.lock().held = true;
