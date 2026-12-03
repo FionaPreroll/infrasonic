@@ -183,3 +183,46 @@ fn pump_pause_seek_and_flush() {
     drop(engine);
     assert!(!pump.turn(), "shut down with the engine");
 }
+
+#[test]
+fn pump_seek_while_the_next_song_waits() {
+    let (factory, handle) = PullOutputFactory::new(OutputSpec {
+        sample_rate: 44_100,
+        channels: 2,
+    });
+    let provider = Arc::new(SlowFiles {
+        delay: 25,
+        checks: AtomicUsize::new(0),
+    });
+    let (engine, mut pump) = Engine::new_pump(EngineConfig::default(), provider, Box::new(factory));
+    engine.send(Command::SetQueue {
+        tracks: tracks("flac"),
+        start: 0,
+        position: 0.0,
+        play: true,
+    });
+    let mut buf = vec![0.0f32; 128 * 2];
+    let mut tracks = 0;
+    let mut sought = false;
+    for _ in 0..200_000 {
+        pump.turn();
+        handle.pull(&mut buf);
+        for e in engine.events().try_iter() {
+            match e {
+                // The next song is still waiting for its source.
+                Event::StateChanged(PlayState::Playing) if !sought => {
+                    sought = true;
+                    engine.send(Command::Seek(0.5));
+                }
+                Event::TrackChanged(Some(_)) => tracks += 1,
+                Event::QueueEnded => {
+                    assert_eq!(tracks, 3);
+                    return;
+                }
+                Event::Error(err) => panic!("{err}"),
+                _ => {}
+            }
+        }
+    }
+    panic!("the queue did not end after {tracks} songs");
+}

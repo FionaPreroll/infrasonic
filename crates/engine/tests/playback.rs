@@ -418,6 +418,37 @@ fn pause_while_opening_shows_at_once() {
     assert_eq!(e.snapshot().state, PlayState::Playing);
 }
 
+/// Seeking within a song keeps the next one, whether it is still opening or already open:
+/// a streamed song is not fetched (and converted by the server) again after every seek.
+#[test]
+fn seeking_keeps_the_next_song() {
+    let opened = Arc::new(AtomicUsize::new(0));
+    let e = Engine::new(
+        EngineConfig::default(),
+        slow_provider(Duration::from_millis(300), opened.clone()),
+        Box::new(NullOutputFactory::new(SPEC, 2.0)),
+    );
+    e.send(Command::SetQueue {
+        tracks: sine_album(),
+        start: 0,
+        position: 0.0,
+        play: true,
+    });
+    wait_for(&e, Duration::from_secs(5), |ev| {
+        *ev == Event::StateChanged(PlayState::Playing)
+    });
+    // The second song is still opening.
+    e.send(Command::Seek(1.0));
+    wait_for(&e, Duration::from_secs(5), |_| {
+        opened.load(Ordering::SeqCst) == 2
+    });
+    // Now it is open.
+    std::thread::sleep(Duration::from_millis(400));
+    e.send(Command::Seek(2.0));
+    wait_for(&e, Duration::from_secs(20), |ev| *ev == Event::QueueEnded);
+    assert_eq!(opened.load(Ordering::SeqCst), 3);
+}
+
 /// The Bluetooth speaker is switched off: the app pauses, then the device goes away. The
 /// engine opens another output, stays paused where it was, without a "buffering" state and
 /// without fetching the song again, and plays on when asked.

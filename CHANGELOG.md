@@ -229,6 +229,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- All players: seeking in a song no longer throws away the next song that was already being
+  loaded. Before, the next song was fetched again after every seek (and converted again by the
+  server), and when it streamed, it was sometimes not kept in the cache.
 - All players: songs that the server converts to a lower bit rate while it sends them (the
   bit rate limit for streaming) no longer end early with Navidrome, and the copy kept in the
   cache is whole; before, Navidrome cut them where its estimate of their length ended, and a
