@@ -108,33 +108,6 @@ impl KissFft {
     }
 }
 
-/// Compute forward DFT on flat interleaved complex buffers.
-///
-/// Params: `input`/`output` are `[re0, im0, re1, im1, ...]` and `n` is the
-/// number of complex samples.
-/// Returns: nothing; writes the forward transform to `output`.
-pub(crate) fn flat_fft_forward(input: &[f32], output: &mut [f32], n: usize) {
-    assert!(input.len() >= 2 * n && output.len() >= 2 * n);
-    // infrasonic patch: the twiddle factors repeat with period n, so compute them once per
-    // call instead of once per term. This was ~90 % of the decoding time.
-    let tw: Vec<(f64, f64)> = (0..n)
-        .map(|m| (-2.0 * PI as f64 * (m as f64) / (n as f64)).sin_cos())
-        .collect();
-    for k in 0..n {
-        let mut sum_re = 0.0f64;
-        let mut sum_im = 0.0f64;
-        for j in 0..n {
-            let (sin_a, cos_a) = tw[(k * j) % n];
-            let re = input[2 * j] as f64;
-            let im = input[2 * j + 1] as f64;
-            sum_re += re * cos_a - im * sin_a;
-            sum_im += re * sin_a + im * cos_a;
-        }
-        output[2 * k] = sum_re as f32;
-        output[2 * k + 1] = sum_im as f32;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Complex32, KissFft};

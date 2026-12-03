@@ -10,6 +10,7 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: the error report says how often the audio ran dry while playing, for dropouts.
 - Android: a TV that plays through the phone's relay also plays the songs the phone has itself,
   downloaded or in its cache, while the server cannot be reached: the phone hands them over
   from its storage, which is also quicker than the server.
@@ -228,6 +229,13 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- All players: Opus songs decode about twelve times faster. On a slow device, such as a Fire TV,
+  decoding took longer than the song and the sound dropped out about every second.
+- All players: an Ogg song (Opus, Vorbis) whose file ends early, e.g. a download the server cut
+  short, plays as far as it goes; before, it was skipped at once ("unexpected end of file").
+- Android: the visualizer works on devices where it cannot use Vulkan (seen on a Fire TV): it
+  tries Vulkan and OpenGL ES one after the other, so that the first no longer keeps the screen
+  from the second, and where neither can draw, it stays dark instead of failing.
 - Android: while the phone plays on a TV that plays nothing (no server yet, an empty queue, or
   still connecting), the bar above the tabs shows the TV, opens the player and disconnects from
   the TV with one tap; before, there was no way to the player then. What played on the phone

@@ -440,3 +440,64 @@ fn byte_ranges_are_one_range_within_the_file() {
     assert_eq!(r("bytes=x-9"), None);
     assert_eq!(relay::byte_range("bytes=0-", 0), None);
 }
+
+/// A TV's player through the relay while the server is down: the phone's songs play whole.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tv_plays_the_phones_songs_through_the_relay_to_the_end() {
+    use infrasonic_engine::Event;
+    use infrasonic_engine::output::{NullOutputFactory, OutputSpec};
+    let music = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/music/The Codec Quartet/Formats Live (2025)");
+    let songs: Vec<relay::LocalSong> = [
+        ("opus", "03 - Opus Song.opus", "audio/ogg"),
+        ("mp3", "01 - MP3 Song.mp3", "audio/mpeg"),
+        ("vorbis", "02 - Vorbis Song.ogg", "audio/ogg"),
+    ]
+    .into_iter()
+    .map(|(id, file, content_type)| relay::LocalSong {
+        song: ss::Child {
+            id: id.into(),
+            title: id.into(),
+            content_type: Some(content_type.into()),
+            ..Default::default()
+        },
+        file: music.join(file),
+    })
+    .collect();
+    let dir = tempfile::tempdir().expect("dir");
+    let relay = Relay::start(
+        "127.0.0.1:0".parse().expect("addr"),
+        dir.path(),
+        Arc::new(ServerDown(songs.clone())),
+    )
+    .await
+    .expect("relay");
+    let token = relay.grant("tv-1").expect("grant");
+    let spec = OutputSpec {
+        sample_rate: 48_000,
+        channels: 2,
+    };
+    let (session, mut events) = infrasonic_core::Session::with_client(
+        tv(&relay, &token.0),
+        ss::ServerInfo::default(),
+        "relay",
+        infrasonic_core::config::PlaybackConfig::default(),
+        Box::new(NullOutputFactory::new(spec, 8.0)),
+    );
+    let children: Vec<ss::Child> = songs.iter().map(|s| s.song.clone()).collect();
+    session.play_songs(&children, 0);
+    let mut errors = Vec::new();
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(60), async {
+        while let Some(e) = events.recv().await {
+            match e {
+                infrasonic_core::SessionEvent::Engine(Event::QueueEnded) => return,
+                infrasonic_core::SessionEvent::Engine(Event::Error(e)) => errors.push(e),
+                _ => {}
+            }
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the queue did not end; errors: {errors:?}");
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(session.snapshot().underruns, 0);
+}
