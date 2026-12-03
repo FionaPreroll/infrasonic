@@ -20,7 +20,7 @@ lactea-host = { git = "https://github.com/FionaPreroll/lactea", rev = "263d0a520
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl"] }
 web-time = "1"
 # ZIP archives (src/archive.rs); both are in the tree already.
-miniz_oxide = "0.8"
+miniz_oxide = "0.9"
 crc32fast = "1.5"
 parking_lot.workspace = true
 crossbeam-channel.workspace = true
