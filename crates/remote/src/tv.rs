@@ -30,6 +30,8 @@ pub trait Host: Send + Sync + 'static {
     fn session(&self) -> Option<Arc<Session>>;
     fn visualizer(&self) -> VisualizerState;
     fn visualizer_command(&self, command: VisualizerCommand);
+    /// Show the visualizer over the whole screen, or the player again.
+    fn show_visualizer(&self, on: bool);
     /// A phone hands the TV a server.
     fn use_server(&self, server: ServerHandover);
     /// The receiver changed the pairing code (after wrong codes), or closed pairing (`None`:
@@ -565,6 +567,10 @@ impl Shared {
             Request::EnqueueNext { ids } => self.load(ids, Load::Next).await,
             Request::Visualizer { command } => {
                 self.host.visualizer_command(command);
+                None
+            }
+            Request::ShowVisualizer { on } => {
+                self.host.show_visualizer(on);
                 None
             }
             Request::UseServer { server } => {

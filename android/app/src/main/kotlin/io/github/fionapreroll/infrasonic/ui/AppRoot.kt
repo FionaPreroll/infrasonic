@@ -229,6 +229,7 @@ fun AppRoot() {
     }
     val tv = LocalTv.current
     if (tv && start == Routes.HOME) OpenPlayerWhenBack(nav)
+    if (tv) OpenPlayerForVisualizer(nav)
     UpdateDialog()
     PresetBundleDialog()
     CompositionLocalProvider(LocalNav provides nav) {
@@ -360,6 +361,15 @@ private fun TvRail(tab: String?) {
                 label = { Text(stringResource(t.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
+    }
+}
+
+/** On a TV, a phone that asks for the visualizer gets the player, which shows it ([TvPlayerScreen]). */
+@Composable
+private fun OpenPlayerForVisualizer(nav: NavHostController) {
+    val asked = Graph.receiver?.visualizer ?: return
+    LaunchedEffect(asked) {
+        asked.collect { if (it == true && nav.currentDestination?.route != Routes.NOW) nav.navigate(Routes.NOW) }
     }
 }
 

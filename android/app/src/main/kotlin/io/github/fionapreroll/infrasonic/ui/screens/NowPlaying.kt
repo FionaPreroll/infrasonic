@@ -213,6 +213,10 @@ fun NowPlayingScreen() {
     LightStatusIcons(full || large)
     // On a second screen, that one changes it.
     FollowSongs(showing && !casting)
+    // The visualizer opened while a TV plays: the TV shows it too.
+    LaunchedEffect(showing, playingOnTv) {
+        if (showing && playingOnTv != null) Graph.tv.showVisualizer()
+    }
 
     // Where the cover is and where the controls start, for the visualizer below them.
     var screen by remember { mutableStateOf<LayoutCoordinates?>(null) }

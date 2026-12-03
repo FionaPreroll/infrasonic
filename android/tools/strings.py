@@ -443,6 +443,11 @@ S = {
         "A screen connected by cable or screen mirroring (Miracast) shows the visualizer while the app is open; the phone stays the player, with the cover. The cast button in the player switches it too.",
         "Ein Bildschirm per Kabel oder Bildschirmübertragung (Miracast) zeigt den Visualizer, solange die App offen ist; das Handy bleibt der Player mit Cover. Der Cast-Knopf im Player schaltet das auch.",
     ),
+    "visualizer_on_tv": ("Visualizer on the TV", "Visualizer auf dem TV"),
+    "visualizer_on_tv_hint": (
+        "When playback moves to a TV, or you open the visualizer while a TV plays, the TV shows it over its screen.",
+        "Wenn die Wiedergabe auf einen TV wechselt oder du den Visualizer öffnest, während ein TV spielt, zeigt der TV ihn bildschirmfüllend.",
+    ),
     "visualizer_shown_on": ("Showing on “%1$s”", "Läuft auf „%1$s“"),
     "visualizer_cast": ("Show the visualizer on “%1$s”", "Visualizer auf „%1$s“ zeigen"),
     "visualizer_cast_stop": ("Stop showing the visualizer on “%1$s”", "Visualizer nicht mehr auf „%1$s“ zeigen"),

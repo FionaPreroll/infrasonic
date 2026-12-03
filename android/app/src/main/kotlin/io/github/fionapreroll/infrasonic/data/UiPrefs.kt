@@ -112,6 +112,9 @@ class UiPrefs(context: Context) {
 
     /** The player shows the visualizer instead of the cover, at [visualizerSize] (a [VisualizerSize]); the last used. */
     val visualizerShown = boolPref("visualizer_shown", false)
+
+    /** A TV that playback moves to, or whose player shows the visualizer, shows it over its screen too. */
+    val tvVisualizer = boolPref("tv_visualizer", true)
     val visualizerSize = intPref("visualizer_size", 0)
 
     /** What the player shows when it opens: 0 the last used, 1 the cover, 2–4 the visualizer in its sizes. */

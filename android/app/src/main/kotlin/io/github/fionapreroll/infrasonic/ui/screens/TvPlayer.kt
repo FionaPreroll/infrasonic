@@ -72,6 +72,8 @@ import io.github.fionapreroll.infrasonic.ui.PlayerView
 import io.github.fionapreroll.infrasonic.ui.components.Cover
 import io.github.fionapreroll.infrasonic.ui.components.SidePanel
 import io.github.fionapreroll.infrasonic.ui.components.formatTime
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 
 /**
  * The player on a TV, for its remote: the cover beside the song and large buttons, kept clear of the edges a TV may
@@ -80,7 +82,7 @@ import io.github.fionapreroll.infrasonic.ui.components.formatTime
  * then the player. Everything goes through [Graph.player], which a phone as remote will drive as well.
  */
 @Composable
-fun TvPlayerScreen() {
+fun TvPlayerScreen(asked: MutableStateFlow<Boolean?>? = Graph.receiver?.visualizer) {
     val prefs = Graph.prefs
     var visualizer by rememberSaveable {
         mutableStateOf(PlayerView.opening(prefs.visualizerOnOpen.value, prefs.visualizerShown.value, prefs.visualizerSize.value).visualizer)
@@ -88,6 +90,13 @@ fun TvPlayerScreen() {
     fun show(on: Boolean) {
         visualizer = on
         prefs.visualizerShown.value = on
+    }
+    // A phone asks for the visualizer or the player.
+    LaunchedEffect(asked) {
+        asked?.filterNotNull()?.collect {
+            show(it)
+            asked.value = null
+        }
     }
     if (visualizer) {
         BackHandler { show(false) }

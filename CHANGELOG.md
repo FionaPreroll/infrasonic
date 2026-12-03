@@ -10,6 +10,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: a TV that the phone hands playback to shows the visualizer over its whole screen
+  right away, and so does a TV that plays while you open the visualizer on the phone, so the
+  remote is not needed for it (Settings › Visualizer › Visualizer on the TV).
 - Android: the error report says how often the audio ran dry while playing, for dropouts.
 - Android: a TV that plays through the phone's relay also plays the songs the phone has itself,
   downloaded or in its cache, while the server cannot be reached: the phone hands them over

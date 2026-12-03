@@ -19,6 +19,7 @@ import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.UiDevice
 import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.data.Graph
+import kotlinx.coroutines.flow.MutableStateFlow
 import io.github.fionapreroll.infrasonic.ui.screens.TvPlayerScreen
 import org.junit.After
 import org.junit.Before
@@ -124,6 +125,24 @@ class TvPlayerTest {
         compose.waitUntil("the visualizer with the focus again", 10_000) { !shown("preset-sheet") && focused(hasTestTag("visualizer")) }
 
         device.pressBack()
+        compose.waitUntil("the player again", 10_000) { shown("tv-player") && !shown("visualizer") }
+    }
+
+    /** A phone asks for the visualizer: the player shows it in place of the cover, and the cover again when asked. */
+    @Test
+    fun aPhoneOpensTheVisualizer() {
+        val asked = MutableStateFlow<Boolean?>(null)
+        Graph.prefs.visualizerOnOpen.value = 1
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                CompositionLocalProvider(LocalTv provides true, LocalNav provides rememberNavController()) { TvPlayerScreen(asked) }
+            }
+        }
+        compose.waitUntil("the player", 10_000) { shown("tv-player") && !shown("visualizer") }
+        asked.value = true
+        compose.waitUntil("the visualizer", 10_000) { shown("visualizer") }
+        compose.waitUntil("the request done", 10_000) { asked.value == null }
+        asked.value = false
         compose.waitUntil("the player again", 10_000) { shown("tv-player") && !shown("visualizer") }
     }
 }

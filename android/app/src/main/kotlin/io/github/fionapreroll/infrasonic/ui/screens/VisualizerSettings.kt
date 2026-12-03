@@ -49,6 +49,7 @@ import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.data.UiPrefs
 import io.github.fionapreroll.infrasonic.ui.LocalNav
+import io.github.fionapreroll.infrasonic.ui.LocalTv
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
 import io.github.fionapreroll.infrasonic.ui.components.BLUETOOTH_PERMISSION
@@ -88,6 +89,7 @@ fun VisualizerSettingsScreen() {
             PrefToggle(prefs.visualizerLandscapeFull, R.string.visualizer_landscape)
             PrefToggle(prefs.visualizerKeepOn, R.string.visualizer_keep_on, R.string.visualizer_keep_on_hint)
             PrefToggle(prefs.visualizerSecondScreen, R.string.visualizer_second_screen, R.string.visualizer_second_screen_hint)
+            if (!LocalTv.current) PrefToggle(prefs.tvVisualizer, R.string.visualizer_on_tv, R.string.visualizer_on_tv_hint)
             val titles = listOf(R.string.off, R.string.visualizer_screen_title_start, R.string.visualizer_screen_title_always)
             val screenTitle by prefs.visualizerScreenTitle.flow.collectAsState()
             Choice(

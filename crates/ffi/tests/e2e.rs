@@ -644,6 +644,15 @@ fn pairing_with_the_tv() {
         Err(TvError::Invalid { .. })
     ));
 
+    // The phone puts the visualizer on the TV's screen; the app shows it.
+    remote.show_visualizer(true).expect("send");
+    until("the visualizer asked for", || {
+        events
+            .0
+            .lock()
+            .contains(&TvEvent::ShowVisualizer { on: true })
+    });
+
     // The TV says who is connected.
     until("connected", || tv.tv_phones()[0].connected);
 
