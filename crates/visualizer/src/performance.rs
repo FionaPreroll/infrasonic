@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! How each preset runs on this device: its frame rate while it is on screen and how long it takes to load, for
-//! finding the presets that are too heavy ([`Visualizer::performance`](crate::Visualizer::performance), [`table`] for
+//! How each preset runs on this device: its frame rate while it is on screen, the GPU's time for a frame, how long it
+//! takes to load and how its first frames and the blend into it go, for finding the presets that are too heavy ([`Visualizer::performance`](crate::Visualizer::performance), [`table`] for
 //! the error report). A showing that falls well below the frame rate asked for is also logged, so that the log keeps
 //! the slow presets of earlier runs.
 
@@ -31,6 +31,14 @@ pub struct PresetPerformance {
     pub longest_frame_ms: u32,
     /// The longest time it took to load, in milliseconds.
     pub load_ms: u32,
+    /// The longest time its first frame after a load took to hand to the GPU, in milliseconds: some drivers compile
+    /// the shaders only then.
+    pub first_frame_ms: u32,
+    /// The longest time between two frames while it blended in, in milliseconds (the load itself not counted).
+    pub blend_frame_ms: u32,
+    /// The GPU's time for one of its frames, in milliseconds, on average over [`Self::gpu_frames`] frames measured.
+    pub gpu_ms: f32,
+    pub gpu_frames: u32,
 }
 
 impl PresetPerformance {
@@ -112,6 +120,26 @@ impl Performance {
         p.load_ms = p.load_ms.max(millis(took));
     }
 
+    /// The first frame of preset `id` after its load took `took` to hand to the GPU.
+    pub(crate) fn first_frame(&mut self, id: &str, took: Duration) {
+        let p = self.entry(id);
+        p.first_frame_ms = p.first_frame_ms.max(millis(took));
+    }
+
+    /// While preset `id` blended in, two frames were `wait` apart.
+    pub(crate) fn blend_frame(&mut self, id: &str, wait: Duration) {
+        let p = self.entry(id);
+        p.blend_frame_ms = p.blend_frame_ms.max(millis(wait));
+    }
+
+    /// The GPU took `took` for a frame of preset `id`.
+    pub(crate) fn gpu(&mut self, id: &str, took: Duration) {
+        let p = self.entry(id);
+        p.gpu_frames = p.gpu_frames.saturating_add(1);
+        let ms = took.as_secs_f32() * 1000.0;
+        p.gpu_ms += (ms - p.gpu_ms) / p.gpu_frames as f32;
+    }
+
     /// Nothing is on screen any more.
     pub(crate) fn end_showing(&mut self) {
         let Some(s) = self.showing.take() else {
@@ -153,6 +181,10 @@ impl Performance {
                 slowest_fps: 0.0,
                 longest_frame_ms: 0,
                 load_ms: 0,
+                first_frame_ms: 0,
+                blend_frame_ms: 0,
+                gpu_ms: 0.0,
+                gpu_frames: 0,
             })
     }
 }
@@ -171,16 +203,26 @@ pub fn table(presets: &[PresetPerformance]) -> String {
             .then(a.share().total_cmp(&b.share()))
             .then(b.load_ms.cmp(&a.load_ms))
     });
-    let mut out = String::from("  fps  asked  slowest  longest frame  load ms  seconds  preset\n");
+    let mut out = String::from(
+        "  fps  asked  slowest  longest frame  gpu ms  load ms  first frame  blend frame  seconds  preset\n",
+    );
     for p in rows {
+        let gpu = if p.gpu_frames > 0 {
+            format!("{:.1}", p.gpu_ms)
+        } else {
+            "-".into()
+        };
         let _ = writeln!(
             out,
-            "{:>5.1}  {:>5}  {:>7.1}  {:>10} ms  {:>7}  {:>7.0}  {}",
+            "{:>5.1}  {:>5}  {:>7.1}  {:>10} ms  {:>6}  {:>7}  {:>8} ms  {:>8} ms  {:>7.0}  {}",
             p.fps(),
             p.target_fps,
             p.slowest_fps,
             p.longest_frame_ms,
+            gpu,
             p.load_ms,
+            p.first_frame_ms,
+            p.blend_frame_ms,
             p.seconds,
             p.id
         );
@@ -208,6 +250,11 @@ mod tests {
         p.add("A/heavy.milk", span(10, 400), 60);
         p.add("A/light.milk", span(60, 17), 60);
         p.loaded("A/heavy.milk", Duration::from_millis(300));
+        p.first_frame("A/heavy.milk", Duration::from_millis(250));
+        p.blend_frame("A/heavy.milk", Duration::from_millis(90));
+        p.blend_frame("A/heavy.milk", Duration::from_millis(60));
+        p.gpu("A/heavy.milk", Duration::from_millis(40));
+        p.gpu("A/heavy.milk", Duration::from_millis(50));
         let all = p.all();
         let heavy = all.iter().find(|x| x.id == "A/heavy.milk").expect("heavy");
         assert_eq!(
@@ -217,16 +264,34 @@ mod tests {
         assert_eq!(heavy.fps(), 15.0);
         assert_eq!(heavy.slowest_fps, 10.0);
         assert_eq!((heavy.longest_frame_ms, heavy.load_ms), (400, 900));
+        assert_eq!((heavy.first_frame_ms, heavy.blend_frame_ms), (250, 90));
+        assert_eq!((heavy.gpu_ms, heavy.gpu_frames), (45.0, 2));
 
         let table = table(&all);
         let lines: Vec<&str> = table.lines().collect();
         assert!(lines[0].contains("fps") && lines[0].ends_with("preset"));
         assert!(lines[1].ends_with("A/heavy.milk"), "{table}");
-        assert!(
-            lines[1].trim_start().starts_with("15.0     60     10.0"),
+        assert_eq!(
+            lines[1].split_whitespace().collect::<Vec<_>>(),
+            [
+                "15.0",
+                "60",
+                "10.0",
+                "400",
+                "ms",
+                "45.0",
+                "900",
+                "250",
+                "ms",
+                "90",
+                "ms",
+                "2",
+                "A/heavy.milk"
+            ],
             "{table}"
         );
         assert!(lines[2].ends_with("A/light.milk"), "{table}");
+        assert_eq!(lines[2].split_whitespace().nth(5), Some("-"), "{table}");
     }
 
     #[test]

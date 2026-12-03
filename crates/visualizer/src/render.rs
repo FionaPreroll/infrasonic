@@ -30,6 +30,11 @@ const DEFAULT_RATE: u32 = 48_000;
 /// Presets tried in a row before a switch gives up (projectM's default is 3; broken presets are rare in the curated
 /// collections).
 const LOAD_RETRIES: u32 = 8;
+/// How often the GPU's time for a frame is measured ([`GpuClock`]).
+const GPU_SAMPLE_EVERY: Duration = Duration::from_secs(2);
+/// The longest the render thread waits for the GPU while measuring.
+#[cfg(not(target_arch = "wasm32"))]
+const GPU_WAIT: Duration = Duration::from_secs(1);
 
 /// Run the visualizer on the attached `window` until it is stopped: on the render thread.
 #[cfg(not(target_arch = "wasm32"))]
@@ -385,6 +390,13 @@ struct Session {
     frame: u32,
     rate: FrameRate,
     shown_since: Instant,
+    /// When the last frame was presented.
+    presented: Instant,
+    /// The blend into the preset on screen, while it runs.
+    blend: Option<Blend>,
+    /// The preset on screen was loaded and has not been drawn yet.
+    fresh: bool,
+    gpu_clock: GpuClock,
     /// The attach this session renders for ([`Shared::session`]).
     session: u64,
     /// A scene of the visualizer's own on screen instead of the engine's preset, and their GPU state.
@@ -435,6 +447,10 @@ impl Session {
             frame: 0,
             rate: FrameRate::new(now),
             shown_since: now,
+            presented: now,
+            blend: None,
+            fresh: false,
+            gpu_clock: GpuClock::new(now),
             session,
             scene: None,
             scenes: None,
@@ -487,6 +503,7 @@ impl Session {
             return Ok(());
         };
         let view = frame.texture.create_view(&Default::default());
+        let drawing = Instant::now();
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
         let clock = FrameClock {
             time: self.start.elapsed().as_secs_f64(),
@@ -505,16 +522,42 @@ impl Session {
             }
             None => self.engine.render(&mut enc, &view, clock),
         }
-        self.gpu.queue.submit(Some(enc.finish()));
+        // The first frame after a load may compile shaders: it says nothing about the GPU's time for a frame.
+        let measure = !self.fresh && self.gpu_clock.due(&self.gpu.device, drawing);
+        let submitted = self.gpu.queue.submit(Some(enc.finish()));
+        if measure {
+            self.gpu_clock
+                .measure(&self.gpu.device, &self.gpu.queue, submitted);
+        }
+        let drawn = drawing.elapsed();
         self.gpu.queue.present(frame);
         self.frame = self.frame.wrapping_add(1);
-        if let Some(span) = self.rate.frame(Instant::now())
-            && let Some(mut s) = current(shared, self.session)
-        {
+        let now = Instant::now();
+        let wait = now.saturating_duration_since(self.presented);
+        let blending = self
+            .blend
+            .as_ref()
+            .is_some_and(|b| b.counts(self.presented, now));
+        self.blend = self.blend.take().filter(|b| now < b.until);
+        self.presented = now;
+        let gpu = self.gpu_clock.took();
+        let span = self.rate.frame(now);
+        let fresh = std::mem::take(&mut self.fresh);
+        let (Some(id), Some(mut s)) = (&self.on_screen, current(shared, self.session)) else {
+            return Ok(());
+        };
+        if fresh {
+            s.performance.first_frame(id, drawn);
+        }
+        if blending {
+            s.performance.blend_frame(id, wait);
+        }
+        if let Some(took) = gpu {
+            s.performance.gpu(id, took);
+        }
+        if let Some(span) = span {
             s.fps = span.fps();
-            if let Some(id) = &self.on_screen {
-                s.performance.add(id, span, self.settings.fps.clamp(1, 120));
-            }
+            s.performance.add(id, span, self.settings.fps.clamp(1, 120));
         }
         Ok(())
     }
@@ -638,6 +681,9 @@ impl Session {
                 return;
             }
             let started = Instant::now();
+            let blends = matches!(transition, Transition::Soft { .. })
+                && self.scene.is_none()
+                && self.on_screen.is_some();
             match load_item(
                 &mut self.engine,
                 &mut self.scene,
@@ -646,10 +692,17 @@ impl Session {
                 transition,
             ) {
                 Ok(()) => {
+                    let now = Instant::now();
                     if let Some(mut s) = current(shared, self.session) {
                         s.current = Some(id.clone());
-                        s.performance.loaded(&id, started.elapsed());
+                        s.performance.loaded(&id, now - started);
                     }
+                    self.fresh = self.scene.is_none();
+                    self.blend = (blends && self.fresh).then(|| Blend {
+                        from: now,
+                        until: now
+                            + Duration::from_secs_f64(f64::from(self.settings.transition_seconds)),
+                    });
                     self.on_screen = Some(id);
                     return;
                 }
@@ -719,6 +772,83 @@ enum Switch {
     Next,
     Previous,
     Show(String),
+}
+
+/// A blend into the next preset, from when it was loaded until it ends.
+#[derive(Debug)]
+struct Blend {
+    from: Instant,
+    until: Instant,
+}
+
+impl Blend {
+    /// Whether the wait between frames presented at `last` and `now` belongs to the blend: the load, which the frame
+    /// before it waits for, is measured on its own.
+    fn counts(&self, last: Instant, now: Instant) -> bool {
+        last >= self.from && now <= self.until && now - last <= PAUSE
+    }
+}
+
+/// Measures how long the GPU takes for a frame, every [`GPU_SAMPLE_EVERY`]: from the submit until the queue reports
+/// the work done. Natively the render thread waits for the GPU to be idle before that submit and for the frame after
+/// it, so the time is that frame's alone and the report comes at once. In the browser, where nothing can wait, the
+/// report comes a few frames later and may include frames queued before.
+#[derive(Debug)]
+struct GpuClock {
+    next: Instant,
+    /// When the measured submit went out, and once the GPU has done it, how long it took.
+    submitted: Instant,
+    took: Arc<Mutex<Option<Duration>>>,
+}
+
+impl GpuClock {
+    fn new(now: Instant) -> Self {
+        Self {
+            next: now + GPU_SAMPLE_EVERY,
+            submitted: now,
+            took: Arc::default(),
+        }
+    }
+
+    /// Whether the next submit is measured; then (natively) once the GPU is idle.
+    fn due(&mut self, device: &wgpu::Device, now: Instant) -> bool {
+        if now < self.next {
+            return false;
+        }
+        self.next = now + GPU_SAMPLE_EVERY;
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: Some(GPU_WAIT),
+        });
+        #[cfg(target_arch = "wasm32")]
+        let _ = device;
+        self.submitted = Instant::now();
+        true
+    }
+
+    /// Measure `submission`, which just went out.
+    fn measure(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        submission: wgpu::SubmissionIndex,
+    ) {
+        let (took, since) = (Arc::clone(&self.took), self.submitted);
+        queue.on_submitted_work_done(move || *took.lock() = Some(since.elapsed()));
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = device.poll(wgpu::PollType::Wait {
+            submission_index: Some(submission),
+            timeout: Some(GPU_WAIT),
+        });
+        #[cfg(target_arch = "wasm32")]
+        let _ = (device, submission);
+    }
+
+    /// The time of the last frame measured, once.
+    fn took(&self) -> Option<Duration> {
+        self.took.lock().take()
+    }
 }
 
 /// Audio on its way to the picture. Every sample is stamped with when it is heard: what the scope gives is heard
@@ -925,6 +1055,55 @@ mod tests {
             .find_map(|n| rate.frame(later + ms(n * 1000 / 60)))
             .expect("a rate a second after the pause");
         assert!((span.fps() - 60.0).abs() < 1.0, "{span:?}");
+    }
+
+    #[test]
+    fn only_the_frames_after_the_load_count_for_the_blend() {
+        let t = Instant::now();
+        let blend = Blend {
+            from: t + ms(500),
+            until: t + ms(3000),
+        };
+        // the frame that waited for the load
+        assert!(!blend.counts(t, t + ms(520)));
+        assert!(blend.counts(t + ms(520), t + ms(600)));
+        assert!(blend.counts(t + ms(2990), t + ms(3000)));
+        assert!(!blend.counts(t + ms(2990), t + ms(3010)));
+        // the page was hidden
+        assert!(!blend.counts(t + ms(520), t + ms(520) + PAUSE * 2));
+    }
+
+    #[test]
+    fn the_gpu_clock_measures_a_frame_every_while() {
+        let Some((device, queue)) = device() else {
+            eprintln!("SKIP: no wgpu adapter");
+            return;
+        };
+        let start = Instant::now();
+        let mut clock = GpuClock::new(start);
+        assert!(!clock.due(&device, start));
+        assert!(clock.due(&device, start + GPU_SAMPLE_EVERY));
+        let texture = picture(&device, 256, 256);
+        let view = texture.create_view(&Default::default());
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::RED),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        let submitted = queue.submit(Some(enc.finish()));
+        clock.measure(&device, &queue, submitted);
+        let took = clock.took().expect("measured at once");
+        assert!(took < GPU_WAIT, "{took:?}");
+        assert_eq!(clock.took(), None, "reported once");
+        assert!(!clock.due(&device, start + GPU_SAMPLE_EVERY + ms(100)));
     }
 
     #[test]

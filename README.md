@@ -266,7 +266,8 @@ with `SHA256SUMS` and build provenance (`gh attestation verify`). With the secre
 
 Settings › Troubleshooting exports an error report for the developer: device, settings, download
 and streaming errors, crashes, and how each visualizer preset ran (frame rate, slowest second,
-longest frame, load time). Where the device has no save dialog (many TVs), and from adb, it goes
+longest frame, the GPU's time for a frame, load time, first frame after the load, longest frame
+while it blended in). Where the device has no save dialog (many TVs), and from adb, it goes
 to the app's own folder:
 
 ```sh

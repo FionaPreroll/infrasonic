@@ -10,6 +10,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- All players: the visualizer's part of the error report also says how long the GPU takes for a
+  frame of each preset, how long its first frame after loading took, and the longest frame while
+  it blended in, to find what makes a device stutter.
 - Android: a TV that the phone hands playback to shows the visualizer over its whole screen
   right away, and so does a TV that plays while you open the visualizer on the phone, so the
   remote is not needed for it (Settings › Visualizer › Visualizer on the TV).
