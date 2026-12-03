@@ -56,6 +56,9 @@ class UiPrefs(context: Context) {
     val format = stringPref("format", "opus")
     val downloadOnWifiOnly = boolPref("download_wifi_only", true)
 
+    /** The relay for TVs is switched on: it starts again with the app, after an update and after a restart. */
+    val relay = boolPref("relay", false)
+
     /** Use only downloaded songs, even with a connection. */
     val offlineMode = boolPref("offline_mode", false)
 

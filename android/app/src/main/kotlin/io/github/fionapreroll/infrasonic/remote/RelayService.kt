@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -40,6 +41,7 @@ class RelayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Graph.init(application as Application)
         if (intent?.action == STOP) {
+            Graph.prefs.relay.value = false
             stopSelf()
             return START_NOT_STICKY
         }
@@ -105,12 +107,26 @@ class RelayService : Service() {
         /** Whether the relay listens. */
         val isRunning: StateFlow<Boolean> = running.asStateFlow()
 
+        /** Switch the relay on, also for the next starts of the app and the phone. */
         fun start(context: Context) {
+            Graph.prefs.relay.value = true
             context.startForegroundService(Intent(context, RelayService::class.java))
         }
 
         fun stop(context: Context) {
+            Graph.prefs.relay.value = false
             context.stopService(Intent(context, RelayService::class.java))
+        }
+
+        /**
+         * Start the relay again if it was left on: Android ends it with the app's process on an
+         * update and with the phone on a restart. Only from where Android lets an app start a
+         * foreground service: the app in front, or [Restart] after an update or a restart.
+         */
+        fun resume(context: Context) {
+            if (!Graph.prefs.relay.value || running.value) return
+            runCatching { context.startForegroundService(Intent(context, RelayService::class.java)) }
+                .onFailure { Log.w(TAG, "the relay did not start again: ${it.message}") }
         }
 
         /** Hand the TV behind [remote] the phone's server through the relay. */
@@ -119,6 +135,15 @@ class RelayService : Service() {
         /** On the usual port, or any free one if something else holds it. */
         private suspend fun startRelay(core: Infrasonic) {
             runCatching { core.relayStart(PORT) }.getOrElse { core.relayStart(0u) }
+        }
+    }
+
+    /** After an update of the app and a restart of the phone. */
+    class Restart : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED && intent.action != Intent.ACTION_BOOT_COMPLETED) return
+            Graph.init(context.applicationContext as Application)
+            resume(context)
         }
     }
 }

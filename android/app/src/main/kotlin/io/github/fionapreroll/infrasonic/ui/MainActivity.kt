@@ -33,6 +33,7 @@ import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.playback.PlaybackService
 import io.github.fionapreroll.infrasonic.playback.reason
 import io.github.fionapreroll.infrasonic.playback.songsForQuery
+import io.github.fionapreroll.infrasonic.remote.RelayService
 import io.github.fionapreroll.infrasonic.ui.screens.PlayOnDialogs
 import io.github.fionapreroll.infrasonic.ui.screens.SecondScreenVisualizer
 import io.github.fionapreroll.infrasonic.ui.screens.TvServerOffer
@@ -56,6 +57,8 @@ class MainActivity : AppCompatActivity() {
         PlayerWidget.follow(this)
         askForNotifications()
         handle(intent)
+        // Also when Android brings the app back after it ended its process, e.g. for an update.
+        RelayService.resume(applicationContext)
         if (savedInstanceState == null) {
             AppUpdates.onStart(applicationContext)
             Presets.onStart(applicationContext)
