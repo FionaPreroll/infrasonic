@@ -230,6 +230,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 - All players: Opus songs decode about twelve times faster. On a slow device, such as a Fire TV,
   decoding took longer than the song and the sound dropped out about every second.
+- All players: an Ogg song (Opus, Vorbis) whose file ends early, e.g. a download the server cut
+  short, plays as far as it goes; before, it was skipped at once ("unexpected end of file").
 - Android: while the phone plays on a TV that plays nothing (no server yet, an empty queue, or
   still connecting), the bar above the tabs shows the TV, opens the player and disconnects from
   the TV with one tap; before, there was no way to the player then. What played on the phone
