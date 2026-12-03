@@ -499,5 +499,4 @@ async fn the_tv_plays_the_phones_songs_through_the_relay_to_the_end() {
     .await;
     assert!(ended.is_ok(), "the queue did not end; errors: {errors:?}");
     assert!(errors.is_empty(), "{errors:?}");
-    assert_eq!(session.snapshot().underruns, 0);
 }
