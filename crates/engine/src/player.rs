@@ -1016,8 +1016,13 @@ impl Worker {
         let tasks = std::mem::take(&mut self.deferred);
         for t in tasks {
             match t {
-                Deferred::Open { generation, .. } | Deferred::Seek { generation, .. }
-                    if generation != self.generation => {}
+                Deferred::Open {
+                    generation,
+                    purpose,
+                    ref entry,
+                    ..
+                } if !self.wanted(generation, purpose, entry.uid) => {}
+                Deferred::Seek { generation, .. } if generation != self.generation => {}
                 Deferred::Open {
                     generation,
                     entry,
@@ -1067,8 +1072,17 @@ impl Worker {
         }
     }
 
+    /// Whether a song being opened is still needed.
+    fn wanted(&self, generation: u64, purpose: Purpose, uid: u64) -> bool {
+        match purpose {
+            Purpose::Play => generation == self.generation,
+            // Known by its uid: a next song asked for before a seek still fits.
+            Purpose::Next => self.preloading == Some(uid) || self.waiting_next == Some(uid),
+        }
+    }
+
     fn handle_loaded(&mut self, l: Loaded) {
-        if l.generation != self.generation {
+        if !self.wanted(l.generation, l.purpose, l.uid) {
             return;
         }
         match l.purpose {
@@ -1099,9 +1113,6 @@ impl Worker {
             }
             Purpose::Next => {
                 let waiting = self.waiting_next == Some(l.uid);
-                if !waiting && self.preloading != Some(l.uid) {
-                    return;
-                }
                 match l.result {
                     Ok(dec) => {
                         if waiting {
@@ -1323,7 +1334,12 @@ impl Worker {
         } else {
             None
         };
+        // Within the song the next one stays as it is (and its download goes on, into the cache).
+        let next = (self.preloaded.take(), self.preloading);
         self.reset_pipeline();
+        if active_is_current {
+            (self.preloaded, self.preloading) = next;
+        }
         self.shared.request_fade_in();
         self.position = to;
         self.opening = true;
