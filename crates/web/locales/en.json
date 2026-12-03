@@ -182,6 +182,8 @@
  "vis.favorites": "Favorites",
  "vis.first_touch": "A click on invisible controls only shows them",
  "vis.fps": "Frame rate",
+ "vis.fps_15": "15 fps",
+ "vis.fps_20": "20 fps",
  "vis.fps_30": "30 fps",
  "vis.fps_60": "60 fps",
  "vis.full": "Full screen (f)",

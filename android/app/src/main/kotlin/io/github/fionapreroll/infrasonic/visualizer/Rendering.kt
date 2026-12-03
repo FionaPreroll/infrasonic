@@ -18,9 +18,16 @@ data class Rendering(val fps: Int, val side: Int?)
 fun rendering(fps: Int, hd: Boolean, saver: Boolean): Rendering =
     if (saver) Rendering(min(fps, SAVER_FPS), SAVER_SIDE) else Rendering(fps, MAX_SIDE.takeUnless { hd })
 
-/** The frame rates to choose from: 15, 30 and 60, and 90 and 120 where the display runs at them ([refreshRates]). */
-fun frameRates(refreshRates: Collection<Float>): List<Int> =
-    listOf(15, 30, 60) + listOf(90, 120).filter { fps -> refreshRates.any { abs(it - fps) < 1f } }
+/**
+ * The frame rates to choose from: 15, 20, 30 and 60, and where the display runs at them ([refreshRates]) 90 and 120.
+ * 24 only where the display runs at a multiple of it, from 48 Hz up: at 60 Hz its frames would stand alternately two
+ * and three refreshes long, which looks less even than 20.
+ */
+fun frameRates(refreshRates: Collection<Float>): List<Int> {
+    fun runsAt(hz: Int) = refreshRates.any { abs(it - hz) < 1f }
+    val film = listOf(48, 72, 96, 120, 144).any(::runsAt)
+    return listOf(15, 20) + listOfNotNull(24.takeIf { film }) + listOf(30, 60) + listOf(90, 120).filter(::runsAt)
+}
 
 /** The screen's brightness, 0 to 1, for a slide that stands at [level]: its square, which looks even to the eye. */
 fun screenBrightness(level: Float): Float = (level * level).coerceIn(0.01f, 1f)

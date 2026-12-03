@@ -15,9 +15,16 @@ class RenderingTest {
 
     @Test
     fun ninetyAndHundredTwentyOnlyWhereTheDisplayRunsAtThem() {
-        assertEquals(listOf(15, 30, 60), frameRates(listOf(60f)))
-        assertEquals(listOf(15, 30, 60, 120), frameRates(listOf(60.000004f, 119.99999f)))
-        assertEquals(listOf(15, 30, 60, 90, 120), frameRates(listOf(60f, 90f, 120f)))
+        assertEquals(listOf(15, 20, 30, 60), frameRates(listOf(60f)))
+        assertEquals(listOf(15, 20, 24, 30, 60, 120), frameRates(listOf(60.000004f, 119.99999f)))
+        assertEquals(listOf(15, 20, 24, 30, 60, 90, 120), frameRates(listOf(60f, 90f, 120f)))
+    }
+
+    @Test
+    fun twentyFourOnlyWhereItsFramesStandEvenlyLong() {
+        // a TV with film modes: 24 Hz itself does not help while the display runs at 60
+        assertEquals(listOf(15, 20, 30, 60), frameRates(listOf(23.976f, 24f, 25f, 50f, 59.94f, 60f)))
+        assertEquals(listOf(15, 20, 24, 30, 60), frameRates(listOf(48f, 60f)))
     }
 
     @Test
