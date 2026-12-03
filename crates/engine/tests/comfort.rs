@@ -299,40 +299,63 @@ fn speed_changes_tempo_but_not_pitch() {
 fn speed_can_change_while_playing() {
     let dir = tempfile::tempdir().unwrap();
     let t = track(&sine_wav(dir.path(), "t.wav", 330.0, 4.0, 0), "A", 1, 4.0);
-    let r = rig(3.0, EngineConfig::default());
+    // In real time: faster, the stretcher in an unoptimised build can fall behind, and the
+    // output's catching up then skips over whole stretches between two looks at the position.
+    let r = rig(1.0, EngineConfig::default());
     r.play(vec![t]);
     let speeds = [1.0, 2.0, 0.75, 1.0];
-    // Where in the song each speed started: about 1 s, 2 s and 3 s, later on a slow runner.
+    // Where in the song each speed was asked for: about 1 s, 2 s and 3 s, later on a slow runner.
     let mut starts = vec![0.0];
-    r.until(Duration::from_secs(10), "the end", |ev| {
-        {
-            let position = r.engine.snapshot().position;
-            let want = match position {
-                p if p > 3.0 => 1.0,
-                p if p > 2.0 => 0.75,
-                p if p > 1.0 => 2.0,
-                _ => 1.0,
-            };
-            if want != speeds[starts.len() - 1] {
-                starts.push(position);
-                r.engine.send(Command::SetSpeed(want));
-            }
+    // Position in the song against seconds heard, as the song plays.
+    let mut seen: Vec<(f64, f64)> = Vec::new();
+    r.until(Duration::from_secs(20), "the end", |ev| {
+        let position = r.engine.snapshot().position;
+        seen.push((position, f64::from(r.heard_secs())));
+        let want = match position {
+            p if p > 3.0 => 1.0,
+            p if p > 2.0 => 0.75,
+            p if p > 1.0 => 2.0,
+            _ => 1.0,
+        };
+        if want != speeds[starts.len() - 1] {
+            starts.push(position);
+            r.engine.send(Command::SetSpeed(want));
         }
         *ev == Event::QueueEnded
     });
     assert_eq!(starts.len(), 4, "switched at {starts:?}");
-    // Each stretch of the song takes its length divided by its speed.
-    starts.push(4.0);
-    let expect: f64 = starts
-        .windows(2)
-        .zip(speeds)
-        .map(|(w, speed)| (w[1] - w[0]) / f64::from(speed))
-        .sum();
-    let heard = f64::from(r.heard_secs());
-    assert!(
-        (heard - expect).abs() < 0.15,
-        "heard {heard} s, about {expect} (switched at {starts:?})"
-    );
+    // Each stretch plays at its speed: the song moves on `speed` seconds per second heard.
+    // A switch takes effect a little after it was asked for (later on a loaded runner), so
+    // each stretch is measured from 0.15 s after its start to where the next speed was asked
+    // for, not from the total length heard. Position and output both move in steps,
+    // so the speed is the slope of a line fitted through all the points, not just the ends.
+    starts.push(3.95);
+    for (i, &speed) in speeds.iter().enumerate() {
+        let speed = f64::from(speed);
+        let (from, to) = (starts[i] + 0.15, starts[i + 1]);
+        let inside: Vec<_> = seen
+            .iter()
+            .filter(|(p, _)| (from..=to).contains(p))
+            .collect();
+        let (Some(a), Some(b)) = (inside.first(), inside.last()) else {
+            panic!("nothing heard between {from} s and {to} s");
+        };
+        assert!(b.0 - a.0 > 0.3, "stretch {i} too short: {a:?} to {b:?}");
+        let n = inside.len() as f64;
+        let (mean_p, mean_h) = (
+            inside.iter().map(|s| s.0).sum::<f64>() / n,
+            inside.iter().map(|s| s.1).sum::<f64>() / n,
+        );
+        let measured = inside
+            .iter()
+            .map(|s| (s.0 - mean_p) * (s.1 - mean_h))
+            .sum::<f64>()
+            / inside.iter().map(|s| (s.1 - mean_h).powi(2)).sum::<f64>();
+        assert!(
+            (measured / speed - 1.0).abs() < 0.1,
+            "stretch {i} played at {measured:.3}, not {speed} (switched at {starts:?})"
+        );
+    }
     assert_smooth(&r.left(), 330.0, 6.0, 1.0, 0, "speed changes");
 }
 
