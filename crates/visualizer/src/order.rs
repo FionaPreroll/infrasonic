@@ -109,6 +109,16 @@ impl Sequence {
         Some(self.go(id))
     }
 
+    /// The preset [`Sequence::next`] moves to, without moving there (to prepare it: not in the browser).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn upcoming(&mut self) -> Option<String> {
+        if let Some(id) = self.ahead.last() {
+            return Some(id.clone());
+        }
+        let i = self.upcoming_index()?;
+        Some(self.items[i].clone())
+    }
+
     /// Move back: to the preset before in the list, or (shuffled) the one shown before.
     pub(crate) fn previous(&mut self) -> Option<String> {
         if self.order.shuffle {
@@ -154,25 +164,32 @@ impl Sequence {
     }
 
     fn pick(&mut self) -> Option<String> {
+        let i = self.upcoming_index()?;
+        if self.order.shuffle {
+            self.bag.pop();
+        }
+        self.cursor = Some(i);
+        Some(self.items[i].clone())
+    }
+
+    /// Position in `items` of the preset [`Sequence::pick`] picks.
+    fn upcoming_index(&mut self) -> Option<usize> {
         let n = self.items.len();
         if n == 0 {
             return None;
         }
-        let i = if self.order.shuffle {
-            if self.bag.is_empty() {
-                self.bag = (0..n).collect();
-                self.bag.shuffle(&mut rand::rng());
-                // a new round does not start with the preset just shown
-                if self.bag.last() == self.cursor.as_ref() {
-                    self.bag.swap(0, n - 1);
-                }
+        if !self.order.shuffle {
+            return Some(self.cursor.map_or(0, |c| (c + 1) % n));
+        }
+        if self.bag.is_empty() {
+            self.bag = (0..n).collect();
+            self.bag.shuffle(&mut rand::rng());
+            // a new round does not start with the preset just shown
+            if self.bag.last() == self.cursor.as_ref() {
+                self.bag.swap(0, n - 1);
             }
-            self.bag.pop()?
-        } else {
-            self.cursor.map_or(0, |c| (c + 1) % n)
-        };
-        self.cursor = Some(i);
-        Some(self.items[i].clone())
+        }
+        self.bag.last().copied()
     }
 
     fn go(&mut self, id: String) -> String {
@@ -229,6 +246,25 @@ mod tests {
         );
         let back = steps(&mut s, 2, Sequence::previous);
         assert_eq!(back, ["builtin:waterfall", "A/1.milk"]);
+    }
+
+    #[test]
+    fn the_upcoming_preset_is_the_next_one() {
+        for shuffle in [false, true] {
+            let mut s = sequence(Order {
+                shuffle,
+                ..Order::default()
+            });
+            for _ in 0..15 {
+                let upcoming = s.upcoming();
+                assert_eq!(upcoming, s.upcoming(), "looking does not move");
+                assert_eq!(upcoming, s.next());
+            }
+            // after going back, the way forward again
+            s.previous();
+            let upcoming = s.upcoming();
+            assert_eq!(upcoming, s.next());
+        }
     }
 
     #[test]
