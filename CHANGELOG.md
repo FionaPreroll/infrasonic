@@ -229,6 +229,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android: the relay for TVs stays switched on after an update of the app and after a restart
+  of the phone; before, it was off again and the TV lost the server.
 - All players: seeking in a song no longer throws away the next song that was already being
   loaded. Before, the next song was fetched again after every seek (and converted again by the
   server), and when it streamed, it was sometimes not kept in the cache.
