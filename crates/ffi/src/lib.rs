@@ -77,10 +77,15 @@ impl Infrasonic {
     /// matter, a `name: value` per line), how the visualizer's presets ran, and the log.
     pub fn error_report(&self, about: String) -> String {
         let presets = performance::table(&self.visualizer.performance());
+        let underruns = self.session().map_or_else(
+            |_| "no session".to_string(),
+            |s| s.snapshot().underruns.to_string(),
+        );
         let log = JOURNAL.get().map(|j| j.text()).unwrap_or_default();
         diagnostics::report(
             &about,
             &[
+                ("Audio: times it ran dry in this session", &underruns),
                 ("Visualizer: presets, slowest first", &presets),
                 ("Log", &log),
             ],
@@ -108,6 +113,7 @@ mod tests {
         let report = app.error_report("App: infrasonic test\n".into());
         assert!(report.starts_with("infrasonic error report"), "{report}");
         assert!(report.contains("\nApp: infrasonic test\n"), "{report}");
+        assert!(report.contains("== Audio: times it ran dry in this session ==\nno session\n"));
         assert!(report.contains("== Visualizer: presets, slowest first ==\n  fps"));
         assert!(
             report.contains("WARN  app: the app saw a problem"),

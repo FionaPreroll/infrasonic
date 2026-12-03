@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Demuxing and decoding with Symphonia, plus a pure Rust Opus decoder.
 
+use std::io::{Read, Seek, SeekFrom};
+use std::sync::Arc;
+
 use opus_decoder::OpusDecoder;
+use parking_lot::Mutex;
 use symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::{Error as SymError, SeekErrorKind};
@@ -67,6 +71,54 @@ pub struct Chunk<'a> {
     pub channels: usize,
 }
 
+fn probe(hint: &Hint, source: Shared) -> Result<Box<dyn FormatReader>, SymError> {
+    symphonia::default::get_probe().probe(
+        hint,
+        MediaSourceStream::new(Box::new(source), Default::default()),
+        FormatOptions::default(),
+        MetadataOptions::default(),
+    )
+}
+
+/// A source Symphonia can be handed twice: a failed probe drops what it was given.
+struct Shared {
+    source: Arc<Mutex<Box<dyn MediaSource>>>,
+    with_len: bool,
+}
+
+impl Shared {
+    fn new(source: &Arc<Mutex<Box<dyn MediaSource>>>, with_len: bool) -> Self {
+        Self {
+            source: Arc::clone(source),
+            with_len,
+        }
+    }
+}
+
+impl Read for Shared {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.source.lock().read(buf)
+    }
+}
+
+impl Seek for Shared {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        self.source.lock().seek(pos)
+    }
+}
+
+impl MediaSource for Shared {
+    fn is_seekable(&self) -> bool {
+        self.source.lock().is_seekable()
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        self.with_len
+            .then(|| self.source.lock().byte_len())
+            .flatten()
+    }
+}
+
 impl TrackDecoder {
     /// Probe the container and set up a decoder for the first audio track.
     ///
@@ -77,7 +129,6 @@ impl TrackDecoder {
         } else {
             None
         };
-        let mss = MediaSourceStream::new(source, Default::default());
         let mut h = Hint::new();
         if let Some(x) = hint {
             if x.contains('/') {
@@ -86,14 +137,20 @@ impl TrackDecoder {
                 h.with_extension(x);
             }
         }
-        let format = symphonia::default::get_probe()
-            .probe(
-                &h,
-                mss,
-                FormatOptions::default(),
-                MetadataOptions::default(),
-            )
-            .map_err(|e| Error::Decode(format!("unsupported or corrupt stream: {e}")))?;
+        let source = Arc::new(Mutex::new(source));
+        let format = match probe(&h, Shared::new(&source, true)) {
+            // A file cut off in its last pages (a download a server ended early): Ogg looks
+            // for the last page and fails. Without a length it plays as far as the file goes.
+            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                source
+                    .lock()
+                    .seek(SeekFrom::Start(0))
+                    .map_err(|e| Error::Decode(format!("cannot read the stream again: {e}")))?;
+                probe(&h, Shared::new(&source, false))
+            }
+            r => r,
+        }
+        .map_err(|e| Error::Decode(format!("unsupported or corrupt stream: {e}")))?;
         Self::from_format(format, edit)
     }
 
@@ -402,4 +459,53 @@ fn tag_pair(tag: &Tag) -> Option<(String, String)> {
     // MP4 freeform keys look like `----:com.apple.iTunes:REPLAYGAIN_TRACK_GAIN`.
     let key = tag.raw.key.rsplit(':').next().unwrap_or(&tag.raw.key);
     Some((key.to_string(), value))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    /// A download the server ended early: fewer bytes than the length it announced.
+    struct CutShort(Cursor<Vec<u8>>, u64);
+
+    impl Read for CutShort {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.0.read(buf)
+        }
+    }
+
+    impl Seek for CutShort {
+        fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+            self.0.seek(pos)
+        }
+    }
+
+    impl MediaSource for CutShort {
+        fn is_seekable(&self) -> bool {
+            true
+        }
+
+        fn byte_len(&self) -> Option<u64> {
+            Some(self.1)
+        }
+    }
+
+    #[test]
+    fn an_ogg_song_cut_short_plays_as_far_as_it_goes() {
+        let bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testdata/music/The Codec Quartet/Formats Live (2025)/03 - Opus Song.opus"
+        ))
+        .expect("read");
+        let announced = bytes.len() as u64 + 100_000;
+        let source = CutShort(Cursor::new(bytes), announced);
+        let mut dec = TrackDecoder::open(Box::new(source), Some("opus")).expect("open");
+        let mut frames = 0;
+        while let Some(c) = dec.next_chunk().expect("decode") {
+            frames += c.samples.len() / c.channels;
+        }
+        // The song is five seconds long.
+        assert!(frames > 4 * OPUS_RATE as usize, "{frames} frames");
+    }
 }

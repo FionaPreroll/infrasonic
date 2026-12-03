@@ -5,14 +5,27 @@
 //! Current scope is a decoder-oriented path for 48 kHz / 20 ms (`LM=3`), with
 //! explicit overlap/window processing kept close to libopus flow.
 
-use crate::celt::kiss_fft::{KissFft, flat_fft_forward};
+use std::sync::Arc;
+
+use rustfft::num_complex::Complex32;
+use rustfft::{Fft, FftPlanner};
+
+/// Forward FFT of the MDCT (infrasonic patch: rustfft instead of an O(n²) DFT).
+#[derive(Clone)]
+struct ForwardFft(Arc<dyn Fft<f32>>);
+
+impl core::fmt::Debug for ForwardFft {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "ForwardFft({})", self.0.len())
+    }
+}
 
 /// Backward MDCT helper for CELT decode path.
 #[derive(Debug, Clone)]
 pub(crate) struct MdctBackward {
     n: usize,
     overlap: usize,
-    fft: KissFft,
+    fft: ForwardFft,
     trig: Vec<f32>,
 }
 
@@ -32,7 +45,7 @@ impl MdctBackward {
         Self {
             n,
             overlap,
-            fft: KissFft::new(n / 4),
+            fft: ForwardFft(FftPlanner::new().plan_fft_forward(n / 4)),
             trig,
         }
     }
@@ -50,7 +63,7 @@ impl MdctBackward {
     /// Params: none.
     /// Returns: complex FFT size `N/4`.
     pub fn fft_len(&self) -> usize {
-        self.fft.len()
+        self.fft.0.len()
     }
 
     /// Run `clt_mdct_backward`-style transform.
@@ -209,8 +222,12 @@ impl MdctBackward {
             debug_trace!("MDCT1920 fft_in sum: ({:.6},{:.6})", sum_re, sum_im);
         }
 
-        let mut f2_out = vec![0.0f32; n2];
-        flat_fft_forward(&f2, &mut f2_out, n4);
+        let mut spectrum: Vec<Complex32> = f2[..n2]
+            .chunks_exact(2)
+            .map(|c| Complex32::new(c[0], c[1]))
+            .collect();
+        self.fft.0.process(&mut spectrum);
+        let f2_out: Vec<f32> = spectrum.iter().flat_map(|c| [c.re, c.im]).collect();
         if impulse_mode && f2_out.len() >= 8 {
             debug_trace!(
                 "IMPULSE f2_out[0..8]: {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6}",

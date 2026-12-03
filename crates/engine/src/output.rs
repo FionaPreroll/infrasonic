@@ -123,6 +123,12 @@ impl OutputShared {
     pub fn underruns(&self) -> u64 {
         self.underruns.load(Ordering::Relaxed)
     }
+    /// The host ran out of audio; counts while audio was expected.
+    pub fn note_underrun(&self) {
+        if self.expect_audio.load(Ordering::Acquire) {
+            self.underruns.fetch_add(1, Ordering::Relaxed);
+        }
+    }
     /// The backend reported a fatal error (device gone).
     pub fn mark_failed(&self) {
         self.failed.store(true, Ordering::Release);
@@ -520,10 +526,8 @@ impl PullHandle {
 
     /// The host ran out of audio while playing.
     pub fn note_underrun(&self) {
-        if let Some(s) = self.inner.shared.lock().as_ref()
-            && s.expect_audio.load(Ordering::Acquire)
-        {
-            s.underruns.fetch_add(1, Ordering::Relaxed);
+        if let Some(s) = self.inner.shared.lock().as_ref() {
+            s.note_underrun();
         }
     }
 
@@ -767,14 +771,14 @@ mod cpal_backend {
                     }
                 },
                 move |err| {
-                    // Underruns and a refused real-time priority are not fatal, and on a change
+                    // Underruns (counted) and a refused real-time priority are not fatal, and on a change
                     // of the default device cpal moves the stream itself (macOS). Everything
                     // else makes the engine open the output again (`recover_output`).
-                    if matches!(
+                    if err.kind() == cpal::ErrorKind::Xrun {
+                        shared_err.note_underrun();
+                    } else if matches!(
                         err.kind(),
-                        cpal::ErrorKind::Xrun
-                            | cpal::ErrorKind::RealtimeDenied
-                            | cpal::ErrorKind::DeviceChanged
+                        cpal::ErrorKind::RealtimeDenied | cpal::ErrorKind::DeviceChanged
                     ) {
                         tracing::debug!("audio output: {err}");
                     } else {
@@ -850,6 +854,11 @@ mod cpal_backend {
                         let _ = tx.send(Err(Error::Output(e.to_string())));
                         return;
                     }
+                    tracing::info!(
+                        "audio output: {} Hz, {} channels, {fmt}",
+                        spec.sample_rate,
+                        spec.channels
+                    );
                     let _ = tx.send(Ok((spec, producer)));
                     let _ = stop_rx.recv();
                     drop(stream);
