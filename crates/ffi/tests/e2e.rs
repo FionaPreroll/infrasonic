@@ -380,6 +380,58 @@ fn transcoded_downloads_are_complete() {
 }
 
 #[test]
+fn converted_songs_stream_whole_and_seek() {
+    for s in servers() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let a = app(&dir, 2.0);
+        let rec = Arc::new(Recorder::default());
+        a.set_listener(Some(rec.clone()));
+        block(a.connect(profile(&s.url, token_auth("admin".into(), "admin".into()))))
+            .expect("connect");
+        // A bit rate no other test asks for, so that the server converts while it sends: the
+        // stream comes without its length, which Ogg needs to seek.
+        let mut st = a.settings();
+        st.quality = Quality {
+            max_bit_rate: 88,
+            format: Some("opus".into()),
+        };
+        st.cache_mb = 10;
+        a.set_settings(st);
+        let albums = block(a.album_list(AlbumListKind::ByName, 50, 0)).expect("albums");
+        let formats = albums
+            .iter()
+            .find(|x| x.name == library::FORMATS_ALBUM)
+            .expect("formats album");
+        let songs = block(a.album(formats.id.clone())).expect("album").songs;
+        a.play(songs[..2].to_vec(), 0).expect("play");
+        rec.wait("playing", Duration::from_secs(20), |_| {
+            a.state()
+                .is_some_and(|st| st.state == PlayState::Playing && st.position > 0.2)
+        });
+        a.command(PlayerCommand::Seek { seconds: 3.0 })
+            .expect("seek");
+        rec.wait("seeked", Duration::from_secs(20), |_| {
+            a.state().is_some_and(|st| {
+                st.state == PlayState::Playing && st.index == Some(0) && st.position >= 3.0
+            })
+        });
+        rec.wait("queue end", Duration::from_secs(30), |ev| {
+            ev.contains(&PlayerEvent::QueueEnded)
+        });
+        let errors: Vec<_> = rec
+            .0
+            .lock()
+            .iter()
+            .filter(|e| matches!(e, PlayerEvent::Error { .. }))
+            .cloned()
+            .collect();
+        assert!(errors.is_empty(), "{}: {errors:?}", s.name);
+        // Both songs went into the cache, as they came.
+        assert_eq!(a.cache_usage().cached_files, 2, "{}", s.name);
+    }
+}
+
+#[test]
 fn podcasts_jukebox_and_settings() {
     for s in servers() {
         let dir = tempfile::tempdir().expect("tmp");

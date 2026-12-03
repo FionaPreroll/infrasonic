@@ -110,8 +110,6 @@ pub struct StreamOptions {
     pub format: Option<String>,
     /// Start offset in seconds (only meaningful for transcoded streams).
     pub time_offset: Option<u32>,
-    /// Ask the server to estimate `Content-Length` for transcoded streams.
-    pub estimate_content_length: bool,
 }
 
 /// What to star or unstar.
@@ -1161,9 +1159,6 @@ impl Client {
         }
         if let Some(t) = opts.time_offset.filter(|t| *t > 0) {
             p.push(("timeOffset", t.to_string()));
-        }
-        if opts.estimate_content_length {
-            p.push(("estimateContentLength", "true".into()));
         }
         self.url("stream", &p)
     }

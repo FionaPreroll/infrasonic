@@ -58,7 +58,6 @@ fn stream_options(p: &PlaybackConfig) -> StreamOptions {
         StreamOptions {
             max_bit_rate: Some(p.max_bit_rate),
             format: p.format.clone(),
-            estimate_content_length: true,
             ..StreamOptions::default()
         }
     } else {

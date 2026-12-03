@@ -100,7 +100,7 @@ impl HttpSourceProvider {
                 let Some(id) = list.pop() else {
                     return;
                 };
-                let opts = for_file(this.options.read().clone());
+                let opts = this.options.read().clone();
                 let v = variant(&opts);
                 if cache.contains(&id, &v) {
                     continue;
@@ -131,7 +131,7 @@ impl HttpSourceProvider {
             .begin(id, "pinned", true)
             .ok_or_else(|| Failure::Final("already downloading".into()))?;
         let opts = self.pin_options.read().clone();
-        let opts = for_file(opts.unwrap_or_else(|| self.options.read().clone()));
+        let opts = opts.unwrap_or_else(|| self.options.read().clone());
         let playing = self.playing.clone();
         let hold = move || playing.load(Ordering::SeqCst) > 0;
         download_file(&self.http, &self.client.stream_url(id, &opts), w, hold).await
@@ -181,15 +181,6 @@ impl SourceProvider for HttpSourceProvider {
             download(http, url, writer, tee).await;
         });
         Ok(Box::new(reader))
-    }
-}
-
-/// Options for a download into a file, which needs no estimated length: with one, Navidrome
-/// cuts a transcoding short where the estimate ends.
-fn for_file(options: StreamOptions) -> StreamOptions {
-    StreamOptions {
-        estimate_content_length: false,
-        ..options
     }
 }
 
@@ -685,5 +676,66 @@ mod tests {
         let (r, got, _) = get(&url).await;
         assert!(matches!(r, Ok(Fetched::Complete(Some(1000)))));
         assert_eq!(got.len(), 1000);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_converted_song_streamed_is_played_and_cached_whole() {
+        // Navidrome: with an estimated length the conversion ends where the estimate does.
+        let server = wiremock::MockServer::start().await;
+        let song = vec![7u8; 50_000];
+        wiremock::Mock::given(wiremock::matchers::query_param(
+            "estimateContentLength",
+            "true",
+        ))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .insert_header("content-type", "audio/ogg")
+                .set_body_bytes(song[..40_000].to_vec()),
+        )
+        .mount(&server)
+        .await;
+        wiremock::Mock::given(wiremock::matchers::any())
+            .respond_with(
+                wiremock::ResponseTemplate::new(200)
+                    .insert_header("content-type", "audio/ogg")
+                    .set_body_bytes(song.clone()),
+            )
+            .mount(&server)
+            .await;
+        let auth = infrasonic_subsonic::Auth::ApiKey { key: "k".into() };
+        let client = Client::builder(&server.uri(), auth).build().unwrap();
+        let options = StreamOptions {
+            max_bit_rate: Some(192),
+            format: Some("opus".into()),
+            ..StreamOptions::default()
+        };
+        let provider =
+            HttpSourceProvider::new(client, tokio::runtime::Handle::current(), options.clone());
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Arc::new(AudioCache::new(dir.path(), dir.path(), "server", 1 << 20));
+        provider.set_cache(Some(cache.clone()));
+        let track = Track {
+            id: "converted".into(),
+            ..Track::default()
+        };
+        let mut reader = provider.open(&track).unwrap();
+        let played = tokio::task::spawn_blocking(move || {
+            let mut played = Vec::new();
+            std::io::Read::read_to_end(&mut reader, &mut played).map(|_| played)
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(played.len(), song.len());
+        let mut cached = None;
+        for _ in 0..500 {
+            cached = cache.lookup("converted", &variant(&options));
+            if cached.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let cached = cached.expect("cached");
+        assert_eq!(std::fs::read(cached).unwrap(), song);
     }
 }
