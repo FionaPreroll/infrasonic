@@ -102,6 +102,8 @@ pub(crate) struct Gpu {
     config: wgpu::SurfaceConfiguration,
     /// Why the device was lost, once it is.
     lost: Arc<Mutex<Option<String>>>,
+    /// Whether the surface took its configuration: only then may a frame be drawn.
+    configured: bool,
 }
 
 /// The display handle of the window, for the instance (GLES needs it to present).
@@ -127,10 +129,37 @@ impl Gpu {
             + Sync
             + 'static,
     {
+        // One backend at a time: a Vulkan surface takes the window for itself on Android, and EGL
+        // then cannot draw into it (`BadAlloc`, on a Fire TV whose Vulkan wgpu does not use).
+        let mut failed = String::new();
+        for backends in [wgpu::Backends::VULKAN, wgpu::Backends::GL] {
+            match Self::with_backends(Arc::clone(&window), width, height, backends) {
+                Ok(gpu) => return Ok(gpu),
+                Err(e) => failed = e,
+            }
+        }
+        Err(failed)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn with_backends<W>(
+        window: Arc<W>,
+        width: u32,
+        height: u32,
+        backends: wgpu::Backends,
+    ) -> Result<Self, String>
+    where
+        W: wgpu::rwh::HasWindowHandle
+            + wgpu::rwh::HasDisplayHandle
+            + std::fmt::Debug
+            + Send
+            + Sync
+            + 'static,
+    {
         let mut desc = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(DisplayOf(
             Arc::clone(&window),
         )));
-        desc.backends = wgpu::Backends::VULKAN | wgpu::Backends::GL;
+        desc.backends = backends;
         // No shader debug info in any build, as in release builds: with it, naga puts the WGSL source into every
         // SPIR-V module (OpSource language 10), which the Android emulator's SwiftShader crashed on.
         let mut flags = wgpu::InstanceFlags::from_build_config().with_env();
@@ -209,14 +238,38 @@ impl Gpu {
         if caps.alpha_modes.contains(&wgpu::CompositeAlphaMode::Opaque) {
             config.alpha_mode = wgpu::CompositeAlphaMode::Opaque;
         }
-        surface.configure(&device, &config);
-        Ok(Self {
+        let mut gpu = Self {
             device,
             queue,
             surface,
             config,
             lost,
-        })
+            configured: false,
+        };
+        gpu.configure();
+        if !gpu.configured {
+            return Err("the screen does not let the visualizer draw".into());
+        }
+        Ok(gpu)
+    }
+
+    /// Configure the surface for its size. Where that fails, wgpu would panic at the next frame:
+    /// then no frame is drawn until it works again.
+    fn configure(&mut self) {
+        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        self.surface.configure(&self.device, &self.config);
+        #[cfg(not(target_arch = "wasm32"))]
+        let error = pollster::block_on(scope.pop());
+        // The browser's WebGPU reports later; its surfaces are configured as the canvas is.
+        #[cfg(target_arch = "wasm32")]
+        let error = {
+            drop(scope);
+            None::<wgpu::Error>
+        };
+        if let Some(e) = &error {
+            tracing::warn!("visualizer: the surface cannot be configured: {e}");
+        }
+        self.configured = error.is_none();
     }
 
     fn resize(&mut self, width: u32, height: u32) -> bool {
@@ -225,21 +278,24 @@ impl Gpu {
         }
         self.config.width = width;
         self.config.height = height;
-        self.surface.configure(&self.device, &self.config);
+        self.configure();
         true
     }
 
     fn acquire(&mut self) -> Option<wgpu::SurfaceTexture> {
         use wgpu::CurrentSurfaceTexture as C;
+        if !self.configured {
+            return None;
+        }
         match self.surface.get_current_texture() {
             C::Success(t) => Some(t),
             C::Suboptimal(t) => {
-                self.surface.configure(&self.device, &self.config);
+                self.configure();
                 Some(t)
             }
             C::Timeout | C::Occluded => None,
             C::Outdated | C::Lost | C::Validation => {
-                self.surface.configure(&self.device, &self.config);
+                self.configure();
                 None
             }
         }

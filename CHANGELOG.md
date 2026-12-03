@@ -233,6 +233,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   decoding took longer than the song and the sound dropped out about every second.
 - All players: an Ogg song (Opus, Vorbis) whose file ends early, e.g. a download the server cut
   short, plays as far as it goes; before, it was skipped at once ("unexpected end of file").
+- Android: the visualizer works on devices where it cannot use Vulkan (seen on a Fire TV): it
+  tries Vulkan and OpenGL ES one after the other, so that the first no longer keeps the screen
+  from the second, and where neither can draw, it stays dark instead of failing.
 - Android: while the phone plays on a TV that plays nothing (no server yet, an empty queue, or
   still connecting), the bar above the tabs shows the TV, opens the player and disconnects from
   the TV with one tap; before, there was no way to the player then. What played on the phone
