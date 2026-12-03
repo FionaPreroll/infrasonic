@@ -221,6 +221,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- All players: switching to the next visualizer preset stutters less. In the terminal player and
+  the Android app the next preset is prepared while the one before plays: its shaders are
+  translated and built ahead of time, which was most of a switch on slow devices such as a Fire
+  TV. All players keep the shaders they built last, so a preset shown again, and shaders many
+  presets share, are not built again.
 - Android: while the phone's relay for TVs runs, a TV without a server gets it as soon as the
   phone connects, and takes it without asking; there is no dialog on the phone or the TV any
   more. A TV with no usable server takes a server a paired phone hands it without asking, too.

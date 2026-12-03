@@ -413,6 +413,19 @@ struct Session {
     /// A scene of the visualizer's own on screen instead of the engine's preset, and their GPU state.
     scene: Option<Scene>,
     scenes: Option<Scenes>,
+    #[cfg(not(target_arch = "wasm32"))]
+    ahead: Ahead,
+}
+
+/// The preparation of the preset that comes next, on a thread of its own while the one on screen plays
+/// ([`lactea::Preparer`]): its shaders are translated and their pipelines built when it is loaded, which is most of a
+/// load on a slow device. Not in the browser, whose worker has one thread: there it would only move the stall.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct Ahead {
+    /// The preset on screen the last preparation was for.
+    after: Option<String>,
+    worker: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Session {
@@ -468,6 +481,8 @@ impl Session {
             session,
             scene: None,
             scenes: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            ahead: Ahead::default(),
         };
         session.resume(shared);
         session.follow_auto(shared)?;
@@ -518,6 +533,8 @@ impl Session {
         {
             self.switch(Switch::Next, false, shared);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.prepare_upcoming(shared);
         self.feed_audio(shared)?;
         let Some(frame) = self.gpu.acquire() else {
             return Ok(());
@@ -625,6 +642,23 @@ impl Session {
             self.fit()?;
         }
         Ok(())
+    }
+
+    /// Once the blend into the preset on screen is over, prepare the one after it ([`Ahead`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn prepare_upcoming(&mut self, shared: &Mutex<Shared>) {
+        let ahead = &mut self.ahead;
+        if self.blend.is_some()
+            || self.benchmark.is_some()
+            || ahead.after == self.on_screen
+            || ahead.worker.as_ref().is_some_and(|w| !w.is_finished())
+        {
+            return;
+        }
+        ahead.after = self.on_screen.clone();
+        if let Some(id) = current(shared, self.session).and_then(|mut s| s.sequence.upcoming()) {
+            ahead.worker = prepare(&self.engine, &self.collections, &id);
+        }
     }
 
     /// Frames per second asked for: as set, or Auto's for the preset on screen (the slower one's of the two while
@@ -1302,6 +1336,25 @@ fn load_item(
     Ok(())
 }
 
+/// Prepare the load of preset `id` on a thread of its own; nothing for a scene or a preset that cannot be read (its
+/// load reports that).
+#[cfg(not(target_arch = "wasm32"))]
+fn prepare(
+    engine: &Engine,
+    collections: &Collections,
+    id: &str,
+) -> Option<std::thread::JoinHandle<()>> {
+    if Scene::from_name(id).is_some() {
+        return None;
+    }
+    let bytes = collections.read(id).ok()?;
+    let preparer = engine.preparer();
+    std::thread::Builder::new()
+        .name("visualizer-prepare".into())
+        .spawn(move || preparer.prepare(&bytes))
+        .ok()
+}
+
 pub(crate) fn load(
     engine: &mut Engine,
     collections: &Collections,
@@ -1597,6 +1650,13 @@ mod tests {
             &collections,
         )
         .expect("engine");
+        // prepared on a thread of its own, as the preset that comes next; scenes and unknown presets are not
+        prepare(&engine, &collections, "Test/glow.milk")
+            .expect("a worker")
+            .join()
+            .expect("prepared");
+        assert!(prepare(&engine, &collections, crate::builtin::WATERFALL).is_none());
+        assert!(prepare(&engine, &collections, "Test/gone.milk").is_none());
         load(&mut engine, &collections, "Test/glow.milk", Transition::Cut).expect("load");
         let pcm: Vec<f32> = (0..1600 * 2)
             .map(|i| ((i as f32) * 0.03).sin() * 0.5)
