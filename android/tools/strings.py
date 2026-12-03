@@ -492,6 +492,13 @@ S = {
     "visualizer_hd_hint": ("Full screen resolution, uses more battery", "Volle Bildschirmauflösung, braucht mehr Akku"),
     "visualizer_fps": ("Frame rate", "Bildrate"),
     "visualizer_fps_value": ("%1$d fps", "%1$d fps"),
+    "visualizer_fps_auto": ("Auto", "Auto"),
+    "visualizer_fps_auto_hint": (
+        "Each preset runs at the best frame rate and resolution this device holds with it; a heavy one stutters at most the first time.",
+        "Jedes Preset läuft mit der besten Bildrate und Auflösung, die dieses Gerät damit schafft; ein schweres ruckelt höchstens beim ersten Mal.",
+    ),
+    "visualizer_remeasure": ("Measure this device again", "Gerät neu messen"),
+    "visualizer_measuring": ("Measuring this device …", "Misst dieses Gerät …"),
     "tv_visualizer_keys": (
         "◀ ▶ preset · ▲ ▼ presets · OK song and preset, held: keep the preset · Back: player",
         "◀ ▶ Preset · ▲ ▼ Presets · OK Titel und Preset, gehalten: Preset festhalten · Zurück: Player",

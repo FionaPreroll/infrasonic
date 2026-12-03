@@ -281,6 +281,8 @@ fn join_error(e: tokio::task::JoinError) -> FfiError {
 
 const MIB: u64 = 1024 * 1024;
 const SETTINGS_FILE: &str = "settings.json";
+/// What the visualizer's Auto found on this device.
+const AUTO_FILE: &str = "visualizer-auto.json";
 const PROFILES_FILE: &str = "profiles.json";
 
 pub(crate) fn read_json<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Option<T> {
@@ -324,6 +326,9 @@ impl Infrasonic {
         let settings = read_json(&data_dir.join(SETTINGS_FILE)).unwrap_or_default();
         let presets = Mutex::new(crate::presets::load(&data_dir));
         let scope = Scope::new();
+        let visualizer = Arc::new(Visualizer::new(Arc::clone(&scope)));
+        visualizer.keep_auto_memory(data_dir.join(AUTO_FILE));
+        crate::android::set_visualizer(&visualizer);
         Ok(Arc::new(Self {
             rt,
             data_dir,
@@ -336,11 +341,7 @@ impl Infrasonic {
             settings: Mutex::new(settings),
             equalizer: Mutex::new(None),
             speed: Mutex::new(1.0),
-            visualizer: {
-                let v = Arc::new(Visualizer::new(Arc::clone(&scope)));
-                crate::android::set_visualizer(&v);
-                v
-            },
+            visualizer,
             scope,
             meter: Mutex::new(None),
             downloads: Mutex::new(HashMap::new()),
@@ -1596,6 +1597,16 @@ impl Infrasonic {
     /// Frames the visualizer presents per second, over the last second; 0 while it does not render.
     pub fn visualizer_fps(&self) -> f32 {
         self.visualizer.fps()
+    }
+
+    /// Auto measures this device (for a few seconds the first time): the app may say so.
+    pub fn visualizer_benchmarking(&self) -> bool {
+        self.visualizer.benchmarking()
+    }
+
+    /// Forget what Auto found on this device and measure it anew.
+    pub fn visualizer_remeasure(&self) {
+        self.visualizer.remeasure();
     }
 
     /// Why the visualizer stopped or could not start (no usable graphics device, ...).

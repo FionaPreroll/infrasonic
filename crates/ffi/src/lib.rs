@@ -86,6 +86,7 @@ impl Infrasonic {
             &about,
             &[
                 ("Audio: times it ran dry in this session", &underruns),
+                ("Visualizer", &self.visualizer.summary()),
                 ("Visualizer: presets, slowest first", &presets),
                 ("Log", &log),
             ],

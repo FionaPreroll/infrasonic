@@ -1098,8 +1098,11 @@ pub struct SpectrumLevels {
 /// How the visualizer renders.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct VisualizerSettings {
-    /// Frames per second (1–120; the display's rate caps it).
+    /// Frames per second (1–120; the display's rate caps it); 0 for Auto, the frame rate and resolution each
+    /// preset runs at on this device.
     pub fps: u32,
+    /// The display's refresh rate, for Auto; 0 if unknown.
+    pub display_hz: f32,
     /// Seconds a preset stays before the next blends in; 0 keeps it until changed.
     pub preset_seconds: f32,
     /// Seconds the blend takes; 0 cuts.
@@ -1199,7 +1202,12 @@ impl VisualizerSettings {
             }
         };
         infrasonic_visualizer::Settings {
-            fps: self.fps.clamp(1, 120),
+            fps: if self.fps == 0 {
+                0
+            } else {
+                self.fps.clamp(1, 120)
+            },
+            display_hz: finite(self.display_hz, 480.0),
             preset_seconds: finite(self.preset_seconds, 3600.0),
             transition_seconds: finite(self.transition_seconds, 30.0),
             delay_ms: self.delay_ms,

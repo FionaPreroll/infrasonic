@@ -161,7 +161,8 @@ class UiPrefs(context: Context) {
      * (the last two where the display has them); the frame rate in full screen; energy saving instead of both.
      */
     val visualizerHd = boolPref("visualizer_hd", false)
-    val visualizerFps = intPref("visualizer_fps", 30)
+    /** Frames a second; 0 for Auto, the rate and resolution each preset runs at on this device. */
+    val visualizerFps = intPref("visualizer_fps", 0)
     val visualizerShowFps = boolPref("visualizer_show_fps", false)
     val visualizerSaver = boolPref("visualizer_saver", false)
 

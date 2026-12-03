@@ -74,6 +74,12 @@ pub struct Vis {
     pub storing: RwSignal<Option<Storing>>,
     /// How each preset ran, as the worker reported last, for the error report.
     pub performance: StoredValue<Vec<PresetPerformance>>,
+    /// How the visualizer renders and what Auto knows of this device, for the error report.
+    pub summary: StoredValue<String>,
+    /// What Auto found, as the browser keeps it.
+    auto: StoredValue<infrasonic_visualizer::AutoMemory>,
+    /// Auto measures this device.
+    pub measuring: RwSignal<bool>,
     /// The page's status line, for a change that could not be kept.
     toast: RwSignal<Option<(String, bool)>>,
     inner: StoredValue<Option<Inner>, LocalStorage>,
@@ -137,6 +143,9 @@ impl Vis {
             shown: RwSignal::new(false),
             storing: RwSignal::new(None),
             performance: StoredValue::new(Vec::new()),
+            summary: StoredValue::new(String::new()),
+            auto: StoredValue::new(store::load_auto()),
+            measuring: RwSignal::new(false),
             toast,
             inner: StoredValue::new_local(None),
             wake: StoredValue::new_local(None),
@@ -326,6 +335,9 @@ impl Vis {
             _on_resize: on_resize,
         }));
         // Everything the effects sent before there was a worker.
+        self.send(&ToVisualizer::Auto {
+            memory: self.auto.get_value(),
+        });
         let settings = self
             .prefs
             .with_untracked(|p| p.settings(self.cover.get_untracked()));
@@ -346,9 +358,11 @@ impl Vis {
                 current,
                 held,
                 error,
+                measuring,
             } => {
                 self.current.set(current);
                 self.held.set(held);
+                self.measuring.set(measuring);
                 self.error.set(error.map(|_| t("vis.unavailable")));
             }
             FromVisualizer::Presets { ids, failed } => {
@@ -357,7 +371,17 @@ impl Vis {
             }
             FromVisualizer::Cover { colours } => self.cover.set(colours),
             FromVisualizer::Log { line } => super::report::push(line),
-            FromVisualizer::Performance { presets } => self.performance.set_value(presets),
+            FromVisualizer::Performance {
+                presets,
+                auto,
+                summary,
+            } => {
+                self.performance.set_value(presets);
+                self.summary.set_value(summary);
+                if auto != self.auto.get_value() && store::save_auto(&auto) {
+                    self.auto.set_value(auto);
+                }
+            }
             FromVisualizer::Storing { step } => {
                 match &step {
                     Storing::Installed { version, .. } => {
@@ -548,6 +572,11 @@ impl Vis {
     }
 
     /// Change the settings and keep them.
+    /// Forget what Auto found and measure this device anew.
+    pub fn remeasure(&self) {
+        self.send(&ToVisualizer::Remeasure);
+    }
+
     pub fn set(&self, change: impl FnOnce(&mut VisPrefs)) {
         let kept = self.prefs.try_update(|p| {
             change(p);

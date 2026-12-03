@@ -27,6 +27,7 @@ object VisualizerSurface : SurfaceHolder.Callback {
             attached?.let(::vote)
         }
 
+    /** With Auto (0) the visualizer has no single rate: the display keeps its own. */
     private fun vote(holder: SurfaceHolder) {
         if (Build.VERSION.SDK_INT >= 30) holder.surface.setFrameRate(fps.toFloat(), Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
     }

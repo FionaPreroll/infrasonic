@@ -24,6 +24,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -59,6 +60,7 @@ import io.github.fionapreroll.infrasonic.ui.components.mayReadBluetooth
 import io.github.fionapreroll.infrasonic.visualizer.BundleState
 import io.github.fionapreroll.infrasonic.visualizer.MAX_DELAY_MS
 import io.github.fionapreroll.infrasonic.visualizer.Presets
+import io.github.fionapreroll.infrasonic.visualizer.AUTO
 import io.github.fionapreroll.infrasonic.visualizer.frameRates
 import io.github.fionapreroll.infrasonic.visualizer.visualizerDelay
 import io.github.fionapreroll.infrasonic.visualizer.withVisualizerDelay
@@ -144,8 +146,17 @@ fun VisualizerSettingsScreen() {
             val fps by prefs.visualizerFps.flow.collectAsState()
             val display = LocalView.current.display
             val rates = remember(display) { frameRates(display?.supportedModes.orEmpty().map { it.refreshRate }) }
-            Choice(stringResource(R.string.visualizer_fps), rates, fps, { stringResource(R.string.visualizer_fps_value, it) }) {
-                prefs.visualizerFps.value = it
+            Choice(
+                stringResource(R.string.visualizer_fps),
+                rates,
+                fps,
+                { if (it == AUTO) stringResource(R.string.visualizer_fps_auto) else stringResource(R.string.visualizer_fps_value, it) },
+                hint = stringResource(R.string.visualizer_fps_auto_hint).takeIf { fps == AUTO },
+            ) { prefs.visualizerFps.value = it }
+            if (fps == AUTO) {
+                TextButton(Graph.core::visualizerRemeasure, Modifier.padding(horizontal = 8.dp)) {
+                    Text(stringResource(R.string.visualizer_remeasure))
+                }
             }
             PrefToggle(prefs.visualizerShowFps, R.string.visualizer_show_fps, R.string.visualizer_show_fps_hint)
             Delay()

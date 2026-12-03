@@ -99,6 +99,12 @@ pub enum ToVisualizer {
     Hold {
         on: bool,
     },
+    /// What Auto found on this device before, as the worker reported it.
+    Auto {
+        memory: infrasonic_visualizer::AutoMemory,
+    },
+    /// Forget what Auto found and measure the device anew.
+    Remeasure,
     /// The cover of the song that plays, for the colours of the cover scheme.
     Cover {
         url: Option<String>,
@@ -134,11 +140,13 @@ pub enum Source {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t")]
 pub enum FromVisualizer {
-    /// The preset on screen, whether it is held, and why rendering stopped, if it did.
+    /// The preset on screen, whether it is held, why rendering stopped, if it did, and whether Auto measures the
+    /// device.
     State {
         current: Option<String>,
         held: bool,
         error: Option<String>,
+        measuring: bool,
     },
     /// Ids of all presets (the collections' sorted, then the scenes), and the sources that could
     /// not be read.
@@ -152,8 +160,13 @@ pub enum FromVisualizer {
     Storing { step: Storing },
     /// What the worker logged, for the error report.
     Log { line: Line },
-    /// How each preset ran, every few seconds while it renders.
-    Performance { presets: Vec<PresetPerformance> },
+    /// How each preset ran, what Auto found (for the page to keep) and how it renders now, every few seconds while
+    /// it renders.
+    Performance {
+        presets: Vec<PresetPerformance>,
+        auto: infrasonic_visualizer::AutoMemory,
+        summary: String,
+    },
 }
 
 /// A download or import into the browser's storage.
@@ -285,6 +298,10 @@ mod tests {
             ToVisualizer::Show {
                 id: "Dancer/one.milk".into(),
             },
+            ToVisualizer::Auto {
+                memory: infrasonic_visualizer::AutoMemory::default(),
+            },
+            ToVisualizer::Remeasure,
         ];
         for m in msgs {
             assert_eq!(parse::<ToVisualizer>(&m.to_json()), Some(m));
@@ -305,6 +322,7 @@ mod tests {
                     seconds: 30.0,
                     frames: 540,
                     target_fps: 30,
+                    side: 1280,
                     slowest_fps: 12.0,
                     longest_frame_ms: 250,
                     load_ms: 800,
@@ -313,6 +331,16 @@ mod tests {
                     gpu_ms: 21.5,
                     gpu_frames: 14,
                 }],
+                auto: infrasonic_visualizer::AutoMemory {
+                    device: "Mali-G52 (Gl)".into(),
+                    presets: [(
+                        "Dancer/one.milk".to_owned(),
+                        infrasonic_visualizer::Remembered { level: 2, best: 1 },
+                    )]
+                    .into(),
+                    start: Some(1),
+                },
+                summary: "now 30 fps at 1280x720 (Auto)".into(),
             },
         ] {
             assert_eq!(parse::<FromVisualizer>(&back.to_json()), Some(back));
