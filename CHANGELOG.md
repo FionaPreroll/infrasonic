@@ -228,6 +228,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- All players: Opus songs decode about twelve times faster. On a slow device, such as a Fire TV,
+  decoding took longer than the song and the sound dropped out about every second.
 - Android: while the phone plays on a TV that plays nothing (no server yet, an empty queue, or
   still connecting), the bar above the tabs shows the TV, opens the player and disconnects from
   the TV with one tap; before, there was no way to the player then. What played on the phone
