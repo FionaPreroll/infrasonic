@@ -308,6 +308,10 @@ mod tests {
                     slowest_fps: 12.0,
                     longest_frame_ms: 250,
                     load_ms: 800,
+                    first_frame_ms: 120,
+                    blend_frame_ms: 70,
+                    gpu_ms: 21.5,
+                    gpu_frames: 14,
                 }],
             },
         ] {
