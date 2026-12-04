@@ -348,26 +348,39 @@ impl Infrasonic {
             .await
     }
 
-    /// All songs, by title.
-    pub async fn local_songs(&self) -> Vec<Song> {
+    /// All songs in `order`.
+    pub async fn local_songs(&self, order: LocalOrder) -> Vec<Song> {
         let view = self.local.view();
         let favorites = self.local.favorites.lock().clone();
-        view.library
-            .songs
-            .iter()
+        let mut songs: Vec<&LocalSong> = view.library.songs.iter().collect();
+        match order {
+            LocalOrder::Name => {}
+            LocalOrder::Artist => songs.sort_by_cached_key(|s| named_last(s.artist.as_deref())),
+            LocalOrder::Album => {
+                songs.sort_by_cached_key(|s| (named_last(s.album.as_deref()), s.disc, s.track))
+            }
+            LocalOrder::Year => songs.sort_by_key(|s| std::cmp::Reverse(s.year)),
+            LocalOrder::Added => songs.sort_by_key(|s| std::cmp::Reverse(s.added)),
+        }
+        songs
+            .into_iter()
             .map(|s| song(s, &view, &favorites))
             .collect()
     }
 
-    /// All albums, by name; the songs without album last.
-    pub async fn local_albums(&self) -> Vec<Album> {
+    /// All albums in `order`; by name, the songs without album come last.
+    pub async fn local_albums(&self, order: LocalOrder) -> Vec<Album> {
         let view = self.local.view();
         let favorites = self.local.favorites.lock();
-        view.library
-            .albums
-            .iter()
-            .map(|a| album(a, &favorites))
-            .collect()
+        let mut albums: Vec<&lib::Album> = view.library.albums.iter().collect();
+        match order {
+            LocalOrder::Name | LocalOrder::Album => {}
+            // Compilations and unknown artists have no name: after the named ones.
+            LocalOrder::Artist => albums.sort_by_cached_key(|a| named_last(a.artist.as_deref())),
+            LocalOrder::Year => albums.sort_by_key(|a| std::cmp::Reverse(a.year)),
+            LocalOrder::Added => albums.sort_by_key(|a| std::cmp::Reverse(a.added)),
+        }
+        albums.into_iter().map(|a| album(a, &favorites)).collect()
     }
 
     /// All artists by their first letter, like [`Infrasonic::artists`]. Their names are
@@ -437,6 +450,23 @@ impl Infrasonic {
                 .collect(),
         }
     }
+}
+
+/// How the local library lists its songs and albums. Names in the order of their sort keys,
+/// years and additions newest first; names that are missing come last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LocalOrder {
+    /// Songs by title, albums by name.
+    Name,
+    Artist,
+    Album,
+    Year,
+    Added,
+}
+
+/// A sort key that puts missing names after the others.
+fn named_last(name: Option<&str>) -> (bool, String) {
+    name.map_or((true, String::new()), |n| (false, lib::text::sort_key(n)))
 }
 
 /// What an artist of the local library is when its name is empty.
@@ -681,7 +711,7 @@ mod tests {
         let scan = block(app.local_scan(vec!["Collection".into()], entries("Collection"))).unwrap();
         assert_eq!((scan.added, scan.songs, scan.unreadable.len()), (13, 13, 1));
 
-        let albums = block(app.local_albums());
+        let albums = block(app.local_albums(LocalOrder::Name));
         let waves = albums.iter().find(|a| a.name == "Waves").unwrap();
         assert_eq!(waves.artist.as_deref(), Some("Ada Sine"));
         let waves = block(app.album(waves.id.clone())).unwrap();
@@ -733,6 +763,31 @@ mod tests {
     }
 
     #[test]
+    fn lists_in_the_order_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(&dir);
+        block(app.local_scan(vec!["Collection".into()], entries("Collection"))).unwrap();
+        let years: Vec<_> = block(app.local_albums(LocalOrder::Year))
+            .iter()
+            .map(|a| a.year)
+            .collect();
+        assert!(years.windows(2).all(|w| w[0] >= w[1]), "{years:?}");
+        let artists: Vec<_> = block(app.local_albums(LocalOrder::Artist))
+            .into_iter()
+            .map(|a| a.artist)
+            .collect();
+        let named = artists.iter().take_while(|a| a.is_some()).count();
+        assert!(named > 0 && artists[named..].iter().all(Option::is_none));
+        let songs = block(app.local_songs(LocalOrder::Album));
+        let waves: Vec<_> = songs
+            .iter()
+            .filter(|s| s.album == "Waves")
+            .map(|s| (s.disc, s.track))
+            .collect();
+        assert!(waves.windows(2).all(|w| w[0] <= w[1]), "{waves:?}");
+    }
+
+    #[test]
     fn wants_music_covers_and_lyrics() {
         for name in [
             "01 - Loud.mp3",
@@ -753,7 +808,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let app = app(&dir);
         block(app.local_scan(vec!["Collection".into()], entries("Collection"))).unwrap();
-        let songs = block(app.local_songs());
+        let songs = block(app.local_songs(LocalOrder::Name));
         let loud = songs.iter().find(|s| s.title == "Loud").unwrap();
         let lyrics = block(app.lyrics(loud.clone())).unwrap().unwrap();
         assert!(lyrics.synced);
@@ -771,10 +826,14 @@ mod tests {
             block(app.song(loud.id.clone())).unwrap().starred,
             "kept on disk"
         );
-        assert_eq!(block(app.local_songs()).len(), 13, "the index too");
+        assert_eq!(
+            block(app.local_songs(LocalOrder::Name)).len(),
+            13,
+            "the index too"
+        );
 
         block(app.local_forget("Collection".into())).unwrap();
-        assert!(block(app.local_songs()).is_empty());
+        assert!(block(app.local_songs(LocalOrder::Name)).is_empty());
     }
 
     #[test]
@@ -784,7 +843,7 @@ mod tests {
         block(app.local_scan(vec!["Loose".into()], entries("Loose"))).unwrap();
         app.connect_local().unwrap();
         assert!(app.is_local_only());
-        let songs = block(app.local_songs());
+        let songs = block(app.local_songs(LocalOrder::Name));
         app.play(songs.clone(), 0).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
         loop {

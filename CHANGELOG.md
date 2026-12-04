@@ -13,10 +13,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 - Android: a library of the music on the device, in the new Local tab. Choose its folders in
   the system's folder picker (also on SD cards and USB drives), or all music on the device; the
   app reads their tags, scans them again at every start and on Refresh, and shows them by folder,
-  artist, album or song, with a filter. Badly tagged files still land in sensible places: what
-  is missing comes from the folder and file names, CD1/CD2 folders make one album, compilations
-  without album artist go to Various artists, "feat." guests are credited, and broken umlauts
-  are repaired. Covers come from the folder (cover.jpg, folder.jpg …) or the tags, lyrics from a
+  artist, album or song, sorted as you like and with a filter. Badly tagged files still land in
+  sensible places: what is missing comes from the folder and file names, CD1/CD2 folders make
+  one album, compilations without album artist go to Various artists, "feat." guests are
+  credited, and broken umlauts are repaired. Covers come from the folder (cover.jpg, folder.jpg …) or the tags, lyrics from a
   .lrc file or the tags. Local songs mix with the server's in the queue and in Search, and can
   be favorites; they are not scrobbled. The app also works without any server: "Only local
   music" at the first start shows just Local, Search and More. Playlists moved to More.

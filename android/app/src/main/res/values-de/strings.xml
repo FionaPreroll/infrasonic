@@ -87,6 +87,12 @@
     <string name="local_permission_denied">Ohne Zugriff auf die Musik des Geräts kann die App sie nicht auflisten.</string>
     <string name="local_folder_gone">Nicht lesbar: bitte neu wählen.</string>
     <string name="local_filter">Filtern</string>
+    <string name="local_sort">Sortieren</string>
+    <string name="sort_title">Titel</string>
+    <string name="sort_artist">Künstler</string>
+    <string name="sort_album">Album</string>
+    <string name="sort_year">Jahr</string>
+    <string name="sort_added">Zuletzt hinzugefügt</string>
     <string name="unknown_artist">Unbekannter Künstler</string>
     <string name="various_artists">Verschiedene Künstler</string>
     <string name="no_album">Ohne Album</string>

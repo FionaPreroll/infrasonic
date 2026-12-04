@@ -4,6 +4,7 @@ package io.github.fionapreroll.infrasonic
 import io.github.fionapreroll.infrasonic.core.FfiException
 import io.github.fionapreroll.infrasonic.core.LocalArtistKind
 import io.github.fionapreroll.infrasonic.core.LocalEntry
+import io.github.fionapreroll.infrasonic.core.LocalOrder
 import io.github.fionapreroll.infrasonic.core.PlayerEvent
 import io.github.fionapreroll.infrasonic.core.PlayerListener
 import io.github.fionapreroll.infrasonic.core.Infrasonic
@@ -57,7 +58,7 @@ class LocalLibraryBindingsTest {
             // expected
         }
 
-        val albums = app.localAlbums()
+        val albums = app.localAlbums(LocalOrder.NAME)
         val compilation = albums.first { it.name == "Sine Hits" && it.artist == null }
         assertEquals(LocalArtistKind.VARIOUS, localArtistKind(compilation.artistId!!))
         val waves = app.album(albums.first { it.name == "Waves" }.id)

@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +30,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterList
@@ -38,6 +40,9 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -70,6 +75,7 @@ import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.Album
 import io.github.fionapreroll.infrasonic.core.Artist
 import io.github.fionapreroll.infrasonic.core.LocalArtistKind
+import io.github.fionapreroll.infrasonic.core.LocalOrder
 import io.github.fionapreroll.infrasonic.core.isLocalId
 import io.github.fionapreroll.infrasonic.core.localArtistKind
 import io.github.fionapreroll.infrasonic.data.Graph
@@ -97,6 +103,20 @@ private enum class LocalView(val label: Int) {
     Albums(R.string.albums),
     Songs(R.string.songs),
 }
+
+/** The orders each view offers, with their labels; the first is by name. */
+private val albumOrders = listOf(
+    LocalOrder.NAME to R.string.name,
+    LocalOrder.ARTIST to R.string.sort_artist,
+    LocalOrder.YEAR to R.string.sort_year,
+    LocalOrder.ADDED to R.string.sort_added,
+)
+private val songOrders = listOf(
+    LocalOrder.NAME to R.string.sort_title,
+    LocalOrder.ARTIST to R.string.sort_artist,
+    LocalOrder.ALBUM to R.string.sort_album,
+    LocalOrder.ADDED to R.string.sort_added,
+)
 
 /** The name of a local artist: the unknown artist and various artists have none of their own. */
 @Composable
@@ -139,13 +159,35 @@ fun LocalScreen(route: String) {
     val viewPref by Graph.prefs.localView.flow.collectAsState()
     val view = LocalView.entries.getOrElse(viewPref) { LocalView.Artists }
     var filtering by rememberSaveable { mutableStateOf(false) }
+    var sorting by remember { mutableStateOf(false) }
+    val albumOrder by Graph.prefs.localAlbumOrder.flow.collectAsState()
+    val songOrder by Graph.prefs.localSongOrder.flow.collectAsState()
     var filter by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     Screen(stringResource(R.string.local), back = false, actions = {
         if (view != LocalView.Folders) {
             IconButton(onClick = { filtering = !filtering; filter = "" }) { Icon(Icons.Default.FilterList, stringResource(R.string.local_filter)) }
         }
-        IconButton(onClick = { scope.launch { Graph.player.playShuffled(Graph.core.localSongs()) } }) {
+        val orders = when (view) {
+            LocalView.Albums -> albumOrders to Graph.prefs.localAlbumOrder
+            LocalView.Songs -> songOrders to Graph.prefs.localSongOrder
+            else -> null
+        }
+        if (orders != null) {
+            Box {
+                IconButton(onClick = { sorting = true }) { Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.local_sort)) }
+                DropdownMenu(expanded = sorting, onDismissRequest = { sorting = false }) {
+                    orders.first.forEachIndexed { i, (_, label) ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(label)) },
+                            leadingIcon = { RadioButton(selected = orders.second.value == i, onClick = null) },
+                            onClick = { orders.second.value = i; sorting = false },
+                        )
+                    }
+                }
+            }
+        }
+        IconButton(onClick = { scope.launch { Graph.player.playShuffled(Graph.core.localSongs(LocalOrder.NAME)) } }) {
             Icon(Icons.Default.Shuffle, stringResource(R.string.shuffle_all))
         }
         IconButton(enabled = !scanning, onClick = { Graph.local.scan() }) { Icon(Icons.Default.Refresh, stringResource(R.string.local_rescan)) }
@@ -174,8 +216,8 @@ fun LocalScreen(route: String) {
         when (view) {
             LocalView.Folders -> Folders(roots, route)
             LocalView.Artists -> Artists(query, route)
-            LocalView.Albums -> Albums(query, route)
-            LocalView.Songs -> Songs(query, route)
+            LocalView.Albums -> Albums(query, albumOrders.getOrElse(albumOrder) { albumOrders[0] }.first, route)
+            LocalView.Songs -> Songs(query, songOrders.getOrElse(songOrder) { songOrders[0] }.first, route)
         }
     }
 }
@@ -257,9 +299,9 @@ private fun ArtistRow(a: Artist, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Albums(query: String, route: String) {
+private fun Albums(query: String, order: LocalOrder, route: String) {
     val nav = LocalNav.current
-    val all = rememberLocal { Graph.core.localAlbums() } ?: return
+    val all = rememberLocal(order) { Graph.core.localAlbums(order) } ?: return
     val albums = remember(all, query) { all.filter { it.name.matches(query) || it.artist.orEmpty().matches(query) } }
     if (albums.isEmpty()) {
         Empty(stringResource(if (query.isEmpty()) R.string.nothing_here else R.string.no_results))
@@ -267,7 +309,15 @@ private fun Albums(query: String, route: String) {
     }
     val grid = rememberLazyGridState()
     ScrollToTopOnReselect(route) { grid.animateScrollToItem(0) }
-    FastScroll(grid, label = { initial(albums.getOrNull(it)?.name) }) {
+    FastScroll(grid, label = { i ->
+        val a = albums.getOrNull(i)
+        when (order) {
+            LocalOrder.ARTIST -> initial(a?.artist)
+            LocalOrder.YEAR -> a?.year?.toString()
+            LocalOrder.ADDED -> null
+            else -> initial(a?.name)
+        }
+    }) {
         LazyVerticalGrid(GridCells.Adaptive(150.dp), state = grid, modifier = Modifier.padding(horizontal = 8.dp)) {
             items(albums, key = { it.id }) { a ->
                 Tile(albumName(a.name), albumArtist(a), a.coverArt) { nav.navigate(Routes.album(a.id)) }
@@ -277,8 +327,8 @@ private fun Albums(query: String, route: String) {
 }
 
 @Composable
-private fun Songs(query: String, route: String) {
-    val all = rememberLocal { Graph.core.localSongs() } ?: return
+private fun Songs(query: String, order: LocalOrder, route: String) {
+    val all = rememberLocal(order) { Graph.core.localSongs(order) } ?: return
     val songs = remember(all, query) { all.filter { it.title.matches(query) || it.artist.matches(query) || it.album.matches(query) } }
     if (songs.isEmpty()) {
         Empty(stringResource(if (query.isEmpty()) R.string.nothing_here else R.string.no_results))
@@ -286,7 +336,15 @@ private fun Songs(query: String, route: String) {
     }
     val list = rememberLazyListState()
     ScrollToTopOnReselect(route) { list.animateScrollToItem(0) }
-    FastScroll(list, label = { initial(songs.getOrNull(it)?.title) }) {
+    FastScroll(list, label = { i ->
+        val s = songs.getOrNull(i)
+        when (order) {
+            LocalOrder.ARTIST -> initial(s?.artist)
+            LocalOrder.ALBUM -> initial(s?.album)
+            LocalOrder.ADDED -> null
+            else -> initial(s?.title)
+        }
+    }) {
         LazyColumn(state = list) {
             itemsIndexed(songs, key = { _, s -> s.id }) { i, s -> SongRow(s, onClick = { Graph.player.play(songs, i) }) }
         }
