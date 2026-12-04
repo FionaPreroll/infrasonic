@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,7 @@ import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.LocalTagChange
 import io.github.fionapreroll.infrasonic.core.LocalTagEdit
 import io.github.fionapreroll.infrasonic.core.LocalTags
+import io.github.fionapreroll.infrasonic.core.MbRelease
 import io.github.fionapreroll.infrasonic.core.LocalWriteReport
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.ui.LocalNav
@@ -177,6 +179,7 @@ private fun Editor(songs: List<LocalTags>) {
     // Values per song, from the file names or the numbering.
     val perSong = remember { mutableStateMapOf<String, LocalTagEdit>() }
     var patternOpen by remember { mutableStateOf(false) }
+    var musicBrainzOpen by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val write = rememberTagWriter { nav.popBackStack() }
 
@@ -209,6 +212,7 @@ private fun Editor(songs: List<LocalTags>) {
         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem(text = { Text(stringResource(R.string.tags_from_names)) }, onClick = { menu = false; patternOpen = true })
+            DropdownMenuItem(text = { Text(stringResource(R.string.tags_musicbrainz)) }, onClick = { menu = false; musicBrainzOpen = true })
             if (songs.size > 1) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.tags_number)) }, onClick = {
                     menu = false
@@ -307,6 +311,84 @@ private fun Editor(songs: List<LocalTags>) {
             patternOpen = false
         }
     }
+    if (musicBrainzOpen) {
+        MusicBrainzDialog(songs, onDismiss = { musicBrainzOpen = false }) { found, picture ->
+            // The release's values per song; fields typed in still win.
+            found.forEach { c -> perSong[c.id] = c.edit }
+            picture?.let { cover = CoverChange.Set(it) }
+            musicBrainzOpen = false
+        }
+    }
+}
+
+/** Looks the album of [songs] up on MusicBrainz by artist and name; the release chosen gives [onApply] its values. */
+@Composable
+private fun MusicBrainzDialog(songs: List<LocalTags>, onDismiss: () -> Unit, onApply: (List<LocalTagChange>, ByteArray?) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var artist by remember { mutableStateOf(songs.map { it.albumArtist ?: it.artist }.distinct().singleOrNull().orEmpty()) }
+    var album by remember { mutableStateOf(songs.map { it.album }.distinct().singleOrNull().orEmpty()) }
+    var withCover by remember { mutableStateOf(true) }
+    var found by remember { mutableStateOf<List<MbRelease>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun search() {
+        busy = true
+        scope.launch {
+            found = runCatching { Graph.core.musicbrainzSearch(artist, album) }.onFailure { context.toast(it) }.getOrNull()
+            busy = false
+        }
+    }
+    fun choose(release: MbRelease) {
+        busy = true
+        scope.launch {
+            runCatching {
+                val tags = Graph.core.musicbrainzTags(release.id, songs.map { it.id })
+                val picture = if (withCover && tags.changes.isNotEmpty()) runCatching { Graph.core.musicbrainzCover(release.id) }.getOrNull() else null
+                tags to picture
+            }.onSuccess { (tags, picture) ->
+                if (tags.changes.isEmpty()) {
+                    context.toast(R.string.tags_musicbrainz_no_match)
+                } else {
+                    val n = tags.unmatched.size
+                    if (n > 0) context.toast(context.resources.getQuantityString(R.plurals.tags_musicbrainz_unmatched, n, n))
+                    onApply(tags.changes, picture)
+                }
+            }.onFailure { context.toast(it) }
+            busy = false
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.tags_musicbrainz)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(artist, { artist = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.tag_artist)) }, singleLine = true)
+                OutlinedTextField(album, { album = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.tag_album)) }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(withCover, { withCover = it })
+                    Text(stringResource(R.string.tags_musicbrainz_cover))
+                }
+                if (busy) CircularProgressIndicator(Modifier.size(32.dp))
+                found?.let { list ->
+                    if (list.isEmpty()) Text(stringResource(R.string.tags_musicbrainz_none))
+                    list.forEach { r ->
+                        val tracks = pluralStringResource(R.plurals.tags_musicbrainz_tracks, r.tracks.toInt(), r.tracks.toInt())
+                        Column(Modifier.fillMaxWidth().clickable(enabled = !busy) { choose(r) }.padding(vertical = 6.dp)) {
+                            Text("${r.title} · ${r.artist}")
+                            Text(
+                                listOfNotNull(r.date, r.country, r.format, tracks).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                Text(stringResource(R.string.tags_musicbrainz_hint), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(enabled = !busy && album.isNotBlank(), onClick = ::search) { Text(stringResource(R.string.search)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 /** A change in a line: `3 · Ada Sine · Waves · First Wave`. */

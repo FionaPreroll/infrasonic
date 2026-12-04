@@ -134,6 +134,14 @@ S = {
     "tag_cover": ("Cover", "Cover"),
     "tags_mixed": ("(different)", "(verschieden)"),
     "tags_from_names": ("From file names", "Aus Dateinamen"),
+    "tags_musicbrainz": ("Look up on MusicBrainz", "Bei MusicBrainz nachschlagen"),
+    "tags_musicbrainz_cover": ("Take its cover too", "Auch das Cover übernehmen"),
+    "tags_musicbrainz_none": ("Nothing found", "Nichts gefunden"),
+    "tags_musicbrainz_no_match": ("None of the songs fits this release", "Keiner der Titel passt zu dieser Veröffentlichung"),
+    "tags_musicbrainz_hint": (
+        "From MusicBrainz.org and the Cover Art Archive: names, numbers, year and genre for the editor, which you can still change before saving. No MusicBrainz ids go into the files.",
+        "Von MusicBrainz.org und dem Cover Art Archive: Namen, Nummern, Jahr und Genre für den Editor, die du vor dem Speichern noch ändern kannst. Es kommen keine MusicBrainz-IDs in die Dateien.",
+    ),
     "tags_pattern": ("Pattern", "Muster"),
     "tags_pattern_hint": (
         "Each field takes a part of the name, the last one the rest; tap one to add it.",
@@ -720,6 +728,11 @@ P = {
     "songs_count": ({"one": "%d song", "other": "%d songs"}, {"one": "%d Titel", "other": "%d Titel"}),
     "tags_saved": ({"one": "Tags of %d song saved", "other": "Tags of %d songs saved"}, {"one": "Tags von %d Titel gespeichert", "other": "Tags von %d Titeln gespeichert"}),
     "tags_editing": ({"one": "%d song", "other": "%d songs"}, {"one": "%d Titel", "other": "%d Titel"}),
+    "tags_musicbrainz_tracks": ({"one": "%d track", "other": "%d tracks"}, {"one": "%d Titel", "other": "%d Titel"}),
+    "tags_musicbrainz_unmatched": (
+        {"one": "%d song fits no track and stays as it is", "other": "%d songs fit no track and stay as they are"},
+        {"one": "%d Titel passt zu keinem der Veröffentlichung und bleibt, wie er ist", "other": "%d Titel passen zu keinem der Veröffentlichung und bleiben, wie sie sind"},
+    ),
     "local_unreadable": (
         {"one": "%d file could not be read; it shows what its name says", "other": "%d files could not be read; they show what their names say"},
         {"one": "%d Datei war nicht lesbar; sie zeigt, was ihr Name sagt", "other": "%d Dateien waren nicht lesbar; sie zeigen, was ihre Namen sagen"},

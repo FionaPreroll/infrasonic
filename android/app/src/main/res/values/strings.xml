@@ -109,6 +109,11 @@
     <string name="tag_cover">Cover</string>
     <string name="tags_mixed">(different)</string>
     <string name="tags_from_names">From file names</string>
+    <string name="tags_musicbrainz">Look up on MusicBrainz</string>
+    <string name="tags_musicbrainz_cover">Take its cover too</string>
+    <string name="tags_musicbrainz_none">Nothing found</string>
+    <string name="tags_musicbrainz_no_match">None of the songs fits this release</string>
+    <string name="tags_musicbrainz_hint">From MusicBrainz.org and the Cover Art Archive: names, numbers, year and genre for the editor, which you can still change before saving. No MusicBrainz ids go into the files.</string>
     <string name="tags_pattern">Pattern</string>
     <string name="tags_pattern_hint">Each field takes a part of the name, the last one the rest; tap one to add it.</string>
     <string name="tags_pattern_none">The pattern fits none of the file names.</string>
@@ -593,6 +598,14 @@
     <plurals name="tags_editing">
         <item quantity="one">%d song</item>
         <item quantity="other">%d songs</item>
+    </plurals>
+    <plurals name="tags_musicbrainz_tracks">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
+    <plurals name="tags_musicbrainz_unmatched">
+        <item quantity="one">%d song fits no track and stays as it is</item>
+        <item quantity="other">%d songs fit no track and stay as they are</item>
     </plurals>
     <plurals name="local_unreadable">
         <item quantity="one">%d file could not be read; it shows what its name says</item>
