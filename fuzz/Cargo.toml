@@ -15,6 +15,7 @@ infrasonic-subsonic = { path = "../crates/subsonic" }
 infrasonic-engine = { path = "../crates/engine", default-features = false }
 infrasonic-core = { path = "../crates/core", default-features = false }
 infrasonic-remote = { path = "../crates/remote" }
+infrasonic-library = { path = "../crates/library" }
 # The Lactea fork the visualizer renders with (crates/visualizer/Cargo.toml), at the same commit.
 lactea-abi = { git = "https://github.com/FionaPreroll/lactea", rev = "263d0a52036164e6b135c99f4700bb41a3df1e21" }
 lactea-eel = { git = "https://github.com/FionaPreroll/lactea", rev = "263d0a52036164e6b135c99f4700bb41a3df1e21" }
@@ -93,6 +94,13 @@ bench = false
 [[bin]]
 name = "remote"
 path = "fuzz_targets/remote.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "local_tags"
+path = "fuzz_targets/local_tags.rs"
 test = false
 doc = false
 bench = false

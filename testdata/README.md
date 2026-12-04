@@ -19,5 +19,12 @@ Navidrome and gonic and rely on exactly these nine songs.
 tags (track −3 dB, album −4.5 dB). `crates/engine/tests/gapless.rs` checks that the parts play
 back to back without gaps, also when resampled, and that ReplayGain is applied.
 
+`local/` is a local library with poor tags on purpose, for `crates/library/tests/library.rs`: two
+library folders (`Collection` with albums in folders, `Loose` with loose files), files without
+tags, an album split into `CD1`/`CD2` folders, a compilation without album artist and one with
+only the compilation flag, an album of the same name by someone else, "feat." and "&" credits,
+mojibake (`MotÃ¶rtone`), two genres in one tag and a file that is no audio. 1 s mono tones in
+FLAC, MP3, Vorbis, Opus and AAC, made by the same script.
+
 `tls/` holds two self-signed test certificates with their keys (EC P-256, made with
 `openssl req -x509`, valid until 2126), for `crates/subsonic/tests/tls.rs`. They protect nothing.

@@ -1,0 +1,24 @@
+[package]
+name = "infrasonic-library"
+description = "Local music library for infrasonic: scanning folders, reading tags, the index and grouping into artists and albums"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+lofty = "0.25"
+redb = "5"
+unicode-normalization = "0.1"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

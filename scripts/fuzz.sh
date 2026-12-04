@@ -54,7 +54,20 @@ seed_remote() {
   printf '{"type":"event","event":{"Position":{"position":1.5,"duration":3.0}},"status":{"state":"Playing","current":null,"current_index":0,"position":1.5,"duration":3.0,"volume":80,"repeat":"All","queue":[],"underruns":0,"replay_gain_db":null}}' > "$dir/event"
 }
 
+# The local library's test files, with the index of their name in fuzz_targets/local_tags.rs.
+seed_local_tags() {
+  local dir=corpus/local_tags i=0
+  mkdir -p "$dir"
+  declare -A name=([mp3]=1 [flac]=2 [ogg]=3 [opus]=4 [m4a]=5)
+  while IFS= read -r -d '' f; do
+    local ext=${f##*.}
+    printf "\\x$(printf %02x "${name[$ext]:-0}")" | cat - "$f" > "$dir/seed-$i.$ext"
+    i=$((i + 1))
+  done < <(find ../testdata/local ../testdata/music -type f -print0)
+}
+
 seed_decode
+seed_local_tags
 seed_responses
 seed_presets
 seed_remote
