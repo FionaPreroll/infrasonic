@@ -210,6 +210,14 @@ controller, with a rail of tabs, side panels and a player for the TV; several se
 self-signed certificates, Material You themes and English and German texts. Android 8 or newer
 (Fire OS 7 or newer).
 
+To install the latest build, download `infrasonic.apk` from
+[`android-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/android-latest) and
+open it. On a Fire TV or Android TV, install it with ADB over USB or Wi-Fi (with Developer Mode
+enabled), or the app
+[Downloader](https://play.google.com/store/apps/details?id=com.esaba.downloader) by AFTVnews
+fetches it with the code `1750855` (or the short URL `aftv.news/1750855`), which points to
+[`infrasonic.apk`](https://github.com/FionaPreroll/infrasonic/releases/download/android-latest/infrasonic.apk).
+
 On a TV, `LocalTv` switches the screens to their TV form and `InfrasonicTheme` draws a frame
 around what has the focus (`ui/Tv.kt`); `KeepFocus` gives the focus back to the page or panel
 when what had it goes away. What needs a finger on a phone has a key instead: `DragHandle`
