@@ -87,6 +87,7 @@ import io.github.fionapreroll.infrasonic.ui.screens.HomeScreen
 import io.github.fionapreroll.infrasonic.ui.screens.JukeboxScreen
 import io.github.fionapreroll.infrasonic.ui.screens.LocalScreen
 import io.github.fionapreroll.infrasonic.ui.screens.LocalSettingsScreen
+import io.github.fionapreroll.infrasonic.ui.screens.TagEditorScreen
 import io.github.fionapreroll.infrasonic.ui.screens.MoreScreen
 import io.github.fionapreroll.infrasonic.ui.screens.NowPlayingScreen
 import io.github.fionapreroll.infrasonic.ui.screens.PlaylistScreen
@@ -138,6 +139,7 @@ object Routes {
     const val PLAYLISTS = "playlists"
     const val LOCAL = "local"
     const val LOCAL_SETTINGS = "settings/local"
+    const val TAG_EDITOR = "local/tags"
     const val SEARCH = "search"
     const val MORE = "more"
     const val NOW = "now"
@@ -314,6 +316,7 @@ private fun Pages(nav: NavHostController, start: String, modifier: Modifier) {
         composable(Routes.PLAYLISTS) { PlaylistsScreen() }
         composable(Routes.LOCAL) { LocalScreen(Routes.LOCAL) }
         composable(Routes.LOCAL_SETTINGS) { LocalSettingsScreen() }
+        composable(Routes.TAG_EDITOR) { TagEditorScreen() }
         composable(Routes.SEARCH) { SearchScreen() }
         composable(Routes.MORE) { MoreScreen() }
         composable(Routes.NOW) { if (tv) TvPlayerScreen() else NowPlayingScreen() }

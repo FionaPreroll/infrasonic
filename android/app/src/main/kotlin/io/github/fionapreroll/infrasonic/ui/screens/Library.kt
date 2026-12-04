@@ -364,6 +364,7 @@ fun AlbumScreen(id: String) {
                         .onSuccess { starred = !starred }.onFailure { context.toast(it) }
                 }
             }) { Icon(if (starred) Icons.Default.Favorite else Icons.Default.FavoriteBorder, stringResource(R.string.star)) }
+            if (local) LocalTagsMenu { album.songs.map { it.id } }
             if (!local) {
                 IconButton(onClick = { Downloads.songs(context, album.songs) }) {
                     Icon(Icons.Default.Download, stringResource(R.string.download))
@@ -479,7 +480,9 @@ fun FolderScreen(id: String?) {
                 IconButton(onClick = {
                     scope.launch { runCatching { Graph.core.folderSongs(id) }.onSuccess { Graph.player.play(it) }.onFailure { context.toast(it) } }
                 }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.play_all)) }
-                if (!local(id)) {
+                if (local(id)) {
+                    LocalTagsMenu { Graph.core.folderSongs(id).map { it.id } }
+                } else {
                     IconButton(onClick = { Downloads.load(context) { Graph.core.folderSongs(id) } }) { Icon(Icons.Default.Download, stringResource(R.string.download)) }
                 }
             }

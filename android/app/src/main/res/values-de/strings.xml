@@ -93,6 +93,40 @@
     <string name="sort_album">Album</string>
     <string name="sort_year">Jahr</string>
     <string name="sort_added">Zuletzt hinzugefügt</string>
+    <string name="tags_edit">Tags bearbeiten</string>
+    <string name="tag_title">Titel</string>
+    <string name="tag_artist">Künstler</string>
+    <string name="tag_album">Album</string>
+    <string name="tag_album_artist">Albumkünstler</string>
+    <string name="tag_track">Track</string>
+    <string name="tag_disc">CD</string>
+    <string name="tag_of">von</string>
+    <string name="tag_year">Jahr</string>
+    <string name="tag_genre">Genre</string>
+    <string name="tag_compilation">Compilation (verschiedene Künstler)</string>
+    <string name="tag_comment">Kommentar</string>
+    <string name="tag_cover">Cover</string>
+    <string name="tags_mixed">(verschieden)</string>
+    <string name="tags_from_names">Aus Dateinamen</string>
+    <string name="tags_pattern">Muster</string>
+    <string name="tags_pattern_hint">Jedes Feld nimmt einen Teil des Namens, das letzte den Rest; antippen fügt es an.</string>
+    <string name="tags_pattern_none">Das Muster passt auf keinen Dateinamen.</string>
+    <string name="tags_apply">Übernehmen</string>
+    <string name="tags_number">In dieser Reihenfolge nummerieren</string>
+    <string name="tags_cover_pick">Bild wählen</string>
+    <string name="tags_cover_folder">Bild aus dem Ordner</string>
+    <string name="tags_cover_remove">Entfernen</string>
+    <string name="tags_cover_kept">Unverändert</string>
+    <string name="tags_cover_new">Neues Bild</string>
+    <string name="tags_cover_removed">Wird entfernt</string>
+    <string name="tags_cover_bad">Dieses Bild lässt sich nicht verwenden.</string>
+    <string name="tags_changes">Je Titel</string>
+    <string name="tags_failed">Diese Dateien bleiben, wie sie waren:</string>
+    <string name="tags_undo">Rückgängig</string>
+    <string name="tags_fill_in">Ergänzte Tags übernehmen</string>
+    <string name="tags_fill_in_none">Nichts zu ergänzen: Die Tags sind vollständig.</string>
+    <string name="tags_fill_in_hint">Diese Werte kommen aus Ordner- und Dateinamen und werden in die Dateien geschrieben:</string>
+    <string name="tags_nothing_changed">Nichts geändert.</string>
     <string name="unknown_artist">Unbekannter Künstler</string>
     <string name="various_artists">Verschiedene Künstler</string>
     <string name="no_album">Ohne Album</string>
@@ -548,6 +582,14 @@
         <item quantity="other">%d Alben</item>
     </plurals>
     <plurals name="songs_count">
+        <item quantity="one">%d Titel</item>
+        <item quantity="other">%d Titel</item>
+    </plurals>
+    <plurals name="tags_saved">
+        <item quantity="one">Tags von %d Titel gespeichert</item>
+        <item quantity="other">Tags von %d Titeln gespeichert</item>
+    </plurals>
+    <plurals name="tags_editing">
         <item quantity="one">%d Titel</item>
         <item quantity="other">%d Titel</item>
     </plurals>

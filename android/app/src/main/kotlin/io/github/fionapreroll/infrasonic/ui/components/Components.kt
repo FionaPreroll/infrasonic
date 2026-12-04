@@ -59,6 +59,9 @@ import androidx.compose.ui.unit.dp
 import io.github.fionapreroll.infrasonic.downloads.FavoriteDownloads
 import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.isLocalId
+import io.github.fionapreroll.infrasonic.ui.LocalTv
+import io.github.fionapreroll.infrasonic.ui.screens.FillInDialog
+import io.github.fionapreroll.infrasonic.ui.screens.editTags
 import io.github.fionapreroll.infrasonic.core.FfiException
 import io.github.fionapreroll.infrasonic.core.ItemKind
 import io.github.fionapreroll.infrasonic.core.Playlist
@@ -239,6 +242,7 @@ fun SongMenu(
     extra: (@Composable (close: () -> Unit) -> Unit)? = null,
 ) {
     var addTo by remember { mutableStateOf(false) }
+    var fillIn by remember { mutableStateOf(false) }
     val nav = LocalNav.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -291,9 +295,15 @@ fun SongMenu(
             DropdownMenuItem(text = { Text(stringResource(R.string.go_to_artist)) }, onClick = { close(); nav.navigate(Routes.artist(id)) })
         }
         if (!local) DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, onClick = { close(); share(context, scope, listOf(song.id), song.title) })
+        // The tag editor, on phones: a TV only plays its files.
+        if (local && !LocalTv.current) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.tags_edit)) }, onClick = { close(); nav.editTags(listOf(song.id)) })
+            DropdownMenuItem(text = { Text(stringResource(R.string.tags_fill_in)) }, onClick = { close(); fillIn = true })
+        }
         extra?.invoke(close)
     }
     if (addTo) AddToPlaylistDialog(listOf(song.id)) { addTo = false }
+    if (fillIn) FillInDialog(listOf(song.id)) { fillIn = false }
 }
 
 /** Create a share link on the server and hand it to the system share sheet. */
