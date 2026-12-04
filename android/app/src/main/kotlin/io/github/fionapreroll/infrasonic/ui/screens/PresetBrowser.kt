@@ -68,6 +68,7 @@ import io.github.fionapreroll.infrasonic.core.PresetLibrary
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.visualizer.VisualizerControl
 import io.github.fionapreroll.infrasonic.ui.Screen
+import io.github.fionapreroll.infrasonic.ui.buttonsInside
 import io.github.fionapreroll.infrasonic.ui.onMenuKey
 import io.github.fionapreroll.infrasonic.ui.components.Empty
 import io.github.fionapreroll.infrasonic.ui.components.TextInputDialog
@@ -154,7 +155,7 @@ private fun PresetsTab(library: PresetLibrary, playing: String?) {
                 playing = id == playing,
                 favorite = favorite,
                 // ☰ on a remote selects, as a long press does (OK held long does too).
-                modifier = Modifier.onMenuKey { select(id) }.combinedClickable(
+                modifier = Modifier.onMenuKey { select(id) }.buttonsInside().combinedClickable(
                     onLongClickLabel = stringResource(R.string.visualizer_select),
                     onLongClick = { select(id) },
                 ) { if (selected.isEmpty()) VisualizerControl.show(id) else select(id) },
@@ -318,6 +319,7 @@ private fun ListEditor(key: String, library: PresetLibrary, playing: String?, on
                             }.takeIf { i < list.presets.size - 1 },
                         )
                     }
+                    .buttonsInside()
                     .clickable { VisualizerControl.show(id) },
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

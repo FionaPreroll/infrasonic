@@ -89,6 +89,7 @@ fun SettingsScreen() {
     val wifiOnly by prefs.downloadOnWifiOnly.flow.collectAsState()
     val offline by prefs.offlineMode.flow.collectAsState()
     var clearing by remember { mutableStateOf<Clear?>(null) }
+    var pairing by remember { mutableStateOf(false) }
     // Where the report went on a device without a save dialog: the Download folder, or a path for adb.
     var savedOnDevice by remember { mutableStateOf<OnDevice?>(null) }
     val scope = rememberCoroutineScope()
@@ -217,6 +218,14 @@ fun SettingsScreen() {
                 Toggle(stringResource(R.string.relay_setting), stringResource(R.string.relay_setting_hint), relay) {
                     if (it) RelayService.start(context) else RelayService.stop(context)
                 }
+            } else if (Graph.receiver != null) {
+                HorizontalDivider()
+                SectionTitle(stringResource(R.string.tv_phone_remote))
+                ListItem(
+                    modifier = Modifier.clickable { pairing = true },
+                    headlineContent = { Text(stringResource(R.string.tv_pair_phone)) },
+                    supportingContent = { Text(stringResource(R.string.tv_pair_phone_hint)) },
+                )
             }
 
             HorizontalDivider()
@@ -347,6 +356,7 @@ fun SettingsScreen() {
         }
         null -> {}
     }
+    if (pairing) TvPairingPanel { pairing = false }
     savedOnDevice?.let { saved ->
         AlertDialog(
             onDismissRequest = { savedOnDevice = null },

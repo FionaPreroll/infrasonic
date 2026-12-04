@@ -9,6 +9,7 @@ import android.view.KeyEvent.KEYCODE_BUTTON_L2
 import android.view.KeyEvent.KEYCODE_BUTTON_R1
 import android.view.KeyEvent.KEYCODE_BUTTON_R2
 import android.view.KeyEvent.KEYCODE_BUTTON_START
+import android.view.KeyEvent.KEYCODE_DPAD_RIGHT
 import android.view.KeyEvent.KEYCODE_MENU
 import android.view.KeyEvent.KEYCODE_SEARCH
 import androidx.compose.foundation.IndicationNodeFactory
@@ -24,11 +25,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusProperties
+import androidx.compose.ui.focus.FocusPropertiesModifierNode
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.FocusRequesterModifierNode
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.requestFocus
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -36,7 +42,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.KeyInputModifierNode
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
@@ -46,6 +54,7 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
 import kotlinx.coroutines.delay
@@ -140,6 +149,46 @@ private class FocusFrameNode : Modifier.Node(), FocusEventModifierNode, DrawModi
         val color = currentValueOf(LocalFocusFrame)
         if (focused && color != null) drawFocusFrame(color)
     }
+}
+
+/**
+ * The buttons inside a clickable row (★ and ⊘ beside a preset, ✕ and the handle in the queue) for a remote. Compose's
+ * arrows move from row to row but never into one, so ▶ on the row goes to its first button, and ◀ from its first
+ * button back to the row instead of on to the rail.
+ */
+fun Modifier.buttonsInside(): Modifier = this then ButtonsInsideElement
+
+private data object ButtonsInsideElement : ModifierNodeElement<ButtonsInsideNode>() {
+    override fun create() = ButtonsInsideNode()
+
+    override fun update(node: ButtonsInsideNode) {}
+}
+
+private class ButtonsInsideNode :
+    Modifier.Node(),
+    FocusEventModifierNode,
+    FocusPropertiesModifierNode,
+    FocusRequesterModifierNode,
+    KeyInputModifierNode,
+    CompositionLocalConsumerModifierNode {
+    /** The row itself has the focus, not one of its buttons. */
+    private var focused = false
+
+    override fun onFocusEvent(focusState: FocusState) {
+        focused = focusState.isFocused
+    }
+
+    // Compose asks the row only when the focus leaves one of its buttons for somewhere outside the row.
+    override fun applyFocusProperties(focusProperties: FocusProperties) {
+        focusProperties.onExit = { if (requestedFocusDirection == FocusDirection.Left) requestFocus() }
+    }
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (!focused || event.type != KeyEventType.KeyDown || event.nativeKeyEvent.keyCode != KEYCODE_DPAD_RIGHT) return false
+        return currentValueOf(LocalFocusManager).moveFocus(FocusDirection.Enter)
+    }
+
+    override fun onPreKeyEvent(event: KeyEvent) = false
 }
 
 /**

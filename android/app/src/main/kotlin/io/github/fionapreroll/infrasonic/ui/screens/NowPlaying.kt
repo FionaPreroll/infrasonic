@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.IntOffset
 import io.github.fionapreroll.infrasonic.ui.OverlayLook
 import io.github.fionapreroll.infrasonic.ui.PlayerView
 import io.github.fionapreroll.infrasonic.ui.VisualizerSize
+import io.github.fionapreroll.infrasonic.ui.buttonsInside
 import io.github.fionapreroll.infrasonic.ui.components.BatteryIndicator
 import io.github.fionapreroll.infrasonic.ui.components.batteryShown
 import io.github.fionapreroll.infrasonic.ui.components.rememberBluetoothBattery
@@ -686,6 +687,7 @@ internal fun QueuePane() {
                                     }.takeIf { i < queue.size - 1 },
                                 )
                             }
+                            .buttonsInside()
                             .clickable { Graph.player.command(PlayerCommand.PlayIndex(i.toUInt())) },
                         colors = if (current) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
                         leadingContent = { Cover(q.song.coverArt, Modifier.size(40.dp), size = 96, corner = 4.dp) },

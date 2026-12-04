@@ -32,8 +32,8 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PhonelinkSetup
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
@@ -68,10 +68,13 @@ import androidx.compose.ui.unit.dp
 import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.PlayState
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.PlayerView
+import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.components.Cover
 import io.github.fionapreroll.infrasonic.ui.components.SidePanel
 import io.github.fionapreroll.infrasonic.ui.components.formatTime
+import io.github.fionapreroll.infrasonic.visualizer.VisualizerControl
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 
@@ -115,6 +118,7 @@ private fun TvNowPlaying(onVisualizer: () -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(song == null) { first.requestFocus() }
     var panel by rememberSaveable { mutableStateOf<TvPanel?>(null) }
+    val nav = LocalNav.current
     Row(
         Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 27.dp).testTag("tv-player"),
         horizontalArrangement = Arrangement.spacedBy(48.dp),
@@ -154,20 +158,19 @@ private fun TvNowPlaying(onVisualizer: () -> Unit) {
                 TvButton(Icons.Default.AutoAwesome, stringResource(R.string.visualizer), if (song == null) Modifier.focusRequester(first) else Modifier, small, onVisualizer)
                 TvButton(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.queue_short), size = small) { panel = TvPanel.Queue }
                 if (song != null) TvButton(Icons.Default.Lyrics, stringResource(R.string.lyrics), size = small) { panel = TvPanel.Lyrics }
-                if (Graph.receiver != null) TvButton(Icons.Default.PhonelinkSetup, stringResource(R.string.tv_pair_phone), size = small) { panel = TvPanel.Pairing }
+                TvButton(Icons.Default.Settings, stringResource(R.string.settings), size = small) { nav.navigate(Routes.SETTINGS) }
             }
         }
     }
     when (panel) {
         TvPanel.Queue -> SidePanel({ panel = null }) { QueuePane() }
         TvPanel.Lyrics -> if (song != null) SidePanel({ panel = null }) { LyricsPane(song) }
-        TvPanel.Pairing -> TvPairingPanel { panel = null }
         null -> {}
     }
 }
 
 /** What the TV player shows in a panel at the side. */
-private enum class TvPanel { Queue, Lyrics, Pairing }
+private enum class TvPanel { Queue, Lyrics }
 
 /** Where the song is; on its own, so that the position does not redraw the rest of the player. */
 @Composable
@@ -205,22 +208,26 @@ private fun TvButton(icon: ImageVector, label: String, modifier: Modifier = Modi
 }
 
 /** What a key of the remote or a controller does over the TV's visualizer. */
-enum class TvVisualizerKey { Previous, Next, Presets, Info, Hold }
+enum class TvVisualizerKey { Previous, Next, Presets, Skip, Info, Hold }
 
 /**
- * ◀ ▶ the previous or next preset, ▲ ▼ the preset list, OK the song and the preset (held long, it holds the preset),
- * ☰ holds the preset; null for the keys it leaves alone (Back, the media keys).
+ * ◀ ▶ the previous or next preset, ▲ the preset list, ▼ skips the preset (⊘ on a phone), OK the song and the preset
+ * (held long, it holds the preset), ☰ holds the preset; null for the keys it leaves alone (Back, the media keys).
  */
 fun tvVisualizerKey(keyCode: Int): TvVisualizerKey? = when (keyCode) {
     KEYCODE_DPAD_LEFT -> TvVisualizerKey.Previous
     KEYCODE_DPAD_RIGHT -> TvVisualizerKey.Next
-    KEYCODE_DPAD_UP, KEYCODE_DPAD_DOWN -> TvVisualizerKey.Presets
+    KEYCODE_DPAD_UP -> TvVisualizerKey.Presets
+    KEYCODE_DPAD_DOWN -> TvVisualizerKey.Skip
     KEYCODE_DPAD_CENTER, KEYCODE_ENTER, KEYCODE_NUMPAD_ENTER, KEYCODE_BUTTON_A -> TvVisualizerKey.Info
     KEYCODE_MENU -> TvVisualizerKey.Hold
     else -> null
 }
 
-/** The visualizer over the whole TV, by the keys of [tvVisualizerKey], with the overlay of the second screen. */
+/**
+ * The visualizer over the whole TV, by the keys of [tvVisualizerKey], with the overlay of the second screen. After a
+ * skip, OK takes it back while the message shows.
+ */
 @Composable
 private fun TvVisualizer() {
     val status = rememberVisualizer()
@@ -229,6 +236,7 @@ private fun TvVisualizer() {
     val focus = remember { FocusRequester() }
     // OK held long holds the preset; then letting go of it does not toggle the overlay.
     var heldByOk by remember { mutableStateOf(false) }
+    val undoByOk = stringResource(R.string.tv_undo)
     KeepScreenOn()
     FollowSongs(true)
 
@@ -248,11 +256,18 @@ private fun TvVisualizer() {
                     awake.wake()
                 }
                 key == TvVisualizerKey.Presets -> actions.sheet = true
+                // The preset on screen now: the status is up to half a second behind a ◀ ▶ just before.
+                key == TvVisualizerKey.Skip -> VisualizerControl.preset()?.let { actions.skip(it, undoByOk) }
                 key == TvVisualizerKey.Hold -> actions.holdShown()
                 else -> {}
             }
             KeyEventType.KeyUp -> if (key == TvVisualizerKey.Info) {
-                if (!heldByOk) awake.toggle()
+                val undo = actions.snackbar.currentSnackbarData?.takeIf { it.visuals.actionLabel != null }
+                when {
+                    heldByOk -> {}
+                    undo != null -> undo.performAction()
+                    else -> awake.toggle()
+                }
                 heldByOk = false
             }
             else -> {}
@@ -269,6 +284,9 @@ private fun TvVisualizer() {
     ) {
         VisualizerError(status.error, status.measuring)
         PictureOverlay(status, info = awake.on)
+        if (!actions.sheet) {
+            VisualizerSnackbar(actions.snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 48.dp, vertical = 27.dp))
+        }
         if (awake.on) {
             Text(
                 stringResource(R.string.tv_visualizer_keys),

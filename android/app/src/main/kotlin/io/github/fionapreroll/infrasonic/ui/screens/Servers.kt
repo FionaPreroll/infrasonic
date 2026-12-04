@@ -61,6 +61,7 @@ import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
+import io.github.fionapreroll.infrasonic.ui.buttonsInside
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
 import io.github.fionapreroll.infrasonic.ui.components.Empty
 import io.github.fionapreroll.infrasonic.ui.components.errorText
@@ -85,7 +86,7 @@ fun ServersScreen() {
             items(profiles, key = { it.id }) { p ->
                 val isActive = p.id == active
                 ListItem(
-                    modifier = Modifier.clickable { Graph.scope.launch { Graph.servers.select(p.id) } },
+                    modifier = Modifier.buttonsInside().clickable { Graph.scope.launch { Graph.servers.select(p.id) } },
                     leadingContent = { RadioButton(isActive, null) },
                     headlineContent = { Text(p.name) },
                     supportingContent = {

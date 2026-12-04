@@ -12,7 +12,7 @@ class TvVisualizerKeyTest {
         assertEquals(TvVisualizerKey.Previous, tvVisualizerKey(KeyEvent.KEYCODE_DPAD_LEFT))
         assertEquals(TvVisualizerKey.Next, tvVisualizerKey(KeyEvent.KEYCODE_DPAD_RIGHT))
         assertEquals(TvVisualizerKey.Presets, tvVisualizerKey(KeyEvent.KEYCODE_DPAD_UP))
-        assertEquals(TvVisualizerKey.Presets, tvVisualizerKey(KeyEvent.KEYCODE_DPAD_DOWN))
+        assertEquals(TvVisualizerKey.Skip, tvVisualizerKey(KeyEvent.KEYCODE_DPAD_DOWN))
         assertEquals(TvVisualizerKey.Hold, tvVisualizerKey(KeyEvent.KEYCODE_MENU))
         // OK on a remote, a keyboard and a controller
         listOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A)

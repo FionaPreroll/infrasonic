@@ -221,6 +221,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Android: on a TV, the player's button below the song opens the settings; pairing a phone moved
+  there (Settings › Phone as remote › Pair phone). In the visualizer, ▼ on the remote skips the
+  preset, as ⊘ does on a phone, and OK takes the skip back while the message shows; ▲ still opens
+  the preset list.
 - All players: switching to the next visualizer preset stutters less. In the terminal player and
   the Android app the next preset is prepared while the one before plays: its shaders are
   translated and built ahead of time, which was most of a switch on slow devices such as a Fire
@@ -255,6 +259,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   pretends to have a save dialog and then says that no app is installed for it. Where there is no
   save dialog, the report now goes to the Download folder, where a file manager app can pass it
   on, and it can be copied to the clipboard.
+- Android: on a TV, the remote reaches every button: Settings › Visualizer › Measure this device
+  again, the jukebox's "Send my queue to the jukebox", and the buttons inside a row, which ▶ now
+  goes to (★ and ⊘ in the preset browser, remove and move in the queue, edit and delete of a
+  server, a song's menu); ◀ leads back to the row.
 - Android: the relay for TVs stays switched on after an update of the app and after a restart
   of the phone; before, it was off again and the TV lost the server.
 - All players: seeking in a song no longer throws away the next song that was already being
