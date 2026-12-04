@@ -222,8 +222,10 @@ On a TV, `LocalTv` switches the screens to their TV form and `InfrasonicTheme` d
 around what has the focus (`ui/Tv.kt`); `KeepFocus` gives the focus back to the page or panel
 when what had it goes away. What needs a finger on a phone has a key instead: `DragHandle`
 (Reorder.kt) moves rows, `StepSlider` and the equalizer's controls take ◀ ▶, `onMenuKey` stands
-in for a long press, `Sheet` is a `SidePanel` on a TV. New screens use these, so that they work
-with the remote too.
+in for a long press, `buttonsInside` lets ▶ reach the buttons inside a clickable row (Compose's
+arrows only move from row to row), `Sheet` is a `SidePanel` on a TV. A small button between rows
+as wide as the page needs a row of its own or a full-width `focusGroup` around it, or ▲ ▼ pass it
+by for the row beyond. New screens use these, so that they work with the remote too.
 
 On a TV the app also waits for phones (`android/…/remote/`): it announces itself in the local
 network (mDNS, `_infrasonic._tcp`, the id of its key in the TXT record) and pairs a phone with a

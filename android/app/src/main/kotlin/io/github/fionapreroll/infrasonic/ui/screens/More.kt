@@ -9,6 +9,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -575,13 +576,16 @@ fun JukeboxScreen() {
         }
         var gain by remember(s.gain) { mutableStateOf(s.gain) }
         StepSlider(gain, { gain = it }, 0.05f, Modifier.padding(horizontal = 24.dp), onValueChangeFinished = { send(JukeboxCommand.SetGain(gain)) })
-        FilledTonalButton(
-            onClick = {
-                val ids = Graph.player.queue.value.map { it.song.id }
-                if (ids.isNotEmpty()) send(JukeboxCommand.Set(ids))
-            },
-            modifier = Modifier.padding(horizontal = 16.dp),
-        ) { Text(stringResource(R.string.jukebox_take_queue)) }
+        // As wide as the rows around it, so that a remote's ▲ ▼ do not pass the small button by.
+        Row(Modifier.fillMaxWidth().focusGroup()) {
+            FilledTonalButton(
+                onClick = {
+                    val ids = Graph.player.queue.value.map { it.song.id }
+                    if (ids.isNotEmpty()) send(JukeboxCommand.Set(ids))
+                },
+                modifier = Modifier.padding(horizontal = 16.dp),
+            ) { Text(stringResource(R.string.jukebox_take_queue)) }
+        }
         if (s.songs.isEmpty()) {
             Empty(stringResource(R.string.queue_empty))
             return@Screen

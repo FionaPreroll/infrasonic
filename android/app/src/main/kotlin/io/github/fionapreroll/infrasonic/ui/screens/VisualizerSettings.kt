@@ -24,7 +24,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -153,10 +152,12 @@ fun VisualizerSettingsScreen() {
                 { if (it == AUTO) stringResource(R.string.visualizer_fps_auto) else stringResource(R.string.visualizer_fps_value, it) },
                 hint = stringResource(R.string.visualizer_fps_auto_hint).takeIf { fps == AUTO },
             ) { prefs.visualizerFps.value = it }
+            // A row of its own: a remote's ▲ ▼ pass by a small button at the left between two rows.
             if (fps == AUTO) {
-                TextButton(Graph.core::visualizerRemeasure, Modifier.padding(horizontal = 8.dp)) {
-                    Text(stringResource(R.string.visualizer_remeasure))
-                }
+                ListItem(
+                    modifier = Modifier.clickable(onClick = Graph.core::visualizerRemeasure),
+                    headlineContent = { Text(stringResource(R.string.visualizer_remeasure)) },
+                )
             }
             PrefToggle(prefs.visualizerShowFps, R.string.visualizer_show_fps, R.string.visualizer_show_fps_hint)
             Delay()

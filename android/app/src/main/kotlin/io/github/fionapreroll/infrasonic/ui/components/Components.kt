@@ -68,6 +68,7 @@ import io.github.fionapreroll.infrasonic.downloads.Downloads
 import io.github.fionapreroll.infrasonic.playback.reason
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
+import io.github.fionapreroll.infrasonic.ui.buttonsInside
 import io.github.fionapreroll.infrasonic.ui.onMenuKey
 import io.github.fionapreroll.infrasonic.ui.toast
 import kotlinx.coroutines.launch
@@ -204,7 +205,7 @@ fun SongRow(
     val pinned = remember(song.id, pinnedTick) { Graph.core.isPinned(song.id) }
     var menu by remember { mutableStateOf(false) }
     ListItem(
-        modifier = Modifier.onMenuKey { menu = true }.clickable(onClick = onClick),
+        modifier = Modifier.onMenuKey { menu = true }.buttonsInside().clickable(onClick = onClick),
         leadingContent = {
             if (showCover) {
                 Cover(song.coverArt, Modifier.size(48.dp), size = 96, corner = 4.dp)

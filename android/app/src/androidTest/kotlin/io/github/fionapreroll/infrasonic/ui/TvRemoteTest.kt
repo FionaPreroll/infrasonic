@@ -2,6 +2,25 @@
 package io.github.fionapreroll.infrasonic.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.hasContentDescription
+import androidx.navigation.compose.rememberNavController
+import io.github.fionapreroll.infrasonic.R
+import io.github.fionapreroll.infrasonic.ui.screens.VisualizerSettingsScreen
+import io.github.fionapreroll.infrasonic.visualizer.AUTO
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Button
@@ -167,6 +186,92 @@ class TvRemoteTest {
         assertEquals(true, focused(hasText("Second")))
         device.pressBack()
         compose.waitUntil("the panel closed", 5_000) { !open }
+    }
+
+    @Test
+    fun theRightKeyReachesTheButtonsInARow() {
+        var clicked by mutableStateOf("")
+        val first = FocusRequester()
+        tv {
+            Row {
+                Button({}) { Text("Rail") }
+                Column(Modifier.weight(1f)) {
+                    listOf("a", "b").forEach { r ->
+                        ListItem(
+                            modifier = Modifier.buttonsInside().clickable { clicked = r }.testTag("row-$r")
+                                .then(if (r == "a") Modifier.focusRequester(first) else Modifier),
+                            headlineContent = { Text(r) },
+                            trailingContent = {
+                                Row {
+                                    IconButton({ clicked = "star $r" }) { Icon(Icons.Default.Star, "star $r") }
+                                    IconButton({ clicked = "skip $r" }) { Icon(Icons.Default.Block, "skip $r") }
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+            LaunchedEffect(Unit) { first.requestFocus() }
+        }
+        waitFocused("the first row", 10_000, hasTestTag("row-a"))
+        // ▶ into the row and along its buttons, OK on one
+        device.pressDPadRight()
+        waitFocused("the row's first button", 5_000, hasContentDescription("star a"))
+        device.pressDPadRight()
+        waitFocused("the row's second button", 5_000, hasContentDescription("skip a"))
+        device.pressDPadCenter()
+        compose.waitUntil("the second button pressed", 5_000) { clicked == "skip a" }
+        // ◀ back along the buttons to the row, then on out of it
+        device.pressDPadLeft()
+        waitFocused("the first button again", 5_000, hasContentDescription("star a"))
+        device.pressDPadLeft()
+        waitFocused("the row again", 5_000, hasTestTag("row-a"))
+        device.pressDPadDown()
+        waitFocused("the next row", 5_000, hasTestTag("row-b"))
+        device.pressDPadLeft()
+        waitFocused("what is left of the rows", 5_000, hasText("Rail"))
+    }
+
+    /**
+     * ▲ ▼ go to a small button at the left between two rows as wide as the page, as wide as they are itself
+     * (the jukebox's) or a row of its own (a setting's): Compose would otherwise prefer the row beyond it, straight
+     * below or above.
+     */
+    @Test
+    fun aSmallButtonBetweenRowsIsReached() {
+        tv {
+            KeepFocus {
+                Column {
+                    ListItem(modifier = Modifier.clickable {}, headlineContent = { Text("Above") })
+                    Row(Modifier.fillMaxWidth().focusGroup()) { Button({}) { Text("Small") } }
+                    ListItem(modifier = Modifier.clickable {}, headlineContent = { Text("Below") })
+                }
+            }
+        }
+        waitFocused("the row above", 10_000, hasText("Above"))
+        device.pressDPadDown()
+        waitFocused("the small button", 5_000, hasText("Small"))
+        device.pressDPadDown()
+        waitFocused("the row below", 5_000, hasText("Below"))
+        device.pressDPadUp()
+        waitFocused("the small button again", 5_000, hasText("Small"))
+    }
+
+    /** Settings › Visualizer with the frame rate on Auto: ▼ reaches "Measure this device again". */
+    @Test
+    fun theRemoteMeasuresAgain() {
+        val fps = Graph.prefs.visualizerFps.value
+        Graph.prefs.visualizerFps.value = AUTO
+        try {
+            tv {
+                CompositionLocalProvider(LocalNav provides rememberNavController()) { KeepFocus { VisualizerSettingsScreen() } }
+            }
+            compose.waitUntil("the focus", 10_000) { anyFocused() }
+            val remeasure = hasText(instrumentation.targetContext.getString(R.string.visualizer_remeasure))
+            pressUntil("the row to measure again", 40, remeasure) { device.pressDPadDown() }
+        } finally {
+            Graph.prefs.visualizerFps.value = fps
+        }
     }
 
     /**
