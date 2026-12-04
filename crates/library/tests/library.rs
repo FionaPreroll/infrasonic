@@ -291,10 +291,10 @@ fn finds_covers_and_lyrics_beside_the_songs() {
         .iter()
         .find(|a| a.name.as_deref() == Some("Waves"))
         .unwrap();
+    let cover = lib.cover_file(&waves.id).unwrap();
     assert!(
-        lib.cover_file(&waves.id)
-            .unwrap()
-            .ends_with("Waves (2021)/cover.jpg")
+        Path::new(cover).ends_with("Waves (2021)/cover.jpg"),
+        "{cover}"
     );
     let noise = lib
         .albums
