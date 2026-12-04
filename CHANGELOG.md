@@ -20,17 +20,20 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   play the music without opening it.
 - All players: the visualizer's frame rate can be Auto, now the default for new installs. Auto
   runs each preset at the best frame rate and resolution the device holds with it: a preset that
-  falls behind goes down a step (30 fps, then the picture at 1280, 960 and 640 pixels, then 20 and
-  15 fps), one with room to spare tries a step up, and the device remembers where each preset
-  landed, so a heavy preset stutters at most the first time. The first time, a short measurement
+  falls behind goes down (30 fps, then the picture at 1280, 960 and 640 pixels, then 20 and 15
+  fps, then for the weak GPUs of TV boxes 15 fps at 480 and 360 pixels), as many steps at once as
+  its frames say, one with room to spare tries a step up, and the device remembers where each
+  preset landed, so a heavy preset stutters at most the first time. A preset still below 10 fps at
+  the last step is too heavy for the device: the visualizer moves on and passes over it from then
+  on (it can still be chosen by hand, and measuring the device again gives it another chance). The first time, a short measurement
   of three starter presets says where new presets start ("Measuring this device"); Settings ›
   Visualizer › Measure this device again repeats it. The error report shows the step of each
   preset.
 - Android: the visualizer's frame rate can also be 20 fps, and 24 fps where the display runs at
   48 or 120 Hz (at 60 Hz, 24 fps would stutter more than 20). The web player offers 15 and 20
   fps too.
-- All players: the visualizer's part of the error report also says how long the GPU takes for a
-  frame of each preset, how long its first frame after loading took, and the longest frame while
+- All players: the visualizer's part of the error report also says how long the CPU and the GPU
+  take for a frame of each preset, how long its first frame after loading took, and the longest frame while
   it blended in, to find what makes a device stutter.
 - Android: a TV that the phone hands playback to shows the visualizer over its whole screen
   right away, and so does a TV that plays while you open the visualizer on the phone, so the

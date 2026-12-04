@@ -436,7 +436,7 @@
     <string name="visualizer_fps">Bildrate</string>
     <string name="visualizer_fps_value">%1$d fps</string>
     <string name="visualizer_fps_auto">Auto</string>
-    <string name="visualizer_fps_auto_hint">Jedes Preset läuft mit der besten Bildrate und Auflösung, die dieses Gerät damit schafft; ein schweres ruckelt höchstens beim ersten Mal.</string>
+    <string name="visualizer_fps_auto_hint">Jedes Preset läuft mit der besten Bildrate und Auflösung, die dieses Gerät damit schafft; ein schweres ruckelt höchstens beim ersten Mal, und eines, das zu schwer für dieses Gerät ist, wird übersprungen.</string>
     <string name="visualizer_remeasure">Gerät neu messen</string>
     <string name="visualizer_measuring">Misst dieses Gerät …</string>
     <string name="tv_visualizer_keys">◀ ▶ Preset · ▲ Presets · ▼ überspringen · OK Titel und Preset, gehalten: Preset festhalten · Zurück: Player</string>

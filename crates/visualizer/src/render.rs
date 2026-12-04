@@ -5,7 +5,7 @@
 //! A [`Runner`] renders one frame per [`Runner::turn`]: natively a thread of its own calls it and sleeps between
 //! frames ([`run`]), in the browser the host calls it for every frame of the display.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ use lactea::{Engine, EngineConfig, FrameClock, Transition};
 use parking_lot::Mutex;
 use web_time::Instant;
 
-use crate::auto::{BENCHMARK_SECONDS, Benchmark, Governor};
+use crate::auto::{BENCHMARK_SECONDS, Benchmark, Governor, Move};
 use crate::builtin::{Scene, Scenes};
 use crate::performance::Span;
 use crate::playlist::preset_name;
@@ -386,6 +386,8 @@ struct Session {
     latency: Duration,
     /// Id of the preset on screen.
     on_screen: Option<String>,
+    /// The preset on screen was chosen by hand: Auto does not pass over it.
+    chosen: bool,
     held: bool,
     generation: u64,
     settings: Settings,
@@ -462,6 +464,7 @@ impl Session {
             pacer: Pacer::new(spec),
             latency: Duration::ZERO,
             on_screen: None,
+            chosen: false,
             held: false,
             generation,
             settings,
@@ -612,7 +615,9 @@ impl Session {
             s.performance.blend_frame(id, wait);
         }
         if let Some(took) = gpu {
+            // the CPU's time is measured as often as the GPU's
             s.performance.gpu(id, took);
+            s.performance.cpu(id, encoded);
         }
         let mut moved = None;
         if let Some((governor, _)) = &mut self.governor {
@@ -624,6 +629,13 @@ impl Session {
             }
             if let Some(span) = &span {
                 moved = governor.span(span, quiet, window, &mut s.auto);
+            }
+            if moved == Some(Move::TooSlow) {
+                tracing::info!(
+                    "visualizer: {id} is too slow for this device, passed over from now on"
+                );
+                let slow = s.auto.slow().cloned().collect();
+                s.sequence.pass_over(slow);
             }
         }
         if let Some(span) = span {
@@ -638,8 +650,12 @@ impl Session {
             });
         }
         drop(s);
-        if moved.is_some() {
-            self.fit()?;
+        match moved {
+            Some(Move::To(_)) => self.fit()?,
+            Some(Move::TooSlow) if !self.held && !self.chosen => {
+                self.switch(Switch::Next, false, shared)
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -723,6 +739,7 @@ impl Session {
             self.benchmark = None;
             if let Some(mut s) = current(shared, self.session) {
                 s.benchmarking = false;
+                s.sequence.pass_over(HashSet::new());
             }
             return self.fit();
         }
@@ -730,6 +747,8 @@ impl Session {
             return Ok(());
         };
         s.auto.for_device(&self.gpu.adapter);
+        let slow = s.auto.slow().cloned().collect();
+        s.sequence.pass_over(slow);
         if self.governor.as_ref().is_none_or(|(_, made)| *made != hz) {
             let mut governor = Governor::new(hz);
             if let Some(id) = &self.on_screen {
@@ -955,6 +974,7 @@ impl Session {
                         tracing::warn!("visualizer: {e}");
                     }
                     self.on_screen = Some(id);
+                    self.chosen = matches!(to, Switch::Show(_)) && !cut;
                     return;
                 }
                 Err(e) => {

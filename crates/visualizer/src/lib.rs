@@ -643,9 +643,10 @@ impl Visualizer {
             |i| auto::describe(s.settings.display_hz, usize::from(i)),
         );
         format!(
-            "now {now}; Auto on {}: {} presets remembered, new ones start at {start}",
+            "now {now}; Auto on {}: {} presets remembered ({} too slow, passed over), new ones start at {start}",
             s.auto.device,
-            s.auto.presets.len()
+            s.auto.presets.len(),
+            s.auto.slow().count()
         )
     }
 
@@ -859,18 +860,22 @@ mod tests {
             start: Some(2),
             ..AutoMemory::default()
         };
-        m.presets
-            .insert("A/1.milk".into(), Remembered { level: 3, best: 1 });
+        m.presets.insert(
+            "A/1.milk".into(),
+            Remembered {
+                level: 3,
+                best: 1,
+                slow: true,
+            },
+        );
         v.set_auto_memory(m.clone());
         v.save_auto_memory();
         let again = Visualizer::new(Scope::new());
         again.keep_auto_memory(path);
         assert_eq!(again.auto_memory(), m);
-        assert!(
-            again
-                .summary()
-                .contains("1 presets remembered, new ones start at 30 fps, 1280 px")
-        );
+        assert!(again.summary().contains(
+            "1 presets remembered (1 too slow, passed over), new ones start at 30 fps, 1280 px"
+        ));
         again.remeasure();
         assert_eq!(again.auto_memory(), AutoMemory::default());
     }

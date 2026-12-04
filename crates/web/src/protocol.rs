@@ -330,12 +330,18 @@ mod tests {
                     blend_frame_ms: 70,
                     gpu_ms: 21.5,
                     gpu_frames: 14,
+                    cpu_ms: 6.5,
+                    cpu_frames: 400,
                 }],
                 auto: infrasonic_visualizer::AutoMemory {
                     device: "Mali-G52 (Gl)".into(),
                     presets: [(
                         "Dancer/one.milk".to_owned(),
-                        infrasonic_visualizer::Remembered { level: 2, best: 1 },
+                        infrasonic_visualizer::Remembered {
+                            level: 2,
+                            best: 1,
+                            slow: true,
+                        },
                     )]
                     .into(),
                     start: Some(1),

@@ -437,7 +437,7 @@
     <string name="visualizer_fps">Frame rate</string>
     <string name="visualizer_fps_value">%1$d fps</string>
     <string name="visualizer_fps_auto">Auto</string>
-    <string name="visualizer_fps_auto_hint">Each preset runs at the best frame rate and resolution this device holds with it; a heavy one stutters at most the first time.</string>
+    <string name="visualizer_fps_auto_hint">Each preset runs at the best frame rate and resolution this device holds with it; a heavy one stutters at most the first time, and one too heavy for this device is passed over.</string>
     <string name="visualizer_remeasure">Measure this device again</string>
     <string name="visualizer_measuring">Measuring this device …</string>
     <string name="tv_visualizer_keys">◀ ▶ preset · ▲ presets · ▼ skip · OK song and preset, held: keep the preset · Back: player</string>

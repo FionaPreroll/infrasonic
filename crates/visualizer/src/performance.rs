@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! How each preset runs on this device: its frame rate while it is on screen, the GPU's time for a frame, how long it
+//! How each preset runs on this device: its frame rate while it is on screen, the CPU's and the GPU's time for a frame, how long it
 //! takes to load and how its first frames and the blend into it go, for finding the presets that are too heavy ([`Visualizer::performance`](crate::Visualizer::performance), [`table`] for
 //! the error report). A showing that falls well below the frame rate asked for is also logged, so that the log keeps
 //! the slow presets of earlier runs.
@@ -40,6 +40,10 @@ pub struct PresetPerformance {
     /// The GPU's time for one of its frames, in milliseconds, on average over [`Self::gpu_frames`] frames measured.
     pub gpu_ms: f32,
     pub gpu_frames: u32,
+    /// The CPU's time for one of its frames (its equations, and handing the frame to the GPU), in milliseconds, on
+    /// average over [`Self::cpu_frames`] frames measured: where it is long, a smaller picture does not help.
+    pub cpu_ms: f32,
+    pub cpu_frames: u32,
 }
 
 impl PresetPerformance {
@@ -137,9 +141,17 @@ impl Performance {
     /// The GPU took `took` for a frame of preset `id`.
     pub(crate) fn gpu(&mut self, id: &str, took: Duration) {
         let p = self.entry(id);
-        p.gpu_frames = p.gpu_frames.saturating_add(1);
-        let ms = took.as_secs_f32() * 1000.0;
-        p.gpu_ms += (ms - p.gpu_ms) / p.gpu_frames as f32;
+        average(&mut p.gpu_ms, &mut p.gpu_frames, took);
+    }
+
+    /// The CPU took `secs` seconds for a frame of preset `id`.
+    pub(crate) fn cpu(&mut self, id: &str, secs: f32) {
+        let p = self.entry(id);
+        average(
+            &mut p.cpu_ms,
+            &mut p.cpu_frames,
+            Duration::from_secs_f32(secs),
+        );
     }
 
     /// Nothing is on screen any more.
@@ -188,8 +200,16 @@ impl Performance {
                 blend_frame_ms: 0,
                 gpu_ms: 0.0,
                 gpu_frames: 0,
+                cpu_ms: 0.0,
+                cpu_frames: 0,
             })
     }
+}
+
+/// Add `took` to the average `ms` of `frames`.
+fn average(ms: &mut f32, frames: &mut u32, took: Duration) {
+    *frames = frames.saturating_add(1);
+    *ms += (took.as_secs_f32() * 1000.0 - *ms) / *frames as f32;
 }
 
 fn millis(d: Duration) -> u32 {
@@ -207,23 +227,26 @@ pub fn table(presets: &[PresetPerformance]) -> String {
             .then(b.load_ms.cmp(&a.load_ms))
     });
     let mut out = String::from(
-        "  fps  asked  side  slowest  longest frame  gpu ms  load ms  first frame  blend frame  seconds  preset\n",
+        "  fps  asked  side  slowest  longest frame  cpu ms  gpu ms  load ms  first frame  blend frame  seconds  preset\n",
     );
-    for p in rows {
-        let gpu = if p.gpu_frames > 0 {
-            format!("{:.1}", p.gpu_ms)
+    let ms = |ms: f32, frames: u32| {
+        if frames > 0 {
+            format!("{ms:.1}")
         } else {
             "-".into()
-        };
+        }
+    };
+    for p in rows {
         let _ = writeln!(
             out,
-            "{:>5.1}  {:>5}  {:>4}  {:>7.1}  {:>10} ms  {:>6}  {:>7}  {:>8} ms  {:>8} ms  {:>7.0}  {}",
+            "{:>5.1}  {:>5}  {:>4}  {:>7.1}  {:>10} ms  {:>6}  {:>6}  {:>7}  {:>8} ms  {:>8} ms  {:>7.0}  {}",
             p.fps(),
             p.target_fps,
             p.side,
             p.slowest_fps,
             p.longest_frame_ms,
-            gpu,
+            ms(p.cpu_ms, p.cpu_frames),
+            ms(p.gpu_ms, p.gpu_frames),
             p.load_ms,
             p.first_frame_ms,
             p.blend_frame_ms,
@@ -259,6 +282,8 @@ mod tests {
         p.blend_frame("A/heavy.milk", Duration::from_millis(60));
         p.gpu("A/heavy.milk", Duration::from_millis(40));
         p.gpu("A/heavy.milk", Duration::from_millis(50));
+        p.cpu("A/heavy.milk", 0.004);
+        p.cpu("A/heavy.milk", 0.006);
         let all = p.all();
         let heavy = all.iter().find(|x| x.id == "A/heavy.milk").expect("heavy");
         assert_eq!(
@@ -270,6 +295,7 @@ mod tests {
         assert_eq!((heavy.longest_frame_ms, heavy.load_ms), (400, 900));
         assert_eq!((heavy.first_frame_ms, heavy.blend_frame_ms), (250, 90));
         assert_eq!((heavy.gpu_ms, heavy.gpu_frames), (45.0, 2));
+        assert!((heavy.cpu_ms - 5.0).abs() < 1e-3 && heavy.cpu_frames == 2);
 
         let table = table(&all);
         let lines: Vec<&str> = table.lines().collect();
@@ -284,6 +310,7 @@ mod tests {
                 "10.0",
                 "400",
                 "ms",
+                "5.0",
                 "45.0",
                 "900",
                 "250",
@@ -297,6 +324,7 @@ mod tests {
         );
         assert!(lines[2].ends_with("A/light.milk"), "{table}");
         assert_eq!(lines[2].split_whitespace().nth(6), Some("-"), "{table}");
+        assert_eq!(lines[2].split_whitespace().nth(7), Some("-"), "{table}");
     }
 
     #[test]
