@@ -19,6 +19,7 @@ use parking_lot::{Mutex, RwLock};
 use tokio::sync::mpsc;
 
 use crate::downloads::{DownloadQueue, DownloadRun, Queue};
+use crate::local::is_local_item;
 use crate::resume::ResumeStore;
 use crate::types::*;
 
@@ -162,6 +163,8 @@ pub struct Infrasonic {
     downloads: Mutex<HashMap<String, Arc<Mutex<Queue>>>>,
     /// Held by the one run of the download queue, with the task of its song at hand.
     download_task: tokio::sync::Mutex<Option<tokio::task::JoinHandle<Result<(), Failure>>>>,
+    /// The music files on the device.
+    pub(crate) local: Arc<crate::local::LocalLibrary>,
 }
 
 /// A reader of the scope and the analysis of what it read.
@@ -284,6 +287,8 @@ const SETTINGS_FILE: &str = "settings.json";
 /// What the visualizer's Auto found on this device.
 const AUTO_FILE: &str = "visualizer-auto.json";
 const PROFILES_FILE: &str = "profiles.json";
+/// The profile id of a session without server ([`Infrasonic::connect_local`]).
+pub(crate) const LOCAL_ONLY: &str = "local";
 
 pub(crate) fn read_json<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Option<T> {
     let bytes = std::fs::read(path).ok()?;
@@ -329,6 +334,7 @@ impl Infrasonic {
         let visualizer = Arc::new(Visualizer::new(Arc::clone(&scope)));
         visualizer.keep_auto_memory(data_dir.join(AUTO_FILE));
         crate::android::set_visualizer(&visualizer);
+        let local = Arc::new(crate::local::LocalLibrary::new(&data_dir));
         Ok(Arc::new(Self {
             rt,
             data_dir,
@@ -346,6 +352,7 @@ impl Infrasonic {
             meter: Mutex::new(None),
             downloads: Mutex::new(HashMap::new()),
             download_task: tokio::sync::Mutex::new(None),
+            local,
             presets,
         }))
     }
@@ -363,7 +370,7 @@ impl Infrasonic {
     }
 
     /// Run a future on the runtime (reqwest needs Tokio; Kotlin polls the result).
-    async fn run<T, F>(&self, f: F) -> Result<T>
+    pub(crate) async fn run<T, F>(&self, f: F) -> Result<T>
     where
         T: Send + 'static,
         F: Future<Output = Result<T>> + Send + 'static,
@@ -389,7 +396,11 @@ impl Infrasonic {
             .ok_or(FfiError::NotConnected)
     }
 
+    /// The server's client; none in a session for the local library only.
     fn client(&self) -> Result<Client> {
+        if self.is_local_only() {
+            return Err(FfiError::NotConnected);
+        }
         Ok(self.session()?.client().clone())
     }
 
@@ -449,6 +460,7 @@ impl Infrasonic {
             settings.to_config(),
             self.output.factory(&self.scope),
         );
+        session.set_local_files(Some(self.local.clone()));
         session.set_cache(Some(Arc::new(AudioCache::new(
             &self.cache_dir,
             &self.data_dir,
@@ -710,6 +722,27 @@ impl Infrasonic {
         Ok(self.start(profile, client, ss::ServerInfo::default()))
     }
 
+    /// Play the local library without a server: a session whose server calls fail with
+    /// [`FfiError::NotConnected`]. [`Infrasonic::connected_profile`] says [`LOCAL_ONLY`].
+    pub fn connect_local(&self) -> Result<ServerStatus> {
+        let profile = ServerProfile {
+            id: LOCAL_ONLY.into(),
+            name: String::new(),
+            // Never asked: Self::client refuses this session.
+            url: "http://local.invalid".into(),
+            auth: ServerAuth::ApiKey { key: String::new() },
+            allow_self_signed: false,
+            pinned_certificate: None,
+        };
+        let client = profile.client()?;
+        Ok(self.start(profile, client, ss::ServerInfo::default()))
+    }
+
+    /// Whether the session plays the local library only ([`Infrasonic::connect_local`]).
+    pub fn is_local_only(&self) -> bool {
+        self.connected_profile().as_deref() == Some(LOCAL_ONLY)
+    }
+
     /// Stop playback and close the session.
     pub fn disconnect(&self) {
         let old = self.active.write().take();
@@ -857,11 +890,22 @@ impl Infrasonic {
 
     /// An artist with its albums.
     pub async fn artist(&self, id: String) -> Result<Artist> {
+        if is_local_item(&id) {
+            return self.local_artist(&id);
+        }
         self.with_client(|c| async move { Ok(Artist::from(&c.get_artist(&id).await?)) })
             .await
     }
 
     pub async fn artist_info(&self, id: String) -> Result<ArtistInfo> {
+        if is_local_item(&id) {
+            return Ok(ArtistInfo {
+                biography: None,
+                image_url: None,
+                last_fm_url: None,
+                similar: Vec::new(),
+            });
+        }
         self.with_client(|c| async move {
             let i = c.get_artist_info2(&id, 10).await?;
             Ok(ArtistInfo {
@@ -879,6 +923,9 @@ impl Infrasonic {
 
     /// All songs of an artist, album by album.
     pub async fn artist_songs(&self, id: String) -> Result<Vec<Song>> {
+        if is_local_item(&id) {
+            return self.local_artist_songs(&id);
+        }
         let s = self.session()?;
         self.run(async move { Ok(songs(&s.artist_songs(&id).await?)) })
             .await
@@ -906,6 +953,9 @@ impl Infrasonic {
 
     /// An album with its songs.
     pub async fn album(&self, id: String) -> Result<Album> {
+        if is_local_item(&id) {
+            return self.local_album(&id);
+        }
         self.with_client(|c| async move { Ok(Album::from(&c.get_album(&id).await?)) })
             .await
     }
@@ -944,6 +994,9 @@ impl Infrasonic {
     }
 
     pub async fn song(&self, id: String) -> Result<Song> {
+        if is_local_item(&id) {
+            return self.local_song(&id);
+        }
         self.with_client(|c| async move { Ok(Song::from(&c.get_song(&id).await?)) })
             .await
     }
@@ -1023,6 +1076,9 @@ impl Infrasonic {
 
     /// A folder of the file view; `None` lists the top level.
     pub async fn folder(&self, id: Option<String>) -> Result<Folder> {
+        if let Some(id) = id.as_deref().filter(|id| is_local_item(id)) {
+            return self.local_folder(id);
+        }
         self.with_client(|c| async move {
             Ok(match id {
                 None => {
@@ -1070,12 +1126,18 @@ impl Infrasonic {
 
     /// All songs below a folder.
     pub async fn folder_songs(&self, id: String) -> Result<Vec<Song>> {
+        if is_local_item(&id) {
+            return self.local_folder_songs(&id);
+        }
         let s = self.session()?;
         self.run(async move { Ok(songs(&s.directory_songs(&id).await?)) })
             .await
     }
 
     pub async fn set_starred(&self, kind: ItemKind, id: String, starred: bool) -> Result<()> {
+        if is_local_item(&id) {
+            return self.local_set_starred(&id, starred);
+        }
         let s = self.session()?;
         let target = match kind {
             ItemKind::Song => StarTarget::id(id.clone()),
@@ -1100,6 +1162,9 @@ impl Infrasonic {
     /// Lyrics of a song: synchronised from OpenSubsonic servers where available, otherwise
     /// plain text looked up by artist and title (`infrasonic_core::lyrics`).
     pub async fn lyrics(&self, song: Song) -> Result<Option<Lyrics>> {
+        if is_local_item(&song.id) {
+            return self.local_lyrics(song.id).await;
+        }
         self.with_client(|c| async move {
             let l = infrasonic_core::lyrics::fetch(&c, &song.id, &song.artist, &song.title).await?;
             Ok(l.map(Lyrics::from))
@@ -1355,6 +1420,9 @@ impl Infrasonic {
 
     /// Cover art image bytes; `size` in pixels (the server scales).
     pub async fn cover_art(&self, id: String, size: Option<u32>) -> Result<Vec<u8>> {
+        if is_local_item(&id) {
+            return self.local_cover(id).await;
+        }
         self.with_client(|c| async move { Ok(c.get_cover_art(&id, size).await?) })
             .await
     }
@@ -1368,7 +1436,12 @@ impl Infrasonic {
 
     /// Queue songs for offline use, after the others asked for and before the favorites (see
     /// [`Infrasonic::run_downloads`]). Songs downloaded or waiting already are left out.
+    /// Songs of the local library are left out: they are on the device already.
     pub fn queue_downloads(&self, songs: Vec<Song>) -> Result<()> {
+        let songs: Vec<Song> = songs
+            .into_iter()
+            .filter(|s| !is_local_item(&s.id))
+            .collect();
         let pinned = self.pinned_ids();
         self.download_queue_of_server()?
             .lock()

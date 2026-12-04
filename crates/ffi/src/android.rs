@@ -10,6 +10,9 @@
 //! `VisualizerSurface` in Kotlin hands over with `nativeAttach` and takes back with
 //! `nativeDetach` (before the Surface is destroyed). These are the only `unsafe` parts of the
 //! visualizer: turning JNI pointers into a window; it renders in safe Rust.
+//!
+//! Files of the local library arrive as file descriptors that the app detached from a
+//! `ParcelFileDescriptor` ([`file_from_fd`]).
 
 use std::sync::{Arc, Weak};
 
@@ -22,6 +25,26 @@ static VISUALIZER: RwLock<Option<Weak<Visualizer>>> = RwLock::new(None);
 
 pub(crate) fn set_visualizer(v: &Arc<Visualizer>) {
     *VISUALIZER.write() = Some(Arc::downgrade(v));
+}
+
+/// Take over a file descriptor the app opened and detached; -1 means it could not open it.
+#[cfg(unix)]
+pub(crate) fn file_from_fd(fd: i32) -> std::io::Result<std::fs::File> {
+    use std::os::fd::{FromRawFd as _, OwnedFd};
+    if fd < 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "the app cannot open it",
+        ));
+    }
+    // SAFETY: the app hands over a descriptor it opened and detached (`detachFd`), so nobody
+    // else closes it; it is closed once, when the file is dropped.
+    Ok(std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
+}
+
+#[cfg(not(unix))]
+pub(crate) fn file_from_fd(_fd: i32) -> std::io::Result<std::fs::File> {
+    Err(std::io::Error::other("file descriptors only on Unix"))
 }
 
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]

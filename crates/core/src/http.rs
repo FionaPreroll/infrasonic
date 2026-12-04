@@ -27,6 +27,12 @@ pub struct HttpSourceProvider {
     chain: Arc<AtomicU64>,
     /// Songs downloading for playback now (streamed or prefetched); pins wait for them.
     playing: Arc<AtomicUsize>,
+    local: Arc<RwLock<Option<Arc<dyn LocalFiles>>>>,
+}
+
+/// Opens the songs of the local library ([`crate::is_local`]) for playback.
+pub trait LocalFiles: Send + Sync + std::fmt::Debug {
+    fn open(&self, id: &str) -> std::io::Result<Box<dyn MediaSource>>;
 }
 
 /// Cache variant name for stream options: the original file or a transcoding.
@@ -50,7 +56,13 @@ impl HttpSourceProvider {
             cache: Arc::new(RwLock::new(None)),
             chain: Arc::new(AtomicU64::new(0)),
             playing: Arc::new(AtomicUsize::new(0)),
+            local: Arc::new(RwLock::new(None)),
         }
+    }
+
+    /// Where songs of the local library come from.
+    pub fn set_local_files(&self, local: Option<Arc<dyn LocalFiles>>) {
+        *self.local.write() = local;
     }
 
     /// Use a disk cache (and pinned songs) for tracks opened from now on.
@@ -79,7 +91,7 @@ impl HttpSourceProvider {
                 let v = variant(&this.options.read());
                 wait_for.is_none_or(|p| cache.contains(p, &v)) && cache.downloads() == 0
             };
-            let mut wait_for = Some(playing.as_str());
+            let mut wait_for = Some(playing.as_str()).filter(|id| !crate::is_local(id));
             let mut ids = Some(ids);
             let mut list = Vec::new();
             loop {
@@ -100,6 +112,9 @@ impl HttpSourceProvider {
                 let Some(id) = list.pop() else {
                     return;
                 };
+                if crate::is_local(&id) {
+                    continue;
+                }
                 let opts = this.options.read().clone();
                 let v = variant(&opts);
                 if cache.contains(&id, &v) {
@@ -157,6 +172,13 @@ impl HttpSourceProvider {
 
 impl SourceProvider for HttpSourceProvider {
     fn open(&self, track: &Track) -> Result<Box<dyn MediaSource>, EngineError> {
+        if crate::is_local(&track.id) {
+            let local = self.local.read().clone();
+            let local = local.ok_or_else(|| EngineError::Source("no local library".into()))?;
+            return local
+                .open(&track.id)
+                .map_err(|e| EngineError::Source(format!("cannot open {}: {e}", track.title)));
+        }
         let opts = self.options.read().clone();
         let v = variant(&opts);
         let cache = self.cache();

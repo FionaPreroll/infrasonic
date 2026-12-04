@@ -22,7 +22,7 @@ fn scan() -> (Library, infrasonic_library::ScanReport) {
     let report = index
         .scan(&roots, entries, 1000, |e| std::fs::File::open(&e.location))
         .expect("scan");
-    (Library::build(index.songs()), report)
+    (Library::build(index.songs(), index.sidecars()), report)
 }
 
 fn song<'a>(lib: &'a Library, title: &str) -> &'a LocalSong {
@@ -281,4 +281,44 @@ fn survives_an_opus_file_with_an_absurd_length() {
     }
     data[last + 22..last + 26].copy_from_slice(&crc.to_le_bytes());
     let _ = tags::read(std::io::Cursor::new(data), "a.opus");
+}
+
+#[test]
+fn finds_covers_and_lyrics_beside_the_songs() {
+    let (lib, _) = scan();
+    let waves = lib
+        .albums
+        .iter()
+        .find(|a| a.name.as_deref() == Some("Waves"))
+        .unwrap();
+    assert!(
+        lib.cover_file(&waves.id)
+            .unwrap()
+            .ends_with("Waves (2021)/cover.jpg")
+    );
+    let noise = lib
+        .albums
+        .iter()
+        .find(|a| a.name.as_deref() == Some("Noise"))
+        .unwrap();
+    assert_eq!(lib.cover_file(&noise.id), None);
+    let loud = song(&lib, "Loud");
+    let lrc = lib.lyrics_file(&loud.id).unwrap();
+    let text = tags::clean_lyrics(&std::fs::read(lrc).unwrap()).unwrap();
+    assert!(text.starts_with("[00:00.00]Loud, line one\n"), "{text}");
+    assert_eq!(lib.lyrics_file(&song(&lib, "Mix").id), None);
+}
+
+#[test]
+fn reads_lyrics_from_the_tags() {
+    let file = "Collection/Flagged/02.flac";
+    let f = std::fs::File::open(testdata().join(file)).unwrap();
+    let text = tags::lyrics(f, file).unwrap().unwrap();
+    assert_eq!(
+        text,
+        "[00:00.00]Flag two, line one\n[00:00.50]Flag two, line two"
+    );
+    let file = "Collection/Flagged/01.flac";
+    let f = std::fs::File::open(testdata().join(file)).unwrap();
+    assert_eq!(tags::lyrics(f, file).unwrap(), None);
 }

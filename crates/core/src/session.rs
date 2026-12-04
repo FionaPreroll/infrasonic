@@ -226,6 +226,11 @@ impl Session {
         pin_song(&self.provider, &self.events, song).await
     }
 
+    /// Where songs of the local library come from ([`crate::is_local`]).
+    pub fn set_local_files(&self, local: Option<Arc<dyn crate::http::LocalFiles>>) {
+        self.provider.set_local_files(local);
+    }
+
     /// Remove pinned songs.
     pub fn unpin(&self, ids: &[String]) {
         if let Some(c) = self.cache() {
@@ -363,11 +368,16 @@ impl Session {
         }
     }
 
-    /// Save the queue and position to the server (`savePlayQueue`).
+    /// Save the queue and position to the server (`savePlayQueue`). Songs of the local
+    /// library stay out: the server does not know them.
     pub async fn save_play_queue(&self) -> Result<(), CoreError> {
         let snap = self.snapshot();
-        let ids: Vec<String> = snap.queue.iter().map(|e| e.track.id.clone()).collect();
-        let current = snap.current.as_ref().map(|e| e.track.id.clone());
+        let ids = server_ids(&snap);
+        let current = snap
+            .current
+            .as_ref()
+            .map(|e| e.track.id.clone())
+            .filter(|id| !crate::is_local(id));
         let pos = (snap.position * 1000.0) as u64;
         self.client
             .save_play_queue(&ids, current.as_deref(), Some(pos))
@@ -406,8 +416,7 @@ impl Session {
         name: &str,
         overwrite_id: Option<&str>,
     ) -> Result<(), CoreError> {
-        let snap = self.snapshot();
-        let ids: Vec<String> = snap.queue.iter().map(|e| e.track.id.clone()).collect();
+        let ids = server_ids(&self.snapshot());
         match overwrite_id {
             Some(id) => self.client.replace_playlist(id, &ids).await?,
             None => {
@@ -435,6 +444,15 @@ impl Session {
         drop(self.engine);
         result
     }
+}
+
+/// The songs of the queue the server knows: all but those of the local library.
+fn server_ids(snap: &Snapshot) -> Vec<String> {
+    snap.queue
+        .iter()
+        .map(|e| e.track.id.clone())
+        .filter(|id| !crate::is_local(id))
+        .collect()
 }
 
 /// Download a song into the pinned store unless it is there already, and report it.
@@ -518,7 +536,12 @@ fn spawn_event_pump(p: Pump) {
                     Event::Position { position, .. } => tracker.position(*position),
                     _ => None,
                 };
-                if scrobble && let Some(action) = action {
+                let local = |a: &ScrobbleAction| match a {
+                    ScrobbleAction::NowPlaying { id } | ScrobbleAction::Submit { id, .. } => {
+                        crate::is_local(id)
+                    }
+                };
+                if scrobble && let Some(action) = action.filter(|a| !local(a)) {
                     let client = client.clone();
                     let tx = tx.clone();
                     handle.spawn(async move {

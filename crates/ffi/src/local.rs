@@ -1,0 +1,784 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The local music library ([`infrasonic_library`]) for the app: the scan of the folders the
+//! user chose, and the library in the shapes of the server's songs, albums, artists and
+//! folders, so that the same screens show both. The app lists the files (Android document
+//! trees or the media store) and opens them ([`LocalFileOpener`]); the library reads them.
+//!
+//! Ids tell local items apart: `local:` songs, `local-album:`, `local-artist:` and
+//! `local-folder:`. The calls of [`Infrasonic`] that take an id answer for local ids from here
+//! ([`is_local_item`]). Favorites of local items are kept by the app, not in the files.
+
+use std::collections::{HashMap, HashSet};
+use std::io::Read as _;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use infrasonic_core::is_local;
+use infrasonic_engine::MediaSource;
+use infrasonic_engine::source::MAX_STREAM_BYTES;
+use infrasonic_library::{
+    self as lib, Entry, Index, Library, LocalSong, UNKNOWN_ARTIST_ID, VARIOUS_ARTISTS_ID,
+};
+use parking_lot::{Mutex, RwLock};
+
+use crate::app::{Infrasonic, read_json, write_json};
+use crate::types::*;
+
+/// Ids of local folders start like this; those of albums with `local-album:`, of artists
+/// with `local-artist:` (crates/library), of songs with `local:`.
+const FOLDER_PREFIX: &str = "local-folder:";
+/// The largest cover picture read from a folder.
+const MAX_COVER_BYTES: u64 = 16 << 20;
+
+/// Whether an id names something of the local library: a song, album, artist or folder.
+pub(crate) fn is_local_item(id: &str) -> bool {
+    is_local(id) || id.starts_with("local-")
+}
+
+/// How the app opens the files it listed.
+#[uniffi::export(with_foreign)]
+pub trait LocalFileOpener: Send + Sync {
+    /// Open `location` (a document or media URI) for reading: a file descriptor the library
+    /// takes over and closes, or -1.
+    fn open(&self, location: String) -> i32;
+}
+
+/// A file of a library folder, as the app lists it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LocalEntry {
+    /// The library folder: its tree URI, or `media` for all music on the device.
+    pub root: String,
+    /// Below `root`, with `/` between the folders.
+    pub path: String,
+    /// How [`LocalFileOpener::open`] opens it.
+    pub location: String,
+    pub size: u64,
+    /// Milliseconds since 1970.
+    pub modified: i64,
+}
+
+/// What a scan changed.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LocalScan {
+    pub added: u32,
+    pub updated: u32,
+    pub removed: u32,
+    pub unchanged: u32,
+    /// Files whose tags could not be read; they are in the library with what their path says.
+    pub unreadable: Vec<String>,
+    /// Songs in the library after the scan.
+    pub songs: u32,
+}
+
+/// The library as grouped after the last scan.
+#[derive(Debug, Default)]
+struct View {
+    library: Library,
+    /// `local-folder:` id → library folder and path.
+    folders: HashMap<String, (String, String)>,
+}
+
+impl View {
+    fn new(library: Library) -> Self {
+        let mut folders = HashMap::new();
+        for s in &library.songs {
+            let mut dir = s.path.rsplit_once('/').map_or("", |(d, _)| d);
+            loop {
+                folders
+                    .entry(folder_id(&s.root, dir))
+                    .or_insert_with(|| (s.root.clone(), dir.to_string()));
+                match dir.rsplit_once('/') {
+                    Some((parent, _)) => dir = parent,
+                    None if !dir.is_empty() => dir = "",
+                    None => break,
+                }
+            }
+        }
+        Self { library, folders }
+    }
+}
+
+fn folder_id(root: &str, path: &str) -> String {
+    let h = infrasonic_core::cache::server_key(root, path);
+    format!("{FOLDER_PREFIX}{h}")
+}
+
+/// The library of this app: index, view, favorites, and how files are opened.
+pub(crate) struct LocalLibrary {
+    dir: PathBuf,
+    index: Mutex<Option<Index>>,
+    view: RwLock<Arc<View>>,
+    opener: RwLock<Option<Arc<dyn LocalFileOpener>>>,
+    favorites: Mutex<HashSet<String>>,
+}
+
+impl std::fmt::Debug for LocalLibrary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LocalLibrary")
+            .field("dir", &self.dir)
+            .finish()
+    }
+}
+
+impl LocalLibrary {
+    pub(crate) fn new(data_dir: &std::path::Path) -> Self {
+        let dir = data_dir.join("library");
+        let favorites = read_json(&dir.join("favorites.json")).unwrap_or_default();
+        Self {
+            dir,
+            index: Mutex::new(None),
+            view: RwLock::new(Arc::new(View::default())),
+            opener: RwLock::new(None),
+            favorites: Mutex::new(favorites),
+        }
+    }
+
+    fn view(&self) -> Arc<View> {
+        self.view.read().clone()
+    }
+
+    /// Run `f` on the index, opening it first; the view is grouped again afterwards.
+    fn with_index<T>(&self, f: impl FnOnce(&mut Index) -> lib::Result<T>) -> Result<T> {
+        let mut guard = self.index.lock();
+        if guard.is_none() {
+            *guard = Some(Index::open(&self.dir.join("index.redb")).map_err(other)?);
+        }
+        let index = guard.as_mut().ok_or(FfiError::NotConnected)?;
+        let out = f(index).map_err(other)?;
+        let library = Library::build(index.songs(), index.sidecars());
+        *self.view.write() = Arc::new(View::new(library));
+        Ok(out)
+    }
+
+    fn open_location(&self, location: &str) -> std::io::Result<std::fs::File> {
+        let opener = self.opener.read().clone();
+        match opener {
+            Some(o) => crate::android::file_from_fd(o.open(location.to_string())),
+            None => std::fs::File::open(location),
+        }
+    }
+
+    fn read_location(&self, location: &str, limit: u64) -> std::io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.open_location(location)?
+            .take(limit)
+            .read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    fn song(&self, s: &LocalSong) -> Song {
+        let favorites = self.favorites.lock();
+        song(s, &self.view(), &favorites)
+    }
+
+    fn set_favorite(&self, id: &str, on: bool) -> Result<()> {
+        let mut favorites = self.favorites.lock();
+        if on {
+            favorites.insert(id.to_string());
+        } else {
+            favorites.remove(id);
+        }
+        write_json(&self.dir.join("favorites.json"), &*favorites)
+    }
+}
+
+impl infrasonic_core::http::LocalFiles for LocalLibrary {
+    fn open(&self, id: &str) -> std::io::Result<Box<dyn MediaSource>> {
+        let view = self.view();
+        let song = view.library.song(id).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "no longer in the library")
+        })?;
+        Ok(Box::new(self.open_location(&song.location)?))
+    }
+}
+
+fn other(e: impl std::fmt::Display) -> FfiError {
+    FfiError::Other {
+        reason: e.to_string(),
+    }
+}
+
+fn song(s: &LocalSong, view: &View, favorites: &HashSet<String>) -> Song {
+    let suffix = s.path.rsplit_once('.').map(|(_, e)| e.to_lowercase());
+    Song {
+        id: s.id.clone(),
+        title: s.title.clone(),
+        artist: s.artist.clone().unwrap_or_default(),
+        album: s.album.clone().unwrap_or_default(),
+        album_id: Some(s.album_id.clone()),
+        artist_id: s.artist_ids.first().cloned(),
+        parent: Some(folder_id(
+            &s.root,
+            s.path.rsplit_once('/').map_or("", |(d, _)| d),
+        )),
+        duration: s.duration.map(|d| d.round() as u32),
+        track: s.track,
+        disc: s.disc,
+        year: s.year,
+        genre: s.genres.first().cloned(),
+        cover_art: view.library.album(&s.album_id).map(|a| a.id.clone()),
+        suffix,
+        content_type: None,
+        transcoded_suffix: None,
+        transcoded_content_type: None,
+        bit_rate: s.bit_rate,
+        size: Some(s.size),
+        starred: favorites.contains(&s.id),
+        rating: None,
+        play_count: None,
+        media_type: Some("music".into()),
+        track_gain: None,
+        album_gain: None,
+        track_peak: None,
+        album_peak: None,
+    }
+}
+
+fn album(a: &lib::Album, favorites: &HashSet<String>) -> Album {
+    Album {
+        id: a.id.clone(),
+        name: a.name.clone().unwrap_or_default(),
+        artist: a.artist.clone(),
+        artist_id: Some(a.artist_id.clone()),
+        cover_art: Some(a.id.clone()),
+        song_count: Some(a.songs.len() as u32),
+        duration: Some(a.duration.round() as u32),
+        year: a.year,
+        genre: a.genre.clone(),
+        starred: favorites.contains(&a.id),
+        rating: None,
+        play_count: None,
+        created: None,
+        songs: Vec::new(),
+    }
+}
+
+fn artist(a: &lib::Artist, view: &View, favorites: &HashSet<String>) -> Artist {
+    Artist {
+        id: a.id.clone(),
+        name: a.name.clone().unwrap_or_default(),
+        cover_art: a.albums.first().or(a.appears_on.first()).cloned(),
+        album_count: Some(a.albums.len() as u32),
+        starred: favorites.contains(&a.id),
+        albums: a
+            .albums
+            .iter()
+            .chain(&a.appears_on)
+            .filter_map(|id| view.library.album(id))
+            .map(|al| album(al, favorites))
+            .collect(),
+    }
+}
+
+fn not_found(id: &str) -> FfiError {
+    FfiError::Other {
+        reason: format!("{id} is no longer in the library"),
+    }
+}
+
+/// The letter an artist is listed under: the first of their name without "The", `#` for
+/// anything else; unknown and various artists last.
+fn letter(a: &lib::Artist) -> String {
+    let Some(name) = &a.name else {
+        return "…".into();
+    };
+    lib::text::sort_key(name)
+        .chars()
+        .next()
+        .filter(|c| c.is_alphabetic())
+        .map_or("#".into(), |c| c.to_uppercase().collect())
+}
+
+#[uniffi::export]
+impl Infrasonic {
+    /// How the library opens the files the app listed; without one, locations are paths.
+    pub fn local_set_opener(&self, opener: Option<Arc<dyn LocalFileOpener>>) {
+        *self.local.opener.write() = opener;
+    }
+
+    /// Load the library as the last scan left it.
+    pub async fn local_load(&self) -> Result<u32> {
+        let local = self.local.clone();
+        self.blocking(move || local.with_index(|i| Ok(i.len() as u32)))
+            .await
+    }
+
+    /// Bring the library folders `roots` up to date with `entries`, the complete listing of
+    /// their music files, covers and `.lrc` files. Folders not named keep their songs.
+    pub async fn local_scan(
+        &self,
+        roots: Vec<String>,
+        entries: Vec<LocalEntry>,
+    ) -> Result<LocalScan> {
+        let local = self.local.clone();
+        self.blocking(move || {
+            let entries = entries
+                .into_iter()
+                .map(|e| Entry {
+                    root: e.root,
+                    path: e.path,
+                    location: e.location,
+                    size: e.size,
+                    modified: e.modified,
+                })
+                .collect();
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as i64);
+            let opener = local.clone();
+            local.with_index(|index| {
+                let r = index.scan(&roots, entries, now, |e| opener.open_location(&e.location))?;
+                Ok(LocalScan {
+                    added: r.added as u32,
+                    updated: r.updated as u32,
+                    removed: r.removed as u32,
+                    unchanged: r.unchanged as u32,
+                    unreadable: r.unreadable,
+                    songs: index.len() as u32,
+                })
+            })
+        })
+        .await
+    }
+
+    /// Forget the songs of a library folder the user removed.
+    pub async fn local_forget(&self, root: String) -> Result<()> {
+        let local = self.local.clone();
+        self.blocking(move || local.with_index(|i| i.remove_root(&root).map(|_| ())))
+            .await
+    }
+
+    /// All songs, by title.
+    pub async fn local_songs(&self) -> Vec<Song> {
+        let view = self.local.view();
+        let favorites = self.local.favorites.lock().clone();
+        view.library
+            .songs
+            .iter()
+            .map(|s| song(s, &view, &favorites))
+            .collect()
+    }
+
+    /// All albums, by name; the songs without album last.
+    pub async fn local_albums(&self) -> Vec<Album> {
+        let view = self.local.view();
+        let favorites = self.local.favorites.lock();
+        view.library
+            .albums
+            .iter()
+            .map(|a| album(a, &favorites))
+            .collect()
+    }
+
+    /// All artists by their first letter, like [`Infrasonic::artists`]. Their names are
+    /// empty for the unknown artist and for various artists ([`local_artist_kind`]).
+    pub async fn local_artists(&self) -> Vec<ArtistGroup> {
+        let view = self.local.view();
+        let favorites = self.local.favorites.lock();
+        let mut groups: Vec<ArtistGroup> = Vec::new();
+        for a in &view.library.artists {
+            let name = letter(a);
+            let item = Artist {
+                albums: Vec::new(),
+                ..artist(a, &view, &favorites)
+            };
+            match groups.last_mut() {
+                Some(g) if g.name == name => g.artists.push(item),
+                _ => groups.push(ArtistGroup {
+                    name,
+                    artists: vec![item],
+                }),
+            }
+        }
+        groups
+    }
+
+    /// The id of the folder view of a library folder.
+    pub fn local_folder_id(&self, root: String) -> String {
+        folder_id(&root, "")
+    }
+
+    /// Songs, albums and artists whose names contain `query`, ignoring case and accents.
+    pub async fn local_search(&self, query: String) -> SearchResult {
+        let view = self.local.view();
+        let favorites = self.local.favorites.lock().clone();
+        let q = lib::text::sort_key(&query);
+        let hit = |s: Option<&str>| s.is_some_and(|s| lib::text::sort_key(s).contains(&q));
+        const MAX: usize = 50;
+        SearchResult {
+            artists: view
+                .library
+                .artists
+                .iter()
+                .filter(|a| hit(a.name.as_deref()))
+                .take(MAX)
+                .map(|a| Artist {
+                    albums: Vec::new(),
+                    ..artist(a, &view, &favorites)
+                })
+                .collect(),
+            albums: view
+                .library
+                .albums
+                .iter()
+                .filter(|a| hit(a.name.as_deref()) || hit(a.artist.as_deref()))
+                .take(MAX)
+                .map(|a| album(a, &favorites))
+                .collect(),
+            songs: view
+                .library
+                .songs
+                .iter()
+                .filter(|s| {
+                    hit(Some(&s.title)) || hit(s.artist.as_deref()) || hit(s.album.as_deref())
+                })
+                .take(MAX)
+                .map(|s| song(s, &view, &favorites))
+                .collect(),
+        }
+    }
+}
+
+/// What an artist of the local library is when its name is empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LocalArtistKind {
+    Named,
+    Unknown,
+    Various,
+}
+
+/// Whether `id` is the unknown artist or various artists, whose names the app gives.
+#[uniffi::export]
+pub fn local_artist_kind(id: String) -> LocalArtistKind {
+    match id.as_str() {
+        UNKNOWN_ARTIST_ID => LocalArtistKind::Unknown,
+        VARIOUS_ARTISTS_ID => LocalArtistKind::Various,
+        _ => LocalArtistKind::Named,
+    }
+}
+
+/// Whether an id is one of the local library (song, album, artist or folder).
+#[uniffi::export]
+pub fn is_local_id(id: String) -> bool {
+    is_local_item(&id)
+}
+
+/// The calls of [`Infrasonic`] that take ids, for local ids.
+impl Infrasonic {
+    pub(crate) fn local_album(&self, id: &str) -> Result<Album> {
+        let view = self.local.view();
+        let a = view.library.album(id).ok_or_else(|| not_found(id))?;
+        let favorites = self.local.favorites.lock().clone();
+        Ok(Album {
+            songs: a
+                .songs
+                .iter()
+                .filter_map(|s| view.library.song(s))
+                .map(|s| song(s, &view, &favorites))
+                .collect(),
+            ..album(a, &favorites)
+        })
+    }
+
+    pub(crate) fn local_artist(&self, id: &str) -> Result<Artist> {
+        let view = self.local.view();
+        let a = view.library.artist(id).ok_or_else(|| not_found(id))?;
+        let favorites = self.local.favorites.lock();
+        Ok(artist(a, &view, &favorites))
+    }
+
+    pub(crate) fn local_artist_songs(&self, id: &str) -> Result<Vec<Song>> {
+        let view = self.local.view();
+        let a = view.library.artist(id).ok_or_else(|| not_found(id))?;
+        let favorites = self.local.favorites.lock().clone();
+        Ok(a.songs
+            .iter()
+            .filter_map(|s| view.library.song(s))
+            .map(|s| song(s, &view, &favorites))
+            .collect())
+    }
+
+    pub(crate) fn local_song(&self, id: &str) -> Result<Song> {
+        let view = self.local.view();
+        let s = view.library.song(id).ok_or_else(|| not_found(id))?;
+        Ok(self.local.song(s))
+    }
+
+    pub(crate) fn local_folder(&self, id: &str) -> Result<Folder> {
+        let view = self.local.view();
+        let (root, path) = view.folders.get(id).ok_or_else(|| not_found(id))?;
+        let f = view
+            .library
+            .folder(root, path)
+            .ok_or_else(|| not_found(id))?;
+        let favorites = self.local.favorites.lock().clone();
+        Ok(Folder {
+            id: id.to_string(),
+            name: f.name.clone(),
+            parent: (!path.is_empty())
+                .then(|| folder_id(root, path.rsplit_once('/').map_or("", |(p, _)| p))),
+            folders: f
+                .folders
+                .iter()
+                .map(|p| FolderEntry {
+                    id: folder_id(root, p),
+                    name: p.rsplit('/').next().unwrap_or(p).to_string(),
+                    cover_art: None,
+                })
+                .collect(),
+            songs: f
+                .songs
+                .iter()
+                .filter_map(|s| view.library.song(s))
+                .map(|s| song(s, &view, &favorites))
+                .collect(),
+        })
+    }
+
+    pub(crate) fn local_folder_songs(&self, id: &str) -> Result<Vec<Song>> {
+        let view = self.local.view();
+        let (root, path) = view.folders.get(id).ok_or_else(|| not_found(id))?;
+        let favorites = self.local.favorites.lock().clone();
+        Ok(view
+            .library
+            .songs_under(root, path)
+            .iter()
+            .filter_map(|s| view.library.song(s))
+            .map(|s| song(s, &view, &favorites))
+            .collect())
+    }
+
+    /// The cover of a local album (its id is the `cover_art` of its songs): the picture in its
+    /// folder, else the first picture in the tags of its songs.
+    pub(crate) async fn local_cover(&self, id: String) -> Result<Vec<u8>> {
+        let local = self.local.clone();
+        self.blocking(move || {
+            let view = local.view();
+            let a = view.library.album(&id).ok_or_else(|| not_found(&id))?;
+            if let Some(file) = view.library.cover_file(&id) {
+                match local.read_location(file, MAX_COVER_BYTES) {
+                    Ok(bytes) => return Ok(bytes),
+                    Err(e) => tracing::debug!("cannot read the cover {file}: {e}"),
+                }
+            }
+            for s in a.songs.iter().filter_map(|s| view.library.song(s)).take(3) {
+                let Ok(f) = local.open_location(&s.location) else {
+                    continue;
+                };
+                if let Ok(Some(p)) = lib::tags::picture(f, &s.path) {
+                    return Ok(p.data);
+                }
+            }
+            Err(FfiError::Other {
+                reason: "no cover".into(),
+            })
+        })
+        .await
+    }
+
+    /// Lyrics of a local song: its `.lrc` file, else its tags.
+    pub(crate) async fn local_lyrics(&self, id: String) -> Result<Option<Lyrics>> {
+        let local = self.local.clone();
+        self.blocking(move || {
+            let view = local.view();
+            let s = view.library.song(&id).ok_or_else(|| not_found(&id))?;
+            let text = match view.library.lyrics_file(&id) {
+                Some(file) => local
+                    .read_location(file, MAX_STREAM_BYTES.min(1 << 20))
+                    .ok()
+                    .and_then(|b| lib::tags::clean_lyrics(&b)),
+                None => None,
+            };
+            let text = match text {
+                Some(t) => Some(t),
+                None => local
+                    .open_location(&s.location)
+                    .ok()
+                    .and_then(|f| lib::tags::lyrics(f, &s.path).ok().flatten()),
+            };
+            Ok(text
+                .and_then(|t| infrasonic_core::lyrics::Lyrics::from_text(&t))
+                .map(Lyrics::from))
+        })
+        .await
+    }
+
+    pub(crate) fn local_set_starred(&self, id: &str, starred: bool) -> Result<()> {
+        self.local.set_favorite(id, starred)
+    }
+
+    /// Run blocking work (files, the index) off the caller's thread.
+    async fn blocking<T, F>(&self, f: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> Result<T> + Send + 'static,
+    {
+        self.run(async move {
+            tokio::task::spawn_blocking(f)
+                .await
+                .map_err(|e| other(format!("library task failed: {e}")))?
+        })
+        .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn testdata() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata/local")
+    }
+
+    fn entries(root: &str) -> Vec<LocalEntry> {
+        lib::walk(&testdata().join(root), root)
+            .into_iter()
+            .map(|e| LocalEntry {
+                root: e.root,
+                path: e.path,
+                location: e.location,
+                size: e.size,
+                modified: e.modified,
+            })
+            .collect()
+    }
+
+    fn app(dir: &tempfile::TempDir) -> Arc<Infrasonic> {
+        let path = |p: &str| dir.path().join(p).to_string_lossy().into_owned();
+        Infrasonic::with_null_output(path("data"), path("cache"), 50.0).expect("app")
+    }
+
+    /// Wait for a future of the app, as Kotlin does.
+    fn block<T>(f: impl std::future::Future<Output = T>) -> T {
+        use std::task::{Context, Poll, Wake, Waker};
+        struct ThreadWaker(std::thread::Thread);
+        impl Wake for ThreadWaker {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+        let waker = Waker::from(Arc::new(ThreadWaker(std::thread::current())));
+        let mut cx = Context::from_waker(&waker);
+        let mut f = std::pin::pin!(f);
+        loop {
+            if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+                return v;
+            }
+            std::thread::park_timeout(std::time::Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn scans_and_shows_the_library_like_a_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(&dir);
+        let scan = block(app.local_scan(vec!["Collection".into()], entries("Collection"))).unwrap();
+        assert_eq!((scan.added, scan.songs, scan.unreadable.len()), (13, 13, 1));
+
+        let albums = block(app.local_albums());
+        let waves = albums.iter().find(|a| a.name == "Waves").unwrap();
+        assert_eq!(waves.artist.as_deref(), Some("Ada Sine"));
+        let waves = block(app.album(waves.id.clone())).unwrap();
+        assert_eq!(waves.songs.len(), 3);
+        assert!(
+            waves
+                .songs
+                .iter()
+                .all(|s| is_local(&s.id) && s.cover_art == Some(waves.id.clone()))
+        );
+        let cover = block(app.cover_art(waves.id.clone(), None)).unwrap();
+        assert_eq!(&cover[..2], [0xFF, 0xD8], "the JPEG beside the album");
+
+        let hits = albums
+            .iter()
+            .find(|a| a.name == "Sine Hits" && a.artist.is_none())
+            .unwrap();
+        assert_eq!(
+            local_artist_kind(hits.artist_id.clone().unwrap()),
+            LocalArtistKind::Various
+        );
+
+        let groups = block(app.local_artists());
+        let ada = groups
+            .iter()
+            .flat_map(|g| &g.artists)
+            .find(|a| a.name == "Ada Sine")
+            .unwrap();
+        assert_eq!(groups[0].name, "A");
+        let ada = block(app.artist(ada.id.clone())).unwrap();
+        assert!(ada.albums.iter().any(|a| a.name == "Waves"));
+        assert!(
+            ada.albums.iter().any(|a| a.name == "Sine Hits"),
+            "appears on the compilation"
+        );
+        let songs = block(app.artist_songs(ada.id.clone())).unwrap();
+        assert!(songs.iter().any(|s| s.title == "Hit One"));
+
+        let root = block(app.folder(Some(app.local_folder_id("Collection".into())))).unwrap();
+        assert_eq!(root.parent, None);
+        let various = root.folders.iter().find(|f| f.name == "Various").unwrap();
+        let various = block(app.folder(Some(various.id.clone()))).unwrap();
+        assert_eq!(various.parent.as_deref(), Some(root.id.as_str()));
+        let under = block(app.folder_songs(various.id.clone())).unwrap();
+        assert_eq!(under.len(), 3);
+
+        let found = block(app.local_search("motor".into()));
+        assert_eq!(found.songs.len(), 1, "Motörtone without the umlaut");
+    }
+
+    #[test]
+    fn reads_lyrics_and_keeps_favorites() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(&dir);
+        block(app.local_scan(vec!["Collection".into()], entries("Collection"))).unwrap();
+        let songs = block(app.local_songs());
+        let loud = songs.iter().find(|s| s.title == "Loud").unwrap();
+        let lyrics = block(app.lyrics(loud.clone())).unwrap().unwrap();
+        assert!(lyrics.synced);
+        assert_eq!(lyrics.lines[1].text, "Loud, line two");
+        let flag = songs.iter().find(|s| s.title == "Flag Two").unwrap();
+        let lyrics = block(app.lyrics(flag.clone())).unwrap().unwrap();
+        assert_eq!(lyrics.lines[0].text, "Flag two, line one");
+
+        block(app.set_starred(ItemKind::Song, loud.id.clone(), true)).unwrap();
+        assert!(block(app.song(loud.id.clone())).unwrap().starred);
+        drop(app);
+        let app = self::app(&dir);
+        block(app.local_load()).unwrap();
+        assert!(
+            block(app.song(loud.id.clone())).unwrap().starred,
+            "kept on disk"
+        );
+        assert_eq!(block(app.local_songs()).len(), 13, "the index too");
+
+        block(app.local_forget("Collection".into())).unwrap();
+        assert!(block(app.local_songs()).is_empty());
+    }
+
+    #[test]
+    fn plays_local_songs_without_a_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(&dir);
+        block(app.local_scan(vec!["Loose".into()], entries("Loose"))).unwrap();
+        app.connect_local().unwrap();
+        assert!(app.is_local_only());
+        let songs = block(app.local_songs());
+        app.play(songs.clone(), 0).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let state = app.state().unwrap();
+            if state.position > 0.2 {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "does not play: {state:?}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(matches!(
+            block(app.playlists()),
+            Err(FfiError::NotConnected)
+        ));
+    }
+}

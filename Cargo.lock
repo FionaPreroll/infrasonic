@@ -2509,6 +2509,7 @@ dependencies = [
  "infrasonic-core",
  "infrasonic-e2e",
  "infrasonic-engine",
+ "infrasonic-library",
  "infrasonic-remote",
  "infrasonic-subsonic",
  "infrasonic-visualizer",

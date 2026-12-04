@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::index::{Song, fnv1a};
+use crate::index::{COVER_NAMES, Entry, Song, fnv1a};
 use crate::infer::from_path;
 use crate::text::{first_of_joined, key, means_various, natural_cmp, sort_key, split_featuring};
 
@@ -121,6 +121,10 @@ pub struct Library {
     /// By name, without a leading "The"; unknown and various artists last.
     pub artists: Vec<Artist>,
     folders: HashMap<(String, String), Folder>,
+    /// Album id → location of a cover picture in its folder.
+    cover_files: HashMap<String, String>,
+    /// Song id → location of its `.lrc` file.
+    lyrics_files: HashMap<String, String>,
     song_at: HashMap<String, usize>,
     album_at: HashMap<String, usize>,
     artist_at: HashMap<String, usize>,
@@ -144,6 +148,16 @@ impl Library {
         self.folders.get(&(root.to_string(), path.to_string()))
     }
 
+    /// Where the cover picture in the folder of an album is (`cover.jpg`, `folder.png`, …).
+    pub fn cover_file(&self, album_id: &str) -> Option<&str> {
+        self.cover_files.get(album_id).map(String::as_str)
+    }
+
+    /// Where the `.lrc` file of a song is: beside it, with the same name.
+    pub fn lyrics_file(&self, song_id: &str) -> Option<&str> {
+        self.lyrics_files.get(song_id).map(String::as_str)
+    }
+
     /// The songs in a folder and all folders below, in the order the folder view shows them.
     pub fn songs_under(&self, root: &str, path: &str) -> Vec<String> {
         let mut out = Vec::new();
@@ -158,14 +172,69 @@ impl Library {
         out
     }
 
-    /// Group `songs`.
-    pub fn build<'a>(songs: impl IntoIterator<Item = &'a Song>) -> Self {
+    /// Group `songs`; `sidecars` are the covers and lyrics files beside them.
+    pub fn build<'a>(
+        songs: impl IntoIterator<Item = &'a Song>,
+        sidecars: impl IntoIterator<Item = &'a Entry>,
+    ) -> Self {
         let mut songs: Vec<Resolved> = songs.into_iter().map(resolve).collect();
         // The same library groups the same way, whatever order the songs come in.
         songs.sort_by(|a, b| (&a.song.root, &a.song.path).cmp(&(&b.song.root, &b.song.path)));
         split_joined_credits(&mut songs);
         let groups = group_albums(&songs);
-        assemble(songs, groups)
+        let mut lib = assemble(songs, groups);
+        lib.find_sidecars(sidecars);
+        lib
+    }
+
+    fn find_sidecars<'a>(&mut self, sidecars: impl IntoIterator<Item = &'a Entry>) {
+        // root, folder → (lower-case file name, location)
+        let mut by_dir: HashMap<(&str, &str), Vec<(String, &str)>> = HashMap::new();
+        for e in sidecars {
+            let (dir, name) = e.path.rsplit_once('/').unwrap_or(("", &e.path));
+            by_dir
+                .entry((&e.root, dir))
+                .or_default()
+                .push((name.to_lowercase(), &e.location));
+        }
+        for song in &self.songs {
+            let (dir, name) = song.path.rsplit_once('/').unwrap_or(("", &song.path));
+            let Some(files) = by_dir.get(&(song.root.as_str(), dir)) else {
+                continue;
+            };
+            let stem = name
+                .rsplit_once('.')
+                .map_or(name, |(s, _)| s)
+                .to_lowercase();
+            if let Some((_, at)) = files.iter().find(|(n, _)| *n == format!("{stem}.lrc")) {
+                self.lyrics_files.insert(song.id.clone(), (*at).to_string());
+            }
+        }
+        for album in &self.albums {
+            let Some(first) = album.songs.first().and_then(|id| self.song(id)) else {
+                continue;
+            };
+            if album.name.is_none() {
+                continue;
+            }
+            let own = first.path.rsplit_once('/').map_or("", |(d, _)| d);
+            let album_dir = crate::infer::from_path(&first.path).album_dir;
+            let cover = [own, album_dir.as_str()].into_iter().find_map(|dir| {
+                let files = by_dir.get(&(first.root.as_str(), dir))?;
+                COVER_NAMES.iter().find_map(|c| {
+                    files
+                        .iter()
+                        .find(|(n, _)| {
+                            n.rsplit_once('.')
+                                .is_some_and(|(s, e)| s == *c && e != "lrc")
+                        })
+                        .map(|(_, at)| (*at).to_string())
+                })
+            });
+            if let Some(cover) = cover {
+                self.cover_files.insert(album.id.clone(), cover);
+            }
+        }
     }
 }
 

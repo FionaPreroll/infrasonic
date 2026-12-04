@@ -106,10 +106,15 @@ mp3 "$C/Various/Sine Hits/02.mp3" 370 -metadata "title=Hit Two" -metadata "artis
 mp3 "$C/Various/Sine Hits/03.mp3" 380 -metadata "title=Hit Three" -metadata "artist=Cleo Hertz" -metadata "album=Sine Hits" -metadata "track=3" -metadata "date=2020"
 mp3 "$C/Mixes/Sine Hits/01 - Mix.mp3" 390 -metadata "title=Mix" -metadata "artist=DJ Square" -metadata "album_artist=DJ Square" -metadata "album=Sine Hits"
 flac "$C/Flagged/01.flac" 400 -metadata "title=Flag One" -metadata "artist=Ada Sine" -metadata "album=Flag Album" -metadata "track=1" -metadata "compilation=1"
-flac "$C/Flagged/02.flac" 410 -metadata "title=Flag Two" -metadata "artist=Bo Tone" -metadata "album=Flag Album" -metadata "track=2" -metadata "compilation=1"
+flac "$C/Flagged/02.flac" 410 -metadata "title=Flag Two" -metadata "artist=Bo Tone" -metadata "album=Flag Album" -metadata "track=2" -metadata "compilation=1" \
+  -metadata "lyrics=[00:00.00]Flag two, line one
+[00:00.50]Flag two, line two"
 mp3 "$C/Bo Tone - Lost Album (2019)/03 Untitled Tone.mp3" 420
 ogg "$C/Duo/Together.ogg" 430 -metadata "title=Together" -metadata "artist=Duo & Partner" -metadata "album=Duo Album"
 mp3 "$C/Motortone/Noise/01 - Loud.mp3" 440 -metadata "title=Loud" -metadata "artist=MotÃ¶rtone" -metadata "album=Noise" -metadata "genre=Ambient;Drone"
+# A cover picture beside an album, lyrics beside a song.
+ffmpeg -nostdin -loglevel error -y -f lavfi -i "color=c=0x3366cc:s=16x16" -frames:v 1 "$W/cover.jpg"
+printf '[00:00.00]Loud, line one\n[00:00.50]Loud, line two\n' > "$C/Motortone/Noise/01 - Loud.lrc"
 mkdir -p "$C/Broken"
 echo "This is no audio file." > "$C/Broken/not audio.mp3"
 echo "local:"; find "$L" -type f | sort

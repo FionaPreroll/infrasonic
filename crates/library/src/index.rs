@@ -14,6 +14,8 @@ use crate::{Error, Result};
 
 /// Song id → [`Song`] as JSON.
 const SONGS: TableDefinition<&str, &[u8]> = TableDefinition::new("songs");
+/// `root \0 path` → [`Entry`] as JSON of the covers and lyrics beside the songs.
+const SIDECARS: TableDefinition<&str, &[u8]> = TableDefinition::new("sidecars");
 /// `"version"` → [`VERSION`]: an index of another version is scanned again from scratch.
 const META: TableDefinition<&str, u32> = TableDefinition::new("meta");
 const VERSION: u32 = 1;
@@ -83,6 +85,12 @@ pub struct ScanReport {
 pub struct Index {
     db: Database,
     songs: HashMap<String, Song>,
+    /// Covers and lyrics files ([`is_sidecar`]), by `root \0 path`.
+    sidecars: HashMap<String, Entry>,
+}
+
+fn sidecar_key(e: &Entry) -> String {
+    format!("{}\0{}", e.root, e.path)
 }
 
 fn db<E: Into<redb::Error>>(e: E) -> Error {
@@ -99,6 +107,7 @@ impl Index {
         let mut index = Self {
             db,
             songs: HashMap::new(),
+            sidecars: HashMap::new(),
         };
         index.load()?;
         Ok(index)
@@ -111,9 +120,11 @@ impl Index {
             let version = meta.get("version").map_err(db)?.map(|v| v.value());
             if version != Some(VERSION) {
                 txn.delete_table(SONGS).map_err(db)?;
+                txn.delete_table(SIDECARS).map_err(db)?;
                 meta.insert("version", VERSION).map_err(db)?;
             }
             txn.open_table(SONGS).map_err(db)?;
+            txn.open_table(SIDECARS).map_err(db)?;
         }
         txn.commit().map_err(db)?;
 
@@ -128,7 +139,19 @@ impl Index {
                 Err(e) => tracing::warn!("index: dropping {}: {e}", id.value()),
             }
         }
+        let table = txn.open_table(SIDECARS).map_err(db)?;
+        for row in table.iter().map_err(db)? {
+            let (key, value) = row.map_err(db)?;
+            if let Ok(entry) = serde_json::from_slice::<Entry>(value.value()) {
+                self.sidecars.insert(key.value().to_string(), entry);
+            }
+        }
         Ok(())
+    }
+
+    /// The covers and lyrics files found beside the songs.
+    pub fn sidecars(&self) -> impl Iterator<Item = &Entry> {
+        self.sidecars.values()
     }
 
     pub fn len(&self) -> usize {
@@ -169,7 +192,10 @@ impl Index {
             .values()
             .filter(|s| !roots.contains(&s.entry.root))
             .count();
-        for entry in entries {
+        let (sidecars, entries): (Vec<Entry>, Vec<Entry>) =
+            entries.into_iter().partition(|e| is_sidecar(&e.path));
+        self.update_sidecars(roots, sidecars)?;
+        for entry in entries.into_iter().filter(|e| is_audio(&e.path)) {
             if entry.path.len() > MAX_PATH || entry.location.len() > MAX_PATH {
                 continue;
             }
@@ -228,8 +254,51 @@ impl Index {
         Ok(report)
     }
 
+    /// Replace the sidecars of `roots` with `found`.
+    fn update_sidecars(&mut self, roots: &[String], found: Vec<Entry>) -> Result<()> {
+        let found: HashMap<String, Entry> = found
+            .into_iter()
+            .filter(|e| {
+                roots.contains(&e.root) && e.path.len() <= MAX_PATH && e.location.len() <= MAX_PATH
+            })
+            .take(MAX_SONGS)
+            .map(|e| (sidecar_key(&e), e))
+            .collect();
+        let gone: Vec<String> = self
+            .sidecars
+            .iter()
+            .filter(|(k, e)| roots.contains(&e.root) && !found.contains_key(*k))
+            .map(|(k, _)| k.clone())
+            .collect();
+        let new: Vec<(String, Entry)> = found
+            .into_iter()
+            .filter(|(k, e)| self.sidecars.get(k) != Some(e))
+            .collect();
+        if gone.is_empty() && new.is_empty() {
+            return Ok(());
+        }
+        let txn = self.db.begin_write().map_err(db)?;
+        {
+            let mut table = txn.open_table(SIDECARS).map_err(db)?;
+            for k in &gone {
+                table.remove(k.as_str()).map_err(db)?;
+            }
+            for (k, e) in &new {
+                let json = serde_json::to_vec(e).map_err(|e| Error::Index(e.to_string()))?;
+                table.insert(k.as_str(), json.as_slice()).map_err(db)?;
+            }
+        }
+        txn.commit().map_err(db)?;
+        for k in gone {
+            self.sidecars.remove(&k);
+        }
+        self.sidecars.extend(new);
+        Ok(())
+    }
+
     /// Forget every song of a library folder.
     pub fn remove_root(&mut self, root: &str) -> Result<usize> {
+        self.update_sidecars(&[root.to_string()], Vec::new())?;
         let gone: Vec<String> = self
             .songs
             .values()
@@ -268,7 +337,8 @@ impl Index {
     }
 }
 
-/// List the audio files below `dir` for [`Index::scan`], with `root` as their library folder.
+/// List the audio files and their [sidecars](is_sidecar) below `dir` for [`Index::scan`], with
+/// `root` as their library folder.
 /// Hidden files and folders are left out, links are not followed; at most [`MAX_SONGS`] files
 /// and 32 folders deep.
 pub fn walk(dir: &Path, root: &str) -> Vec<Entry> {
@@ -292,7 +362,10 @@ pub fn walk(dir: &Path, root: &str) -> Vec<Entry> {
             };
             if kind.is_dir() && depth < MAX_DEPTH {
                 stack.push((item.path(), child, depth + 1));
-            } else if kind.is_file() && is_audio(&name) && out.len() < MAX_SONGS {
+            } else if kind.is_file()
+                && (is_audio(&name) || is_sidecar(&name))
+                && out.len() < 2 * MAX_SONGS
+            {
                 let Ok(meta) = item.metadata() else { continue };
                 let modified = meta
                     .modified()
@@ -318,6 +391,21 @@ pub const AUDIO_EXTENSIONS: &[&str] = &[
     "mp3", "flac", "ogg", "oga", "opus", "m4a", "m4b", "mp4", "aac", "alac", "wav", "aif", "aiff",
     "aifc", "mka", "webm",
 ];
+
+/// Files beside the songs that the library uses: covers (`cover.jpg`, `folder.png`, …) and
+/// lyrics (`.lrc`).
+pub fn is_sidecar(name: &str) -> bool {
+    let Some((stem, ext)) = name.rsplit('/').next().unwrap_or(name).rsplit_once('.') else {
+        return false;
+    };
+    let ext = ext.to_ascii_lowercase();
+    ext == "lrc"
+        || (matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp")
+            && COVER_NAMES.iter().any(|c| c.eq_ignore_ascii_case(stem)))
+}
+
+/// Names of cover pictures in a folder, the preferred first.
+pub const COVER_NAMES: &[&str] = &["cover", "folder", "front", "album", "albumart"];
 
 /// Whether a file name ends in one of [`AUDIO_EXTENSIONS`].
 pub fn is_audio(name: &str) -> bool {
@@ -416,7 +504,41 @@ mod tests {
     }
 
     #[test]
+    fn keeps_sidecars() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("i.redb");
+        let mut index = Index::open(&path).unwrap();
+        let roots = vec!["r".to_string()];
+        let listing = vec![
+            entry("r", "A/1.mp3", 1),
+            entry("r", "A/Cover.JPG", 1),
+            entry("r", "A/1.lrc", 1),
+            entry("r", "A/notes.txt", 1),
+        ];
+        index.scan(&roots, listing, 0, no_audio).unwrap();
+        assert_eq!(
+            index.len(),
+            1,
+            "the text file is no song, the sidecars neither"
+        );
+        drop(index);
+        let mut index = Index::open(&path).unwrap();
+        let mut paths: Vec<_> = index.sidecars().map(|e| e.path.as_str()).collect();
+        paths.sort();
+        assert_eq!(paths, ["A/1.lrc", "A/Cover.JPG"]);
+        index
+            .scan(&roots, vec![entry("r", "A/1.lrc", 1)], 0, no_audio)
+            .unwrap();
+        assert_eq!(index.sidecars().count(), 1);
+        index.remove_root("r").unwrap();
+        assert_eq!(index.sidecars().count(), 0);
+    }
+
+    #[test]
     fn knows_audio_files() {
+        assert!(is_sidecar("x/Folder.png"));
+        assert!(is_sidecar("song.LRC"));
+        assert!(!is_sidecar("booklet.jpg"));
         assert!(is_audio("a.FLAC"));
         assert!(is_audio("x.y.opus"));
         assert!(!is_audio("cover.jpg"));
