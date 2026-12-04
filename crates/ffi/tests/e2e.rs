@@ -749,6 +749,8 @@ fn the_phone_plays_on_the_tv() {
             })
         });
         assert_eq!(tv.queue().len(), songs.len(), "{}", s.name);
+        // The TV's app comes to the front for it.
+        assert!(events.0.lock().contains(&TvEvent::PhonePlays), "{}", s.name);
         rec.wait("the missing song", |ev| {
             ev.iter().any(
                 |e| matches!(e, RemoteEvent::Problem { message } if message.starts_with("1 of")),

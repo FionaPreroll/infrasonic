@@ -13,7 +13,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Starts the relay for TVs again after a restart of the phone, if it was on. -->
+    <!-- Starts the relay for TVs again after a restart of the phone, if it was on, and keeps a TV's app in the background. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Only for the battery of Bluetooth headphones and speakers over the visualizer, asked for when switched on. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -143,6 +143,11 @@
         <!-- Passes the phone's server on to TVs in the WLAN while switched on. -->
         <service
             android:name=".remote.RelayService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+        <!-- On a TV: keeps the app running in the background for the music and paired phones. -->
+        <service
+            android:name=".remote.TvBackgroundService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
         <receiver

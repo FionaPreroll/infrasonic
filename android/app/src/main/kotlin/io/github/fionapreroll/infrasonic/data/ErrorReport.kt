@@ -158,6 +158,7 @@ object ErrorReport {
             Server: $server
             Network: ${if (Graph.network.metered.value) "metered" else "not metered"}
             Streaming: Wi-Fi ${rate(p.wifiBitRate.value)}, mobile ${rate(p.mobileBitRate.value)}, downloads ${rate(p.pinBitRate.value)}, format ${p.format.value.ifEmpty { "server's" }}
+            Playback: pause for other apps ${on(p.pauseForOthers.value)}
             Downloads: offline mode ${on(p.offlineMode.value)}, Wi-Fi only ${on(p.downloadOnWifiOnly.value)}, favorites ${on(p.autoFavorites.value)}, paused ${on(p.downloadsPaused.value)}
             Visualizer: ${p.visualizerFps.value.takeIf { it != AUTO }?.let { "$it fps" } ?: "Auto"}, energy saving ${on(p.visualizerSaver.value)}, HD ${on(p.visualizerHd.value)}, second screen ${on(p.visualizerSecondScreen.value)}
         """.trimIndent()

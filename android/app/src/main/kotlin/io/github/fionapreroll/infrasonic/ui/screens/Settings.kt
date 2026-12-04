@@ -190,6 +190,10 @@ fun SettingsScreen() {
                 { if (it == 0) stringResource(R.string.off) else stringResource(R.string.resume_long_from, it) },
                 stringResource(R.string.resume_long_hint),
             ) { m -> update { it.copy(resumeAfterMinutes = m.toUInt()) } }
+            val pauseForOthers by prefs.pauseForOthers.flow.collectAsState()
+            Toggle(stringResource(R.string.pause_for_others), stringResource(R.string.pause_for_others_hint), pauseForOthers) {
+                prefs.pauseForOthers.value = it
+            }
 
             HorizontalDivider()
             SectionTitle(stringResource(R.string.offline))

@@ -3,6 +3,8 @@ package io.github.fionapreroll.infrasonic
 
 import android.Manifest
 import android.graphics.Bitmap
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.os.Build
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.semantics.SemanticsActions
@@ -45,6 +47,7 @@ import io.github.fionapreroll.infrasonic.ui.MainActivity
 import io.github.fionapreroll.infrasonic.visualizer.FAVORITES
 import io.github.fionapreroll.infrasonic.visualizer.Presets
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -158,6 +161,16 @@ class AppTest {
         } finally {
             watcher.interrupt()
         }
+        // Another app that takes the audio focus pauses the music only where the setting says so; switched off, as on a
+        // TV, whose home screen plays live TV, the music plays on.
+        Graph.prefs.pauseForOthers.value = false
+        val audio = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(AudioManager::class.java)
+        val other = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).build()
+        audio.requestAudioFocus(other)
+        compose.waitUntil(10_000) { "another app took the audio focus; pause: false" in Graph.core.errorReport("") }
+        assertTrue(Graph.player.isPlaying)
+        audio.abandonAudioFocusRequest(other)
+        Graph.prefs.pauseForOthers.value = true
         // The songs last 4 s: paused, the first one stays until "For this song" below has given it a preset and taken
         // it back; then the album plays on to its end, as the tests after this one expect.
         compose.runOnUiThread { Graph.player.command(PlayerCommand.Pause) }

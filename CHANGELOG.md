@@ -10,6 +10,14 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: on a TV the music plays on after you leave the app, also over a home screen that
+  plays live TV: other apps no longer pause it there. Settings › Playback › Pause for other
+  apps switches back to pausing, as on phones, where it stays on. The error report says when
+  another app took the sound and why Android last ended the app.
+- Android: the app keeps running in the background on a TV, from its start and from the TV's,
+  so a paired phone can start playing on the TV while the app is not open. The TV's app then
+  comes to the front with the player where Android allows it (Android 9 and older); newer TVs
+  play the music without opening it.
 - All players: the visualizer's frame rate can be Auto, now the default for new installs. Auto
   runs each preset at the best frame rate and resolution the device holds with it: a preset that
   falls behind goes down a step (30 fps, then the picture at 1280, 960 and 640 pixels, then 20 and
