@@ -127,26 +127,27 @@ fun MoreScreen() {
     }
     val localOnly = rememberLocalOnly()
     Screen(stringResource(R.string.more), back = false) {
+        // One item, so that the entries at the end are there for the tests to scroll to.
         LazyColumn {
-            if (!localOnly) item {
-                entry(Icons.AutoMirrored.Filled.QueueMusic, R.string.playlists) { nav.navigate(Routes.PLAYLISTS) }
-                entry(Icons.Default.DownloadDone, R.string.downloads) { nav.navigate(Routes.DOWNLOADS) }
-                entry(Icons.AutoMirrored.Filled.Label, R.string.genres, online) { nav.navigate(Routes.GENRES) }
-                entry(Icons.Default.Folder, R.string.folders, online) { nav.navigate(Routes.folder(null)) }
-                entry(Icons.Default.Podcasts, R.string.podcasts, online) { nav.navigate(Routes.PODCASTS) }
-                entry(Icons.Default.Bookmark, R.string.bookmarks, online) { nav.navigate(Routes.BOOKMARKS) }
-                entry(Icons.Default.Share, R.string.shares, online) { nav.navigate(Routes.SHARES) }
-                entry(Icons.Default.Speaker, R.string.jukebox, online) { nav.navigate(Routes.JUKEBOX) }
-                entry(Icons.Default.Sync, R.string.start_scan, online) {
-                    scope.launch {
-                        runCatching { Graph.core.startScan() }
-                            .onSuccess { context.toast(R.string.scan_started) }
-                            .onFailure { context.toast(it) }
-                    }
+            item {
+                if (!localOnly) {
+                    entry(Icons.AutoMirrored.Filled.QueueMusic, R.string.playlists) { nav.navigate(Routes.PLAYLISTS) }
+                    entry(Icons.Default.DownloadDone, R.string.downloads) { nav.navigate(Routes.DOWNLOADS) }
+                    entry(Icons.AutoMirrored.Filled.Label, R.string.genres, online) { nav.navigate(Routes.GENRES) }
+                    entry(Icons.Default.Folder, R.string.folders, online) { nav.navigate(Routes.folder(null)) }
+                    entry(Icons.Default.Podcasts, R.string.podcasts, online) { nav.navigate(Routes.PODCASTS) }
+                    entry(Icons.Default.Bookmark, R.string.bookmarks, online) { nav.navigate(Routes.BOOKMARKS) }
+                    entry(Icons.Default.Share, R.string.shares, online) { nav.navigate(Routes.SHARES) }
+                    entry(Icons.Default.Speaker, R.string.jukebox, online) { nav.navigate(Routes.JUKEBOX) }
+                    entry(Icons.Default.Sync, R.string.start_scan, online) {
+                        scope.launch {
+                            runCatching { Graph.core.startScan() }
+                                .onSuccess { context.toast(R.string.scan_started) }
+                                .onFailure { context.toast(it) }
+                        }
                 }
                 HorizontalDivider()
-            }
-            item {
+                }
                 entry(Icons.Default.LibraryMusic, R.string.local_music) { nav.navigate(Routes.LOCAL_SETTINGS) }
                 entry(Icons.Default.GraphicEq, R.string.equalizer) { nav.navigate(Routes.EQUALIZER) }
                 entry(Icons.Default.Dns, R.string.servers) { nav.navigate(Routes.SERVERS) }
