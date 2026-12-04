@@ -20,6 +20,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.AlbumListKind
 import io.github.fionapreroll.infrasonic.core.Song
+import io.github.fionapreroll.infrasonic.core.logMessage
 import io.github.fionapreroll.infrasonic.data.Connection
 import io.github.fionapreroll.infrasonic.data.Covers
 import io.github.fionapreroll.infrasonic.data.Graph
@@ -42,10 +43,18 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         Graph.init(application)
         player = RustPlayer(Graph.player)
-        focus = AudioFocus(this, Graph.player)
+        focus = AudioFocus(this, Graph.player) { Graph.prefs.pauseForOthers.value }
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        // Android 12 and later let the music play in the foreground only if it starts while the app may: for the error report.
+        setListener(
+            object : Listener {
+                override fun onForegroundServiceStartNotAllowedException() {
+                    logMessage("warn", "the music may not play in the foreground: Android keeps it from starting in the background")
+                }
+            },
         )
         session = MediaLibrarySession.Builder(this, player, Callback())
             .setSessionActivity(open)

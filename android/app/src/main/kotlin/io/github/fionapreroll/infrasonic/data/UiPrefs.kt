@@ -3,6 +3,7 @@ package io.github.fionapreroll.infrasonic.data
 
 import android.content.Context
 import androidx.core.content.edit
+import io.github.fionapreroll.infrasonic.ui.isTv
 import io.github.fionapreroll.infrasonic.visualizer.SceneScheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +56,12 @@ class UiPrefs(context: Context) {
     /** Transcoding format, "" lets the server choose. */
     val format = stringPref("format", "opus")
     val downloadOnWifiOnly = boolPref("download_wifi_only", true)
+
+    /**
+     * Other apps that play pause the music (Android's rule). Not on TVs: their home screen plays live TV as soon as
+     * the user leaves the app.
+     */
+    val pauseForOthers = boolPref("pause_for_others", !context.isTv())
 
     /** The relay for TVs is switched on: it starts again with the app, after an update and after a restart. */
     val relay = boolPref("relay", false)

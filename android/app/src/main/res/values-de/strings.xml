@@ -456,6 +456,8 @@
     <string name="relay_running">Reicht Musik an TVs weiter</string>
     <string name="relay_running_hint">Bleibt an, solange TVs von deinem Server spielen</string>
     <string name="relay_stop">Beenden</string>
+    <string name="pause_for_others">Für andere Apps pausieren</string>
+    <string name="pause_for_others_hint">Wenn eine andere App etwas abspielt, z. B. ein Anruf oder ein Video. Aus: Die Musik läuft weiter, bis du sie pausierst, auch über dem Startbildschirm eines TVs.</string>
     <string name="percent">%1$d %%</string>
     <string name="seconds_value">%1$s s</string>
     <string name="milliseconds_value">%1$d ms</string>

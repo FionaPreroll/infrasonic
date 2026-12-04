@@ -5,11 +5,13 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.os.Build
 import androidx.core.content.edit
 import io.github.fionapreroll.infrasonic.BuildConfig
 import io.github.fionapreroll.infrasonic.core.EqualizerSettings
 import io.github.fionapreroll.infrasonic.core.Infrasonic
 import io.github.fionapreroll.infrasonic.core.initLogging
+import io.github.fionapreroll.infrasonic.core.logMessage
 import io.github.fionapreroll.infrasonic.playback.AudioRoutes
 import io.github.fionapreroll.infrasonic.playback.EqStore
 import io.github.fionapreroll.infrasonic.playback.EqualizerManager
@@ -78,6 +80,7 @@ object Graph {
         this.app = app
         initLogging(if (BuildConfig.DEBUG) "debug" else "info", app.filesDir.resolve("logs").path)
         ErrorReport.logCrashes()
+        logLastExit(app)
         // The preset lists were the app's own file until the core kept them.
         val oldLibrary = File(app.filesDir, "visualizer/library.json")
         val library = File(app.filesDir, "core/presets.json")
@@ -129,6 +132,13 @@ object Graph {
         if (app.isTv()) receiver = TvReceiver(app, core, scope).also { it.start() }
         ready = true
         scope.launch { servers.connectActive() }
+    }
+
+    /** Why Android ended the app's last run, for the error report: e.g. for memory while music played in the background. */
+    private fun logLastExit(app: Application) {
+        if (Build.VERSION.SDK_INT < 30) return
+        val exit = app.getSystemService(ActivityManager::class.java)?.getHistoricalProcessExitReasons(null, 0, 1)?.firstOrNull() ?: return
+        logMessage("info", "the last run ended: reason ${exit.reason}, importance ${exit.importance}, ${exit.description.orEmpty()}")
     }
 
     /** Free memory when the system asks for it (see [android.content.ComponentCallbacks2]). */

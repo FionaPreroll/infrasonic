@@ -534,6 +534,11 @@ S = {
     "relay_running": ("Passing music on to TVs", "Reicht Musik an TVs weiter"),
     "relay_running_hint": ("Stays on while TVs play from your server", "Bleibt an, solange TVs von deinem Server spielen"),
     "relay_stop": ("Stop", "Beenden"),
+    "pause_for_others": ("Pause for other apps", "Für andere Apps pausieren"),
+    "pause_for_others_hint": (
+        "When another app plays, e.g. a call or a video. Off, the music plays on until you pause it, also over a TV's home screen.",
+        "Wenn eine andere App etwas abspielt, z. B. ein Anruf oder ein Video. Aus: Die Musik läuft weiter, bis du sie pausierst, auch über dem Startbildschirm eines TVs.",
+    ),
     "percent": ("%1$d %%", "%1$d %%"),
     "seconds_value": ("%1$s s", "%1$s s"),
     "milliseconds_value": ("%1$d ms", "%1$d ms"),
