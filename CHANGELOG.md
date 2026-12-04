@@ -251,6 +251,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android: exporting the error report works on TVs such as the 1&1 TV Box, whose Android only
+  pretends to have a save dialog and then says that no app is installed for it. Where there is no
+  save dialog, the report now goes to the Download folder, where a file manager app can pass it
+  on, and it can be copied to the clipboard.
 - Android: the relay for TVs stays switched on after an update of the app and after a restart
   of the phone; before, it was off again and the TV lost the server.
 - All players: seeking in a song no longer throws away the next song that was already being

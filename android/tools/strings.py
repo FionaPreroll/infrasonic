@@ -223,6 +223,12 @@ S = {
         "This device has no save dialog, so the report is in the app's folder. Fetch it from a computer with adb:",
         "Dieses Gerät hat keinen Speichern-Dialog, deshalb liegt der Bericht im Ordner der App. Hol ihn von einem Computer mit adb:",
     ),
+    "error_report_downloads": (
+        "This device has no save dialog, so the report is in its Download folder, where a file manager app can pass it on:",
+        "Dieses Gerät hat keinen Speichern-Dialog, deshalb liegt der Bericht in seinem Download-Ordner, wo eine Dateimanager-App ihn weitergeben kann:",
+    ),
+    "error_report_copy": ("Copy to clipboard", "In die Zwischenablage kopieren"),
+    "error_report_copy_failed": ("The error report could not be copied", "Der Fehlerbericht konnte nicht kopiert werden"),
     "about": ("About", "Über"),
     "about_text": ("Free software under the GPL 3.0. Core %1$s.", "Freie Software unter der GPL 3.0. Kern %1$s."),
     # updates (GitHub build only)

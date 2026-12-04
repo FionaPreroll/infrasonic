@@ -203,6 +203,9 @@
     <string name="error_report_saved_to">Error report saved to %1$s</string>
     <string name="error_report_failed">The error report could not be saved</string>
     <string name="error_report_adb">This device has no save dialog, so the report is in the app\'s folder. Fetch it from a computer with adb:</string>
+    <string name="error_report_downloads">This device has no save dialog, so the report is in its Download folder, where a file manager app can pass it on:</string>
+    <string name="error_report_copy">Copy to clipboard</string>
+    <string name="error_report_copy_failed">The error report could not be copied</string>
     <string name="about">About</string>
     <string name="about_text">Free software under the GPL 3.0. Core %1$s.</string>
     <string name="yes">Yes</string>
