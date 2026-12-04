@@ -515,7 +515,7 @@
     <string name="relay_setting">Pass my server on to TVs</string>
     <string name="relay_setting_hint">For a server only this phone reaches, e.g. in a tailnet: paired TVs in the same WLAN play from it through the phone. Your login stays on the phone.</string>
     <string name="relay_running">Passing music on to TVs</string>
-    <string name="relay_running_hint">Stays on while TVs play from your server</string>
+    <string name="relay_running_hint">Stays on while TVs play from your server or this phone</string>
     <string name="relay_stop">Stop</string>
     <string name="pause_for_others">Pause for other apps</string>
     <string name="pause_for_others_hint">When another app plays, e.g. a call or a video. Off, the music plays on until you pause it, also over a TV\'s home screen.</string>

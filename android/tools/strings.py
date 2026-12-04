@@ -615,7 +615,10 @@ S = {
         "Für einen Server, den nur dieses Handy erreicht, z. B. im Tailnet: gekoppelte TVs im selben WLAN spielen über das Handy davon. Deine Anmeldung bleibt auf dem Handy.",
     ),
     "relay_running": ("Passing music on to TVs", "Reicht Musik an TVs weiter"),
-    "relay_running_hint": ("Stays on while TVs play from your server", "Bleibt an, solange TVs von deinem Server spielen"),
+    "relay_running_hint": (
+        "Stays on while TVs play from your server or this phone",
+        "Bleibt an, solange TVs von deinem Server oder diesem Handy spielen",
+    ),
     "relay_stop": ("Stop", "Beenden"),
     "pause_for_others": ("Pause for other apps", "Für andere Apps pausieren"),
     "pause_for_others_hint": (

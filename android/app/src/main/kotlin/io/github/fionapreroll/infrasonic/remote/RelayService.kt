@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
  * Passes the phone's server on to paired TVs in the WLAN (crates/remote/src/relay.rs), for a
  * server only the phone reaches, e.g. one in a tailnet. A TV gets the relay with
  * [handOver]: the phone's address and a token for the relay alone; the server's credentials
- * stay on the phone. A foreground service, so that Android keeps it while the phone sleeps;
+ * stay on the phone. It also serves the music on the phone ([startForLibrary]). A foreground service, so that Android keeps it while the phone sleeps;
  * its notification stops it.
  */
 class RelayService : Service() {
@@ -110,6 +110,11 @@ class RelayService : Service() {
         /** Switch the relay on, also for the next starts of the app and the phone. */
         fun start(context: Context) {
             Graph.prefs.relay.value = true
+            context.startForegroundService(Intent(context, RelayService::class.java))
+        }
+
+        /** Switch the relay on for a TV that plays the music on this phone, until it is stopped: not for the next starts. */
+        fun startForLibrary(context: Context) {
             context.startForegroundService(Intent(context, RelayService::class.java))
         }
 

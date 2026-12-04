@@ -238,7 +238,7 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         return remote
     }
 
-    private fun connected(tv: PairedTv, remote: TvRemote, handOver: Boolean, gen: Int) {
+    private suspend fun connected(tv: PairedTv, remote: TvRemote, handOver: Boolean, gen: Int) {
         if (gen != generation) return remote.disconnect()
         val handing = if (handOver && player.queue.value.isNotEmpty()) {
             HandOver(player.queue.value.map { it.song.id }, player.state.value?.index?.toInt() ?: 0, player.positionNow(), player.isPlaying)
@@ -253,6 +253,8 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         // server only the phone reaches (a tailnet) is no use to it anyway. One that played through this phone before
         // gets it again, as the phone's address may have changed. The TV takes it without asking.
         val relay = RelayService.isRunning.value && (addresses.getBoolean(RELAYED + tv.id, false) || remote.server() == null)
+        handLibrary(remote)
+        if (gen != generation) return
         val relayed = relay && runCatching { RelayService.handOver(remote) }
             .onSuccess { addresses.edit { putBoolean(RELAYED + tv.id, true) } }
             .onFailure { logMessage("info", "relay for ${tv.name}: $it") }
@@ -265,6 +267,16 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
             remote.server() == null || relayed -> pending = handing
             else -> handOver(remote, handing)
         }
+    }
+
+    /** Let the TV play the music on this phone through the relay, which starts for it if it is off. */
+    private suspend fun handLibrary(remote: TvRemote) {
+        if (Graph.local.songs.value == 0) return
+        if (!RelayService.isRunning.value) {
+            runCatching { RelayService.startForLibrary(app) }.onFailure { return logMessage("info", "relay for the library: $it") }
+            withTimeoutOrNull(RELAY_MS) { RelayService.isRunning.first { it } } ?: return
+        }
+        runCatching { core.remoteUseLibrary(remote) }.onFailure { logMessage("info", "library for the TV: $it") }
     }
 
     private fun handOver(remote: TvRemote, h: HandOver) {
@@ -349,6 +361,7 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         const val FIRST_WAIT_MS = 1_000L
         const val LAST_WAIT_MS = 30_000L
         const val FIND_MS = 3_000L
+        const val RELAY_MS = 5_000L
 
         /** Before a TV's id: the TV plays through this phone's relay. */
         const val RELAYED = "relay:"
