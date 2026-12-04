@@ -212,7 +212,8 @@ self-signed certificates, Material You themes and English and German texts. Andr
 
 To install the latest build, download `infrasonic.apk` from
 [`android-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/android-latest) and
-open it. On a Fire TV or Android TV, the app
+open it. On a Fire TV or Android TV, install it with ADB over USB or Wi-Fi (with Developer Mode
+enabled), or the app
 [Downloader](https://play.google.com/store/apps/details?id=com.esaba.downloader) by AFTVnews
 fetches it with the code `1750855` (or the short URL `aftv.news/1750855`), which points to
 [`infrasonic.apk`](https://github.com/FionaPreroll/infrasonic/releases/download/android-latest/infrasonic.apk).

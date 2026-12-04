@@ -354,7 +354,7 @@ jobs:
 
           **Installing:** download \`infrasonic.apk\` below and open it on your phone; Android asks once to allow installing apps from that source. A newer APK installs over an older one, and the app can look for one itself (Settings → Updates).
 
-          **On a Fire TV or Android TV:** install [Downloader](https://play.google.com/store/apps/details?id=com.esaba.downloader) by AFTVnews, enter the code \`1750855\` (or the short URL \`aftv.news/1750855\`), and it downloads and installs \`infrasonic.apk\` from here.
+          **On a Fire TV or Android TV:** install with ADB over USB/WiFi (with Developer Mode enabled) or use [Downloader](https://play.google.com/store/apps/details?id=com.esaba.downloader) by AFTVnews, enter the code \`1750855\` (or the short URL \`aftv.news/1750855\`), and it downloads and installs \`infrasonic.apk\` from here.
 
           Google Play and F-Droid get the tagged releases (\`android-vX.Y.Z\`), without the update check.
           NOTES
