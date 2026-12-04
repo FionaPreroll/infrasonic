@@ -1,0 +1,11 @@
+{"created":"2026-12-04T22:00:00.000Z","count":2,"offset":0,"releases":[
+ {"id":"0b6a0e8c-1d1f-4a5e-9c2b-3f5d7e8a9b10","score":87,"count":1,"title":"Waves","status":"Official",
+  "artist-credit":[{"name":"Ada Sine","artist":{"id":"6c3f1a2b-0000-4000-8000-000000000001","name":"Ada Sine","sort-name":"Sine, Ada"}}],
+  "release-group":{"id":"aa000000-0000-4000-8000-000000000001","type-id":"f529b476","primary-type":"Album","title":"Waves"},
+  "date":"2021-05-07","country":"XW","track-count":3,
+  "media":[{"format":"Digital Media","disc-count":0,"track-count":3}]},
+ {"id":"1c7b1f9d-2e20-4b6f-8d3c-4a6e8f9bac21","score":100,"title":"Waves","status":"Official",
+  "artist-credit":[{"name":"Ada Sine","joinphrase":" & ","artist":{"id":"6c3f1a2b-0000-4000-8000-000000000001","name":"Ada Sine"}},{"name":"The Squares","artist":{"id":"6c3f1a2b-0000-4000-8000-000000000002","name":"The Squares"}}],
+  "date":"2021","country":"DE","track-count":4,
+  "media":[{"format":"CD","track-count":2},{"format":"CD","track-count":2}]}
+]}

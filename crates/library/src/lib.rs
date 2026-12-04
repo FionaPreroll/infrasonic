@@ -14,6 +14,7 @@ pub mod edit;
 pub mod group;
 pub mod index;
 pub mod infer;
+pub mod musicbrainz;
 pub mod pattern;
 pub mod tags;
 pub mod text;
