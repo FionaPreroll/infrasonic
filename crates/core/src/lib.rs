@@ -36,6 +36,22 @@ pub fn is_local(id: &str) -> bool {
     id.starts_with(LOCAL_PREFIX)
 }
 
+/// Whether `id` is an item of the local library: a song, album, artist or folder.
+pub fn is_local_item(id: &str) -> bool {
+    is_local(id) || id.starts_with("local-")
+}
+
+/// On a TV, the item `id` of the local library of the paired phone `phone`, which the TV plays
+/// through the phone's relay (`crates/remote`).
+pub fn on_phone(id: &str, phone: &str) -> String {
+    format!("{id}@{phone}")
+}
+
+/// The item of a phone's local library and the phone, for an id made by [`on_phone`].
+pub fn phone_item(id: &str) -> Option<(&str, &str)> {
+    id.rsplit_once('@').filter(|(id, _)| is_local_item(id))
+}
+
 /// Errors from core operations.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, thiserror::Error)]
@@ -102,5 +118,21 @@ pub fn track_from_child(c: &Child) -> Track {
             };
             (!rg.is_empty()).then_some(rg)
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn items_of_a_phone_carry_its_id() {
+        let id = on_phone("local-album:3f", "a1b2");
+        assert_eq!(id, "local-album:3f@a1b2");
+        assert_eq!(phone_item(&id), Some(("local-album:3f", "a1b2")));
+        assert!(is_local_item(&id) && !is_local(&id));
+        assert_eq!(phone_item("local:3f"), None);
+        // A server's ids may hold an @ of their own.
+        assert_eq!(phone_item("song@server"), None);
     }
 }

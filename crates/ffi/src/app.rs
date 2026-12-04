@@ -19,7 +19,7 @@ use parking_lot::{Mutex, RwLock};
 use tokio::sync::mpsc;
 
 use crate::downloads::{DownloadQueue, DownloadRun, Queue};
-use crate::local::is_local_item;
+use crate::local::{is_local_item, own};
 use crate::resume::ResumeStore;
 use crate::types::*;
 
@@ -891,7 +891,7 @@ impl Infrasonic {
     /// An artist with its albums.
     pub async fn artist(&self, id: String) -> Result<Artist> {
         if is_local_item(&id) {
-            return self.local_artist(&id);
+            return self.local_artist(own(&id));
         }
         self.with_client(|c| async move { Ok(Artist::from(&c.get_artist(&id).await?)) })
             .await
@@ -924,7 +924,7 @@ impl Infrasonic {
     /// All songs of an artist, album by album.
     pub async fn artist_songs(&self, id: String) -> Result<Vec<Song>> {
         if is_local_item(&id) {
-            return self.local_artist_songs(&id);
+            return self.local_artist_songs(own(&id));
         }
         let s = self.session()?;
         self.run(async move { Ok(songs(&s.artist_songs(&id).await?)) })
@@ -954,7 +954,7 @@ impl Infrasonic {
     /// An album with its songs.
     pub async fn album(&self, id: String) -> Result<Album> {
         if is_local_item(&id) {
-            return self.local_album(&id);
+            return self.local_album(own(&id));
         }
         self.with_client(|c| async move { Ok(Album::from(&c.get_album(&id).await?)) })
             .await
@@ -995,7 +995,7 @@ impl Infrasonic {
 
     pub async fn song(&self, id: String) -> Result<Song> {
         if is_local_item(&id) {
-            return self.local_song(&id);
+            return self.local_song(own(&id));
         }
         self.with_client(|c| async move { Ok(Song::from(&c.get_song(&id).await?)) })
             .await
@@ -1077,7 +1077,7 @@ impl Infrasonic {
     /// A folder of the file view; `None` lists the top level.
     pub async fn folder(&self, id: Option<String>) -> Result<Folder> {
         if let Some(id) = id.as_deref().filter(|id| is_local_item(id)) {
-            return self.local_folder(id);
+            return self.local_folder(own(id));
         }
         self.with_client(|c| async move {
             Ok(match id {
@@ -1127,7 +1127,7 @@ impl Infrasonic {
     /// All songs below a folder.
     pub async fn folder_songs(&self, id: String) -> Result<Vec<Song>> {
         if is_local_item(&id) {
-            return self.local_folder_songs(&id);
+            return self.local_folder_songs(own(&id));
         }
         let s = self.session()?;
         self.run(async move { Ok(songs(&s.directory_songs(&id).await?)) })
@@ -1136,7 +1136,7 @@ impl Infrasonic {
 
     pub async fn set_starred(&self, kind: ItemKind, id: String, starred: bool) -> Result<()> {
         if is_local_item(&id) {
-            return self.local_set_starred(&id, starred);
+            return self.local_set_starred(own(&id), starred);
         }
         let s = self.session()?;
         let target = match kind {
@@ -1421,7 +1421,7 @@ impl Infrasonic {
     /// Cover art image bytes; `size` in pixels (the server scales).
     pub async fn cover_art(&self, id: String, size: Option<u32>) -> Result<Vec<u8>> {
         if is_local_item(&id) {
-            return self.local_cover(id).await;
+            return self.local_cover(id, size).await;
         }
         self.with_client(|c| async move { Ok(c.get_cover_art(&id, size).await?) })
             .await

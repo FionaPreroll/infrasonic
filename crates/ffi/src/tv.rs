@@ -238,6 +238,16 @@ impl remote::Host for TvHost {
         self.listener.on_tv_event(TvEvent::Server { profile });
     }
 
+    fn use_library(&self, phone: &str, relay: infrasonic_subsonic::Client) {
+        if let Some(app) = self.app.upgrade() {
+            app.local.set_phone(phone, relay);
+        }
+    }
+
+    fn library(&self, phone: &str) -> Option<infrasonic_subsonic::Client> {
+        self.app.upgrade()?.local.phone(phone)
+    }
+
     fn pairing(&self, code: Option<remote::Code>) {
         self.listener.on_tv_event(TvEvent::Pairing {
             code: code.map(|c| c.as_str().to_string()),
@@ -270,6 +280,24 @@ impl remote::Upstream for PhoneUpstream {
                 Some(infrasonic_subsonic::Child::from(&Song::from(&entry.track)))
             })?;
         Some(remote::relay::LocalSong { song, file })
+    }
+
+    fn library_song(&self, id: &str) -> Option<infrasonic_subsonic::Child> {
+        let song = self.0.upgrade()?.local_song(crate::local::own(id)).ok()?;
+        Some(infrasonic_subsonic::Child::from(&song))
+    }
+
+    fn library_file(&self, id: &str) -> Option<std::io::Result<std::fs::File>> {
+        Some(self.0.upgrade()?.local.open_song(id))
+    }
+
+    fn library_cover(&self, id: &str) -> Option<Vec<u8>> {
+        self.0.upgrade()?.local.cover(crate::local::own(id)).ok()
+    }
+
+    fn library_lyrics(&self, id: &str) -> Option<Vec<infrasonic_subsonic::StructuredLyrics>> {
+        let lyrics = self.0.upgrade()?.local.lyrics(crate::local::own(id)).ok()?;
+        Some(lyrics.iter().map(Into::into).collect())
     }
 }
 
@@ -525,12 +553,43 @@ impl Infrasonic {
     /// address, a new token for the relay only and the relay's certificate to pin. The
     /// server's credentials stay on the phone.
     pub fn remote_use_relay(&self, remote: Arc<TvRemote>) -> TvResult<()> {
+        let (relay, addr) = self.relay_for(&remote)?;
+        let name = self.session()?.profile_name().to_string();
+        let token = relay.grant(&remote.tv)?;
+        remote.send(Request::UseServer {
+            server: remote::ServerHandover {
+                name,
+                url: format!("https://{addr}"),
+                credential: remote::Credential::ApiKey { key: token },
+                allow_self_signed: true,
+                pinned_certificate: Some(relay.certificate().to_string()),
+            },
+        })
+    }
+
+    /// Let the connected TV play the songs of this phone's local library through the relay,
+    /// also while the phone has no server: the TV gets a token for the library alone.
+    pub fn remote_use_library(&self, remote: Arc<TvRemote>) -> TvResult<()> {
+        let (relay, addr) = self.relay_for(&remote)?;
+        let key = relay.grant_library(&remote.tv)?;
+        remote.send(Request::UseLibrary {
+            library: remote::LibraryHandover {
+                url: format!("https://{addr}"),
+                key,
+                certificate: relay.certificate().to_string(),
+            },
+        })
+    }
+}
+
+impl Infrasonic {
+    /// The address and the relay to hand the connected TV.
+    fn relay_for(&self, remote: &TvRemote) -> TvResult<(Arc<remote::Relay>, SocketAddr)> {
         let relay = self
             .relay
             .read()
             .clone()
             .ok_or_else(|| invalid("the relay is not running"))?;
-        let name = self.session()?.profile_name().to_string();
         let local = {
             let c = remote.connection.lock();
             let c = c
@@ -538,20 +597,10 @@ impl Infrasonic {
                 .ok_or_else(|| invalid("the connection to the TV is closed"))?;
             c.local_addr()
         };
-        let token = relay.grant(&remote.tv)?;
-        remote.send(Request::UseServer {
-            server: remote::ServerHandover {
-                name,
-                url: format!("https://{}", SocketAddr::new(local.ip(), relay.port())),
-                credential: remote::Credential::ApiKey { key: token },
-                allow_self_signed: true,
-                pinned_certificate: Some(relay.certificate().to_string()),
-            },
-        })
+        let addr = SocketAddr::new(local.ip(), relay.port());
+        Ok((relay, addr))
     }
-}
 
-impl Infrasonic {
     fn stored_tvs(&self) -> Vec<remote::PairedTv> {
         read_json(&self.data_dir.join(TVS_FILE)).unwrap_or_default()
     }

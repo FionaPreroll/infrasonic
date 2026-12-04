@@ -20,6 +20,10 @@
 //! - Connections, header and form sizes and the time to send a request have limits
 //!   ([`limits`]). Audio is passed on chunk by chunk, as fast as the TV reads it, and never
 //!   held whole.
+//!
+//! The relay also serves the songs of the phone's local library, also without a server: their
+//! metadata, files, covers and lyrics ([`LIBRARY_ENDPOINTS`]). A TV needs a token of its own for
+//! them ([`Relay::grant_library`]), which reaches the library only.
 
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
@@ -34,7 +38,7 @@ use hyper::body::{Frame, Incoming};
 use hyper::header::{self, HeaderName};
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
-use infrasonic_subsonic::{Child, Client};
+use infrasonic_subsonic::{Child, Client, StructuredLyrics};
 use parking_lot::Mutex;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use serde::{Deserialize, Serialize};
@@ -85,6 +89,12 @@ pub const ENDPOINTS: &[&str] = &[
     "unstar",
 ];
 
+/// The endpoints for items of the phone's local library.
+pub const LIBRARY_ENDPOINTS: &[&str] = &["getCoverArt", "getLyricsBySongId", "getSong", "stream"];
+
+/// What a token for the local library is bound to instead of a server.
+const LIBRARY: &str = "library";
+
 /// Parameters of the TV that the phone replaces with its own: authentication and client.
 const REPLACED: &[&str] = &["u", "p", "t", "s", "apiKey", "v", "c", "f"];
 /// Request headers passed on to the server.
@@ -110,6 +120,27 @@ pub trait Upstream: Send + Sync + 'static {
     /// about it): the TV gets it from the phone instead of the server, so it plays also while
     /// the server cannot be reached.
     fn local_song(&self, _id: &str) -> Option<LocalSong> {
+        None
+    }
+
+    /// The song `id` of the phone's local library ([`infrasonic_core::is_local`]). This and
+    /// the other `library_` calls may read files: they run on a thread for blocking work.
+    fn library_song(&self, _id: &str) -> Option<Child> {
+        None
+    }
+
+    /// The file of the song `id` of the local library, opened for reading.
+    fn library_file(&self, _id: &str) -> Option<std::io::Result<std::fs::File>> {
+        None
+    }
+
+    /// The cover `id` of an item of the local library (JPEG or PNG).
+    fn library_cover(&self, _id: &str) -> Option<Vec<u8>> {
+        None
+    }
+
+    /// The lyrics of the song `id` of the local library.
+    fn library_lyrics(&self, _id: &str) -> Option<Vec<StructuredLyrics>> {
         None
     }
 }
@@ -193,6 +224,12 @@ impl Relay {
         self.shared.grants.grant(tv, &server_id(&client))
     }
 
+    /// A new token for the TV `tv` that reaches the phone's local library only, also while the
+    /// phone has no server. It replaces the TV's previous one for the library.
+    pub fn grant_library(&self, tv: &str) -> Result<Secret> {
+        self.shared.grants.grant(tv, LIBRARY)
+    }
+
     /// The TV `tv` reaches nothing through the relay any more.
     pub fn revoke(&self, tv: &str) -> Result<()> {
         self.shared.grants.revoke(tv)
@@ -239,9 +276,11 @@ impl Grants {
 
     fn grant(&self, tv: &str, server: &str) -> Result<Secret> {
         let token: [u8; 32] = crate::random()?;
+        let library = server == LIBRARY;
         self.change(|list| {
-            list.retain(|g| g.tv != tv);
-            if list.len() >= limits::PHONES {
+            // One token per TV for a server, one for the library.
+            list.retain(|g| g.tv != tv || (g.server == LIBRARY) != library);
+            if list.len() >= 2 * limits::PHONES {
                 list.remove(0);
             }
             list.push(Grant {
@@ -427,16 +466,34 @@ impl Shared {
         if form {
             params.extend(parse(&read_form(request.into_body()).await?));
         }
+        let token = params
+            .iter()
+            .find(|(k, _)| k == "apiKey")
+            .map(|(_, v)| v.to_string());
+        let item = params
+            .iter()
+            .find(|(k, _)| k == "id")
+            .map(|(_, v)| v.as_str())
+            .filter(|id| infrasonic_core::is_local_item(id));
+        if let Some(id) = item {
+            if !token.is_some_and(|t| self.grants.allows(&t, LIBRARY)) {
+                return Err(Refused::Subsonic(
+                    44,
+                    "the phone's relay does not know this TV (any more)".into(),
+                ));
+            }
+            let range = headers
+                .iter()
+                .find(|(name, _)| name == header::RANGE)
+                .and_then(|(_, v)| v.to_str().ok());
+            return self.library(endpoint, id, range).await;
+        }
 
         let client = self
             .upstream
             .client()
             .ok_or_else(|| Refused::Subsonic(0, "the phone is not connected to a server".into()))?;
-        let token = params
-            .iter()
-            .find(|(k, _)| k == "apiKey")
-            .map(|(_, v)| v.as_str());
-        if !token.is_some_and(|t| self.grants.allows(t, &server_id(&client))) {
+        if !token.is_some_and(|t| self.grants.allows(&t, &server_id(&client))) {
             return Err(Refused::Subsonic(
                 44,
                 "the phone's relay does not know this TV (any more)".into(),
@@ -498,38 +555,101 @@ impl Shared {
         let local = self.upstream.local_song(param("id")?)?;
         tracing::debug!(endpoint, "relay: from the phone");
         if endpoint == "getSong" {
-            let body = serde_json::json!({
-                "subsonic-response": {
-                    "status": "ok",
-                    "version": infrasonic_subsonic::API_VERSION,
-                    "song": local.song,
-                }
-            });
-            return Some(Ok(answer(
-                StatusCode::OK,
-                "application/json",
-                Bytes::from(body.to_string()),
-            )));
+            return Some(Ok(ok("song", &local.song)));
         }
         let range = headers
             .iter()
             .find(|(name, _)| name == header::RANGE)
             .and_then(|(_, v)| v.to_str().ok());
-        Some(send_file(&local, range).await)
+        let file = match tokio::fs::File::open(&local.file).await {
+            Ok(file) => file,
+            Err(e) => return Some(Err(gone(e))),
+        };
+        Some(send_file(file, &local.song, range).await)
+    }
+
+    /// The answer for the item `id` of the phone's local library.
+    async fn library(
+        &self,
+        endpoint: &str,
+        id: &str,
+        range: Option<&str>,
+    ) -> Result<Response<Body>, Refused> {
+        if !LIBRARY_ENDPOINTS.contains(&endpoint) {
+            return Err(Refused::Subsonic(
+                70,
+                format!("the phone's library has no {endpoint}"),
+            ));
+        }
+        tracing::debug!(endpoint, "relay: from the phone's library");
+        let upstream = self.upstream.clone();
+        let (endpoint, id) = (endpoint.to_string(), id.to_string());
+        let found = tokio::task::spawn_blocking(move || {
+            Some(match endpoint.as_str() {
+                "getSong" => Found::Answer(ok("song", &upstream.library_song(&id)?)),
+                "getCoverArt" => {
+                    let picture = upstream.library_cover(&id)?;
+                    let png = picture.starts_with(b"\x89PNG");
+                    let mime = if png { "image/png" } else { "image/jpeg" };
+                    Found::Answer(answer(StatusCode::OK, mime, Bytes::from(picture)))
+                }
+                "getLyricsBySongId" => {
+                    let list =
+                        serde_json::json!({ "structuredLyrics": upstream.library_lyrics(&id)? });
+                    Found::Answer(ok("lyricsList", &list))
+                }
+                _ => Found::File(upstream.library_song(&id)?, upstream.library_file(&id)?),
+            })
+        })
+        .await
+        .map_err(|_| Refused::Status(StatusCode::INTERNAL_SERVER_ERROR))?
+        .ok_or_else(|| Refused::Subsonic(70, "not in the phone's library".into()))?;
+        match found {
+            Found::Answer(response) => Ok(response),
+            Found::File(song, file) => {
+                send_file(tokio::fs::File::from_std(file.map_err(gone)?), &song, range).await
+            }
+        }
     }
 }
 
+/// What the phone's library has for a request.
+enum Found {
+    Answer(Response<Body>),
+    File(Child, std::io::Result<std::fs::File>),
+}
+
+/// A song's file that cannot be read.
+fn gone(e: std::io::Error) -> Refused {
+    tracing::debug!("relay: a song's file: {e}");
+    Refused::Status(StatusCode::NOT_FOUND)
+}
+
+/// A Subsonic answer with `value` as `name`.
+fn ok(name: &str, value: &impl Serialize) -> Response<Body> {
+    let body = serde_json::json!({
+        "subsonic-response": {
+            "status": "ok",
+            "version": infrasonic_subsonic::API_VERSION,
+            name: value,
+        }
+    });
+    answer(
+        StatusCode::OK,
+        "application/json",
+        Bytes::from(body.to_string()),
+    )
+}
+
 /// A song's file, whole or the one range asked for, chunk by chunk as the TV reads.
-async fn send_file(local: &LocalSong, range: Option<&str>) -> Result<Response<Body>, Refused> {
+async fn send_file(
+    mut file: tokio::fs::File,
+    song: &Child,
+    range: Option<&str>,
+) -> Result<Response<Body>, Refused> {
     use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
-    let gone = |e: std::io::Error| {
-        tracing::debug!("relay: {}: {e}", local.file.display());
-        Refused::Status(StatusCode::NOT_FOUND)
-    };
-    let mut file = tokio::fs::File::open(&local.file).await.map_err(gone)?;
     let len = file.metadata().await.map_err(gone)?.len();
-    let content_type = local
-        .song
+    let content_type = song
         .content_type
         .as_deref()
         .unwrap_or("application/octet-stream");

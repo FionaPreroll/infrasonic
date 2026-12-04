@@ -22,6 +22,7 @@ struct FakeHost {
     shown: Mutex<Vec<bool>>,
     plays: Mutex<usize>,
     servers: Mutex<Vec<ServerHandover>>,
+    libraries: Mutex<Vec<(String, infrasonic_subsonic::Client)>>,
     codes: Mutex<Vec<Option<Code>>>,
 }
 
@@ -43,6 +44,13 @@ impl Host for FakeHost {
     }
     fn use_server(&self, server: ServerHandover) {
         self.servers.lock().push(server);
+    }
+    fn use_library(&self, phone: &str, relay: infrasonic_subsonic::Client) {
+        self.libraries.lock().push((phone.to_string(), relay));
+    }
+    fn library(&self, phone: &str) -> Option<infrasonic_subsonic::Client> {
+        let libraries = self.libraries.lock();
+        Some(libraries.iter().find(|(p, _)| p == phone)?.1.clone())
     }
     fn pairing(&self, code: Option<Code>) {
         self.codes.lock().push(code);
@@ -223,6 +231,29 @@ async fn a_paired_phone_connects_and_controls_the_tv() {
         .expect("send");
     until("the server", || !tv.host.servers.lock().is_empty()).await;
     assert_eq!(tv.host.servers.lock()[0], server);
+
+    // The phone's library through its relay: a client for that phone, pinning the relay.
+    phone
+        .send(Request::UseLibrary {
+            library: LibraryHandover {
+                url: "https://192.168.1.20:45231".into(),
+                key: wire::Secret("ab".repeat(32)),
+                certificate: "cd".repeat(32),
+            },
+        })
+        .expect("send");
+    until("the library", || !tv.host.libraries.lock().is_empty()).await;
+    let (id, relay) = tv.host.libraries.lock()[0].clone();
+    assert_eq!(id, tv.receiver.phones()[0].id);
+    assert_eq!(relay.base_url().as_str(), "https://192.168.1.20:45231/");
+    let wrong = Request::UseLibrary {
+        library: LibraryHandover {
+            url: "http://192.168.1.20:45231".into(),
+            key: wire::Secret("ab".into()),
+            certificate: "cd".repeat(32),
+        },
+    };
+    assert!(wire::Wire::check(&wrong).is_err(), "only HTTPS");
 }
 
 #[tokio::test]
