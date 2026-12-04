@@ -66,6 +66,7 @@ import io.github.fionapreroll.infrasonic.downloads.Downloads
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
+import io.github.fionapreroll.infrasonic.ui.rememberLocalOnly
 import io.github.fionapreroll.infrasonic.ui.components.Cover
 import io.github.fionapreroll.infrasonic.ui.components.Empty
 import io.github.fionapreroll.infrasonic.ui.components.FastScroll
@@ -110,6 +111,10 @@ private const val PAGE = 60
 @Composable
 fun HomeScreen() {
     val connection by Graph.servers.connection.collectAsState()
+    if (rememberLocalOnly()) {
+        LocalScreen(Routes.HOME)
+        return
+    }
     if (connection is Connection.Offline) {
         DownloadsScreen(back = false)
         return
@@ -276,10 +281,13 @@ fun ArtistScreen(id: String) {
     val nav = LocalNav.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    Loader(id, cache = "artist/$id", load = { Graph.core.artist(id) }) { artist, _ ->
-        Screen(artist.name, actions = {
-            IconButton(onClick = { Downloads.load(context) { Graph.core.artistSongs(artist.id) } }) {
-                Icon(Icons.Default.Download, stringResource(R.string.download))
+    val local = local(id)
+    Loader(id, localVersion(id), cache = "artist/$id", load = { Graph.core.artist(id) }) { artist, _ ->
+        Screen(artistName(artist.id, artist.name), actions = {
+            if (!local) {
+                IconButton(onClick = { Downloads.load(context) { Graph.core.artistSongs(artist.id) } }) {
+                    Icon(Icons.Default.Download, stringResource(R.string.download))
+                }
             }
         }) {
             val grid = rememberLazyGridState()
@@ -293,16 +301,22 @@ fun ArtistScreen(id: String) {
                             FilledTonalButton(onClick = {
                                 scope.launch { runCatching { Graph.core.artistSongs(id) }.onSuccess { Graph.player.playShuffled(it) }.onFailure { context.toast(it) } }
                             }) { Icon(Icons.Default.Shuffle, null); Text(stringResource(R.string.shuffle)) }
-                            FilledTonalButton(onClick = {
-                                scope.launch { runCatching { Graph.core.artistRadio(id, 50u) }.onSuccess { Graph.player.play(it) }.onFailure { context.toast(it) } }
-                            }) { Icon(Icons.Default.Radio, null); Text(stringResource(R.string.radio)) }
+                            if (!local) {
+                                FilledTonalButton(onClick = {
+                                    scope.launch { runCatching { Graph.core.artistRadio(id, 50u) }.onSuccess { Graph.player.play(it) }.onFailure { context.toast(it) } }
+                                }) { Icon(Icons.Default.Radio, null); Text(stringResource(R.string.radio)) }
+                            }
                         }
                     }
                     items(artist.albums, key = { it.id }) { a ->
-                        Tile(a.name, a.year?.toString(), a.coverArt) { nav.navigate(Routes.album(a.id)) }
+                        // A local artist's albums include those they only appear on: those name their artist.
+                        val sub = if (local && a.artistId != artist.id) albumArtist(a) else a.year?.toString()
+                        Tile(albumName(a.name), sub, a.coverArt) { nav.navigate(Routes.album(a.id)) }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }) { TopSongs(artist.name) }
-                    item(span = { GridItemSpan(maxLineSpan) }) { ArtistBio(id) }
+                    if (!local) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { TopSongs(artist.name) }
+                        item(span = { GridItemSpan(maxLineSpan) }) { ArtistBio(id) }
+                    }
                 }
             }
         }
@@ -340,20 +354,23 @@ fun AlbumScreen(id: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val nav = LocalNav.current
-    Loader(id, cache = "album/$id", load = { Graph.core.album(id) }) { album, reload ->
+    Loader(id, localVersion(id), cache = "album/$id", load = { Graph.core.album(id) }) { album, reload ->
         var starred by remember(album) { mutableStateOf(album.starred) }
-        Screen(album.name, actions = {
+        val local = local(album.id)
+        Screen(albumName(album.name), actions = {
             IconButton(onClick = {
                 scope.launch {
                     runCatching { Graph.core.setStarred(ItemKind.ALBUM, album.id, !starred).also { Graph.pages.stale() } }
                         .onSuccess { starred = !starred }.onFailure { context.toast(it) }
                 }
             }) { Icon(if (starred) Icons.Default.Favorite else Icons.Default.FavoriteBorder, stringResource(R.string.star)) }
-            IconButton(onClick = { Downloads.songs(context, album.songs) }) {
-                Icon(Icons.Default.Download, stringResource(R.string.download))
-            }
-            IconButton(onClick = { share(context, scope, listOf(album.id), album.name) }) {
-                Icon(Icons.Default.Share, stringResource(R.string.share))
+            if (!local) {
+                IconButton(onClick = { Downloads.songs(context, album.songs) }) {
+                    Icon(Icons.Default.Download, stringResource(R.string.download))
+                }
+                IconButton(onClick = { share(context, scope, listOf(album.id), album.name) }) {
+                    Icon(Icons.Default.Share, stringResource(R.string.share))
+                }
             }
         }) {
             val multiDisc = album.songs.mapNotNull { it.disc }.distinct().size > 1
@@ -364,8 +381,8 @@ fun AlbumScreen(id: String) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Cover(album.coverArt, Modifier.size(128.dp), size = 512)
                             Column(Modifier.padding(start = 16.dp)) {
-                                Text(album.name, style = MaterialTheme.typography.titleLarge)
-                                album.artist?.let { a ->
+                                Text(albumName(album.name), style = MaterialTheme.typography.titleLarge)
+                                albumArtist(album)?.let { a ->
                                     Text(
                                         a,
                                         color = MaterialTheme.colorScheme.primary,
@@ -447,36 +464,62 @@ fun GenreScreen(name: String) {
     }
 }
 
-/** File view (`getIndexes` / `getMusicDirectory`). */
+/** File view (`getIndexes` / `getMusicDirectory`), and the folders of the local library. */
 @Composable
 fun FolderScreen(id: String?) {
-    val nav = LocalNav.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    Loader(id, cache = "folder/$id", load = { Graph.core.folder(id) }) { folder, _ ->
-        Screen(folder.name.ifEmpty { stringResource(R.string.folders) }, actions = {
+    val roots by Graph.local.roots.collectAsState()
+    Loader(id, localVersion(id), cache = "folder/$id", load = { Graph.core.folder(id) }) { folder, _ ->
+        // A library folder itself has no name in the library, only the one the app gave it.
+        val root = if (local(id) && folder.parent == null) roots.find { Graph.core.localFolderId(it.id) == id } else null
+        val title = root?.let { rootName(it) } ?: folder.name.ifEmpty { stringResource(R.string.folders) }
+        Screen(title, actions = {
             if (id != null) {
                 IconButton(onClick = {
                     scope.launch { runCatching { Graph.core.folderSongs(id) }.onSuccess { Graph.player.play(it) }.onFailure { context.toast(it) } }
                 }) { Icon(Icons.Default.PlayArrow, stringResource(R.string.play_all)) }
-                IconButton(onClick = { Downloads.load(context) { Graph.core.folderSongs(id) } }) { Icon(Icons.Default.Download, stringResource(R.string.download)) }
-            }
-        }) {
-            val list = rememberLazyListState()
-            // Folders are sorted by name; songs come in their own order and get no letter.
-            FastScroll(list, label = { initial(folder.folders.getOrNull(it)?.name) }) {
-                LazyColumn(state = list) {
-                    items(folder.folders, key = { "d" + it.id }) { f ->
-                        ListItem(
-                            modifier = Modifier.clickable { nav.navigate(Routes.folder(f.id)) },
-                            leadingContent = { Cover(f.coverArt, Modifier.size(48.dp), size = 96, corner = 4.dp) },
-                            headlineContent = { Text(f.name) },
-                        )
-                    }
-                    itemsIndexed(folder.songs, key = { _, s -> "s" + s.id }) { i, s ->
-                        SongRow(s, onClick = { Graph.player.play(folder.songs, i) })
-                    }
+                if (!local(id)) {
+                    IconButton(onClick = { Downloads.load(context) { Graph.core.folderSongs(id) } }) { Icon(Icons.Default.Download, stringResource(R.string.download)) }
                 }
+            }
+        }) { FolderList(folder) }
+    }
+}
+
+/** A folder's content in a page of another, such as the Local tab with a single library folder. */
+@Composable
+fun FolderContent(id: String, route: String) {
+    Loader(id, localVersion(id), cache = "folder/$id", load = { Graph.core.folder(id) }) { folder, _ -> FolderList(folder, route) }
+}
+
+/** For pages of local items: changes when the library did, for them to load again. */
+@Composable
+fun localVersion(id: String?): Int = if (local(id)) Graph.local.version.collectAsState().value else 0
+
+@Composable
+private fun FolderList(folder: io.github.fionapreroll.infrasonic.core.Folder, route: String? = null) {
+    val nav = LocalNav.current
+    val list = rememberLazyListState()
+    if (route != null) ScrollToTopOnReselect(route) { list.animateScrollToItem(0) }
+    // Folders are sorted by name; songs come in their own order and get no letter.
+    FastScroll(list, label = { initial(folder.folders.getOrNull(it)?.name) }) {
+        LazyColumn(state = list) {
+            items(folder.folders, key = { "d" + it.id }) { f ->
+                ListItem(
+                    modifier = Modifier.clickable { nav.navigate(Routes.folder(f.id)) },
+                    leadingContent = {
+                        if (local(f.id)) {
+                            Icon(Icons.Default.Folder, null, Modifier.size(48.dp).padding(12.dp))
+                        } else {
+                            Cover(f.coverArt, Modifier.size(48.dp), size = 96, corner = 4.dp)
+                        }
+                    },
+                    headlineContent = { Text(f.name) },
+                )
+            }
+            itemsIndexed(folder.songs, key = { _, s -> "s" + s.id }) { i, s ->
+                SongRow(s, onClick = { Graph.player.play(folder.songs, i) })
             }
         }
     }

@@ -79,6 +79,48 @@ S = {
     "no_albums": ("No albums.", "Keine Alben."),
     "no_results": ("Nothing found.", "Nichts gefunden."),
     "nothing_here": ("Nothing here.", "Hier ist nichts."),
+    # local music
+    "local": ("Local", "Lokal"),
+    "local_music": ("Local music", "Lokale Musik"),
+    "local_only": ("Only local music", "Nur lokale Musik"),
+    "local_only_hint": (
+        "Or play the music on this device, without a server. You can add one later.",
+        "Oder spiel die Musik auf diesem Gerät, ohne Server. Einen Server kannst du später hinzufügen.",
+    ),
+    "local_empty": (
+        "No local music yet. Choose the folders with your music.",
+        "Noch keine lokale Musik. Wähle die Ordner mit deiner Musik.",
+    ),
+    "local_choose_folders": ("Choose folders", "Ordner wählen"),
+    "local_add_folder": ("Add folder", "Ordner hinzufügen"),
+    "local_device_music": ("All music on the device", "Alle Musik auf dem Gerät"),
+    "local_device_music_hint": (
+        "Finds the music in every folder, new ones too. Covers and lyrics then only come from the files themselves.",
+        "Findet die Musik in allen Ordnern, auch in neuen. Cover und Liedtexte kommen dann nur aus den Dateien selbst.",
+    ),
+    "local_folders": ("Library folders", "Ordner der Bibliothek"),
+    "local_rescan": ("Scan again", "Neu durchsuchen"),
+    "local_scanning": ("Scanning …", "Durchsuche …"),
+    "local_remove_folder": (
+        "Remove %1$s from the library? The files stay where they are.",
+        "%1$s aus der Bibliothek entfernen? Die Dateien bleiben, wo sie sind.",
+    ),
+    "local_no_picker": ("This device has no folder picker.", "Dieses Gerät hat keine Ordnerauswahl."),
+    "local_permission_denied": (
+        "Without access to the music on the device the app cannot list it.",
+        "Ohne Zugriff auf die Musik des Geräts kann die App sie nicht auflisten.",
+    ),
+    "local_folder_gone": ("Cannot be read: choose it again.", "Nicht lesbar: bitte neu wählen."),
+    "local_filter": ("Filter", "Filtern"),
+    "local_sort": ("Sort", "Sortieren"),
+    "sort_title": ("Title", "Titel"),
+    "sort_artist": ("Artist", "Künstler"),
+    "sort_album": ("Album", "Album"),
+    "sort_year": ("Year", "Jahr"),
+    "sort_added": ("Recently added", "Zuletzt hinzugefügt"),
+    "unknown_artist": ("Unknown artist", "Unbekannter Künstler"),
+    "various_artists": ("Various artists", "Verschiedene Künstler"),
+    "no_album": ("Without album", "Ohne Album"),
     "go_to_album": ("Go to album", "Zum Album"),
     "go_to_artist": ("Go to artist", "Zum Künstler"),
     # playlists
@@ -632,6 +674,10 @@ S = {
 P = {
     "albums_count": ({"one": "%d album", "other": "%d albums"}, {"one": "%d Album", "other": "%d Alben"}),
     "songs_count": ({"one": "%d song", "other": "%d songs"}, {"one": "%d Titel", "other": "%d Titel"}),
+    "local_unreadable": (
+        {"one": "%d file could not be read; it shows what its name says", "other": "%d files could not be read; they show what their names say"},
+        {"one": "%d Datei war nicht lesbar; sie zeigt, was ihr Name sagt", "other": "%d Dateien waren nicht lesbar; sie zeigen, was ihre Namen sagen"},
+    ),
     "downloads_waiting": ({"one": "%d song waiting", "other": "%d songs waiting"}, {"one": "%d Titel wartet", "other": "%d Titel warten"}),
     "downloads_failed": (
         {"one": "%d song could not be downloaded", "other": "%d songs could not be downloaded"},

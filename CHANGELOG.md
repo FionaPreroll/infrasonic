@@ -10,6 +10,16 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: a library of the music on the device, in the new Local tab. Choose its folders in
+  the system's folder picker (also on SD cards and USB drives), or all music on the device; the
+  app reads their tags, scans them again at every start and on Refresh, and shows them by folder,
+  artist, album or song, sorted as you like and with a filter. Badly tagged files still land in
+  sensible places: what is missing comes from the folder and file names, CD1/CD2 folders make
+  one album, compilations without album artist go to Various artists, "feat." guests are
+  credited, and broken umlauts are repaired. Covers come from the folder (cover.jpg, folder.jpg …) or the tags, lyrics from a
+  .lrc file or the tags. Local songs mix with the server's in the queue and in Search, and can
+  be favorites; they are not scrobbled. The app also works without any server: "Only local
+  music" at the first start shows just Local, Search and More. Playlists moved to More.
 - Android: on a TV the music plays on after you leave the app, also over a home screen that
   plays live TV: other apps no longer pause it there. Settings › Playback › Pause for other
   apps switches back to pausing, as on phones, where it stays on. The error report says when

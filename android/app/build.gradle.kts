@@ -179,6 +179,7 @@ androidComponents {
 tasks.withType<Test>().configureEach {
     dependsOn(rustHost)
     systemProperty("jna.library.path", repoRoot.resolve("target/debug").path)
+    systemProperty("infrasonic.testdata", repoRoot.resolve("testdata").path)
     // Servers for the end-to-end tests, from scripts/e2e-servers.sh.
     System.getenv("INFRASONIC_E2E_SERVERS")?.let { environment("INFRASONIC_E2E_SERVERS", it) }
     testLogging {

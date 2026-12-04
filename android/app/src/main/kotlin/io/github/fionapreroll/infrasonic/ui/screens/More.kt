@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
@@ -89,6 +91,7 @@ import io.github.fionapreroll.infrasonic.downloads.Downloads
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
+import io.github.fionapreroll.infrasonic.ui.rememberLocalOnly
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
 import io.github.fionapreroll.infrasonic.ui.components.Cover
 import io.github.fionapreroll.infrasonic.ui.components.Empty
@@ -122,24 +125,30 @@ fun MoreScreen() {
             },
         )
     }
+    val localOnly = rememberLocalOnly()
     Screen(stringResource(R.string.more), back = false) {
+        // One item, so that the entries at the end are there for the tests to scroll to.
         LazyColumn {
             item {
-                entry(Icons.Default.DownloadDone, R.string.downloads) { nav.navigate(Routes.DOWNLOADS) }
-                entry(Icons.AutoMirrored.Filled.Label, R.string.genres, online) { nav.navigate(Routes.GENRES) }
-                entry(Icons.Default.Folder, R.string.folders, online) { nav.navigate(Routes.folder(null)) }
-                entry(Icons.Default.Podcasts, R.string.podcasts, online) { nav.navigate(Routes.PODCASTS) }
-                entry(Icons.Default.Bookmark, R.string.bookmarks, online) { nav.navigate(Routes.BOOKMARKS) }
-                entry(Icons.Default.Share, R.string.shares, online) { nav.navigate(Routes.SHARES) }
-                entry(Icons.Default.Speaker, R.string.jukebox, online) { nav.navigate(Routes.JUKEBOX) }
-                entry(Icons.Default.Sync, R.string.start_scan, online) {
-                    scope.launch {
-                        runCatching { Graph.core.startScan() }
-                            .onSuccess { context.toast(R.string.scan_started) }
-                            .onFailure { context.toast(it) }
-                    }
+                if (!localOnly) {
+                    entry(Icons.AutoMirrored.Filled.QueueMusic, R.string.playlists) { nav.navigate(Routes.PLAYLISTS) }
+                    entry(Icons.Default.DownloadDone, R.string.downloads) { nav.navigate(Routes.DOWNLOADS) }
+                    entry(Icons.AutoMirrored.Filled.Label, R.string.genres, online) { nav.navigate(Routes.GENRES) }
+                    entry(Icons.Default.Folder, R.string.folders, online) { nav.navigate(Routes.folder(null)) }
+                    entry(Icons.Default.Podcasts, R.string.podcasts, online) { nav.navigate(Routes.PODCASTS) }
+                    entry(Icons.Default.Bookmark, R.string.bookmarks, online) { nav.navigate(Routes.BOOKMARKS) }
+                    entry(Icons.Default.Share, R.string.shares, online) { nav.navigate(Routes.SHARES) }
+                    entry(Icons.Default.Speaker, R.string.jukebox, online) { nav.navigate(Routes.JUKEBOX) }
+                    entry(Icons.Default.Sync, R.string.start_scan, online) {
+                        scope.launch {
+                            runCatching { Graph.core.startScan() }
+                                .onSuccess { context.toast(R.string.scan_started) }
+                                .onFailure { context.toast(it) }
+                        }
                 }
                 HorizontalDivider()
+                }
+                entry(Icons.Default.LibraryMusic, R.string.local_music) { nav.navigate(Routes.LOCAL_SETTINGS) }
                 entry(Icons.Default.GraphicEq, R.string.equalizer) { nav.navigate(Routes.EQUALIZER) }
                 entry(Icons.Default.Dns, R.string.servers) { nav.navigate(Routes.SERVERS) }
                 entry(Icons.Default.Settings, R.string.settings) { nav.navigate(Routes.SETTINGS) }

@@ -138,6 +138,45 @@ pub fn picture<R: Read + Seek>(reader: R, name: &str) -> Result<Option<Picture>>
     }))
 }
 
+/// The longest lyrics kept, in bytes.
+const MAX_LYRICS: usize = 64 << 10;
+
+/// The lyrics from the tags, as written: LRC or plain text.
+pub fn lyrics<R: Read + Seek>(reader: R, name: &str) -> Result<Option<String>> {
+    let file = probe(
+        reader,
+        name,
+        options().read_properties(false).read_cover_art(false),
+    )?;
+    let text = file.tags().iter().find_map(|t| {
+        [ItemKey::Lyrics, ItemKey::UnsyncLyrics]
+            .into_iter()
+            .find_map(|k| t.get_string(k))
+    });
+    Ok(text.and_then(|t| clean_lyrics(t.as_bytes())))
+}
+
+/// Lyrics text: without control characters but line breaks, cut at [`MAX_LYRICS`] bytes,
+/// `None` if empty. Also for the bytes of an `.lrc` file (UTF-8, else Latin-1).
+pub fn clean_lyrics(bytes: &[u8]) -> Option<String> {
+    let bytes = &bytes[..bytes.len().min(MAX_LYRICS)];
+    let text = match std::str::from_utf8(bytes) {
+        Ok(t) => t.to_string(),
+        // Cut inside a character, or not UTF-8 at all.
+        Err(e) if e.error_len().is_none() => {
+            String::from_utf8_lossy(&bytes[..e.valid_up_to()]).into_owned()
+        }
+        Err(_) => bytes.iter().map(|b| char::from(*b)).collect(),
+    };
+    let text: String = text
+        .trim_start_matches('\u{feff}')
+        .chars()
+        .filter(|c| !c.is_control() || *c == '\n')
+        .collect();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
 fn fill(tags: &mut Tags, tag: &Tag) {
     fn one(slot: &mut Option<String>, tag: &Tag, key: ItemKey) {
         if slot.is_none() {
@@ -224,6 +263,21 @@ mod tests {
         assert_eq!(year_of("1997-05-01"), Some(1997));
         assert_eq!(year_of("97"), None);
         assert_eq!(year_of(""), None);
+    }
+
+    #[test]
+    fn cleans_lyrics() {
+        assert_eq!(
+            clean_lyrics(b"\xef\xbb\xbf[00:01.00]a\r\nb\n"),
+            Some("[00:01.00]a\nb".into())
+        );
+        assert_eq!(clean_lyrics(b"Gr\xfc\xdfe"), Some("Gr\u{fc}\u{df}e".into()));
+        assert_eq!(clean_lyrics(" \n ".as_bytes()), None);
+        let long = "ä".repeat(MAX_LYRICS);
+        assert_eq!(
+            clean_lyrics(long.as_bytes()).map(|t| t.len()),
+            Some(MAX_LYRICS)
+        );
     }
 
     #[test]

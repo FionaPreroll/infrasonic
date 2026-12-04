@@ -143,6 +143,7 @@ object ErrorReport {
             is Connection.Failed -> "failed (${c.error.message})"
             is Connection.Connecting -> "connecting"
             Connection.None -> "none"
+            Connection.Local -> "local library only"
         }
         fun rate(kbps: Int) = when {
             kbps < 0 -> "as on Wi-Fi"

@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.fionapreroll.infrasonic.data
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import android.provider.MediaStore
+import androidx.core.content.edit
+import io.github.fionapreroll.infrasonic.core.Infrasonic
+import io.github.fionapreroll.infrasonic.core.LocalEntry
+import io.github.fionapreroll.infrasonic.core.LocalFileOpener
+import io.github.fionapreroll.infrasonic.core.LocalScan
+import io.github.fionapreroll.infrasonic.core.localFileWanted
+import io.github.fionapreroll.infrasonic.core.logMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A folder of the library: a document tree the user picked, or [LocalMusic.DEVICE] for all music on the device. */
+data class LocalRoot(val id: String, val name: String)
+
+/**
+ * The local music library: the folders the user chose, their scan, and how the Rust library opens their files.
+ * The files come from document trees (the system's folder picker, so SD cards and USB drives too) or from the media
+ * store ("all music on the device").
+ */
+class LocalMusic(private val context: Context, private val core: Infrasonic, private val scope: CoroutineScope) {
+    private val sp = context.getSharedPreferences("library", Context.MODE_PRIVATE)
+
+    private val _roots = MutableStateFlow(readRoots())
+    val roots: StateFlow<List<LocalRoot>> = _roots.asStateFlow()
+
+    private val _scanning = MutableStateFlow(false)
+    val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
+
+    /** Goes up whenever the library changed: pages that show it load again. */
+    private val _version = MutableStateFlow(0)
+    val version: StateFlow<Int> = _version.asStateFlow()
+
+    private val _songs = MutableStateFlow(0)
+    val songs: StateFlow<Int> = _songs.asStateFlow()
+
+    private val _lastScan = MutableStateFlow<LocalScan?>(null)
+    val lastScan: StateFlow<LocalScan?> = _lastScan.asStateFlow()
+
+    /** Library folders that could not be read at the last scan (permission taken back, card removed). */
+    private val _unreachable = MutableStateFlow<Set<String>>(emptySet())
+    val unreachable: StateFlow<Set<String>> = _unreachable.asStateFlow()
+
+    private val opener = object : LocalFileOpener {
+        override fun open(location: String): Int = try {
+            context.contentResolver.openFileDescriptor(Uri.parse(location), "r")?.detachFd() ?: -1
+        } catch (e: Exception) {
+            // Gone, or the permission was taken back: the library says the song cannot be opened.
+            logMessage("info", "cannot open a local file: ${e.javaClass.simpleName}")
+            -1
+        }
+    }
+
+    /** Load the library as it was, then look for changes. */
+    fun start() {
+        core.localSetOpener(opener)
+        scope.launch {
+            runCatching { core.localLoad() }.onSuccess { _songs.value = it.toInt() }
+                .onFailure { logMessage("warn", "cannot load the local library: ${it.message}") }
+            changed()
+            scan()
+        }
+    }
+
+    private fun changed() {
+        _version.value++
+        Graph.pages.stale()
+    }
+
+    /** Bring the library up to date with its folders. */
+    fun scan() {
+        if (_scanning.value) return
+        _scanning.value = true
+        scope.launch {
+            try {
+                val roots = _roots.value
+                val listed = withContext(Dispatchers.IO) { roots.associate { it.id to list(it) } }
+                _unreachable.value = listed.filterValues { it == null }.keys
+                // Folders that cannot be read keep their songs until they can again or are removed.
+                val readable = listed.filterValues { it != null }
+                val r = core.localScan(readable.keys.toList(), readable.values.flatMap { it.orEmpty() })
+                _lastScan.value = r
+                _songs.value = r.songs.toInt()
+                if (r.added + r.updated + r.removed > 0u) logMessage("info", "local library: ${r.added} added, ${r.updated} updated, ${r.removed} removed")
+            } catch (e: Exception) {
+                logMessage("warn", "the scan of the local library failed: ${e.message}")
+            } finally {
+                _scanning.value = false
+                changed()
+            }
+        }
+    }
+
+    /** Add a folder from the system's folder picker, keeping the permission to read (and later write) it. */
+    fun addTree(tree: Uri) {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { context.contentResolver.takePersistableUriPermission(tree, flags) }
+            .recoverCatching { context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        val id = tree.toString()
+        if (_roots.value.any { it.id == id }) return
+        setRoots(_roots.value + LocalRoot(id, treeName(tree)))
+        scan()
+    }
+
+    /** Whether the app may read the media store's music. */
+    fun mayReadDevice(): Boolean = context.checkSelfPermission(DEVICE_PERMISSION) == PackageManager.PERMISSION_GRANTED
+
+    /** Add or remove all music on the device; adding needs [DEVICE_PERMISSION]. */
+    fun setDeviceMusic(on: Boolean) {
+        if (on && _roots.value.none { it.id == DEVICE }) {
+            setRoots(_roots.value + LocalRoot(DEVICE, ""))
+            scan()
+        } else if (!on) {
+            remove(DEVICE)
+        }
+    }
+
+    fun remove(id: String) {
+        setRoots(_roots.value.filter { it.id != id })
+        if (id != DEVICE) {
+            runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(id), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        scope.launch {
+            runCatching { core.localForget(id) }
+            _songs.value = runCatching { core.localLoad().toInt() }.getOrDefault(_songs.value)
+            changed()
+        }
+    }
+
+    private fun setRoots(roots: List<LocalRoot>) {
+        _roots.value = roots
+        val a = JSONArray()
+        roots.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name)) }
+        sp.edit { putString("roots", a.toString()) }
+    }
+
+    private fun readRoots(): List<LocalRoot> {
+        val a = runCatching { JSONArray(sp.getString("roots", "[]")) }.getOrNull() ?: return emptyList()
+        return (0 until a.length()).mapNotNull { i ->
+            a.optJSONObject(i)?.let { LocalRoot(it.optString("id"), it.optString("name")) }?.takeIf { it.id.isNotEmpty() }
+        }
+    }
+
+    private fun treeName(tree: Uri): String {
+        val doc = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        return runCatching {
+            context.contentResolver.query(doc, arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: tree.lastPathSegment?.substringAfterLast(':').orEmpty()
+    }
+
+    /** The music, covers and lyrics files of a library folder; null when it cannot be read. */
+    private fun list(root: LocalRoot): List<LocalEntry>? = try {
+        if (root.id == DEVICE) listDevice() else listTree(Uri.parse(root.id))
+    } catch (e: Exception) {
+        // A permission taken back, a card or drive removed.
+        logMessage("info", "cannot list a library folder: ${e.javaClass.simpleName}")
+        null
+    }
+
+    private fun listTree(tree: Uri): List<LocalEntry>? {
+        val resolver = context.contentResolver
+        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
+        val out = ArrayList<LocalEntry>()
+        val folders = ArrayDeque<Triple<String, String, Int>>()
+        folders += Triple(DocumentsContract.getTreeDocumentId(tree), "", 0)
+        var first = true
+        while (folders.isNotEmpty() && out.size < MAX_FILES) {
+            val (doc, path, depth) = folders.removeLast()
+            val cursor = resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, doc), columns, null, null, null)
+            if (cursor == null && first) return null
+            first = false
+            cursor?.use { c ->
+                while (c.moveToNext()) {
+                    val name = c.getString(1) ?: continue
+                    if (name.startsWith('.')) continue
+                    val child = if (path.isEmpty()) name else "$path/$name"
+                    if (c.getString(2) == Document.MIME_TYPE_DIR) {
+                        if (depth < MAX_DEPTH) folders += Triple(c.getString(0), child, depth + 1)
+                    } else if (localFileWanted(name)) {
+                        val location = DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
+                        out += LocalEntry(tree.toString(), child, location.toString(), c.getLong(3).coerceAtLeast(0).toULong(), c.getLong(4))
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    /** The media store's music; it lists no covers or lyrics files to an app that may only read audio. */
+    private fun listDevice(): List<LocalEntry>? {
+        if (!mayReadDevice()) return null
+        val media = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val q = Build.VERSION.SDK_INT >= 29
+        val where = if (q) MediaStore.Audio.Media.RELATIVE_PATH else @Suppress("DEPRECATION") MediaStore.Audio.Media.DATA
+        val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DATE_MODIFIED, where)
+        val storage = Environment.getExternalStorageDirectory().path.trimEnd('/') + "/"
+        val out = ArrayList<LocalEntry>()
+        context.contentResolver.query(media, columns, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, null)?.use { c ->
+            while (c.moveToNext() && out.size < MAX_FILES) {
+                val name = c.getString(1) ?: continue
+                val place = c.getString(4) ?: continue
+                val path = devicePath(q, place, name, storage)
+                if (!localFileWanted(name) || path.split('/').any { it.startsWith('.') }) continue
+                val location = ContentUris.withAppendedId(media, c.getLong(0))
+                out += LocalEntry(DEVICE, path, location.toString(), c.getLong(2).coerceAtLeast(0).toULong(), c.getLong(3) * 1000)
+            }
+        } ?: return null
+        return out
+    }
+
+    companion object {
+        /** The id of the library folder "all music on the device". */
+        const val DEVICE = "media"
+
+        val DEVICE_PERMISSION = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+
+        /** The most files listed per library folder, as many as the library takes. */
+        private const val MAX_FILES = 200_000
+        private const val MAX_DEPTH = 32
+    }
+}
+
+/**
+ * A song's path in "all music on the device": the media store's folder below the storage (Android 10 and later:
+ * `Music/Album/`) and its name; before Android 10 the whole path, without the storage's when it is on it.
+ */
+internal fun devicePath(relative: Boolean, place: String, name: String, storage: String): String = when {
+    relative -> place.trim('/').let { if (it.isEmpty()) name else "$it/$name" }
+    place.startsWith(storage) -> place.removePrefix(storage)
+    else -> place.trimStart('/')
+}

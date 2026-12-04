@@ -27,6 +27,15 @@ pub use session::{Session, SessionEvent};
 use infrasonic_engine::Track;
 use infrasonic_subsonic::Child;
 
+/// Songs of the local library (`crates/library`) have ids with this prefix. They play from the
+/// device ([`http::LocalFiles`]), are never scrobbled, cached or asked of the server.
+pub const LOCAL_PREFIX: &str = "local:";
+
+/// Whether `id` is a song of the local library.
+pub fn is_local(id: &str) -> bool {
+    id.starts_with(LOCAL_PREFIX)
+}
+
 /// Errors from core operations.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, thiserror::Error)]

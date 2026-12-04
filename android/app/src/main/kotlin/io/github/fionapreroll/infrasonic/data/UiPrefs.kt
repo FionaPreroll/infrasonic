@@ -69,6 +69,16 @@ class UiPrefs(context: Context) {
     /** Use only downloaded songs, even with a connection. */
     val offlineMode = boolPref("offline_mode", false)
 
+    /** The app plays local music only, without a server (chosen at the first start, or the last server was deleted). */
+    val localOnly = boolPref("local_only", false)
+
+    /** How the Local tab shows the library: folders, artists, albums or songs. */
+    val localView = intPref("local_view", 1)
+
+    /** The order of the Local tab's albums and songs ([io.github.fionapreroll.infrasonic.core.LocalOrder]). */
+    val localAlbumOrder = intPref("local_album_order", 0)
+    val localSongOrder = intPref("local_song_order", 0)
+
     private fun floatPref(key: String, default: Float) =
         pref(key, { sp.getFloat(key, default) }) { v -> sp.edit { putFloat(key, v) } }
 

@@ -18,7 +18,7 @@ pub mod text;
 pub use group::{
     Album, Artist, Folder, Inferred, Library, LocalSong, UNKNOWN_ARTIST_ID, VARIOUS_ARTISTS_ID,
 };
-pub use index::{Entry, Index, ScanReport, Song, is_audio, song_id, walk};
+pub use index::{Entry, Index, ScanReport, Song, is_audio, is_sidecar, song_id, walk};
 pub use tags::{Picture, Tags};
 
 #[derive(Debug, thiserror::Error)]
