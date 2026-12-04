@@ -34,6 +34,7 @@ import io.github.fionapreroll.infrasonic.playback.PlaybackService
 import io.github.fionapreroll.infrasonic.playback.reason
 import io.github.fionapreroll.infrasonic.playback.songsForQuery
 import io.github.fionapreroll.infrasonic.remote.RelayService
+import io.github.fionapreroll.infrasonic.remote.TvBackgroundService
 import io.github.fionapreroll.infrasonic.ui.screens.PlayOnDialogs
 import io.github.fionapreroll.infrasonic.ui.screens.SecondScreenVisualizer
 import io.github.fionapreroll.infrasonic.ui.screens.TvServerOffer
@@ -59,6 +60,7 @@ class MainActivity : AppCompatActivity() {
         handle(intent)
         // Also when Android brings the app back after it ended its process, e.g. for an update.
         RelayService.resume(applicationContext)
+        TvBackgroundService.start(applicationContext)
         if (savedInstanceState == null) {
             AppUpdates.onStart(applicationContext)
             Presets.onStart(applicationContext)

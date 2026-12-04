@@ -20,6 +20,7 @@ struct FakeHost {
     visualizer: Mutex<VisualizerState>,
     commands: Mutex<Vec<VisualizerCommand>>,
     shown: Mutex<Vec<bool>>,
+    plays: Mutex<usize>,
     servers: Mutex<Vec<ServerHandover>>,
     codes: Mutex<Vec<Option<Code>>>,
 }
@@ -36,6 +37,9 @@ impl Host for FakeHost {
     }
     fn show_visualizer(&self, on: bool) {
         self.shown.lock().push(on);
+    }
+    fn phone_plays(&self) {
+        *self.plays.lock() += 1;
     }
     fn use_server(&self, server: ServerHandover) {
         self.servers.lock().push(server);
@@ -188,6 +192,20 @@ async fn a_paired_phone_connects_and_controls_the_tv() {
     })
     .await;
     assert!(p.contains("not connected"), "{p}");
+    // Playing on the TV brings its app to the front, a pause or a skip does not.
+    assert_eq!(*tv.host.plays.lock(), 1);
+    phone
+        .send(Request::Command {
+            command: wire::Command::Pause,
+        })
+        .expect("send");
+    let p = wait_update(&mut updates, |u| match u {
+        Update::Problem(p) => Some(p),
+        _ => None,
+    })
+    .await;
+    assert!(p.contains("not connected"), "{p}");
+    assert_eq!(*tv.host.plays.lock(), 1);
 
     let server = ServerHandover {
         name: "home".into(),

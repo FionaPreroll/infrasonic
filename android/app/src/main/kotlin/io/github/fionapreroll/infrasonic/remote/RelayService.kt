@@ -138,12 +138,13 @@ class RelayService : Service() {
         }
     }
 
-    /** After an update of the app and a restart of the phone. */
+    /** After an update of the app and a restart of the device: the relay on a phone, staying in the background on a TV. */
     class Restart : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED && intent.action != Intent.ACTION_BOOT_COMPLETED) return
             Graph.init(context.applicationContext as Application)
             resume(context)
+            TvBackgroundService.start(context)
         }
     }
 }

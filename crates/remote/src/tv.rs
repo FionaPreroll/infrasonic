@@ -32,6 +32,9 @@ pub trait Host: Send + Sync + 'static {
     fn visualizer_command(&self, command: VisualizerCommand);
     /// Show the visualizer over the whole screen, or the player again.
     fn show_visualizer(&self, on: bool);
+    /// A phone puts songs on the TV to play, new ones or its own queue handed over, so that the
+    /// app can come to the front.
+    fn phone_plays(&self);
     /// A phone hands the TV a server.
     fn use_server(&self, server: ServerHandover);
     /// The receiver changed the pairing code (after wrong codes), or closed pairing (`None`:
@@ -538,6 +541,7 @@ impl Shared {
                 None => problem(NO_SERVER),
             },
             Request::Play { ids, start } => {
+                self.host.phone_plays();
                 self.load(
                     ids,
                     Load::Set {
@@ -553,6 +557,7 @@ impl Shared {
                 start,
                 position,
             } => {
+                self.host.phone_plays();
                 self.load(
                     ids,
                     Load::Set {

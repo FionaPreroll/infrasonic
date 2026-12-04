@@ -3,6 +3,7 @@ package io.github.fionapreroll.infrasonic.remote
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -10,6 +11,8 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.getSystemService
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -19,10 +22,14 @@ import io.github.fionapreroll.infrasonic.core.ServerProfile
 import io.github.fionapreroll.infrasonic.core.TvEvent
 import io.github.fionapreroll.infrasonic.core.TvException
 import io.github.fionapreroll.infrasonic.core.TvListener
+import io.github.fionapreroll.infrasonic.core.logMessage
 import io.github.fionapreroll.infrasonic.data.Connection
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.playback.PlaybackService
 import io.github.fionapreroll.infrasonic.playback.reason
+import io.github.fionapreroll.infrasonic.ui.MainActivity
+import io.github.fionapreroll.infrasonic.ui.Routes
+import io.github.fionapreroll.infrasonic.ui.openRoute
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -160,8 +167,20 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
                 is TvEvent.Server -> if (!update(event.profile) && !takeFirst(event.profile)) server.value = event.profile
                 is TvEvent.PresetLibraryChanged -> Graph.presetLibrary.reload()
                 is TvEvent.ShowVisualizer -> visualizer.value = event.on
+                is TvEvent.PhonePlays -> comeToFront()
             }
         }
+    }
+
+    /**
+     * A phone starts playing here while the app is not on screen: it comes to the front with the player. Android 10
+     * and later let only the music play (the user opens the app), as they keep apps in the background from opening.
+     */
+    private fun comeToFront() {
+        if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        openRoute.tryEmit(Routes.NOW)
+        runCatching { app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { logMessage("info", "the app does not come to the front: $it") }
     }
 
     private companion object {

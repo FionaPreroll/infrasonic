@@ -33,6 +33,9 @@ pub enum TvEvent {
     PresetLibraryChanged,
     /// A phone asks for the visualizer over the whole screen, or for the player again.
     ShowVisualizer { on: bool },
+    /// A phone puts songs on the TV to play, new ones or its own queue handed over: the app
+    /// comes to the front if it may.
+    PhonePlays,
 }
 
 /// A phone the TV knows.
@@ -205,6 +208,10 @@ impl remote::Host for TvHost {
 
     fn show_visualizer(&self, on: bool) {
         self.listener.on_tv_event(TvEvent::ShowVisualizer { on });
+    }
+
+    fn phone_plays(&self) {
+        self.listener.on_tv_event(TvEvent::PhonePlays);
     }
 
     fn use_server(&self, server: remote::ServerHandover) {

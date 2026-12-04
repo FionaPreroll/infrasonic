@@ -459,6 +459,9 @@
     <string name="relay_stop">Stop</string>
     <string name="pause_for_others">Pause for other apps</string>
     <string name="pause_for_others_hint">When another app plays, e.g. a call or a video. Off, the music plays on until you pause it, also over a TV\'s home screen.</string>
+    <string name="tv_background">infrasonic in the background</string>
+    <string name="tv_background_running">Plays on after you leave the app</string>
+    <string name="tv_background_hint">Phones in the WLAN can start playing on this TV</string>
     <string name="percent">%1$d %%</string>
     <string name="seconds_value">%1$s s</string>
     <string name="milliseconds_value">%1$d ms</string>
