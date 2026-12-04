@@ -116,7 +116,7 @@ private fun connectionText(c: Connection): String = when (c) {
     is Connection.Offline -> stringResource(R.string.offline_banner)
     is Connection.Connecting -> stringResource(R.string.connecting, c.profile.name)
     is Connection.Failed -> errorText(c.error)
-    Connection.None -> ""
+    Connection.None, Connection.Local -> ""
 }
 
 private fun statusText(s: ServerStatus) =
@@ -129,7 +129,8 @@ fun ServerEditScreen(id: String) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val existing = remember(id) { Graph.servers.profiles.value.find { it.id == id } }
-    val first = remember { Graph.servers.profiles.value.isEmpty() }
+    // The first start; without a server but with the local library, a server is added like any other.
+    val first = remember { Graph.servers.profiles.value.isEmpty() && !Graph.prefs.localOnly.value }
     var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
     var url by rememberSaveable { mutableStateOf(existing?.url ?: "https://") }
     var kind by rememberSaveable {
@@ -305,8 +306,21 @@ fun ServerEditScreen(id: String) {
                 }) { Text(stringResource(R.string.save)) }
                 if (testing) CircularProgressIndicator()
             }
+            if (first) LocalOnly()
         }
     }
+}
+
+/** At the first start: no server, the music on this device only. */
+@Composable
+private fun LocalOnly() {
+    val nav = LocalNav.current
+    Text(stringResource(R.string.local_only_hint), style = MaterialTheme.typography.bodyMedium)
+    OutlinedButton(onClick = {
+        Graph.prefs.localOnly.value = true
+        Graph.scope.launch { Graph.servers.connectActive() }
+        nav.navigate(Routes.HOME) { popUpTo(0) }
+    }) { Text(stringResource(R.string.local_only)) }
 }
 
 /** `ab12cd…` → `AB:12:CD:…`, as certificate viewers show fingerprints. */

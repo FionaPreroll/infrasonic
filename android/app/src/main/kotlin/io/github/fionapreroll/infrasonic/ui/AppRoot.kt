@@ -17,10 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ConnectedTv
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
@@ -85,6 +85,8 @@ import io.github.fionapreroll.infrasonic.ui.screens.GenreScreen
 import io.github.fionapreroll.infrasonic.ui.screens.GenresScreen
 import io.github.fionapreroll.infrasonic.ui.screens.HomeScreen
 import io.github.fionapreroll.infrasonic.ui.screens.JukeboxScreen
+import io.github.fionapreroll.infrasonic.ui.screens.LocalScreen
+import io.github.fionapreroll.infrasonic.ui.screens.LocalSettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.MoreScreen
 import io.github.fionapreroll.infrasonic.ui.screens.NowPlayingScreen
 import io.github.fionapreroll.infrasonic.ui.screens.PlaylistScreen
@@ -134,6 +136,8 @@ object Routes {
     const val HOME = "home"
     const val ARTISTS = "artists"
     const val PLAYLISTS = "playlists"
+    const val LOCAL = "local"
+    const val LOCAL_SETTINGS = "settings/local"
     const val SEARCH = "search"
     const val MORE = "more"
     const val NOW = "now"
@@ -161,13 +165,34 @@ object Routes {
 
 private data class Tab(val route: String, val label: Int, val icon: ImageVector)
 
-private val tabs = listOf(
+private val serverTabs = listOf(
     Tab(Routes.HOME, R.string.albums, Icons.Default.Album),
     Tab(Routes.ARTISTS, R.string.artists, Icons.Default.Person),
-    Tab(Routes.PLAYLISTS, R.string.playlists, Icons.AutoMirrored.Filled.QueueMusic),
+    Tab(Routes.LOCAL, R.string.local, Icons.Default.LibraryMusic),
     Tab(Routes.SEARCH, R.string.search, Icons.Default.Search),
     Tab(Routes.MORE, R.string.more, Icons.Default.MoreHoriz),
 )
+
+/** Without a server the first page is the local library ([io.github.fionapreroll.infrasonic.ui.screens.HomeScreen]). */
+private val localTabs = listOf(
+    Tab(Routes.HOME, R.string.local, Icons.Default.LibraryMusic),
+    Tab(Routes.SEARCH, R.string.search, Icons.Default.Search),
+    Tab(Routes.MORE, R.string.more, Icons.Default.MoreHoriz),
+)
+
+/** The first pages of the tabs, of both bars. */
+private val tabRoutes = serverTabs.map { it.route }
+
+/** Whether the app plays local music only, without a server; the bottom bar then has fewer tabs. */
+@Composable
+fun rememberLocalOnly(): Boolean {
+    val profiles by Graph.servers.profiles.collectAsState()
+    val localOnly by Graph.prefs.localOnly.flow.collectAsState()
+    return profiles.isEmpty() && localOnly
+}
+
+@Composable
+private fun tabs(): List<Tab> = if (rememberLocalOnly()) localTabs else serverTabs
 
 /** A tab was tapped while its first page was open (by route): its list goes back to the top. */
 val reselect = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -177,7 +202,7 @@ val reselect = MutableSharedFlow<String>(extraBufferCapacity = 4)
  * back stack holds that page and at most one other tab's.
  */
 private fun NavHostController.currentTab(): String? =
-    tabs.lastOrNull { t -> runCatching { getBackStackEntry(t.route) }.isSuccess }?.route
+    tabRoutes.lastOrNull { r -> runCatching { getBackStackEntry(r) }.isSuccess }
 
 /**
  * Opens [tab] as it was left. Tapping the open tab again goes back to its first page, and there to the top of its
@@ -208,7 +233,7 @@ fun ScrollToTopOnReselect(route: String, scroll: suspend () -> Unit) {
 @Composable
 fun AppRoot() {
     val nav = rememberNavController()
-    val start = remember { if (Graph.servers.profiles.value.isEmpty()) Routes.server(Routes.NEW_SERVER) else Routes.HOME }
+    val start = remember { if (Graph.servers.profiles.value.isEmpty() && !Graph.prefs.localOnly.value) Routes.server(Routes.NEW_SERVER) else Routes.HOME }
     val snackbar = remember { SnackbarHostState() }
     // A new message replaces the one shown, instead of waiting behind it.
     LaunchedEffect(Unit) { Graph.player.messages.collectLatest { snackbar.showSnackbar(it, withDismissAction = true) } }
@@ -250,7 +275,7 @@ fun AppRoot() {
                         Column {
                             MiniPlayer { nav.navigate(Routes.NOW) }
                             NavigationBar {
-                                tabs.forEach { t ->
+                                tabs().forEach { t ->
                                     NavigationBarItem(
                                         selected = t.route == tab,
                                         onClick = { nav.openTab(t.route) },
@@ -287,6 +312,8 @@ private fun Pages(nav: NavHostController, start: String, modifier: Modifier) {
         composable(Routes.HOME) { HomeScreen() }
         composable(Routes.ARTISTS) { ArtistsScreen() }
         composable(Routes.PLAYLISTS) { PlaylistsScreen() }
+        composable(Routes.LOCAL) { LocalScreen(Routes.LOCAL) }
+        composable(Routes.LOCAL_SETTINGS) { LocalSettingsScreen() }
         composable(Routes.SEARCH) { SearchScreen() }
         composable(Routes.MORE) { MoreScreen() }
         composable(Routes.NOW) { if (tv) TvPlayerScreen() else NowPlayingScreen() }
@@ -353,7 +380,7 @@ private fun TvRail(tab: String?) {
         },
         windowInsets = WindowInsets(0),
     ) {
-        tabs.forEach { t ->
+        tabs().forEach { t ->
             NavigationRailItem(
                 selected = t.route == tab,
                 onClick = { nav.openTab(t.route) },

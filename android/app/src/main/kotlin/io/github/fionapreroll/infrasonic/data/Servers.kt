@@ -5,7 +5,10 @@ import io.github.fionapreroll.infrasonic.core.FfiException
 import io.github.fionapreroll.infrasonic.core.Infrasonic
 import io.github.fionapreroll.infrasonic.core.ServerProfile
 import io.github.fionapreroll.infrasonic.core.ServerStatus
+import io.github.fionapreroll.infrasonic.core.logMessage
 import io.github.fionapreroll.infrasonic.playback.PlayerController
+import io.github.fionapreroll.infrasonic.playback.reason
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,9 +28,12 @@ sealed interface Connection {
 
     /** Wrong login or not a Subsonic server. */
     data class Failed(val profile: ServerProfile, val error: FfiException) : Connection
+
+    /** No server: the local library only ([UiPrefs.localOnly]). */
+    data object Local : Connection
 }
 
-val Connection.isUsable get() = this is Connection.Online || this is Connection.Offline
+val Connection.isUsable get() = this is Connection.Online || this is Connection.Offline || this is Connection.Local
 
 /** The saved servers and the connection to the one in use. */
 class Servers(
@@ -70,6 +76,11 @@ class Servers(
             _connection.value = Connection.None
         }
         persist()
+        // Without servers the app goes on with the local library.
+        if (_profiles.value.isEmpty()) {
+            prefs.localOnly.value = true
+            Graph.scope.launch { connectActive() }
+        }
     }
 
     /** Switch to another server and connect. */
@@ -83,6 +94,17 @@ class Servers(
     suspend fun connectActive() = lock.withLock {
         val p = active() ?: run {
             _connection.value = Connection.None
+            if (!prefs.localOnly.value) return@withLock
+            val keepQueue = core.isLocalOnly() && player.queue.value.isNotEmpty()
+            _connection.value = try {
+                core.connectLocal()
+                Connection.Local
+            } catch (e: FfiException) {
+                logMessage("warn", "cannot start without a server: ${e.reason()}")
+                Connection.None
+            }
+            if (_connection.value.isUsable && !keepQueue) player.restoreLocalQueue()
+            player.refresh()
             return@withLock
         }
         _connection.value = Connection.Connecting(p)

@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
@@ -89,6 +91,7 @@ import io.github.fionapreroll.infrasonic.downloads.Downloads
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
+import io.github.fionapreroll.infrasonic.ui.rememberLocalOnly
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
 import io.github.fionapreroll.infrasonic.ui.components.Cover
 import io.github.fionapreroll.infrasonic.ui.components.Empty
@@ -122,9 +125,11 @@ fun MoreScreen() {
             },
         )
     }
+    val localOnly = rememberLocalOnly()
     Screen(stringResource(R.string.more), back = false) {
         LazyColumn {
-            item {
+            if (!localOnly) item {
+                entry(Icons.AutoMirrored.Filled.QueueMusic, R.string.playlists) { nav.navigate(Routes.PLAYLISTS) }
                 entry(Icons.Default.DownloadDone, R.string.downloads) { nav.navigate(Routes.DOWNLOADS) }
                 entry(Icons.AutoMirrored.Filled.Label, R.string.genres, online) { nav.navigate(Routes.GENRES) }
                 entry(Icons.Default.Folder, R.string.folders, online) { nav.navigate(Routes.folder(null)) }
@@ -140,6 +145,9 @@ fun MoreScreen() {
                     }
                 }
                 HorizontalDivider()
+            }
+            item {
+                entry(Icons.Default.LibraryMusic, R.string.local_music) { nav.navigate(Routes.LOCAL_SETTINGS) }
                 entry(Icons.Default.GraphicEq, R.string.equalizer) { nav.navigate(Routes.EQUALIZER) }
                 entry(Icons.Default.Dns, R.string.servers) { nav.navigate(Routes.SERVERS) }
                 entry(Icons.Default.Settings, R.string.settings) { nav.navigate(Routes.SETTINGS) }

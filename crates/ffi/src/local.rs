@@ -457,6 +457,12 @@ pub fn local_artist_kind(id: String) -> LocalArtistKind {
     }
 }
 
+/// Whether the library wants a file of this name: music, a cover picture or a `.lrc` file.
+#[uniffi::export]
+pub fn local_file_wanted(name: String) -> bool {
+    lib::is_audio(&name) || lib::is_sidecar(&name)
+}
+
 /// Whether an id is one of the local library (song, album, artist or folder).
 #[uniffi::export]
 pub fn is_local_id(id: String) -> bool {
@@ -724,6 +730,22 @@ mod tests {
 
         let found = block(app.local_search("motor".into()));
         assert_eq!(found.songs.len(), 1, "Motörtone without the umlaut");
+    }
+
+    #[test]
+    fn wants_music_covers_and_lyrics() {
+        for name in [
+            "01 - Loud.mp3",
+            "x.FLAC",
+            "cover.jpg",
+            "Folder.PNG",
+            "song.lrc",
+        ] {
+            assert!(local_file_wanted(name.into()), "{name}");
+        }
+        for name in ["photo.jpg", "notes.txt", "noext"] {
+            assert!(!local_file_wanted(name.into()), "{name}");
+        }
     }
 
     #[test]

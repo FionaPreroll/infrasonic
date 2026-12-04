@@ -71,6 +71,26 @@
     <string name="no_albums">No albums.</string>
     <string name="no_results">Nothing found.</string>
     <string name="nothing_here">Nothing here.</string>
+    <string name="local">Local</string>
+    <string name="local_music">Local music</string>
+    <string name="local_only">Only local music</string>
+    <string name="local_only_hint">Or play the music on this device, without a server. You can add one later.</string>
+    <string name="local_empty">No local music yet. Choose the folders with your music.</string>
+    <string name="local_choose_folders">Choose folders</string>
+    <string name="local_add_folder">Add folder</string>
+    <string name="local_device_music">All music on the device</string>
+    <string name="local_device_music_hint">Finds the music in every folder, new ones too. Covers and lyrics then only come from the files themselves.</string>
+    <string name="local_folders">Library folders</string>
+    <string name="local_rescan">Scan again</string>
+    <string name="local_scanning">Scanning …</string>
+    <string name="local_remove_folder">Remove %1$s from the library? The files stay where they are.</string>
+    <string name="local_no_picker">This device has no folder picker.</string>
+    <string name="local_permission_denied">Without access to the music on the device the app cannot list it.</string>
+    <string name="local_folder_gone">Cannot be read: choose it again.</string>
+    <string name="local_filter">Filter</string>
+    <string name="unknown_artist">Unknown artist</string>
+    <string name="various_artists">Various artists</string>
+    <string name="no_album">Without album</string>
     <string name="go_to_album">Go to album</string>
     <string name="go_to_artist">Go to artist</string>
     <string name="add_to_playlist">Add to playlist</string>
@@ -525,6 +545,10 @@
     <plurals name="songs_count">
         <item quantity="one">%d song</item>
         <item quantity="other">%d songs</item>
+    </plurals>
+    <plurals name="local_unreadable">
+        <item quantity="one">%d file could not be read; it shows what its name says</item>
+        <item quantity="other">%d files could not be read; they show what their names say</item>
     </plurals>
     <plurals name="downloads_waiting">
         <item quantity="one">%d song waiting</item>

@@ -70,6 +70,26 @@
     <string name="no_albums">Keine Alben.</string>
     <string name="no_results">Nichts gefunden.</string>
     <string name="nothing_here">Hier ist nichts.</string>
+    <string name="local">Lokal</string>
+    <string name="local_music">Lokale Musik</string>
+    <string name="local_only">Nur lokale Musik</string>
+    <string name="local_only_hint">Oder spiel die Musik auf diesem Gerät, ohne Server. Einen Server kannst du später hinzufügen.</string>
+    <string name="local_empty">Noch keine lokale Musik. Wähle die Ordner mit deiner Musik.</string>
+    <string name="local_choose_folders">Ordner wählen</string>
+    <string name="local_add_folder">Ordner hinzufügen</string>
+    <string name="local_device_music">Alle Musik auf dem Gerät</string>
+    <string name="local_device_music_hint">Findet die Musik in allen Ordnern, auch in neuen. Cover und Liedtexte kommen dann nur aus den Dateien selbst.</string>
+    <string name="local_folders">Ordner der Bibliothek</string>
+    <string name="local_rescan">Neu durchsuchen</string>
+    <string name="local_scanning">Durchsuche …</string>
+    <string name="local_remove_folder">%1$s aus der Bibliothek entfernen? Die Dateien bleiben, wo sie sind.</string>
+    <string name="local_no_picker">Dieses Gerät hat keine Ordnerauswahl.</string>
+    <string name="local_permission_denied">Ohne Zugriff auf die Musik des Geräts kann die App sie nicht auflisten.</string>
+    <string name="local_folder_gone">Nicht lesbar: bitte neu wählen.</string>
+    <string name="local_filter">Filtern</string>
+    <string name="unknown_artist">Unbekannter Künstler</string>
+    <string name="various_artists">Verschiedene Künstler</string>
+    <string name="no_album">Ohne Album</string>
     <string name="go_to_album">Zum Album</string>
     <string name="go_to_artist">Zum Künstler</string>
     <string name="add_to_playlist">Zur Playlist</string>
@@ -524,6 +544,10 @@
     <plurals name="songs_count">
         <item quantity="one">%d Titel</item>
         <item quantity="other">%d Titel</item>
+    </plurals>
+    <plurals name="local_unreadable">
+        <item quantity="one">%d Datei war nicht lesbar; sie zeigt, was ihr Name sagt</item>
+        <item quantity="other">%d Dateien waren nicht lesbar; sie zeigen, was ihre Namen sagen</item>
     </plurals>
     <plurals name="downloads_waiting">
         <item quantity="one">%d Titel wartet</item>

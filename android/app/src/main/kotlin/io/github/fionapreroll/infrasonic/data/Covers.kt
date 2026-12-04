@@ -8,6 +8,7 @@ import android.net.Uri
 import android.util.LruCache
 import io.github.fionapreroll.infrasonic.BuildConfig
 import io.github.fionapreroll.infrasonic.core.Infrasonic
+import io.github.fionapreroll.infrasonic.core.isLocalId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,11 +58,14 @@ class Covers(
         }
     }
 
+    /** Whose cover [id] is: the server's, or the local library's, whichever server is in use. */
+    private fun owner(id: String) = if (isLocalId(id)) "local" else server().orEmpty()
+
     private fun name(id: String): String =
-        MessageDigest.getInstance("SHA-256").digest("${server().orEmpty()}\u0000$id".toByteArray())
+        MessageDigest.getInstance("SHA-256").digest("${owner(id)}\u0000$id".toByteArray())
             .joinToString("") { "%02x".format(it) }.take(32)
 
-    private fun key(id: String, size: Int) = "${server().orEmpty()}\u0000${id}_$size"
+    private fun key(id: String, size: Int) = "${owner(id)}\u0000${id}_$size"
 
     private fun fileFor(id: String, size: Int) = File(dir, "${name(id)}_$size")
 

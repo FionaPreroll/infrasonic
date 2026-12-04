@@ -57,6 +57,8 @@ object Graph {
         private set
     lateinit var sleep: SleepTimer
         private set
+    lateinit var local: LocalMusic
+        private set
 
     /** The TVs this phone plays on. */
     lateinit var tv: TvControl
@@ -130,7 +132,9 @@ object Graph {
         player.onPaused = { sleep.onPaused() }
         tv = TvControl(app, core, player, scope)
         if (app.isTv()) receiver = TvReceiver(app, core, scope).also { it.start() }
+        local = LocalMusic(app, core, scope)
         ready = true
+        local.start()
         scope.launch { servers.connectActive() }
     }
 

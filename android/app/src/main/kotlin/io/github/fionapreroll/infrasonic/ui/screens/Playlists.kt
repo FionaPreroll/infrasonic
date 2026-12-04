@@ -74,11 +74,10 @@ fun PlaylistsScreen() {
     val scope = rememberCoroutineScope()
     var creating by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
-    Screen(stringResource(R.string.playlists), back = false, actions = {
+    Screen(stringResource(R.string.playlists), actions = {
         IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, stringResource(R.string.new_playlist)) }
     }) {
         val list = rememberLazyListState()
-        ScrollToTopOnReselect(Routes.PLAYLISTS) { list.animateScrollToItem(0) }
         Loader(tick, cache = "playlists", load = { Graph.core.playlists() }) { lists, _ ->
             if (lists.isEmpty()) Empty(stringResource(R.string.no_playlists))
             FastScroll(list) {
@@ -176,9 +175,17 @@ fun SearchScreen() {
             return@LaunchedEffect
         }
         delay(350)
-        runCatching { Graph.core.search(query.trim(), 30u, 0u) }
-            .onSuccess { result = it; error = null }
-            .onFailure { error = it }
+        val q = query.trim()
+        // The server's hits, then the local library's; without a server only those.
+        val server = if (Graph.core.isLocalOnly()) null else runCatching { Graph.core.search(q, 30u, 0u) }
+        val local = Graph.core.localSearch(q)
+        val found = server?.getOrNull()
+        result = SearchResult(
+            found?.artists.orEmpty() + local.artists,
+            found?.albums.orEmpty() + local.albums,
+            found?.songs.orEmpty() + local.songs,
+        )
+        error = server?.exceptionOrNull()?.takeIf { local.artists.isEmpty() && local.albums.isEmpty() && local.songs.isEmpty() }
     }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -218,7 +225,7 @@ fun SearchScreen() {
                     ListItem(
                         modifier = Modifier.clickable { nav.navigate(Routes.artist(a.id)) },
                         leadingContent = { Cover(a.coverArt, Modifier.size(48.dp), size = 96, corner = 24.dp) },
-                        headlineContent = { Text(a.name) },
+                        headlineContent = { Text(artistName(a.id, a.name)) },
                     )
                 }
                 if (r.albums.isNotEmpty()) item { SectionTitle(stringResource(R.string.albums)) }
@@ -226,8 +233,8 @@ fun SearchScreen() {
                     ListItem(
                         modifier = Modifier.clickable { nav.navigate(Routes.album(a.id)) },
                         leadingContent = { Cover(a.coverArt, Modifier.size(48.dp), size = 96, corner = 4.dp) },
-                        headlineContent = { Text(a.name) },
-                        supportingContent = a.artist?.let { { Text(it) } },
+                        headlineContent = { Text(albumName(a.name)) },
+                        supportingContent = albumArtist(a)?.let { { Text(it) } },
                     )
                 }
                 if (r.songs.isNotEmpty()) item { SectionTitle(stringResource(R.string.songs)) }

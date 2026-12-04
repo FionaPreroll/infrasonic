@@ -27,7 +27,7 @@ class TabsTest {
         compose.setContent {
             nav = rememberNavController()
             NavHost(nav, page) {
-                listOf(Routes.HOME, Routes.ARTISTS, Routes.PLAYLISTS, Routes.SEARCH, Routes.MORE).forEach { r ->
+                listOf(Routes.HOME, Routes.ARTISTS, Routes.LOCAL, Routes.SEARCH, Routes.MORE).forEach { r ->
                     composable(r) {
                         ScrollToTopOnReselect(r) { scrolledUp++ }
                         Text(r)
@@ -93,8 +93,8 @@ class TabsTest {
         start(Routes.server(Routes.NEW_SERVER))
         compose.runOnIdle { nav.navigate(Routes.HOME) { popUpTo(0) } }
         tap(Routes.ARTISTS)
-        tap(Routes.PLAYLISTS)
-        assertEquals(listOf("home", "playlists"), pages())
+        tap(Routes.LOCAL)
+        assertEquals(listOf("home", "local"), pages())
         tap(Routes.HOME)
         assertEquals(listOf("home"), pages())
     }

@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.fionapreroll.infrasonic.downloads.FavoriteDownloads
 import io.github.fionapreroll.infrasonic.R
+import io.github.fionapreroll.infrasonic.core.isLocalId
 import io.github.fionapreroll.infrasonic.core.FfiException
 import io.github.fionapreroll.infrasonic.core.ItemKind
 import io.github.fionapreroll.infrasonic.core.Playlist
@@ -247,17 +248,21 @@ fun SongMenu(
         val close = { onOpen(false) }
         DropdownMenuItem(text = { Text(stringResource(R.string.play_next)) }, onClick = { player.enqueueNext(listOf(song)); close() })
         DropdownMenuItem(text = { Text(stringResource(R.string.add_to_queue)) }, onClick = { player.enqueue(listOf(song)); close() })
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.song_radio)) },
-            onClick = {
-                close()
-                scope.launch {
-                    runCatching { Graph.core.songRadio(song.id, 50u) }
-                        .onSuccess { player.play(listOf(song) + it.filter { s -> s.id != song.id }) }
-                        .onFailure { context.toast(it) }
-                }
-            },
-        )
+        // Songs of the local library are not on the server: no radio, download, playlist or share link.
+        val local = isLocalId(song.id)
+        if (!local) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.song_radio)) },
+                onClick = {
+                    close()
+                    scope.launch {
+                        runCatching { Graph.core.songRadio(song.id, 50u) }
+                            .onSuccess { player.play(listOf(song) + it.filter { s -> s.id != song.id }) }
+                            .onFailure { context.toast(it) }
+                    }
+                },
+            )
+        }
         DropdownMenuItem(
             text = { Text(stringResource(if (song.starred) R.string.unstar else R.string.star)) },
             onClick = {
@@ -267,7 +272,9 @@ fun SongMenu(
                         .onFailure { context.toast(it) } }
             },
         )
-        if (pinned) {
+        if (local) {
+            // Nothing to download.
+        } else if (pinned) {
             DropdownMenuItem(text = { Text(stringResource(R.string.remove_download)) }, onClick = {
                 close()
                 runCatching { Graph.core.unpin(listOf(song.id)) }
@@ -276,14 +283,14 @@ fun SongMenu(
         } else {
             DropdownMenuItem(text = { Text(stringResource(R.string.download)) }, onClick = { close(); Downloads.songs(context, listOf(song)) })
         }
-        DropdownMenuItem(text = { Text(stringResource(R.string.add_to_playlist)) }, onClick = { close(); addTo = true })
+        if (!local) DropdownMenuItem(text = { Text(stringResource(R.string.add_to_playlist)) }, onClick = { close(); addTo = true })
         song.albumId?.let { id ->
             DropdownMenuItem(text = { Text(stringResource(R.string.go_to_album)) }, onClick = { close(); nav.navigate(Routes.album(id)) })
         }
         song.artistId?.let { id ->
             DropdownMenuItem(text = { Text(stringResource(R.string.go_to_artist)) }, onClick = { close(); nav.navigate(Routes.artist(id)) })
         }
-        DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, onClick = { close(); share(context, scope, listOf(song.id), song.title) })
+        if (!local) DropdownMenuItem(text = { Text(stringResource(R.string.share)) }, onClick = { close(); share(context, scope, listOf(song.id), song.title) })
         extra?.invoke(close)
     }
     if (addTo) AddToPlaylistDialog(listOf(song.id)) { addTo = false }
