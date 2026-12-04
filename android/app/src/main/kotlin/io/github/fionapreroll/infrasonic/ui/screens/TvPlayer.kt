@@ -74,6 +74,7 @@ import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.components.Cover
 import io.github.fionapreroll.infrasonic.ui.components.SidePanel
 import io.github.fionapreroll.infrasonic.ui.components.formatTime
+import io.github.fionapreroll.infrasonic.visualizer.VisualizerControl
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 
@@ -255,7 +256,8 @@ private fun TvVisualizer() {
                     awake.wake()
                 }
                 key == TvVisualizerKey.Presets -> actions.sheet = true
-                key == TvVisualizerKey.Skip -> status.preset?.let { actions.skip(it, undoByOk) }
+                // The preset on screen now: the status is up to half a second behind a ◀ ▶ just before.
+                key == TvVisualizerKey.Skip -> VisualizerControl.preset()?.let { actions.skip(it, undoByOk) }
                 key == TvVisualizerKey.Hold -> actions.holdShown()
                 else -> {}
             }

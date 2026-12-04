@@ -198,8 +198,9 @@ class TvRemoteTest {
                 Column(Modifier.weight(1f)) {
                     listOf("a", "b").forEach { r ->
                         ListItem(
-                            modifier = Modifier.buttonsInside().clickable { clicked = r }.testTag("row-$r")
-                                .then(if (r == "a") Modifier.focusRequester(first) else Modifier),
+                            // The requester before clickable, or it would find the row's first button.
+                            modifier = Modifier.then(if (r == "a") Modifier.focusRequester(first) else Modifier)
+                                .buttonsInside().clickable { clicked = r }.testTag("row-$r"),
                             headlineContent = { Text(r) },
                             trailingContent = {
                                 Row {
