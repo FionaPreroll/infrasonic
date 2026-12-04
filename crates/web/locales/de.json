@@ -183,7 +183,7 @@
  "vis.first_touch": "Ein Klick auf unsichtbare Bedienelemente blendet sie nur ein",
  "vis.fps": "Bildrate",
  "vis.fps_auto": "Auto",
- "vis.fps_auto_hint": "Jedes Preset läuft mit der besten Bildrate und Auflösung, die dieses Gerät damit schafft; ein schweres ruckelt höchstens beim ersten Mal.",
+ "vis.fps_auto_hint": "Jedes Preset läuft mit der besten Bildrate und Auflösung, die dieses Gerät damit schafft; ein schweres ruckelt höchstens beim ersten Mal, und eines, das zu schwer für dieses Gerät ist, wird übersprungen.",
  "vis.remeasure": "Gerät neu messen",
  "vis.measuring": "Misst dieses Gerät …",
  "vis.fps_15": "15 fps",

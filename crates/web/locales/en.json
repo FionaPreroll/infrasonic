@@ -183,7 +183,7 @@
  "vis.first_touch": "A click on invisible controls only shows them",
  "vis.fps": "Frame rate",
  "vis.fps_auto": "Auto",
- "vis.fps_auto_hint": "Each preset runs at the best frame rate and resolution this device holds with it; a heavy one stutters at most the first time.",
+ "vis.fps_auto_hint": "Each preset runs at the best frame rate and resolution this device holds with it; a heavy one stutters at most the first time, and one too heavy for this device is passed over.",
  "vis.remeasure": "Measure this device again",
  "vis.measuring": "Measuring this device …",
  "vis.fps_15": "15 fps",

@@ -500,8 +500,8 @@ S = {
     "visualizer_fps_value": ("%1$d fps", "%1$d fps"),
     "visualizer_fps_auto": ("Auto", "Auto"),
     "visualizer_fps_auto_hint": (
-        "Each preset runs at the best frame rate and resolution this device holds with it; a heavy one stutters at most the first time.",
-        "Jedes Preset läuft mit der besten Bildrate und Auflösung, die dieses Gerät damit schafft; ein schweres ruckelt höchstens beim ersten Mal.",
+        "Each preset runs at the best frame rate and resolution this device holds with it; a heavy one stutters at most the first time, and one too heavy for this device is passed over.",
+        "Jedes Preset läuft mit der besten Bildrate und Auflösung, die dieses Gerät damit schafft; ein schweres ruckelt höchstens beim ersten Mal, und eines, das zu schwer für dieses Gerät ist, wird übersprungen.",
     ),
     "visualizer_remeasure": ("Measure this device again", "Gerät neu messen"),
     "visualizer_measuring": ("Measuring this device …", "Misst dieses Gerät …"),

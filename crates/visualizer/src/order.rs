@@ -51,6 +51,8 @@ pub(crate) struct Sequence {
     back: Vec<String>,
     ahead: Vec<String>,
     current: Option<String>,
+    /// Presets the way forward passes over while it has others: too slow for this device.
+    passed: HashSet<String>,
 }
 
 impl Sequence {
@@ -97,6 +99,11 @@ impl Sequence {
             .as_ref()
             .and_then(|c| self.items.iter().position(|i| i == c));
         self.bag.clear();
+    }
+
+    /// Pass over the presets `ids` on the way forward from now on, while the list has others.
+    pub(crate) fn pass_over(&mut self, ids: HashSet<String>) {
+        self.passed = ids;
     }
 
     /// Move on to the next preset: the one after the last shown, or (shuffled) one not shown in this round, unless
@@ -178,15 +185,23 @@ impl Sequence {
         if n == 0 {
             return None;
         }
+        let (items, passed) = (&self.items, &self.passed);
+        let playable = |i: &usize| !passed.contains(&items[*i]);
         if !self.order.shuffle {
-            return Some(self.cursor.map_or(0, |c| (c + 1) % n));
+            let at = |k| (self.cursor.map_or(0, |c| c + 1) + k) % n;
+            return Some((0..n).map(at).find(playable).unwrap_or(at(0)));
         }
+        self.bag.retain(playable);
         if self.bag.is_empty() {
-            self.bag = (0..n).collect();
+            self.bag = (0..n).filter(playable).collect();
+            if self.bag.is_empty() {
+                self.bag = (0..n).collect();
+            }
             self.bag.shuffle(&mut rand::rng());
             // a new round does not start with the preset just shown
             if self.bag.last() == self.cursor.as_ref() {
-                self.bag.swap(0, n - 1);
+                let last = self.bag.len() - 1;
+                self.bag.swap(0, last);
             }
         }
         self.bag.last().copied()
@@ -403,5 +418,35 @@ mod tests {
         s.failed(&broken);
         s.next();
         assert_eq!(s.previous(), Some(first));
+    }
+
+    #[test]
+    fn presets_too_slow_are_passed_over_while_there_are_others() {
+        let slow = |list: &[&str]| ids(list).into_iter().collect::<HashSet<_>>();
+        for shuffle in [false, true] {
+            let mut s = sequence(Order {
+                list: Some(ids(&["A/1.milk", "A/2.milk", "B/3.milk"])),
+                shuffle,
+                ..Order::default()
+            });
+            s.pass_over(slow(&["A/2.milk", "B/3.milk"]));
+            assert_eq!(s.upcoming().as_deref(), Some("A/1.milk"));
+            assert!(
+                steps(&mut s, 6, Sequence::next)
+                    .iter()
+                    .all(|id| id == "A/1.milk")
+            );
+            // shown by hand or gone back to, it still comes
+            assert_eq!(
+                s.show("B/3.milk", &collections()).as_deref(),
+                Some("B/3.milk")
+            );
+            s.pass_over(slow(&["A/1.milk", "A/2.milk", "B/3.milk"]));
+            assert_eq!(
+                steps(&mut s, 3, Sequence::next).len(),
+                3,
+                "a list of nothing else plays"
+            );
+        }
     }
 }
