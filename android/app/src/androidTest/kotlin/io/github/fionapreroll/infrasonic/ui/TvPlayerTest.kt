@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.printToLog
@@ -18,6 +19,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.UiDevice
 import io.github.fionapreroll.infrasonic.R
+import io.github.fionapreroll.infrasonic.core.PresetChange
 import io.github.fionapreroll.infrasonic.data.Graph
 import kotlinx.coroutines.flow.MutableStateFlow
 import io.github.fionapreroll.infrasonic.ui.screens.TvPlayerScreen
@@ -119,8 +121,25 @@ class TvPlayerTest {
         device.pressMenu()
         compose.waitUntil("the preset let go", 10_000) { !Graph.core.visualizerHeld() }
 
+        // ▼ skips the preset; OK, while the message says so, takes it back.
+        val skipped = { id: String -> id in Graph.presetLibrary.state.value.skipped }
+        val first = Graph.core.visualizerPreset()!!
+        device.pressDPadDown()
+        compose.waitUntil("the preset skipped", 10_000) { skipped(first) }
+        device.pressDPadCenter()
+        compose.waitUntil("the skip taken back", 10_000) { !skipped(first) }
+
+        // In the preset list the focus starts on ★; ▶ leads to ⊘, which skips the preset too.
         device.pressDPadUp()
         compose.waitUntil("the preset list", 10_000) { shown("preset-sheet") }
+        val second = Graph.core.visualizerPreset()!!
+        // (The visualizer behind the list keeps its focus too: the list is a window of its own.)
+        compose.waitUntil("the focus on ★", 10_000) { focused(hasText(text(R.string.visualizer_favorite))) }
+        device.pressDPadRight()
+        compose.waitUntil("the focus on ⊘", 10_000) { focused(hasText(text(R.string.visualizer_skip))) }
+        device.pressDPadCenter()
+        compose.waitUntil("the preset skipped in the list", 10_000) { skipped(second) }
+        Graph.presetLibrary.change(PresetChange.Skip(second, false))
         device.pressBack()
         compose.waitUntil("the visualizer with the focus again", 10_000) { !shown("preset-sheet") && focused(hasTestTag("visualizer")) }
 

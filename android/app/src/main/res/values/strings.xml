@@ -440,7 +440,8 @@
     <string name="visualizer_fps_auto_hint">Each preset runs at the best frame rate and resolution this device holds with it; a heavy one stutters at most the first time.</string>
     <string name="visualizer_remeasure">Measure this device again</string>
     <string name="visualizer_measuring">Measuring this device …</string>
-    <string name="tv_visualizer_keys">◀ ▶ preset · ▲ ▼ presets · OK song and preset, held: keep the preset · Back: player</string>
+    <string name="tv_visualizer_keys">◀ ▶ preset · ▲ presets · ▼ skip · OK song and preset, held: keep the preset · Back: player</string>
+    <string name="tv_undo">Undo (OK)</string>
     <string name="tv_player">Player</string>
     <string name="tv_move">Move (OK, then ▲ ▼)</string>
     <string name="tv_put_down">Put down here (OK)</string>
@@ -481,7 +482,7 @@
     <string name="remote_code_hint">Enter the six-digit code the TV shows.</string>
     <string name="remote_link_hint">Pair with the TV at %1$s?</string>
     <string name="remote_wrong_code">Wrong code. After three wrong ones the TV shows a new one.</string>
-    <string name="remote_pairing_closed">The TV is not pairing. Choose “Pair phone” on the TV.</string>
+    <string name="remote_pairing_closed">The TV is not pairing. Choose Settings › “Pair phone” on the TV.</string>
     <string name="remote_version">The apps on the phone and the TV need the same version.</string>
     <string name="remote_busy">Too many phones are connected to the TV.</string>
     <string name="remote_too_many">The TV keeps no more phones. Forget one on the TV.</string>
@@ -497,6 +498,8 @@
     <string name="remote_server_relay_hint">Or the TV plays through this phone, for a server only the phone reaches. Your login stays here.</string>
     <string name="remote_server_not_now">Not now</string>
     <string name="tv_pair_phone">Pair phone</string>
+    <string name="tv_pair_phone_hint">A paired phone works the TV and plays its music here</string>
+    <string name="tv_phone_remote">Phone as remote</string>
     <string name="tv_setup_with_phone">Set up with your phone</string>
     <string name="tv_pair_steps">On the phone: open infrasonic, then in the player “Play on …” and this TV, and enter the code. Or scan the QR code with the phone\'s camera.</string>
     <string name="tv_pair_address">Address %1$s, port %2$d</string>

@@ -221,6 +221,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Android: on a TV, the player's button below the song opens the settings; pairing a phone moved
+  there (Settings › Phone as remote › Pair phone). In the visualizer, ▼ on the remote skips the
+  preset, as ⊘ does on a phone, and OK takes the skip back while the message shows; ▲ still opens
+  the preset list.
 - All players: switching to the next visualizer preset stutters less. In the terminal player and
   the Android app the next preset is prepared while the one before plays: its shaders are
   translated and built ahead of time, which was most of a switch on slow devices such as a Fire

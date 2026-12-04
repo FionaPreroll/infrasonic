@@ -439,7 +439,8 @@
     <string name="visualizer_fps_auto_hint">Jedes Preset läuft mit der besten Bildrate und Auflösung, die dieses Gerät damit schafft; ein schweres ruckelt höchstens beim ersten Mal.</string>
     <string name="visualizer_remeasure">Gerät neu messen</string>
     <string name="visualizer_measuring">Misst dieses Gerät …</string>
-    <string name="tv_visualizer_keys">◀ ▶ Preset · ▲ ▼ Presets · OK Titel und Preset, gehalten: Preset festhalten · Zurück: Player</string>
+    <string name="tv_visualizer_keys">◀ ▶ Preset · ▲ Presets · ▼ überspringen · OK Titel und Preset, gehalten: Preset festhalten · Zurück: Player</string>
+    <string name="tv_undo">Rückgängig (OK)</string>
     <string name="tv_player">Player</string>
     <string name="tv_move">Verschieben (OK, dann ▲ ▼)</string>
     <string name="tv_put_down">Hier ablegen (OK)</string>
@@ -480,7 +481,7 @@
     <string name="remote_code_hint">Gib den sechsstelligen Code ein, den der TV zeigt.</string>
     <string name="remote_link_hint">Mit dem TV unter %1$s koppeln?</string>
     <string name="remote_wrong_code">Falscher Code. Nach drei falschen zeigt der TV einen neuen.</string>
-    <string name="remote_pairing_closed">Der TV koppelt gerade nicht. Wähle auf dem TV „Handy koppeln“.</string>
+    <string name="remote_pairing_closed">Der TV koppelt gerade nicht. Wähle auf dem TV Einstellungen › „Handy koppeln“.</string>
     <string name="remote_version">Die Apps auf Handy und TV brauchen dieselbe Version.</string>
     <string name="remote_busy">Zu viele Handys sind mit dem TV verbunden.</string>
     <string name="remote_too_many">Der TV merkt sich keine weiteren Handys. Vergiss eines auf dem TV.</string>
@@ -496,6 +497,8 @@
     <string name="remote_server_relay_hint">Oder der TV spielt über dieses Handy, für einen Server, den nur das Handy erreicht. Deine Anmeldung bleibt hier.</string>
     <string name="remote_server_not_now">Nicht jetzt</string>
     <string name="tv_pair_phone">Handy koppeln</string>
+    <string name="tv_pair_phone_hint">Ein gekoppeltes Handy bedient den TV und spielt seine Musik hier</string>
+    <string name="tv_phone_remote">Handy als Fernbedienung</string>
     <string name="tv_setup_with_phone">Mit dem Handy einrichten</string>
     <string name="tv_pair_steps">Am Handy: infrasonic öffnen, im Player „Wiedergabe auf …“ und diesen TV wählen und den Code eingeben. Oder den QR-Code mit der Kamera des Handys scannen.</string>
     <string name="tv_pair_address">Adresse %1$s, Port %2$d</string>

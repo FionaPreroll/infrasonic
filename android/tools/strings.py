@@ -506,9 +506,10 @@ S = {
     "visualizer_remeasure": ("Measure this device again", "Gerät neu messen"),
     "visualizer_measuring": ("Measuring this device …", "Misst dieses Gerät …"),
     "tv_visualizer_keys": (
-        "◀ ▶ preset · ▲ ▼ presets · OK song and preset, held: keep the preset · Back: player",
-        "◀ ▶ Preset · ▲ ▼ Presets · OK Titel und Preset, gehalten: Preset festhalten · Zurück: Player",
+        "◀ ▶ preset · ▲ presets · ▼ skip · OK song and preset, held: keep the preset · Back: player",
+        "◀ ▶ Preset · ▲ Presets · ▼ überspringen · OK Titel und Preset, gehalten: Preset festhalten · Zurück: Player",
     ),
+    "tv_undo": ("Undo (OK)", "Rückgängig (OK)"),
     "tv_player": ("Player", "Player"),
     "tv_move": ("Move (OK, then ▲ ▼)", "Verschieben (OK, dann ▲ ▼)"),
     "tv_put_down": ("Put down here (OK)", "Hier ablegen (OK)"),
@@ -562,7 +563,10 @@ S = {
     "remote_code_hint": ("Enter the six-digit code the TV shows.", "Gib den sechsstelligen Code ein, den der TV zeigt."),
     "remote_link_hint": ("Pair with the TV at %1$s?", "Mit dem TV unter %1$s koppeln?"),
     "remote_wrong_code": ("Wrong code. After three wrong ones the TV shows a new one.", "Falscher Code. Nach drei falschen zeigt der TV einen neuen."),
-    "remote_pairing_closed": ("The TV is not pairing. Choose “Pair phone” on the TV.", "Der TV koppelt gerade nicht. Wähle auf dem TV „Handy koppeln“."),
+    "remote_pairing_closed": (
+        "The TV is not pairing. Choose Settings › “Pair phone” on the TV.",
+        "Der TV koppelt gerade nicht. Wähle auf dem TV Einstellungen › „Handy koppeln“.",
+    ),
     "remote_version": ("The apps on the phone and the TV need the same version.", "Die Apps auf Handy und TV brauchen dieselbe Version."),
     "remote_busy": ("Too many phones are connected to the TV.", "Zu viele Handys sind mit dem TV verbunden."),
     "remote_too_many": ("The TV keeps no more phones. Forget one on the TV.", "Der TV merkt sich keine weiteren Handys. Vergiss eines auf dem TV."),
@@ -594,6 +598,8 @@ S = {
     "remote_server_not_now": ("Not now", "Nicht jetzt"),
     # the TV's side of pairing
     "tv_pair_phone": ("Pair phone", "Handy koppeln"),
+    "tv_pair_phone_hint": ("A paired phone works the TV and plays its music here", "Ein gekoppeltes Handy bedient den TV und spielt seine Musik hier"),
+    "tv_phone_remote": ("Phone as remote", "Handy als Fernbedienung"),
     "tv_setup_with_phone": ("Set up with your phone", "Mit dem Handy einrichten"),
     "tv_pair_steps": (
         "On the phone: open infrasonic, then in the player “Play on …” and this TV, and enter the code. Or scan the QR code with the phone's camera.",

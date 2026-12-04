@@ -157,12 +157,12 @@ class PresetActions(val snackbar: SnackbarHostState, private val scope: Coroutin
         flash(if (on) Icons.Default.Lock else Icons.Default.LockOpen)
     }
 
-    /** Skip [id]: the visualizer moves on at once, and the snackbar can take it back. */
-    fun skip(id: String) {
+    /** Skip [id]: the visualizer moves on at once, and the snackbar can take it back ([undoLabel] on its button). */
+    fun skip(id: String, undoLabel: String = undo) {
         Graph.presetLibrary.change(PresetChange.Skip(id, true))
         scope.launch {
             snackbar.currentSnackbarData?.dismiss()
-            if (snackbar.showSnackbar(skipped, undo, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+            if (snackbar.showSnackbar(skipped, undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
                 Graph.presetLibrary.change(PresetChange.Skip(id, false))
                 VisualizerControl.show(id)
             }
