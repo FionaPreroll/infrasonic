@@ -202,6 +202,9 @@
     <string name="error_report_saved_to">Fehlerbericht gespeichert unter %1$s</string>
     <string name="error_report_failed">Der Fehlerbericht konnte nicht gespeichert werden</string>
     <string name="error_report_adb">Dieses Gerät hat keinen Speichern-Dialog, deshalb liegt der Bericht im Ordner der App. Hol ihn von einem Computer mit adb:</string>
+    <string name="error_report_downloads">Dieses Gerät hat keinen Speichern-Dialog, deshalb liegt der Bericht in seinem Download-Ordner, wo eine Dateimanager-App ihn weitergeben kann:</string>
+    <string name="error_report_copy">In die Zwischenablage kopieren</string>
+    <string name="error_report_copy_failed">Der Fehlerbericht konnte nicht kopiert werden</string>
     <string name="about">Über</string>
     <string name="about_text">Freie Software unter der GPL 3.0. Kern %1$s.</string>
     <string name="yes">Ja</string>

@@ -89,8 +89,8 @@ fun SettingsScreen() {
     val wifiOnly by prefs.downloadOnWifiOnly.flow.collectAsState()
     val offline by prefs.offlineMode.flow.collectAsState()
     var clearing by remember { mutableStateOf<Clear?>(null) }
-    // Where the error report went on a device without a save dialog, until the dialog with the adb command closes.
-    var savedForAdb by remember { mutableStateOf<String?>(null) }
+    // Where the report went on a device without a save dialog: the Download folder, or a path for adb.
+    var savedOnDevice by remember { mutableStateOf<OnDevice?>(null) }
     val scope = rememberCoroutineScope()
     val nav = LocalNav.current
     var cacheTick by remember { mutableIntStateOf(0) }
@@ -310,10 +310,16 @@ fun SettingsScreen() {
                     if (ErrorReport.canPick(context)) {
                         saveReport.launch(ErrorReport.fileName())
                     } else {
-                        // No save dialog (many TVs): where adb fetches it.
+                        // No save dialog (many TVs): the Download folder, before Android 10 where adb fetches it.
                         scope.launch {
-                            val file = withContext(Dispatchers.IO) { ErrorReport.saveForAdb(context) }
-                            if (file != null) savedForAdb = file.path else context.toast(R.string.error_report_failed)
+                            val saved = withContext(Dispatchers.IO) {
+                                if (Build.VERSION.SDK_INT >= 29) {
+                                    ErrorReport.saveToDownloads(context)?.let { OnDevice(it, adb = false) }
+                                } else {
+                                    ErrorReport.saveForAdb(context)?.let { OnDevice(it.path, adb = true) }
+                                }
+                            }
+                            if (saved != null) savedOnDevice = saved else context.toast(R.string.error_report_failed)
                         }
                     }
                 },
@@ -341,15 +347,32 @@ fun SettingsScreen() {
         }
         null -> {}
     }
-    savedForAdb?.let { path ->
+    savedOnDevice?.let { saved ->
         AlertDialog(
-            onDismissRequest = { savedForAdb = null },
-            confirmButton = { TextButton(onClick = { savedForAdb = null }) { Text(stringResource(R.string.ok)) } },
+            onDismissRequest = { savedOnDevice = null },
+            confirmButton = { TextButton(onClick = { savedOnDevice = null }) { Text(stringResource(R.string.ok)) } },
+            dismissButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        val copied = ErrorReport.copy(context)
+                        // Android 13 and later confirm a copy themselves, but not on TVs.
+                        if (!copied) {
+                            context.toast(R.string.error_report_copy_failed)
+                        } else if (Build.VERSION.SDK_INT < 33 || context.isTv()) {
+                            context.toast(R.string.copied)
+                        }
+                    }
+                }) { Text(stringResource(R.string.error_report_copy)) }
+            },
             title = { Text(stringResource(R.string.error_report_saved)) },
             text = {
                 Column {
-                    Text(stringResource(R.string.error_report_adb))
-                    Text("adb pull $path", Modifier.padding(top = 12.dp), fontFamily = FontFamily.Monospace)
+                    Text(stringResource(if (saved.adb) R.string.error_report_adb else R.string.error_report_downloads))
+                    Text(
+                        if (saved.adb) "adb pull ${saved.where}" else "Download/${saved.where}",
+                        Modifier.padding(top = 12.dp),
+                        fontFamily = FontFamily.Monospace,
+                    )
                 }
             },
         )
@@ -357,6 +380,9 @@ fun SettingsScreen() {
 }
 
 private enum class Clear { Songs, Covers }
+
+/** The error report saved [where] on a device without a save dialog: a name in the Download folder, or for [adb]. */
+private data class OnDevice(val where: String, val adb: Boolean)
 
 @Composable
 fun Toggle(title: String, hint: String?, value: Boolean, onChange: (Boolean) -> Unit) {

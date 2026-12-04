@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.fionapreroll.infrasonic.data
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
+import android.provider.MediaStore
 import android.view.Display
+import androidx.annotation.RequiresApi
 import io.github.fionapreroll.infrasonic.BuildConfig
 import io.github.fionapreroll.infrasonic.core.coreVersion
 import io.github.fionapreroll.infrasonic.core.logMessage
@@ -22,9 +27,11 @@ import java.util.Locale
  * The error report for the developer (Settings › Troubleshooting): the app, the device and the settings that
  * matter for streaming, downloads and the visualizer, then what the core measured and logged, earlier runs too.
  *
- * It is saved where the user picks, or, where there is no save dialog (many TVs), as [FILE] in the app's
- * external files, where `adb pull /sdcard/Android/data/<package>/files/error-report.txt` fetches it.
- * [ErrorReportActivity] saves it there for `adb shell am start` too.
+ * It is saved where the user picks. Where there is no save dialog (many TVs), it goes to the Download folder, where
+ * file managers find it, and can be copied to the clipboard; before Android 10, which needs a permission for that
+ * folder, it goes to [FILE] in the app's external files, where
+ * `adb pull /sdcard/Android/data/<package>/files/error-report.txt` fetches it. [ErrorReportActivity] saves it there
+ * for `adb shell am start` too.
  */
 object ErrorReport {
     const val FILE = "error-report.txt"
@@ -33,10 +40,23 @@ object ErrorReport {
     fun fileName(now: Date = Date()): String =
         "infrasonic-report-${SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.ROOT).format(now)}.txt"
 
-    /** Whether the device has a save dialog (`ACTION_CREATE_DOCUMENT`); many TVs have none. */
-    fun canPick(context: Context): Boolean =
-        Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
-            .resolveActivity(context.packageManager) != null
+    /** How much of the report goes to the clipboard: Android refuses a clip much larger. */
+    const val CLIPBOARD_CHARS = 100_000
+
+    private const val LOG = "\n== Log ==\n"
+
+    /**
+     * Whether the device has a save dialog (`ACTION_CREATE_DOCUMENT`). Many TVs have none, or only Android TV's
+     * stub, which answers it with "no app installed for this" and nothing else.
+     */
+    fun canPick(context: Context): Boolean {
+        val save = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
+        @Suppress("DEPRECATION") // the flags overload is API 33
+        return context.packageManager.queryIntentActivities(save, 0).any { !isStub(it.activityInfo.packageName) }
+    }
+
+    /** Android TV's `com.android.tv.frameworkpackagestubs` (and Android Automotive's) only show a toast. */
+    fun isStub(packageName: String): Boolean = packageName.endsWith(".frameworkpackagestubs")
 
     /** Write the report to [uri], a document the user picked; false if that failed. */
     suspend fun save(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
@@ -45,6 +65,32 @@ object ErrorReport {
             val out = context.contentResolver.openOutputStream(uri) ?: error("no stream for $uri")
             out.use { it.write(text.toByteArray()) }
         }.onFailure { logMessage("warn", "cannot save the error report: $it") }.isSuccess
+    }
+
+    /** Write the report to the Download folder as [fileName]; its name there, or null if that failed. */
+    @RequiresApi(29)
+    fun saveToDownloads(context: Context): String? {
+        val resolver = context.contentResolver
+        val name = fileName()
+        val entry = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = runCatching { resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, entry) }.getOrNull()
+        return runCatching {
+            checkNotNull(uri) { "no entry in Downloads" }
+            val text = Graph.core.errorReport(about(context))
+            val out = resolver.openOutputStream(uri) ?: error("no stream for $uri")
+            out.use { it.write(text.toByteArray()) }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            name
+        }.onSuccess { logMessage("info", "error report saved to Downloads as $it") }
+            .onFailure { e ->
+                uri?.let { runCatching { resolver.delete(it, null, null) } }
+                logMessage("warn", "cannot save the error report: $e")
+            }
+            .getOrNull()
     }
 
     /** Write the report as [FILE] in the app's external files, for adb; the file, or null if that failed. */
@@ -57,6 +103,24 @@ object ErrorReport {
     }.onSuccess { logMessage("info", "error report saved to $it") }
         .onFailure { logMessage("warn", "cannot save the error report: $it") }
         .getOrNull()
+
+    /** Copy the report to the clipboard, cut to [forClipboard]; false if that failed. */
+    suspend fun copy(context: Context): Boolean {
+        val text = withContext(Dispatchers.IO) { runCatching { forClipboard(Graph.core.errorReport(about(context))) } }
+        return text.mapCatching {
+            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(FILE, it))
+        }.onFailure { logMessage("warn", "cannot copy the error report: $it") }.isSuccess
+    }
+
+    /**
+     * [report] cut to [max] characters: what comes before the log whole, as far as it fits in half, then the newest
+     * lines of the log.
+     */
+    fun forClipboard(report: String, max: Int = CLIPBOARD_CHARS): String {
+        if (report.length <= max) return report
+        val head = report.take(minOf(report.indexOf(LOG).let { if (it < 0) 0 else it + LOG.length }, max / 2))
+        return head + "[…]\n" + report.takeLast(max - head.length - 4).substringAfter('\n')
+    }
 
     /** Crashes go into the log before the app ends, so that the next report has them. */
     fun logCrashes() {
