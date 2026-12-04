@@ -57,7 +57,7 @@ pub struct Picture {
     pub data: Vec<u8>,
 }
 
-fn options() -> ParseOptions {
+pub(crate) fn options() -> ParseOptions {
     static LIMITS: Once = Once::new();
     LIMITS.call_once(|| {
         apply_global_options(GlobalOptions::new().allocation_limit(ALLOCATION_LIMIT));
@@ -69,7 +69,7 @@ fn options() -> ParseOptions {
 
 /// lofty panics on some broken files (lofty 0.25.5: an overflow in the length of an Opus file
 /// whose last page claims too many samples); such a file counts as one it cannot read.
-fn probe<R: Read + Seek>(
+pub(crate) fn probe<R: Read + Seek>(
     reader: R,
     name: &str,
     options: ParseOptions,

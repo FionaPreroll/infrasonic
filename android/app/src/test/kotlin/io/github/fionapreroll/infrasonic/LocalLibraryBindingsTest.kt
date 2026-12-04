@@ -5,6 +5,8 @@ import io.github.fionapreroll.infrasonic.core.FfiException
 import io.github.fionapreroll.infrasonic.core.LocalArtistKind
 import io.github.fionapreroll.infrasonic.core.LocalEntry
 import io.github.fionapreroll.infrasonic.core.LocalOrder
+import io.github.fionapreroll.infrasonic.core.LocalTagChange
+import io.github.fionapreroll.infrasonic.core.LocalTagEdit
 import io.github.fionapreroll.infrasonic.core.PlayerEvent
 import io.github.fionapreroll.infrasonic.core.PlayerListener
 import io.github.fionapreroll.infrasonic.core.Infrasonic
@@ -34,6 +36,31 @@ class LocalLibraryBindingsTest {
         return dir.walkTopDown().filter { it.isFile && localFileWanted(it.name) }.map { f ->
             LocalEntry(root, f.relativeTo(dir).invariantSeparatorsPath, f.path, f.length().toULong(), f.lastModified())
         }.toList()
+    }
+
+    @Test
+    fun editsTagsAndUndoes() = runBlocking {
+        val app = Infrasonic.withNullOutput("${tmp.root}/data", "${tmp.root}/cache", 50.0)
+        val music = tmp.newFolder("Loose")
+        File(testdata, "Loose").copyRecursively(music)
+        val entries = music.walkTopDown().filter { it.isFile && localFileWanted(it.name) }.map { f ->
+            LocalEntry("Loose", f.relativeTo(music).invariantSeparatorsPath, f.path, f.length().toULong(), f.lastModified())
+        }.toList()
+        app.localScan(listOf("Loose"), entries)
+        val song = app.localSongs(LocalOrder.NAME).first { it.title == "Morning Tone" }
+        val before = app.localTags(listOf(song.id)).single()
+
+        val edit = LocalTagEdit(null, null, "Morgen", null, 4u, null, null, null, 2024, null, null, null, null)
+        val report = app.localWriteTags(listOf(LocalTagChange(song.id, edit)))
+        assertEquals(1u, report.written)
+        val after = app.localTags(listOf(song.id)).single()
+        assertEquals("Morgen", after.album)
+        assertEquals(4u, after.track)
+        assertTrue(app.localAlbums(LocalOrder.NAME).any { it.name == "Morgen" })
+
+        assertTrue(app.localCanUndo())
+        app.localUndo()
+        assertEquals(before, app.localTags(listOf(song.id)).single())
     }
 
     @Test

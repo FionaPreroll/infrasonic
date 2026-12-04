@@ -8,13 +8,17 @@
 //! - [`infer`]: values for missing tags from the path of a file.
 //! - [`group`]: artists, albums, songs and folders, with compilations and poor tags handled.
 //! - [`text`]: cleaning, comparing and sorting names.
+//! - [`edit`]: changing the tags of a song, safely; [`pattern`]: tags from file names.
 
+pub mod edit;
 pub mod group;
 pub mod index;
 pub mod infer;
+pub mod pattern;
 pub mod tags;
 pub mod text;
 
+pub use edit::{Edit, Fields};
 pub use group::{
     Album, Artist, Folder, Inferred, Library, LocalSong, UNKNOWN_ARTIST_ID, VARIOUS_ARTISTS_ID,
 };
@@ -27,6 +31,8 @@ pub enum Error {
     Tags(String),
     #[error("library index: {0}")]
     Index(String),
+    #[error("cannot write the tags: {0}")]
+    Write(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

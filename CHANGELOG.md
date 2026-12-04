@@ -20,6 +20,16 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   .lrc file or the tags. Local songs mix with the server's in the queue and in Search, and can
   be favorites; they are not scrobbled. The app also works without any server: "Only local
   music" at the first start shows just Local, Search and More. Playlists moved to More.
+- Android: a tag editor for local songs, from the menu of a song, album or folder: title,
+  artist, album, album artist, track and disc numbers, year, genre, compilation, comment and
+  cover (a picture from the gallery or the folder, or none), for many songs at once, where
+  fields that differ stay as they are unless you type in them. "From file names" fills fields
+  by a pattern such as `%track% - %title%` and suggests one that fits; "Number in this order"
+  numbers the tracks. "Save filled-in tags" writes what the library took from folder and file
+  names into the files. Only changed fields are written, ID3v2.3 stays ID3v2.3, the audio
+  stays untouched, a failed write leaves the file as it was, and Undo brings back the last
+  change. Files of "all music on the device" can be changed from Android 11, after Android
+  asks you.
 - Android: on a TV the music plays on after you leave the app, also over a home screen that
   plays live TV: other apps no longer pause it there. Settings › Playback › Pause for other
   apps switches back to pausing, as on phones, where it stays on. The error report says when

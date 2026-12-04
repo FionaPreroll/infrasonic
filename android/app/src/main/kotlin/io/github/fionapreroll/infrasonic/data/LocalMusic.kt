@@ -61,11 +61,16 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
     val unreachable: StateFlow<Set<String>> = _unreachable.asStateFlow()
 
     private val opener = object : LocalFileOpener {
-        override fun open(location: String): Int = try {
-            context.contentResolver.openFileDescriptor(Uri.parse(location), "r")?.detachFd() ?: -1
+        override fun open(location: String) = open(location, "r")
+
+        override fun openWrite(location: String) = open(location, "rw")
+
+        private fun open(location: String, mode: String): Int = try {
+            context.contentResolver.openFileDescriptor(Uri.parse(location), mode)?.detachFd() ?: -1
         } catch (e: Exception) {
-            // Gone, or the permission was taken back: the library says the song cannot be opened.
-            logMessage("info", "cannot open a local file: ${e.javaClass.simpleName}")
+            // Gone, or the permission was taken back (or never given, for writing to the media store's files):
+            // the library says the song cannot be opened.
+            logMessage("info", "cannot open a local file ($mode): ${e.javaClass.simpleName}")
             -1
         }
     }
@@ -80,6 +85,9 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
             scan()
         }
     }
+
+    /** The app changed the library (tags written): pages that show it load again. */
+    fun edited() = changed()
 
     private fun changed() {
         _version.value++

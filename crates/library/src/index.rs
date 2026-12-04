@@ -297,6 +297,18 @@ impl Index {
     }
 
     /// Forget every song of a library folder.
+    /// Take the tags of a song the app just wrote, and its new size; the next scan reads it
+    /// once more if its time changed.
+    pub fn retag(&mut self, id: &str, tags: Tags, size: u64) -> Result<()> {
+        let Some(old) = self.songs.get(id) else {
+            return Ok(());
+        };
+        let mut song = old.clone();
+        song.tags = tags;
+        song.entry.size = size;
+        self.write(vec![song], &[])
+    }
+
     pub fn remove_root(&mut self, root: &str) -> Result<usize> {
         self.update_sidecars(&[root.to_string()], Vec::new())?;
         let gone: Vec<String> = self

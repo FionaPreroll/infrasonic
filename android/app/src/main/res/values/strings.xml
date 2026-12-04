@@ -94,6 +94,40 @@
     <string name="sort_album">Album</string>
     <string name="sort_year">Year</string>
     <string name="sort_added">Recently added</string>
+    <string name="tags_edit">Edit tags</string>
+    <string name="tag_title">Title</string>
+    <string name="tag_artist">Artist</string>
+    <string name="tag_album">Album</string>
+    <string name="tag_album_artist">Album artist</string>
+    <string name="tag_track">Track</string>
+    <string name="tag_disc">Disc</string>
+    <string name="tag_of">of</string>
+    <string name="tag_year">Year</string>
+    <string name="tag_genre">Genre</string>
+    <string name="tag_compilation">Compilation (various artists)</string>
+    <string name="tag_comment">Comment</string>
+    <string name="tag_cover">Cover</string>
+    <string name="tags_mixed">(different)</string>
+    <string name="tags_from_names">From file names</string>
+    <string name="tags_pattern">Pattern</string>
+    <string name="tags_pattern_hint">Each field takes a part of the name, the last one the rest; tap one to add it.</string>
+    <string name="tags_pattern_none">The pattern fits none of the file names.</string>
+    <string name="tags_apply">Apply</string>
+    <string name="tags_number">Number in this order</string>
+    <string name="tags_cover_pick">Choose a picture</string>
+    <string name="tags_cover_folder">The folder\'s picture</string>
+    <string name="tags_cover_remove">Remove</string>
+    <string name="tags_cover_kept">Unchanged</string>
+    <string name="tags_cover_new">New picture</string>
+    <string name="tags_cover_removed">Will be removed</string>
+    <string name="tags_cover_bad">This picture cannot be used.</string>
+    <string name="tags_changes">Per song</string>
+    <string name="tags_failed">These files stay as they were:</string>
+    <string name="tags_undo">Undo</string>
+    <string name="tags_fill_in">Save filled-in tags</string>
+    <string name="tags_fill_in_none">Nothing to fill in: the tags are complete.</string>
+    <string name="tags_fill_in_hint">These values come from the folder and file names and go into the files:</string>
+    <string name="tags_nothing_changed">Nothing changed.</string>
     <string name="unknown_artist">Unknown artist</string>
     <string name="various_artists">Various artists</string>
     <string name="no_album">Without album</string>
@@ -549,6 +583,14 @@
         <item quantity="other">%d albums</item>
     </plurals>
     <plurals name="songs_count">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+    <plurals name="tags_saved">
+        <item quantity="one">Tags of %d song saved</item>
+        <item quantity="other">Tags of %d songs saved</item>
+    </plurals>
+    <plurals name="tags_editing">
         <item quantity="one">%d song</item>
         <item quantity="other">%d songs</item>
     </plurals>

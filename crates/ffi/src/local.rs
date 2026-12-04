@@ -22,7 +22,10 @@ use infrasonic_library::{
 use parking_lot::{Mutex, RwLock};
 
 use crate::app::{Infrasonic, read_json, write_json};
+
+mod edit;
 use crate::types::*;
+pub use edit::*;
 
 /// Ids of local folders start like this; those of albums with `local-album:`, of artists
 /// with `local-artist:` (crates/library), of songs with `local:`.
@@ -41,6 +44,9 @@ pub trait LocalFileOpener: Send + Sync {
     /// Open `location` (a document or media URI) for reading: a file descriptor the library
     /// takes over and closes, or -1.
     fn open(&self, location: String) -> i32;
+
+    /// The same for reading and writing, for the tag editor.
+    fn open_write(&self, location: String) -> i32;
 }
 
 /// A file of a library folder, as the app lists it.
@@ -155,6 +161,17 @@ impl LocalLibrary {
         match opener {
             Some(o) => crate::android::file_from_fd(o.open(location.to_string())),
             None => std::fs::File::open(location),
+        }
+    }
+
+    fn open_location_write(&self, location: &str) -> std::io::Result<std::fs::File> {
+        let opener = self.opener.read().clone();
+        match opener {
+            Some(o) => crate::android::file_from_fd(o.open_write(location.to_string())),
+            None => std::fs::File::options()
+                .read(true)
+                .write(true)
+                .open(location),
         }
     }
 
@@ -667,7 +684,11 @@ mod tests {
     }
 
     fn entries(root: &str) -> Vec<LocalEntry> {
-        lib::walk(&testdata().join(root), root)
+        entries_in(&testdata().join(root), root)
+    }
+
+    fn entries_in(dir: &std::path::Path, root: &str) -> Vec<LocalEntry> {
+        lib::walk(dir, root)
             .into_iter()
             .map(|e| LocalEntry {
                 root: e.root,
@@ -785,6 +806,133 @@ mod tests {
             .map(|s| (s.disc, s.track))
             .collect();
         assert!(waves.windows(2).all(|w| w[0] <= w[1]), "{waves:?}");
+    }
+
+    /// A copy of a folder of the test music, for tests that change it.
+    fn copy_of(root: &str, to: &std::path::Path) -> std::path::PathBuf {
+        fn copy(from: &std::path::Path, to: &std::path::Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for e in std::fs::read_dir(from).unwrap().flatten() {
+                let target = to.join(e.file_name());
+                if e.path().is_dir() {
+                    copy(&e.path(), &target);
+                } else {
+                    std::fs::copy(e.path(), target).unwrap();
+                }
+            }
+        }
+        let dir = to.join(root);
+        copy(&testdata().join(root), &dir);
+        dir
+    }
+
+    #[test]
+    fn edits_tags_and_undoes_the_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(&dir);
+        let music = copy_of("Collection", dir.path());
+        block(app.local_scan(vec!["Collection".into()], entries_in(&music, "Collection"))).unwrap();
+        let waves = block(app.local_albums(LocalOrder::Name))
+            .into_iter()
+            .find(|a| a.name == "Waves")
+            .unwrap();
+        let ids: Vec<String> = block(app.album(waves.id.clone()))
+            .unwrap()
+            .songs
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        let before = block(app.local_tags(ids.clone())).unwrap();
+        assert_eq!(before.len(), 3);
+
+        let changes = ids
+            .iter()
+            .map(|id| LocalTagChange {
+                id: id.clone(),
+                edit: LocalTagEdit {
+                    album: Some("Wellen".into()),
+                    genre: Some("Ambient".into()),
+                    ..LocalTagEdit::default()
+                },
+            })
+            .collect();
+        let report = block(app.local_write_tags(changes)).unwrap();
+        assert_eq!((report.written, report.failed.len()), (3, 0));
+        let albums = block(app.local_albums(LocalOrder::Name));
+        assert!(
+            albums.iter().any(|a| a.name == "Wellen"),
+            "the library shows it at once"
+        );
+        assert!(!albums.iter().any(|a| a.name == "Waves"));
+        let after = block(app.local_tags(ids.clone())).unwrap();
+        assert!(after.iter().all(|t| t.album.as_deref() == Some("Wellen")));
+        // A scan finds the written files changed and reads them again, to the same result.
+        block(app.local_scan(vec!["Collection".into()], entries_in(&music, "Collection"))).unwrap();
+        assert!(
+            block(app.local_albums(LocalOrder::Name))
+                .iter()
+                .any(|a| a.name == "Wellen")
+        );
+
+        assert!(app.local_can_undo());
+        let report = block(app.local_undo()).unwrap();
+        assert_eq!(report.written, 3);
+        assert!(!app.local_can_undo());
+        assert_eq!(block(app.local_tags(ids)).unwrap(), before);
+    }
+
+    #[test]
+    fn fills_in_tags_from_the_view_and_the_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(&dir);
+        let music = copy_of("Loose", dir.path());
+        block(app.local_scan(vec!["Loose".into()], entries_in(&music, "Loose"))).unwrap();
+        let songs = block(app.local_songs(LocalOrder::Name));
+        let morning = songs.iter().find(|s| s.title == "Morning Tone").unwrap();
+        let filled = app.local_filled_in(vec![morning.id.clone()]);
+        assert_eq!(filled.len(), 1);
+        assert_eq!(filled[0].edit.title.as_deref(), Some("Morning Tone"));
+        assert_eq!(filled[0].edit.artist.as_deref(), Some("Ada Sine"));
+        block(app.local_write_tags(filled)).unwrap();
+        assert!(
+            app.local_filled_in(vec![morning.id.clone()])
+                .iter()
+                .all(|c| c.edit.title.is_none())
+        );
+        let tags = block(app.local_tags(vec![morning.id.clone()])).unwrap();
+        assert_eq!(tags[0].title.as_deref(), Some("Morning Tone"));
+
+        let pattern = app.local_name_pattern(vec![morning.id.clone()]);
+        assert_eq!(pattern, "%artist% - %title%");
+        let named = app.local_from_names(pattern, vec![morning.id.clone()]);
+        assert_eq!(named[0].edit.artist.as_deref(), Some("Ada Sine"));
+    }
+
+    #[test]
+    fn reports_songs_it_cannot_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(&dir);
+        let music = copy_of("Loose", dir.path());
+        block(app.local_scan(vec!["Loose".into()], entries_in(&music, "Loose"))).unwrap();
+        let id = block(app.local_songs(LocalOrder::Name))[0].id.clone();
+        let bad = LocalTagChange {
+            id: id.clone(),
+            edit: LocalTagEdit {
+                cover: Some(b"not a picture".to_vec()),
+                ..LocalTagEdit::default()
+            },
+        };
+        let gone = LocalTagChange {
+            id: "local:0".into(),
+            edit: LocalTagEdit {
+                title: Some("x".into()),
+                ..LocalTagEdit::default()
+            },
+        };
+        let report = block(app.local_write_tags(vec![bad, gone])).unwrap();
+        assert_eq!(report.written, 0);
+        assert_eq!(report.failed.len(), 2);
+        assert!(!report.failed[0].name.is_empty());
     }
 
     #[test]
