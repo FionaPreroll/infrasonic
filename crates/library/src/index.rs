@@ -1,0 +1,425 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The songs of the library on disk ([redb](https://docs.rs/redb)) and in memory, and the scan
+//! that keeps them current.
+
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Seek};
+use std::path::Path;
+
+use redb::{Database, ReadableDatabase as _, ReadableTable as _, TableDefinition};
+use serde::{Deserialize, Serialize};
+
+use crate::tags::{self, Tags};
+use crate::{Error, Result};
+
+/// Song id → [`Song`] as JSON.
+const SONGS: TableDefinition<&str, &[u8]> = TableDefinition::new("songs");
+/// `"version"` → [`VERSION`]: an index of another version is scanned again from scratch.
+const META: TableDefinition<&str, u32> = TableDefinition::new("meta");
+const VERSION: u32 = 1;
+/// Songs read between two commits of a scan, so that a scan cut short keeps most of its work.
+const COMMIT_EVERY: usize = 500;
+/// The most songs a library holds; a listing beyond it is cut off.
+pub const MAX_SONGS: usize = 200_000;
+/// The longest relative path or location taken, in bytes.
+const MAX_PATH: usize = 4096;
+
+/// A file as the platform lists it, before its tags are read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    /// The library folder it was found in: a path, or a document tree URI on Android.
+    pub root: String,
+    /// Where it lies below `root`, with `/` between the folders: `Artist/Album/01 - Song.mp3`.
+    pub path: String,
+    /// How the platform opens it again: a path, or a document URI.
+    pub location: String,
+    pub size: u64,
+    /// Last change, in milliseconds since 1970 (as the platform reports it).
+    pub modified: i64,
+}
+
+/// A song of the library: where it is and what its tags say.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Song {
+    pub id: String,
+    pub entry: Entry,
+    pub tags: Tags,
+    /// When the scan first found it, in milliseconds since 1970.
+    pub added: i64,
+}
+
+/// The id of a song: `local:` and a hash of its library folder and path. It stays when the tags
+/// change and changes when the file moves.
+pub fn song_id(root: &str, path: &str) -> String {
+    format!(
+        "local:{:016x}",
+        fnv1a([root.as_bytes(), b"\0", path.as_bytes()])
+    )
+}
+
+/// FNV-1a, enough to tell songs apart; not a security feature.
+pub(crate) fn fnv1a<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in parts.into_iter().flatten() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// What a scan changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScanReport {
+    pub added: usize,
+    pub updated: usize,
+    pub removed: usize,
+    pub unchanged: usize,
+    /// Files whose tags could not be read: they are in the library with what their path says.
+    pub unreadable: Vec<String>,
+}
+
+/// The library's songs, kept in a database file and in memory.
+#[derive(Debug)]
+pub struct Index {
+    db: Database,
+    songs: HashMap<String, Song>,
+}
+
+fn db<E: Into<redb::Error>>(e: E) -> Error {
+    Error::Index(e.into().to_string())
+}
+
+impl Index {
+    /// Open the index at `path`, or create it.
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| Error::Index(e.to_string()))?;
+        }
+        let db = Database::create(path).map_err(db)?;
+        let mut index = Self {
+            db,
+            songs: HashMap::new(),
+        };
+        index.load()?;
+        Ok(index)
+    }
+
+    fn load(&mut self) -> Result<()> {
+        let txn = self.db.begin_write().map_err(db)?;
+        {
+            let mut meta = txn.open_table(META).map_err(db)?;
+            let version = meta.get("version").map_err(db)?.map(|v| v.value());
+            if version != Some(VERSION) {
+                txn.delete_table(SONGS).map_err(db)?;
+                meta.insert("version", VERSION).map_err(db)?;
+            }
+            txn.open_table(SONGS).map_err(db)?;
+        }
+        txn.commit().map_err(db)?;
+
+        let txn = self.db.begin_read().map_err(db)?;
+        let table = txn.open_table(SONGS).map_err(db)?;
+        for row in table.iter().map_err(db)? {
+            let (id, value) = row.map_err(db)?;
+            match serde_json::from_slice::<Song>(value.value()) {
+                Ok(song) => {
+                    self.songs.insert(id.value().to_string(), song);
+                }
+                Err(e) => tracing::warn!("index: dropping {}: {e}", id.value()),
+            }
+        }
+        Ok(())
+    }
+
+    pub fn len(&self) -> usize {
+        self.songs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.songs.is_empty()
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Song> {
+        self.songs.get(id)
+    }
+
+    pub fn songs(&self) -> impl Iterator<Item = &Song> {
+        self.songs.values()
+    }
+
+    /// Bring the songs of `roots` up to date with `entries`, the complete listing of those
+    /// folders: new and changed files are read with `open`, songs no longer listed go. Files
+    /// whose size and time did not change are not opened. Songs of other folders stay.
+    pub fn scan<R, F>(
+        &mut self,
+        roots: &[String],
+        entries: Vec<Entry>,
+        now: i64,
+        mut open: F,
+    ) -> Result<ScanReport>
+    where
+        R: Read + Seek,
+        F: FnMut(&Entry) -> std::io::Result<R>,
+    {
+        let mut report = ScanReport::default();
+        let mut seen = HashSet::new();
+        let mut pending: Vec<Song> = Vec::new();
+        let others = self
+            .songs
+            .values()
+            .filter(|s| !roots.contains(&s.entry.root))
+            .count();
+        for entry in entries {
+            if entry.path.len() > MAX_PATH || entry.location.len() > MAX_PATH {
+                continue;
+            }
+            if !roots.contains(&entry.root) || others + seen.len() >= MAX_SONGS {
+                continue;
+            }
+            let id = song_id(&entry.root, &entry.path);
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let old = self.songs.get(&id);
+            if old.is_some_and(|s| s.entry == entry) {
+                report.unchanged += 1;
+                continue;
+            }
+            let name = entry
+                .path
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .to_string();
+            let tags = match open(&entry)
+                .map_err(|e| Error::Tags(e.to_string()))
+                .and_then(|r| tags::read(r, &name))
+            {
+                Ok(tags) => tags,
+                Err(e) => {
+                    tracing::warn!("cannot read the tags of {}: {e}", entry.location);
+                    report.unreadable.push(entry.location.clone());
+                    Tags::default()
+                }
+            };
+            match old {
+                Some(_) => report.updated += 1,
+                None => report.added += 1,
+            }
+            let added = old.map_or(now, |s| s.added);
+            pending.push(Song {
+                id,
+                entry,
+                tags,
+                added,
+            });
+            if pending.len() >= COMMIT_EVERY {
+                self.write(std::mem::take(&mut pending), &[])?;
+            }
+        }
+        let gone: Vec<String> = self
+            .songs
+            .values()
+            .filter(|s| roots.contains(&s.entry.root) && !seen.contains(&s.id))
+            .map(|s| s.id.clone())
+            .collect();
+        report.removed = gone.len();
+        self.write(pending, &gone)?;
+        Ok(report)
+    }
+
+    /// Forget every song of a library folder.
+    pub fn remove_root(&mut self, root: &str) -> Result<usize> {
+        let gone: Vec<String> = self
+            .songs
+            .values()
+            .filter(|s| s.entry.root == root)
+            .map(|s| s.id.clone())
+            .collect();
+        self.write(Vec::new(), &gone)?;
+        Ok(gone.len())
+    }
+
+    fn write(&mut self, songs: Vec<Song>, gone: &[String]) -> Result<()> {
+        if songs.is_empty() && gone.is_empty() {
+            return Ok(());
+        }
+        let txn = self.db.begin_write().map_err(db)?;
+        {
+            let mut table = txn.open_table(SONGS).map_err(db)?;
+            for song in &songs {
+                let json = serde_json::to_vec(song).map_err(|e| Error::Index(e.to_string()))?;
+                table
+                    .insert(song.id.as_str(), json.as_slice())
+                    .map_err(db)?;
+            }
+            for id in gone {
+                table.remove(id.as_str()).map_err(db)?;
+            }
+        }
+        txn.commit().map_err(db)?;
+        for id in gone {
+            self.songs.remove(id);
+        }
+        for song in songs {
+            self.songs.insert(song.id.clone(), song);
+        }
+        Ok(())
+    }
+}
+
+/// List the audio files below `dir` for [`Index::scan`], with `root` as their library folder.
+/// Hidden files and folders are left out, links are not followed; at most [`MAX_SONGS`] files
+/// and 32 folders deep.
+pub fn walk(dir: &Path, root: &str) -> Vec<Entry> {
+    const MAX_DEPTH: usize = 32;
+    let mut out = Vec::new();
+    let mut stack = vec![(dir.to_path_buf(), String::new(), 0usize)];
+    while let Some((path, rel, depth)) = stack.pop() {
+        let Ok(read) = std::fs::read_dir(&path) else {
+            continue;
+        };
+        for item in read.flatten() {
+            let name = item.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            let Ok(kind) = item.file_type() else { continue };
+            let child = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}/{name}")
+            };
+            if kind.is_dir() && depth < MAX_DEPTH {
+                stack.push((item.path(), child, depth + 1));
+            } else if kind.is_file() && is_audio(&name) && out.len() < MAX_SONGS {
+                let Ok(meta) = item.metadata() else { continue };
+                let modified = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+                out.push(Entry {
+                    root: root.to_string(),
+                    path: child,
+                    location: item.path().to_string_lossy().into_owned(),
+                    size: meta.len(),
+                    modified,
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    out
+}
+
+/// File endings of the formats the engine plays.
+pub const AUDIO_EXTENSIONS: &[&str] = &[
+    "mp3", "flac", "ogg", "oga", "opus", "m4a", "m4b", "mp4", "aac", "alac", "wav", "aif", "aiff",
+    "aifc", "mka", "webm",
+];
+
+/// Whether a file name ends in one of [`AUDIO_EXTENSIONS`].
+pub fn is_audio(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, ext)| AUDIO_EXTENSIONS.iter().any(|a| a.eq_ignore_ascii_case(ext)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    fn entry(root: &str, path: &str, size: u64) -> Entry {
+        Entry {
+            root: root.into(),
+            path: path.into(),
+            location: format!("{root}/{path}"),
+            size,
+            modified: 1,
+        }
+    }
+
+    fn no_audio(_: &Entry) -> std::io::Result<Cursor<Vec<u8>>> {
+        Ok(Cursor::new(Vec::new()))
+    }
+
+    #[test]
+    fn ids_are_stable_and_distinct() {
+        assert_eq!(song_id("r", "a.mp3"), song_id("r", "a.mp3"));
+        assert_ne!(song_id("r", "a.mp3"), song_id("r2", "a.mp3"));
+        assert_ne!(song_id("ra", "b"), song_id("r", "ab"));
+        assert!(song_id("r", "a").starts_with("local:"));
+    }
+
+    #[test]
+    fn scans_only_what_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.redb");
+        let roots = vec!["r".to_string()];
+        let mut index = Index::open(&path).unwrap();
+        let report = index
+            .scan(
+                &roots,
+                vec![entry("r", "a.mp3", 1), entry("r", "b.mp3", 1)],
+                10,
+                no_audio,
+            )
+            .unwrap();
+        assert_eq!((report.added, report.unreadable.len()), (2, 2));
+
+        let mut opened = Vec::new();
+        let report = index
+            .scan(
+                &roots,
+                vec![
+                    entry("r", "a.mp3", 1),
+                    entry("r", "b.mp3", 2),
+                    entry("x", "c.mp3", 1),
+                ],
+                20,
+                |e: &Entry| {
+                    opened.push(e.path.clone());
+                    no_audio(e)
+                },
+            )
+            .unwrap();
+        assert_eq!(opened, ["b.mp3"]);
+        assert_eq!((report.unchanged, report.updated, report.added), (1, 1, 0));
+        let b = index.get(&song_id("r", "b.mp3")).unwrap();
+        assert_eq!((b.entry.size, b.added), (2, 10));
+
+        // Kept on disk.
+        drop(index);
+        let mut index = Index::open(&path).unwrap();
+        assert_eq!(index.len(), 2);
+        let report = index
+            .scan(&roots, vec![entry("r", "b.mp3", 2)], 30, no_audio)
+            .unwrap();
+        assert_eq!(report.removed, 1);
+        assert!(index.get(&song_id("r", "a.mp3")).is_none());
+        assert_eq!(index.remove_root("r").unwrap(), 1);
+        assert!(index.is_empty());
+    }
+
+    #[test]
+    fn other_folders_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut index = Index::open(&dir.path().join("i.redb")).unwrap();
+        index
+            .scan(&["a".into()], vec![entry("a", "1.mp3", 1)], 0, no_audio)
+            .unwrap();
+        index
+            .scan(&["b".into()], vec![entry("b", "1.mp3", 1)], 0, no_audio)
+            .unwrap();
+        assert_eq!(index.len(), 2);
+    }
+
+    #[test]
+    fn knows_audio_files() {
+        assert!(is_audio("a.FLAC"));
+        assert!(is_audio("x.y.opus"));
+        assert!(!is_audio("cover.jpg"));
+        assert!(!is_audio("mp3"));
+    }
+}

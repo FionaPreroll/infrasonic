@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Regenerates the synthetic test music in testdata/music. Needs ffmpeg.
+# Regenerates the synthetic test music in testdata/music, testdata/gapless and testdata/local.
+# Needs ffmpeg.
 # The files are sine tones generated here, so there are no third-party rights in them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -71,3 +72,44 @@ for n in 1 2 3; do
   part m4a $n -c:a aac -b:a 192k
 done
 echo "gapless:"; find "$G" -type f | sort
+
+# A local library with poor tags on purpose (crates/library/tests/library.rs): files without
+# tags, a compilation without album artist, one with only the compilation flag, an album split
+# into disc folders, "feat." credits, mojibake and a file that is no audio. Short and small.
+L=testdata/local
+rm -rf "$L"
+# local_tone <file> <freq> [-metadata key=value ...] -c:a <codec> ...
+local_tone() {
+  local file=$1 freq=$2
+  shift 2
+  mkdir -p "$(dirname "$file")"
+  ffmpeg -nostdin -loglevel error -y \
+    -f lavfi -i "sine=frequency=${freq}:sample_rate=22050:duration=1" \
+    -map_metadata -1 -ac 1 "$@" "$file"
+}
+mp3() { local_tone "$1" "$2" "${@:3}" -c:a libmp3lame -b:a 32k; }
+flac() { local_tone "$1" "$2" "${@:3}" -c:a flac; }
+ogg() { local_tone "$1" "$2" "${@:3}" -c:a libvorbis -q:a 0; }
+
+mp3 "$L/Loose/Ada Sine - Morning Tone.mp3" 300
+ogg "$L/Loose/02 Evening Tone.ogg" 310
+local_tone "$L/Loose/Tagged Single.opus" 320 -metadata title="Night Tone" -metadata artist="ada sine" -c:a libopus -b:a 16k
+
+C="$L/Collection"
+W="$C/Ada Sine/Waves (2021)"
+flac "$W/CD1/01 - First Wave.flac" 330 -metadata "title=First Wave" -metadata "artist=Ada Sine" -metadata "album=Waves" -metadata "track=1"
+flac "$W/CD2/01 - Second Wave.flac" 340 -metadata "title=Second Wave" -metadata "artist=Ada Sine" -metadata "album=Waves" -metadata "track=1"
+local_tone "$W/CD2/02 - Third Wave.m4a" 350 -metadata "title=Third Wave" -metadata "artist=Ada Sine & Cleo Hertz" \
+  -metadata "album=Waves" -metadata "track=2" -c:a aac -b:a 32k
+mp3 "$C/Various/Sine Hits/01.mp3" 360 -metadata "title=Hit One" -metadata "artist=Ada Sine feat. Bo Tone" -metadata "album=Sine Hits" -metadata "track=1" -metadata "date=2020"
+mp3 "$C/Various/Sine Hits/02.mp3" 370 -metadata "title=Hit Two" -metadata "artist=Bo Tone" -metadata "album=Sine Hits" -metadata "track=2" -metadata "date=2020"
+mp3 "$C/Various/Sine Hits/03.mp3" 380 -metadata "title=Hit Three" -metadata "artist=Cleo Hertz" -metadata "album=Sine Hits" -metadata "track=3" -metadata "date=2020"
+mp3 "$C/Mixes/Sine Hits/01 - Mix.mp3" 390 -metadata "title=Mix" -metadata "artist=DJ Square" -metadata "album_artist=DJ Square" -metadata "album=Sine Hits"
+flac "$C/Flagged/01.flac" 400 -metadata "title=Flag One" -metadata "artist=Ada Sine" -metadata "album=Flag Album" -metadata "track=1" -metadata "compilation=1"
+flac "$C/Flagged/02.flac" 410 -metadata "title=Flag Two" -metadata "artist=Bo Tone" -metadata "album=Flag Album" -metadata "track=2" -metadata "compilation=1"
+mp3 "$C/Bo Tone - Lost Album (2019)/03 Untitled Tone.mp3" 420
+ogg "$C/Duo/Together.ogg" 430 -metadata "title=Together" -metadata "artist=Duo & Partner" -metadata "album=Duo Album"
+mp3 "$C/Motortone/Noise/01 - Loud.mp3" 440 -metadata "title=Loud" -metadata "artist=MotÃ¶rtone" -metadata "album=Noise" -metadata "genre=Ambient;Drone"
+mkdir -p "$C/Broken"
+echo "This is no audio file." > "$C/Broken/not audio.mp3"
+echo "local:"; find "$L" -type f | sort
