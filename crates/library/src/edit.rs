@@ -2,7 +2,10 @@
 //! Changing the tags of a song. The file is copied, the copy gets the new tags and is read
 //! again, and only then the file is overwritten with it, so a failed write leaves the file as
 //! it was. Every tag of the file gets the change (an MP3's ID3v2 and ID3v1 alike), and ID3v2.3
-//! stays ID3v2.3; files without tags get the format's usual one (ID3v2.4 for MP3).
+//! stays ID3v2.3; files without tags get the format's usual one (ID3v2.4 for MP3). Matroska
+//! and WebM files, which lofty cannot write, go to [`matroska`].
+
+mod matroska;
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -97,8 +100,16 @@ pub fn fields<R: Read + Seek + Send + Sync>(mut reader: R, name: &str) -> Result
     reader.rewind().map_err(io)?;
     let t = tags::read(&mut reader, name)?;
     reader.rewind().map_err(io)?;
-    let file = tags::probe(reader, name, options().read_properties(false))?;
-    let all = file.tags();
+    let (comment, cover) = if tags::matroska::is_matroska(&mut reader)? {
+        tags::matroska::comment_and_cover(reader)?
+    } else {
+        let file = tags::probe(reader, name, options().read_properties(false))?;
+        let all = file.tags();
+        (
+            all.iter().find_map(|t| t.comment().and_then(|c| clean(&c))),
+            all.iter().any(|t| !t.pictures().is_empty()),
+        )
+    };
     let join = |v: &[String]| (!v.is_empty()).then(|| v.join("; "));
     Ok(Fields {
         title: t.title,
@@ -112,8 +123,8 @@ pub fn fields<R: Read + Seek + Send + Sync>(mut reader: R, name: &str) -> Result
         year: t.year,
         genre: join(&t.genres),
         compilation: t.compilation,
-        comment: all.iter().find_map(|t| t.comment().and_then(|c| clean(&c))),
-        cover: all.iter().any(|t| !t.pictures().is_empty()),
+        comment,
+        cover,
     })
 }
 
@@ -147,22 +158,11 @@ fn write_via(file: &mut File, name: &str, edit: &Edit, path: &Path) -> Result<()
     let mut head = [0u8; 4];
     let id3v23 = copy.read_exact(&mut head).is_ok() && head == *b"ID3\x03";
     copy.rewind().map_err(io)?;
-    let mut tagged = tags::probe(&mut copy, name, options())?;
-    let types: Vec<TagType> = tagged.tags().iter().map(Tag::tag_type).collect();
-    if types.is_empty() {
-        let mut tag = Tag::new(tagged.primary_tag_type());
-        apply(&mut tag, edit);
-        tagged.insert_tag(tag);
+    if tags::matroska::is_matroska(&mut copy)? {
+        write_matroska(&mut copy, edit)?;
+    } else {
+        write_lofty(&mut copy, name, edit, id3v23)?;
     }
-    for t in types {
-        if let Some(tag) = tagged.tag_mut(t) {
-            apply(tag, edit);
-        }
-    }
-    copy.rewind().map_err(io)?;
-    tagged
-        .save_to(&mut copy, WriteOptions::default().use_id3v23(id3v23))
-        .map_err(|e| Error::Write(e.to_string()))?;
 
     // What was written must read back, before the song is overwritten with it.
     copy.rewind().map_err(io)?;
@@ -176,6 +176,57 @@ fn write_via(file: &mut File, name: &str, edit: &Edit, path: &Path) -> Result<()
     file.sync_all().map_err(io)?;
     file.seek(SeekFrom::Start(0)).map_err(io)?;
     Ok(())
+}
+
+/// Write `edit` into a Matroska or WebM file in place, without a copy (for the fuzz target;
+/// [`write`] makes the copy).
+pub fn write_matroska<F: Read + Write + Seek + Send + Sync>(
+    file: &mut F,
+    edit: &Edit,
+) -> Result<()> {
+    if !tags::matroska::is_matroska(file)? {
+        return Err(Error::Write("no Matroska file".into()));
+    }
+    let now = tags::read(&mut *file, "a.mka")?;
+    matroska::write(file, edit, &now)?;
+    // A damaged file may hide the new tags from players (an index that points elsewhere).
+    file.rewind().map_err(io)?;
+    let after = tags::read(&mut *file, "a.mka")?;
+    let text = |v: &Option<String>| v.as_deref().map(clean);
+    let shows = |v: Option<Option<String>>, got: &Option<String>| v.is_none_or(|v| v == *got);
+    let number = |v: Option<u32>, got: Option<u32>| v.is_none_or(|v| (v > 0).then_some(v) == got);
+    let year = edit.year.filter(|y| (1..=9999).contains(y));
+    if shows(text(&edit.title), &after.title)
+        && shows(text(&edit.album), &after.album)
+        && number(edit.track, after.track)
+        && edit.year.is_none_or(|_| year == after.year)
+        && edit.compilation.is_none_or(|c| c == after.compilation)
+    {
+        Ok(())
+    } else {
+        Err(Error::Write(
+            "the new tags of this Matroska file do not read back".into(),
+        ))
+    }
+}
+
+fn write_lofty(copy: &mut File, name: &str, edit: &Edit, id3v23: bool) -> Result<()> {
+    let mut tagged = tags::probe(&mut *copy, name, options())?;
+    let types: Vec<TagType> = tagged.tags().iter().map(Tag::tag_type).collect();
+    if types.is_empty() {
+        let mut tag = Tag::new(tagged.primary_tag_type());
+        apply(&mut tag, edit);
+        tagged.insert_tag(tag);
+    }
+    for t in types {
+        if let Some(tag) = tagged.tag_mut(t) {
+            apply(tag, edit);
+        }
+    }
+    copy.rewind().map_err(io)?;
+    tagged
+        .save_to(copy, WriteOptions::default().use_id3v23(id3v23))
+        .map_err(|e| Error::Write(e.to_string()))
 }
 
 fn apply(tag: &mut Tag, e: &Edit) {

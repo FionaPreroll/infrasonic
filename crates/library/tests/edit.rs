@@ -205,3 +205,96 @@ fn refuses_what_it_cannot_write() {
     assert_eq!(std::fs::read(&text).expect("read"), b"hello");
     assert_eq!(std::fs::read(&path).expect("read"), original);
 }
+
+/// Matroska and WebM as ffmpeg writes them; lofty cannot write them, `edit/matroska.rs` does.
+#[test]
+fn changes_and_restores_matroska_tags() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let scratch = dir.path().join("scratch");
+    let matroska = testdata().join("../matroska");
+    for name in ["Web Tone.webm", "Mka Tone.mka"] {
+        let path = dir.path().join(name);
+        std::fs::copy(matroska.join(name), &path).expect("copy");
+        let audio = packets(&path);
+        let before = fields(&path);
+        let cover = tags::picture(File::open(&path).expect("open"), name).expect("picture");
+
+        // Longer tags than before: they go to the end of the file.
+        let change = Edit {
+            title: Some("Neue Welle mit einem viel längeren Titel als vorher".into()),
+            artist: Some("Ada Sine; Bo Tone".into()),
+            album: Some("Wellen".into()),
+            album_artist: Some("Ada Sine".into()),
+            track: Some(5),
+            track_total: Some(9),
+            disc: Some(2),
+            disc_total: Some(3),
+            year: Some(2001),
+            genre: Some("Ambient".into()),
+            compilation: Some(true),
+            comment: Some("ein Kommentar".into()),
+            cover: None,
+        };
+        write(&path, &change, &scratch);
+        assert_eq!(
+            fields(&path),
+            Fields {
+                title: change.title.clone(),
+                artist: change.artist.clone(),
+                album: Some("Wellen".into()),
+                album_artist: Some("Ada Sine".into()),
+                track: Some(5),
+                track_total: Some(9),
+                disc: Some(2),
+                disc_total: Some(3),
+                year: Some(2001),
+                genre: Some("Ambient".into()),
+                compilation: true,
+                comment: Some("ein Kommentar".into()),
+                cover: before.cover,
+            },
+            "{name}"
+        );
+        assert_eq!(packets(&path), audio, "{name}: the audio changed");
+
+        // Only the track total: the number stays. Shorter tags: they fit where the others are.
+        let total = Edit {
+            track_total: Some(12),
+            ..Edit::default()
+        };
+        write(&path, &total, &scratch);
+        assert_eq!(
+            (fields(&path).track, fields(&path).track_total),
+            (Some(5), Some(12))
+        );
+
+        write(&path, &before.restore(), &scratch);
+        assert_eq!(fields(&path), before, "{name}");
+        assert_eq!(packets(&path), audio, "{name}: the audio changed");
+        let after = tags::picture(File::open(&path).expect("open"), name).expect("picture");
+        assert_eq!(after, cover, "{name}: the cover stays");
+    }
+}
+
+/// Found by fuzzing: a damaged Matroska file (two index entries for the tags, broken
+/// elements) whose new tags players would not find. Refused, and the file stays as it was.
+#[test]
+fn refuses_matroska_whose_new_tags_would_not_show() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("a.mka");
+    let fuzz = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fuzz/damaged-index.mka");
+    std::fs::copy(fuzz, &path).expect("copy");
+    let original = std::fs::read(&path).expect("read");
+    let mut file = File::options()
+        .read(true)
+        .write(true)
+        .open(&path)
+        .expect("open");
+    let change = Edit {
+        title: Some("Titel".into()),
+        ..Edit::default()
+    };
+    let err = edit::write(&mut file, "a.mka", &change, dir.path()).unwrap_err();
+    assert!(err.to_string().contains("read back"), "{err}");
+    assert_eq!(std::fs::read(&path).expect("read"), original);
+}

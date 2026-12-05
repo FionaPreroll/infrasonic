@@ -33,6 +33,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 - Android: the tag editor looks an album up on MusicBrainz by artist and name: choose the
   release, and its titles, artists, numbers, year, genre and front cover (Cover Art Archive)
   fill the editor, song by song, before you save. No MusicBrainz ids go into the files.
+- Android: the tag editor also changes WebM and Matroska files (`.webm`, `.mka`): the tags
+  are rewritten as the file had them (as ffmpeg and yt-dlp write them, or by the Matroska
+  levels), the audio stays untouched, and a file whose new tags would not read back stays as it
+  was. Their covers stay as they are.
 - Android: a quick equalizer in the player. With "Quick equalizer in the player" on the
   equalizer page, the equalizer button opens it over the cover or the visualizer: switch it on
   or off, drag the curve's points and pick a preset without leaving the player.
@@ -299,9 +303,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 - Android: the local library reads the tags, length and cover of WebM and Matroska audio
   (`.webm`, `.mka`, as yt-dlp saves them), and scans them quickly: they were taken for MP3,
-  searched byte by byte for a second or two each and then showed without tags. Their tags cannot
-  be changed yet. A scan also shows how many files it has read of how many, instead of seeming
-  to hang at the old number of songs.
+  searched byte by byte for a second or two each and then showed without tags. A scan also shows how many files it has read of how many, instead of seeming
+  to hang at the old number of songs. A broken AAC file can no longer make the scan hang.
 - Android: exporting the error report works on TVs such as the 1&1 TV Box, whose Android only
   pretends to have a save dialog and then says that no app is installed for it. Where there is no
   save dialog, the report now goes to the Download folder, where a file manager app can pass it

@@ -2,7 +2,7 @@
 //! Reading the tags of an audio file with [lofty](https://docs.rs/lofty), and of Matroska and
 //! WebM files, which lofty cannot read, with Symphonia.
 
-mod matroska;
+pub(crate) mod matroska;
 
 use std::io::{BufReader, Read, Seek};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -78,7 +78,7 @@ fn guarded<T>(name: &str, read: impl FnOnce() -> Result<T>) -> Result<T> {
 }
 
 /// The file as lofty reads it. Matroska and WebM files are refused at once: lofty takes them
-/// for MPEG and searches all of their bytes for frames.
+/// for MPEG and searches all of their bytes for frames (`edit` writes them itself).
 pub(crate) fn probe<R: Read + Seek>(
     reader: R,
     name: &str,
@@ -94,9 +94,17 @@ fn probe_unguarded<R: Read + Seek>(
 ) -> Result<lofty::file::TaggedFile> {
     if matroska::is_matroska(&mut reader)? {
         return Err(Error::Tags(format!(
-            "the tags of Matroska and WebM files cannot be changed: {name}"
+            "lofty reads no Matroska or WebM: {name}"
         )));
     }
+    let len = reader
+        .seek(std::io::SeekFrom::End(0))
+        .and_then(|len| reader.rewind().map(|_| len))
+        .map_err(|e| Error::Tags(e.to_string()))?;
+    let reader = Budget {
+        inner: reader,
+        left: len.saturating_mul(8).saturating_add(1 << 20),
+    };
     let probe = Probe::new(BufReader::new(reader))
         .options(options)
         .guess_file_type()
@@ -112,6 +120,32 @@ fn probe_unguarded<R: Read + Seek>(
         }
     };
     probe.read().map_err(|e| Error::Tags(e.to_string()))
+}
+
+/// A reader that fails once it has read `left` bytes: lofty 0.25.5 reads some broken AAC
+/// files (ADTS) again and again without end. It reads a file a few times at most otherwise.
+struct Budget<R> {
+    inner: R,
+    left: u64,
+}
+
+impl<R: Read> Read for Budget<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.left == 0 {
+            return Err(std::io::Error::other(
+                "the tag reader went round in circles",
+            ));
+        }
+        let n = self.inner.read(buf)?;
+        self.left = self.left.saturating_sub(n as u64);
+        Ok(n)
+    }
+}
+
+impl<R: Seek> Seek for Budget<R> {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(pos)
+    }
 }
 
 /// Read the tags and the length of a song. `name` is the file name, for files whose format
