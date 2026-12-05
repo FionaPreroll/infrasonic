@@ -7,7 +7,7 @@ use std::sync::{Arc, Weak};
 
 use infrasonic_core::{Session, SessionEvent};
 use infrasonic_remote::{self as remote, Request};
-use parking_lot::Mutex;
+use parking_lot::{MappedMutexGuard, Mutex, MutexGuard};
 
 use crate::app::{Infrasonic, PlayerCommand, read_json};
 use crate::presets::PresetChange;
@@ -798,12 +798,13 @@ pub struct TvRemote {
 }
 
 impl TvRemote {
+    fn connection(&self) -> TvResult<MappedMutexGuard<'_, remote::Connection>> {
+        MutexGuard::try_map(self.connection.lock(), Option::as_mut)
+            .map_err(|_| invalid("the connection to the TV is closed"))
+    }
+
     fn send(&self, request: Request) -> TvResult<()> {
-        let c = self.connection.lock();
-        let c = c
-            .as_ref()
-            .ok_or_else(|| invalid("the connection to the TV is closed"))?;
-        Ok(c.send(request)?)
+        Ok(self.connection()?.send(request)?)
     }
 
     fn snapshot(&self) -> remote::wire::State {
@@ -823,9 +824,11 @@ impl TvRemote {
         })
     }
 
-    /// Replace the TV's queue with these songs and play from `start`.
+    /// Replace the TV's queue with these songs and play from `start`. A long list goes in
+    /// pieces and loses songs at its ends ([`remote::Connection::play`]).
     pub fn play(&self, ids: Vec<String>, start: u32) -> TvResult<()> {
-        self.send(Request::Play { ids, start })
+        self.connection()?.play(&ids, start as usize)?;
+        Ok(())
     }
 
     /// Replace the TV's queue without playing, at `position` seconds of `start`.
@@ -846,19 +849,21 @@ impl TvRemote {
         position: f64,
         play: bool,
     ) -> TvResult<()> {
-        let c = self.connection.lock();
-        let c = c
-            .as_ref()
-            .ok_or_else(|| invalid("the connection to the TV is closed"))?;
-        Ok(c.hand_over(&ids, index as usize, position, play)?)
+        self.connection()?
+            .hand_over(&ids, index as usize, position, play)?;
+        Ok(())
     }
 
+    /// Add songs at the end of the TV's queue, as many as it takes.
     pub fn enqueue(&self, ids: Vec<String>) -> TvResult<()> {
-        self.send(Request::Enqueue { ids })
+        self.connection()?.enqueue(&ids, false)?;
+        Ok(())
     }
 
+    /// Add songs after the TV's current song, as many as its queue takes.
     pub fn enqueue_next(&self, ids: Vec<String>) -> TvResult<()> {
-        self.send(Request::EnqueueNext { ids })
+        self.connection()?.enqueue(&ids, true)?;
+        Ok(())
     }
 
     pub fn visualizer(&self, command: TvVisualizerCommand) -> TvResult<()> {

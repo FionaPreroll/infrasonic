@@ -606,3 +606,32 @@ async fn closing_sends_what_waits_first() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn a_long_list_goes_in_pieces_behind_the_phones_other_requests() {
+    let tv = Tv::start().await;
+    let paired = tv.paired_phone().await;
+    let (phone, mut updates) = connect(tv.addr(), &paired).await.expect("connect");
+    let ids: Vec<String> = (0..2500).map(|i| format!("song-{i}")).collect();
+    // 100 songs before the tapped one and all after it, in three pieces.
+    assert_eq!(phone.play(&ids, 1200).expect("play"), 1400);
+    phone
+        .send(Request::Visualizer {
+            command: VisualizerCommand::Next,
+        })
+        .expect("send");
+    let mut problem = async || {
+        wait_update(&mut updates, |u| match u {
+            Update::Problem(p) => Some(p),
+            _ => None,
+        })
+        .await
+    };
+    // The TV has no server: each piece gets its own answer, the next piece goes after it.
+    assert!(problem().await.contains("not connected"));
+    assert!(problem().await.contains("not connected"));
+    assert!(tv.host.commands.lock().contains(&VisualizerCommand::Next));
+    assert!(problem().await.contains("not connected"));
+    // Only the first piece brings the TV's app to the front.
+    assert_eq!(*tv.host.plays.lock(), 1);
+}

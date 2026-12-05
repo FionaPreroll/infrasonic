@@ -15,7 +15,7 @@ pub const IDS: usize = 1000;
 /// Bytes of one id (songs, presets).
 pub const ID_LEN: usize = 256;
 /// Songs a phone may make the TV's queue hold.
-pub const QUEUE: usize = 5000;
+pub const QUEUE: usize = 10_000;
 /// Characters of a name (phone, TV) and of a server's fields.
 pub const NAME: usize = 64;
 pub const URL: usize = 2048;

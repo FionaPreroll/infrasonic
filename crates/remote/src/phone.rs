@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The phone's side: pair with a TV, connect to it, send requests, mirror its state.
 
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use parking_lot::Mutex;
 use rustls::pki_types::ServerName;
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpStream;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use tokio::time::timeout;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
@@ -144,13 +145,20 @@ pub async fn connect(
     })
     .await??;
     let local = stream.get_ref().0.local_addr()?;
-    let mirror = Arc::new(Mutex::new(Mirror { name, state }));
+    let mirror = Arc::new(Mutex::new(Mirror {
+        name,
+        state,
+        later: VecDeque::new(),
+        loading: false,
+    }));
+    let more = Arc::new(Notify::new());
     let (requests, to_send) = mpsc::channel(32);
     let (updates, received) = mpsc::unbounded_channel();
-    let task = tokio::spawn(run(stream, to_send, mirror.clone(), updates));
+    let task = tokio::spawn(run(stream, to_send, mirror.clone(), more.clone(), updates));
     let connection = Connection {
         requests,
         mirror,
+        more,
         local,
         task: task.abort_handle(),
         closing: false,
@@ -163,6 +171,8 @@ pub async fn connect(
 pub struct Connection {
     requests: mpsc::Sender<Request>,
     mirror: Arc<Mutex<Mirror>>,
+    /// Wakes the writer when a song request may go out of [`Mirror::later`].
+    more: Arc<Notify>,
     /// The phone's end of the connection: where the TV reaches the phone.
     local: SocketAddr,
     task: tokio::task::AbortHandle,
@@ -184,24 +194,84 @@ impl Connection {
         self.closing = true;
     }
 
-    /// Send a request; it fails at once if it breaks the limits or too many wait.
+    /// Send a request; it fails at once if it breaks the limits or too many wait. A new queue
+    /// drops the pieces of an earlier one still waiting; songs added while pieces wait go after
+    /// them.
     pub fn send(&self, request: Request) -> Result<()> {
         request.check().map_err(Error::Invalid)?;
+        let mut mirror = self.mirror.lock();
+        match &request {
+            Request::Play { .. } | Request::SetQueue { .. } => mirror.later.clear(),
+            Request::Enqueue { .. } | Request::EnqueueNext { .. } if !mirror.later.is_empty() => {
+                mirror.later.push_back(request);
+                return Ok(());
+            }
+            _ => {}
+        }
+        let loads = loads_songs(&request);
         self.requests.try_send(request).map_err(|e| match e {
             mpsc::error::TrySendError::Full(_) => {
                 Error::Invalid("too many requests at once".into())
             }
             mpsc::error::TrySendError::Closed(_) => Error::Closed,
-        })
+        })?;
+        // Under the lock: the TV's answer cannot come before.
+        mirror.loading |= loads;
+        Ok(())
     }
 
-    /// Hand this queue to the TV, at `position` seconds of song `index`, and play it if `play`.
-    /// A queue beyond the limits loses songs at its ends: up to [`limits::IDS`] − 1 before the
-    /// current song, and what does not fit into [`limits::QUEUE`].
-    pub fn hand_over(&self, ids: &[String], index: usize, position: f64, play: bool) -> Result<()> {
-        for request in hand_over(ids, index, position, play) {
+    /// Hand this queue to the TV, at `position` seconds of song `index`, and play it if `play`;
+    /// the number of songs the TV gets (see [`pieces`]).
+    pub fn hand_over(
+        &self,
+        ids: &[String],
+        index: usize,
+        position: f64,
+        play: bool,
+    ) -> Result<usize> {
+        let (now, later, count) = hand_over(ids, index, position, play);
+        self.send_pieces(now, later)?;
+        Ok(count)
+    }
+
+    /// Play this list from song `index`; the number of songs the TV gets (see [`pieces`]).
+    pub fn play(&self, ids: &[String], index: usize) -> Result<usize> {
+        let (now, later, count) = play(ids, index);
+        self.send_pieces(now, later)?;
+        Ok(count)
+    }
+
+    /// Add songs at the end of the TV's queue, or after its current song if `next`, as many as
+    /// the queue takes ([`limits::QUEUE`]); their number.
+    pub fn enqueue(&self, ids: &[String], next: bool) -> Result<usize> {
+        let room = limits::QUEUE.saturating_sub(self.state().snapshot.queue.len());
+        let ids = &ids[..ids.len().min(room)];
+        let mut pieces: Vec<Request> = ids
+            .chunks(limits::IDS)
+            .map(|c| match next {
+                true => Request::EnqueueNext { ids: c.to_vec() },
+                false => Request::Enqueue { ids: c.to_vec() },
+            })
+            .collect();
+        // Each piece goes right after the current song: the last one first.
+        if next {
+            pieces.reverse();
+        }
+        let mut pieces = pieces.into_iter();
+        if let Some(first) = pieces.next() {
+            self.send(first)?;
+        }
+        self.mirror.lock().later.extend(pieces);
+        self.more.notify_one();
+        Ok(ids.len())
+    }
+
+    fn send_pieces(&self, now: Vec<Request>, later: Vec<Request>) -> Result<()> {
+        for request in now {
             self.send(request)?;
         }
+        self.mirror.lock().later.extend(later);
+        self.more.notify_one();
         Ok(())
     }
 
@@ -224,37 +294,109 @@ impl Connection {
     }
 }
 
-/// The requests that hand a queue to the TV: the part with the current song replaces the
-/// queue, the rest is added in pieces a request may carry.
-fn hand_over(ids: &[String], index: usize, position: f64, play: bool) -> Vec<Request> {
+/// Songs before the current one that the TV gets of a long list.
+const BEFORE: usize = 100;
+/// Songs after the current one in the first piece: the TV looks every song up before it plays
+/// a piece, so the first one is short.
+const FIRST_AFTER: usize = 100;
+
+/// The pieces of a list for the TV, with song `index` in the first one: up to [`BEFORE`]
+/// songs before it, and as many after it as fit into [`limits::QUEUE`]. The first piece
+/// ends [`FIRST_AFTER`] songs after the current one, the others carry up to
+/// [`limits::IDS`]. Also the current song's place in the first piece.
+fn pieces(ids: &[String], index: usize) -> (Vec<&[String]>, usize) {
     let index = index.min(ids.len().saturating_sub(1));
-    let from = (index + 1).saturating_sub(limits::IDS);
+    let from = index.saturating_sub(BEFORE);
     let to = ids.len().min(from + limits::QUEUE);
-    let mut chunks = ids[from..to].chunks(limits::IDS);
-    let Some(first) = chunks.next() else {
-        return vec![Request::Command {
+    let first_end = to.min(index + 1 + FIRST_AFTER);
+    let mut out = vec![&ids[from..first_end]];
+    out.extend(ids[first_end..to].chunks(limits::IDS));
+    out.retain(|p| !p.is_empty());
+    (out, index - from)
+}
+
+/// The requests that hand a queue to the TV, to send now and later (one by one, each once the
+/// TV loaded the one before), and the number of songs.
+fn hand_over(
+    ids: &[String],
+    index: usize,
+    position: f64,
+    play: bool,
+) -> (Vec<Request>, Vec<Request>, usize) {
+    let (pieces, start) = pieces(ids, index);
+    let Some((first, rest)) = pieces.split_first() else {
+        let clear = Request::Command {
             command: wire::Command::Clear,
-        }];
+        };
+        return (vec![clear], Vec::new(), 0);
     };
-    let mut requests = vec![Request::SetQueue {
+    let mut now = vec![Request::SetQueue {
         ids: first.to_vec(),
-        start: (index - from) as u32,
+        start: start as u32,
         position,
     }];
-    requests.extend(chunks.map(|c| Request::Enqueue { ids: c.to_vec() }));
     if play {
-        requests.push(Request::Command {
+        now.push(Request::Command {
             command: wire::Command::Play,
         });
     }
-    requests
+    let count = pieces.iter().map(|p| p.len()).sum();
+    (now, enqueue_pieces(rest), count)
 }
 
-/// The TV's state on the phone.
+/// The same to play a list from its song `index`.
+fn play(ids: &[String], index: usize) -> (Vec<Request>, Vec<Request>, usize) {
+    let (pieces, start) = pieces(ids, index);
+    let Some((first, rest)) = pieces.split_first() else {
+        return (Vec::new(), Vec::new(), 0);
+    };
+    let now = vec![Request::Play {
+        ids: first.to_vec(),
+        start: start as u32,
+    }];
+    let count = pieces.iter().map(|p| p.len()).sum();
+    (now, enqueue_pieces(rest), count)
+}
+
+fn enqueue_pieces(pieces: &[&[String]]) -> Vec<Request> {
+    pieces
+        .iter()
+        .map(|p| Request::Enqueue { ids: p.to_vec() })
+        .collect()
+}
+
+/// The TV's state on the phone, and the song requests that wait for the TV.
 #[derive(Debug)]
 struct Mirror {
     name: String,
     state: State,
+    /// Pieces of a long list: each goes out once the TV loaded the one before, so that the
+    /// phone's other requests (pause, next) do not wait behind all of them.
+    later: VecDeque<Request>,
+    /// A song request went out and the TV has not answered it yet.
+    loading: bool,
+}
+
+impl Mirror {
+    /// The next piece, if the TV is ready for it.
+    fn next_piece(&mut self) -> Option<Request> {
+        if self.loading {
+            return None;
+        }
+        let piece = self.later.pop_front();
+        self.loading = piece.is_some();
+        piece
+    }
+}
+
+fn loads_songs(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::Play { .. }
+            | Request::SetQueue { .. }
+            | Request::Enqueue { .. }
+            | Request::EnqueueNext { .. }
+    )
 }
 
 impl Mirror {
@@ -268,6 +410,7 @@ impl Mirror {
             }
             Message::State { state } => {
                 self.state = state;
+                self.loading = false;
                 Some(Update::State)
             }
             Message::Visualizer { state } => {
@@ -278,7 +421,10 @@ impl Mirror {
                 self.state.equalizer = Some(state.clone());
                 Some(Update::Equalizer(state))
             }
-            Message::Problem { message } => Some(Update::Problem(message)),
+            Message::Problem { message } => {
+                self.loading = false;
+                Some(Update::Problem(message))
+            }
             Message::Pong | Message::Unknown => None,
         }
     }
@@ -288,6 +434,7 @@ async fn run(
     stream: TlsStream<TcpStream>,
     mut to_send: mpsc::Receiver<Request>,
     mirror: Arc<Mutex<Mirror>>,
+    more: Arc<Notify>,
     updates: mpsc::UnboundedSender<Update>,
 ) {
     let (mut rd, mut wr) = tokio::io::split(stream);
@@ -295,12 +442,18 @@ async fn run(
         let mut ping = tokio::time::interval(limits::PING_EVERY);
         ping.tick().await;
         loop {
-            let request = tokio::select! {
-                r = to_send.recv() => match r {
-                    Some(r) => r,
-                    None => return Ok(()),
+            // What the phone asks goes before the pieces still waiting.
+            let waiting = to_send.try_recv().ok();
+            let request = match waiting.or_else(|| mirror.lock().next_piece()) {
+                Some(r) => r,
+                None => tokio::select! {
+                    r = to_send.recv() => match r {
+                        Some(r) => r,
+                        None => return Ok(()),
+                    },
+                    _ = ping.tick() => Request::Ping,
+                    _ = more.notified() => continue,
                 },
-                _ = ping.tick() => Request::Ping,
             };
             wire::write_message(&mut wr, &request).await?;
         }
@@ -314,6 +467,9 @@ async fn run(
             .await??;
             let update = mirror.lock().apply(message);
             if let Some(u) = update {
+                if matches!(u, Update::State | Update::Problem(_)) {
+                    more.notify_one();
+                }
                 let _ = updates.send(u);
             }
         }
@@ -344,6 +500,10 @@ mod tests {
                 Request::SetQueue { ids, start, .. } => {
                     songs.push((ids[0].clone(), ids.len(), Some(*start)))
                 }
+                Request::Play { ids, start } => {
+                    play = true;
+                    songs.push((ids[0].clone(), ids.len(), Some(*start)))
+                }
                 Request::Enqueue { ids } => songs.push((ids[0].clone(), ids.len(), None)),
                 Request::Command {
                     command: wire::Command::Play,
@@ -354,9 +514,17 @@ mod tests {
         (songs, play)
     }
 
+    fn all(r: (Vec<Request>, Vec<Request>, usize)) -> (Vec<Request>, usize) {
+        let (mut now, later, count) = r;
+        assert!(now.iter().all(|r| !matches!(r, Request::Enqueue { .. })));
+        assert!(later.iter().all(|r| matches!(r, Request::Enqueue { .. })));
+        now.extend(later);
+        (now, count)
+    }
+
     #[test]
     fn a_short_queue_goes_whole() {
-        let r = hand_over(&ids(3), 1, 42.0, true);
+        let (r, count) = all(hand_over(&ids(3), 1, 42.0, true));
         assert_eq!(
             r[0],
             Request::SetQueue {
@@ -366,36 +534,75 @@ mod tests {
             }
         );
         assert_eq!(shape(&r), (vec![("0".into(), 3, Some(1))], true));
-        assert!(!shape(&hand_over(&ids(3), 1, 0.0, false)).1);
+        assert_eq!(count, 3);
+        assert!(!shape(&all(hand_over(&ids(3), 1, 0.0, false)).0).1);
     }
 
     #[test]
-    fn a_long_queue_goes_in_pieces_and_keeps_the_current_song() {
-        let (songs, _) = shape(&hand_over(&ids(2500), 10, 0.0, false));
-        assert_eq!(
-            songs,
-            vec![
-                ("0".into(), 1000, Some(10)),
-                ("1000".into(), 1000, None),
-                ("2000".into(), 500, None)
-            ]
-        );
-        // Far into the queue: the current song ends the first piece.
-        let (songs, _) = shape(&hand_over(&ids(2500), 1500, 0.0, false));
-        assert_eq!(songs[0], ("501".into(), 1000, Some(999)));
-        assert_eq!(songs.iter().map(|s| s.1).sum::<usize>(), 1999);
-        // More than the TV's queue holds.
-        let (songs, _) = shape(&hand_over(&ids(9000), 0, 0.0, false));
+    fn a_long_list_starts_small_and_follows_in_pieces() {
+        // Fiona's 8033 songs, the 1201st tapped: 100 before it and all after it.
+        let (r, count) = all(play(&ids(8033), 1200));
+        let (songs, play) = shape(&r);
+        assert!(play);
+        assert_eq!(songs[0], ("1100".into(), 201, Some(100)));
+        assert_eq!(songs[1], ("1301".into(), 1000, None));
+        assert_eq!(songs.last(), Some(&("7301".into(), 732, None)));
+        assert_eq!(songs.len(), 8);
+        assert_eq!(count, 8033 - 1100);
+        assert_eq!(songs.iter().map(|s| s.1).sum::<usize>(), count);
+        // Near the start, nothing is lost before the song.
+        let (songs, _) = shape(&all(hand_over(&ids(2500), 10, 0.0, false)).0);
+        assert_eq!(songs[0], ("0".into(), 111, Some(10)));
+        assert_eq!(songs.iter().map(|s| s.1).sum::<usize>(), 2500);
+    }
+
+    #[test]
+    fn a_list_longer_than_the_tvs_queue_loses_songs_at_its_end() {
+        let (r, count) = all(play(&ids(20_000), 500));
+        assert_eq!(count, limits::QUEUE);
+        let (songs, _) = shape(&r);
+        assert_eq!(songs[0].0, "400");
         assert_eq!(songs.iter().map(|s| s.1).sum::<usize>(), limits::QUEUE);
+        // A song past the end counts as the last one.
+        let (songs, _) = shape(&all(play(&ids(5), 9)).0);
+        assert_eq!(songs, vec![("0".into(), 5, Some(4))]);
     }
 
     #[test]
     fn an_empty_queue_clears_the_tv() {
         assert_eq!(
             hand_over(&[], 0, 0.0, true),
-            vec![Request::Command {
-                command: wire::Command::Clear
-            }]
+            (
+                vec![Request::Command {
+                    command: wire::Command::Clear
+                }],
+                Vec::new(),
+                0
+            )
         );
+        assert_eq!(play(&[], 0), (Vec::new(), Vec::new(), 0));
+    }
+
+    #[test]
+    fn a_piece_waits_until_the_tv_answered_the_one_before() {
+        let mut mirror = Mirror {
+            name: String::new(),
+            state: State::default(),
+            later: VecDeque::from([
+                Request::Enqueue { ids: ids(1) },
+                Request::Enqueue { ids: ids(2) },
+            ]),
+            loading: true,
+        };
+        assert_eq!(mirror.next_piece(), None);
+        mirror.apply(Message::Problem {
+            message: "1 of 1 songs could not be loaded".into(),
+        });
+        assert_eq!(mirror.next_piece(), Some(Request::Enqueue { ids: ids(1) }));
+        assert_eq!(mirror.next_piece(), None);
+        mirror.apply(Message::State {
+            state: State::default(),
+        });
+        assert_eq!(mirror.next_piece(), Some(Request::Enqueue { ids: ids(2) }));
     }
 }
