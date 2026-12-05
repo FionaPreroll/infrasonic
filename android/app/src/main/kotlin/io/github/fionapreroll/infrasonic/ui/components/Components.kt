@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -49,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -96,11 +98,10 @@ fun errorText(e: Throwable): String = when (e) {
 /** Cover art from the server, with a placeholder. */
 @Composable
 fun Cover(id: String?, modifier: Modifier = Modifier, size: Int = 300, corner: Dp = 8.dp) {
-    val bmp by produceState(Graph.covers.cached(id ?: "", size)?.asImageBitmap(), id, size) {
-        if (id != null && value == null) value = Graph.covers.bitmap(id, size)?.asImageBitmap()
+    val b = key(size) {
+        rememberCover(id, { Graph.covers.cached(it, size)?.asImageBitmap() }) { Graph.covers.bitmap(it, size)?.asImageBitmap() }
     }
     val shape = RoundedCornerShape(corner)
-    val b = bmp
     if (b != null) {
         Image(b, null, modifier.clip(shape), contentScale = ContentScale.Crop)
     } else {
@@ -109,6 +110,17 @@ fun Cover(id: String?, modifier: Modifier = Modifier, size: Int = 300, corner: D
         }
     }
 }
+
+/**
+ * The picture of the cover [id]: at once if [cached] has it, else once [load] brings it; null while it loads and if
+ * there is none. A new [id] drops the picture of the one before at once, so that a song without a cover does not
+ * keep the cover of the song before.
+ */
+@Composable
+internal fun rememberCover(id: String?, cached: (String) -> ImageBitmap?, load: suspend (String) -> ImageBitmap?): ImageBitmap? =
+    key(id) {
+        produceState(id?.let(cached)) { if (id != null && value == null) value = load(id) }.value
+    }
 
 /**
  * Loads [load] once the session is usable. With [cache] (a name for the page, unique per screen
