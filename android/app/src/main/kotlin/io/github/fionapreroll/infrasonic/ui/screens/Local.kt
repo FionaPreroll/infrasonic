@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
@@ -378,7 +379,9 @@ fun LocalSettingsScreen() {
     val songs by Graph.local.songs.collectAsState()
     val last by Graph.local.lastScan.collectAsState()
     var removing by remember { mutableStateOf<LocalRoot?>(null) }
+    val excluded by Graph.local.excluded.collectAsState()
     val pick = rememberLauncherForActivityResult(OpenFolder) { uri -> uri?.let { Graph.local.addTree(it) } }
+    val exclude = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let { Graph.local.exclude(it) } }
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) Graph.local.setDeviceMusic(true) else context.toast(R.string.local_permission_denied)
     }
@@ -437,6 +440,41 @@ fun LocalSettingsScreen() {
                     }) {
                         Icon(Icons.Default.CreateNewFolder, null)
                         Text(stringResource(R.string.local_add_folder), Modifier.padding(start = 8.dp))
+                    }
+                }
+                SectionTitle(stringResource(R.string.local_excluded))
+                Text(
+                    stringResource(R.string.local_excluded_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+            items(excluded, key = { "excluded:" + it.key }) { f ->
+                ListItem(
+                    leadingContent = { Icon(Icons.Default.FolderOff, null) },
+                    headlineContent = { Text(f.name.ifEmpty { f.key }) },
+                    supportingContent = { Text(f.key.replace(':', '/')) },
+                    trailingContent = { IconButton(onClick = { Graph.local.include(f.key) }) { Icon(Icons.Default.Delete, stringResource(R.string.remove)) } },
+                )
+            }
+            item {
+                Row(Modifier.padding(16.dp)) {
+                    OutlinedButton(onClick = {
+                        // Start in the first library folder, where the folders to leave out are.
+                        val start = roots.firstOrNull { it.id != LocalMusic.DEVICE }?.let { r ->
+                            runCatching {
+                                val tree = Uri.parse(r.id)
+                                android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
+                            }.getOrNull()
+                        }
+                        try {
+                            exclude.launch(start)
+                        } catch (_: ActivityNotFoundException) {
+                            context.toast(R.string.local_no_picker)
+                        }
+                    }) {
+                        Icon(Icons.Default.FolderOff, null)
+                        Text(stringResource(R.string.local_exclude), Modifier.padding(start = 8.dp))
                     }
                 }
             }

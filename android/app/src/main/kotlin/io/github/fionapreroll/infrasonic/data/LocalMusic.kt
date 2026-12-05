@@ -35,6 +35,12 @@ import org.json.JSONObject
 /** A folder of the library: a document tree the user picked, or [LocalMusic.DEVICE] for all music on the device. */
 data class LocalRoot(val id: String, val name: String)
 
+/** A folder whose music stays out of the library, by its [fileKey] (`primary:Music/Signal`), and its name. */
+data class ExcludedFolder(val key: String, val name: String)
+
+/** A listed file and its [fileKey] or [deviceKey], when it has one. */
+private class Listed(val key: String?, val entry: LocalEntry)
+
 /**
  * The local music library: the folders the user chose, their scan, and how the Rust library opens their files.
  * The files come from document trees (the system's folder picker, so SD cards and USB drives too) or from the media
@@ -46,7 +52,13 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
     private val _roots = MutableStateFlow(readRoots())
     val roots: StateFlow<List<LocalRoot>> = _roots.asStateFlow()
 
+    private val _excluded = MutableStateFlow(readExcluded())
+    val excluded: StateFlow<List<ExcludedFolder>> = _excluded.asStateFlow()
+
     private val _scanning = MutableStateFlow(false)
+
+    /** The folders changed while a scan ran: scan again when it ends. */
+    private var again = false
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
 
     /** How many files the running scan has read of how many; null while it lists the folders. */
@@ -103,7 +115,10 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
 
     /** Bring the library up to date with its folders. */
     fun scan() {
-        if (_scanning.value) return
+        if (_scanning.value) {
+            again = true
+            return
+        }
         _scanning.value = true
         val watch = scope.launch {
             while (isActive) {
@@ -114,7 +129,14 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
         scope.launch {
             try {
                 val roots = _roots.value
-                val listed = withContext(Dispatchers.IO) { roots.associate { it.id to list(it) } }
+                val excluded = _excluded.value.map { it.key }
+                val listed = withContext(Dispatchers.IO) {
+                    // A file that two library folders list (a folder and one inside it, or a folder and all music on the
+                    // device) belongs to the outer folder, and to all music on the device last.
+                    val seen = HashSet<String>()
+                    roots.sortedBy { if (it.id == DEVICE) Int.MAX_VALUE else treeKey(Uri.parse(it.id)).length }
+                        .associate { r -> r.id to list(r, excluded)?.filter { it.key == null || seen.add(it.key) }?.map { it.entry } }
+                }
                 _unreachable.value = listed.filterValues { it == null }.keys
                 // Folders that cannot be read keep their songs until they can again or are removed.
                 val readable = listed.filterValues { it != null }
@@ -129,6 +151,10 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
                 _progress.value = null
                 _scanning.value = false
                 changed()
+                if (again) {
+                    again = false
+                    scan()
+                }
             }
         }
     }
@@ -142,6 +168,34 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
         if (_roots.value.any { it.id == id }) return
         setRoots(_roots.value + LocalRoot(id, treeName(tree)))
         scan()
+    }
+
+    /** Leave a folder picked in the system's folder picker, and the folders inside it, out of the library. */
+    fun exclude(tree: Uri) {
+        val key = treeKey(tree)
+        if (_excluded.value.any { it.key == key }) return
+        setExcluded(_excluded.value + ExcludedFolder(key, treeName(tree)))
+        scan()
+    }
+
+    /** Take an excluded folder back into the library. */
+    fun include(key: String) {
+        setExcluded(_excluded.value.filter { it.key != key })
+        scan()
+    }
+
+    private fun setExcluded(folders: List<ExcludedFolder>) {
+        _excluded.value = folders
+        val a = JSONArray()
+        folders.forEach { a.put(JSONObject().put("key", it.key).put("name", it.name)) }
+        sp.edit { putString("excluded", a.toString()) }
+    }
+
+    private fun readExcluded(): List<ExcludedFolder> {
+        val a = runCatching { JSONArray(sp.getString("excluded", "[]")) }.getOrNull() ?: return emptyList()
+        return (0 until a.length()).mapNotNull { i ->
+            a.optJSONObject(i)?.let { ExcludedFolder(it.optString("key"), it.optString("name")) }?.takeIf { it.key.isNotEmpty() }
+        }
     }
 
     /** Whether the app may read the media store's music. */
@@ -192,19 +246,19 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
         }.getOrNull() ?: tree.lastPathSegment?.substringAfterLast(':').orEmpty()
     }
 
-    /** The music, covers and lyrics files of a library folder; null when it cannot be read. */
-    private fun list(root: LocalRoot): List<LocalEntry>? = try {
-        if (root.id == DEVICE) listDevice() else listTree(Uri.parse(root.id))
+    /** The music, covers and lyrics files of a library folder outside the [excluded] ones; null when it cannot be read. */
+    private fun list(root: LocalRoot, excluded: List<String>): List<Listed>? = try {
+        if (root.id == DEVICE) listDevice(excluded) else listTree(Uri.parse(root.id), excluded)
     } catch (e: Exception) {
         // A permission taken back, a card or drive removed.
         logMessage("info", "cannot list a library folder: ${e.javaClass.simpleName}")
         null
     }
 
-    private fun listTree(tree: Uri): List<LocalEntry>? {
+    private fun listTree(tree: Uri, excluded: List<String>): List<Listed>? {
         val resolver = context.contentResolver
         val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
-        val out = ArrayList<LocalEntry>()
+        val out = ArrayList<Listed>()
         val folders = ArrayDeque<Triple<String, String, Int>>()
         folders += Triple(DocumentsContract.getTreeDocumentId(tree), "", 0)
         var first = true
@@ -218,11 +272,13 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
                     val name = c.getString(1) ?: continue
                     if (name.startsWith('.')) continue
                     val child = if (path.isEmpty()) name else "$path/$name"
+                    val key = fileKey(tree.authority, c.getString(0))
+                    if (isExcluded(key, excluded)) continue
                     if (c.getString(2) == Document.MIME_TYPE_DIR) {
                         if (depth < MAX_DEPTH) folders += Triple(c.getString(0), child, depth + 1)
                     } else if (localFileWanted(name)) {
                         val location = DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
-                        out += LocalEntry(tree.toString(), child, location.toString(), c.getLong(3).coerceAtLeast(0).toULong(), c.getLong(4))
+                        out += Listed(key, LocalEntry(tree.toString(), child, location.toString(), c.getLong(3).coerceAtLeast(0).toULong(), c.getLong(4)))
                     }
                 }
             }
@@ -231,22 +287,25 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
     }
 
     /** The media store's music; it lists no covers or lyrics files to an app that may only read audio. */
-    private fun listDevice(): List<LocalEntry>? {
+    private fun listDevice(excluded: List<String>): List<Listed>? {
         if (!mayReadDevice()) return null
         val media = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val q = Build.VERSION.SDK_INT >= 29
         val where = if (q) MediaStore.Audio.Media.RELATIVE_PATH else @Suppress("DEPRECATION") MediaStore.Audio.Media.DATA
-        val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DATE_MODIFIED, where)
+        val volume = if (q) MediaStore.Audio.Media.VOLUME_NAME else MediaStore.Audio.Media._ID
+        val columns = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DATE_MODIFIED, where, volume)
         val storage = Environment.getExternalStorageDirectory().path.trimEnd('/') + "/"
-        val out = ArrayList<LocalEntry>()
+        val out = ArrayList<Listed>()
         context.contentResolver.query(media, columns, "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, null)?.use { c ->
             while (c.moveToNext() && out.size < MAX_FILES) {
                 val name = c.getString(1) ?: continue
                 val place = c.getString(4) ?: continue
                 val path = devicePath(q, place, name, storage)
                 if (!localFileWanted(name) || path.split('/').any { it.startsWith('.') }) continue
+                val key = if (q) deviceKey(c.getString(5).orEmpty(), path) else legacyDeviceKey(place, storage)
+                if (key != null && isExcluded(key, excluded)) continue
                 val location = ContentUris.withAppendedId(media, c.getLong(0))
-                out += LocalEntry(DEVICE, path, location.toString(), c.getLong(2).coerceAtLeast(0).toULong(), c.getLong(3) * 1000)
+                out += Listed(key, LocalEntry(DEVICE, path, location.toString(), c.getLong(2).coerceAtLeast(0).toULong(), c.getLong(3) * 1000))
             }
         } ?: return null
         return out
@@ -274,3 +333,30 @@ internal fun devicePath(relative: Boolean, place: String, name: String, storage:
     place.startsWith(storage) -> place.removePrefix(storage)
     else -> place.trimStart('/')
 }
+
+/** The authority of the system's storage provider: its document ids are places (`primary:Music/a.mp3`). */
+private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
+
+/**
+ * Where a document is, the same for every library folder that lists it: the storage provider's document id
+ * (`primary:Music/a.mp3`, `1234-ABCD:Music/a.mp3`), other providers' ids after their name.
+ */
+internal fun fileKey(authority: String?, documentId: String): String =
+    if (authority == EXTERNAL_STORAGE) documentId else "$authority/$documentId"
+
+/** The [fileKey] of a picked folder. */
+internal fun treeKey(tree: Uri): String = fileKey(tree.authority, DocumentsContract.getTreeDocumentId(tree))
+
+/** The [fileKey] of a media store file on `volume` (`external_primary` or an SD card's id such as `1234-abcd`). */
+internal fun deviceKey(volume: String, path: String): String =
+    (if (volume == "external_primary") "primary" else volume.uppercase()) + ":" + path
+
+/** The [fileKey] of a media store file before Android 10, from its whole path; null where that is no storage. */
+internal fun legacyDeviceKey(place: String, storage: String): String? = when {
+    place.startsWith(storage) -> "primary:" + place.removePrefix(storage)
+    else -> Regex("^/storage/([^/]+)/(.+)$").find(place)?.let { "${it.groupValues[1].uppercase()}:${it.groupValues[2]}" }
+}
+
+/** Whether the file or folder [key] is one of the [excluded] folders or inside one. */
+internal fun isExcluded(key: String, excluded: Collection<String>): Boolean =
+    excluded.any { key == it || key.startsWith("$it/") }
