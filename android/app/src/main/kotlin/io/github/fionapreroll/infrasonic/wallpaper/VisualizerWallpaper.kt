@@ -11,6 +11,7 @@ import android.view.Display
 import android.view.SurfaceHolder
 import io.github.fionapreroll.infrasonic.core.PlayState
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.remote.PlayingOn
 import io.github.fionapreroll.infrasonic.visualizer.Presets
 import io.github.fionapreroll.infrasonic.visualizer.SceneScheme
 import io.github.fionapreroll.infrasonic.visualizer.SongPresets
@@ -27,12 +28,17 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** How long the visualizer takes to blend in or out between silence and music. */
 private const val FADE_MS = 1200L
@@ -41,7 +47,13 @@ private const val FADE_STEPS = 30
 /** The cover's longest side as loaded for the wallpaper. */
 private const val COVER_PIXELS = 1024
 
-/** What the wallpaper shows: the still picture (the image, the song's cover over it), and the visualizer over that. */
+/** The backdrop's longest side at most, as the visualizer takes it. */
+private const val MAX_BACKDROP = 4096f
+
+/** How often the follower of a TV hears where the TV is, besides on every change. */
+private const val TV_REPORT_MS = 2000L
+
+/** What the wallpaper shows: the image, the song's cover over it, and the visualizer over that. */
 data class WallpaperShows(val cover: String?, val look: CoverLook, val visualizer: Boolean, val opacity: Float, val fps: Int)
 
 /**
@@ -63,7 +75,8 @@ fun wallpaperShows(state: PlayState?, coverArt: String?, cover: Boolean, look: C
 /**
  * The live wallpaper: the image picked for it, and while music plays the song's cover and the visualizer over it, as
  * Settings › Visualizer › Live wallpaper says. The visualizer only renders while music plays and the wallpaper is
- * seen; otherwise a still picture is drawn once, without presets and audio.
+ * seen; otherwise a still picture is drawn once, without presets and audio. While a TV plays, the phone decodes the
+ * song itself, silently, so that the visualizer here moves with it.
  */
 class VisualizerWallpaper : WallpaperService() {
     override fun onCreateEngine(): Engine = Picture()
@@ -73,6 +86,9 @@ class VisualizerWallpaper : WallpaperService() {
         private var showing: Job? = null
         private var width = 0
         private var height = 0
+
+        /** Where the launcher is among its pages, 0 (first) to 1 (last). */
+        private var offset = 0.5f
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
@@ -102,9 +118,18 @@ class VisualizerWallpaper : WallpaperService() {
             if (visible) show() else hide()
         }
 
+        override fun onOffsetsChanged(xOffset: Float, yOffset: Float, xStep: Float, yStep: Float, xPixels: Int, yPixels: Int) {
+            // A launcher with one page, or one that does not say, gives 0: the middle then.
+            offset = if (xStep > 0f && xStep <= 1f) xOffset.coerceIn(0f, 1f) else 0.5f
+            if (showing != null) Graph.core.visualizerSetScroll(scroll())
+        }
+
+        /** Where the wallpaper looks in its image: with parallax where the launcher is, else in the middle. */
+        private fun scroll() = if (Graph.prefs.wallpaperParallax.value && !isPreview) offset else 0.5f
+
         private fun show() {
             showing?.cancel()
-            if (width > 0 && height > 0) showing = scope.launch { follow(surfaceHolder, width, height) }
+            if (width > 0 && height > 0) showing = scope.launch { follow(surfaceHolder, width, height, ::scroll) }
         }
 
         private fun hide() {
@@ -114,17 +139,18 @@ class VisualizerWallpaper : WallpaperService() {
         }
     }
 
-    /** Show on [holder] what the player and the settings ask for, until cancelled. */
-    private suspend fun follow(holder: SurfaceHolder, width: Int, height: Int) = coroutineScope {
+    /** Show on [holder] what the player and the settings ask for, until cancelled; [scroll] says where in the image. */
+    private suspend fun follow(holder: SurfaceHolder, width: Int, height: Int, scroll: () -> Float) = coroutineScope {
         val (core, prefs) = Graph.core to Graph.prefs
         // The process may have started for the wallpaper alone.
         Presets.prepare(applicationContext)
         withContext(Dispatchers.IO) { core.visualizerPlayLibrary(prefs.visualizerScenesInAll.value) }
+        val moving = MutableStateFlow(false)
         launch { followSongs() }
-        var still: Pair<WallpaperShows, Int>? = null
-        // The image as last read, by its version: a new song's cover needs no new read.
-        var image: Pair<Int, Bitmap?>? = null
-        var animated = false
+        launch { followTv(moving) }
+        // What was handed over last: they take a moment to make, so only when they change.
+        var backdrop: ImageKey? = null
+        var cover: Pair<String?, CoverLook>? = null
         var opacity = 1f
         suspend fun blend(to: Float) {
             val from = opacity
@@ -134,47 +160,74 @@ class VisualizerWallpaper : WallpaperService() {
                 delay(FADE_MS / FADE_STEPS)
             }
         }
-        shows().collectLatest { (shows, version) ->
+        shows().collectLatest { (shows, image) ->
             val fade = prefs.wallpaperFade.value
-            // The still picture: handed over only when it changes, as it takes a moment to make.
-            val picture = shows.copy(visualizer = false, opacity = 0f, fps = 0) to version
-            if (picture != still) {
-                val bitmap = withContext(Dispatchers.Default) {
-                    val read = image?.takeIf { it.first == version } ?: (version to WallpaperImage.load(applicationContext, width, height))
-                    image = read
-                    val cover = shows.cover?.let { Graph.covers.bitmap(it, COVER_PIXELS) }
-                    stillPicture(width, height, read.second, cover, shows.look)
+            if (image != backdrop) {
+                withContext(Dispatchers.Default) {
+                    val picture = backdropOf(image, width, height)
+                    core.visualizerSetBackdrop(picture.width.toUInt(), picture.height.toUInt(), picture.rgba())
                 }
-                withContext(Dispatchers.Default) { core.visualizerSetBackdrop(width.toUInt(), height.toUInt(), bitmap.rgba()) }
-                still = picture
+                core.visualizerSetScroll(scroll())
+                backdrop = image
+            }
+            if (shows.cover to shows.look != cover) {
+                withContext(Dispatchers.Default) { setCover(shows.cover, shows.look, width, height) }
+                cover = shows.cover to shows.look
             }
             if (shows.visualizer) {
                 val side = rendering(shows.fps, prefs.visualizerHd.value, prefs.visualizerSaver.value).side
                 val scheme = SceneScheme.Cover.ordinal in listOf(prefs.visualizerScopeScheme.value, prefs.visualizerFallScheme.value)
                 val colours = Graph.player.state.value?.current?.song?.coverArt?.takeIf { scheme }?.let { coverColoursOf(it) }
                 val settings = visualizerSettings(prefs, Graph.equalizer.state.value.device, shows.fps, side, refreshRate(), colours)
-                if (!animated) {
+                if (!moving.value) {
                     opacity = if (fade) 0f else shows.opacity
                     core.visualizerSetOpacity(opacity)
                 }
                 VisualizerSurface.showWallpaper(holder, width, height, settings)
-                animated = true
+                moving.value = true
                 if (fade) blend(shows.opacity) else core.visualizerSetOpacity(shows.opacity)
             } else {
-                if (animated && fade) blend(0f)
+                if (moving.value && fade) blend(0f)
                 VisualizerSurface.showWallpaper(holder, width, height, null)
-                animated = false
+                moving.value = false
             }
         }
     }
 
-    /** What to show, as the player and the settings change, with the image's version. */
-    private fun shows(): Flow<Pair<WallpaperShows, Int>> = with(Graph.prefs) {
+    /** The image's part to show, as wide as the screen or with parallax wider, as high as the screen; black without one. */
+    private fun backdropOf(image: ImageKey, width: Int, height: Int): Bitmap {
+        val wide = if (image.parallax) width * PARALLAX else width.toFloat()
+        // within what the visualizer takes
+        val scale = min(1f, MAX_BACKDROP / max(wide, height.toFloat()))
+        val (w, h) = (wide * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
+        val read = WallpaperImage.load(applicationContext, w, h) { iw, ih -> cropFor(cropPref(image.crop), iw, ih, w.toFloat() / h) }
+            ?: return backdropPicture(null, Box(0f, 0f, 1f, 1f), 1, 1)
+        return backdropPicture(read.first, read.second, w, h)
+    }
+
+    /** Lay the cover [coverArt] over the image as [look] says, or none. */
+    private suspend fun setCover(coverArt: String?, look: CoverLook, width: Int, height: Int) {
+        val box = coverBox(width, height, look.size)
+        val side = box.width.roundToInt().coerceAtLeast(1)
+        val picture = coverArt?.let { Graph.covers.bitmap(it, COVER_PIXELS) }?.let { coverPicture(it, look, side) }
+        if (picture == null) {
+            Graph.core.visualizerSetCover(0u, 0u, ByteArray(0), 0f, 0f, 0f, 0f)
+        } else {
+            Graph.core.visualizerSetCover(side.toUInt(), side.toUInt(), picture.rgba(), box.left / width, box.top / height, box.right / width, box.bottom / height)
+        }
+    }
+
+    /** The image and how it is shown, by the image's version. */
+    private data class ImageKey(val version: Int, val crop: String, val parallax: Boolean)
+
+    /** What to show, as the player and the settings change, with the image as it is shown. */
+    private fun shows(): Flow<Pair<WallpaperShows, ImageKey>> = with(Graph.prefs) {
         val look = combine(wallpaperCoverSize.flow, wallpaperCoverOpacity.flow, wallpaperCoverShade.flow) { size, opacity, shade -> CoverLook(size, opacity, shade) }
         val visualizer = combine(wallpaperVisualizer.flow, wallpaperVisualizerOpacity.flow, wallpaperFps.flow) { on, opacity, fps -> Triple(on, opacity, fps) }
+        val image = combine(wallpaperImage.flow, wallpaperCrop.flow, wallpaperParallax.flow) { version, crop, parallax -> ImageKey(version, crop, parallax) }
         combine(Graph.player.state, wallpaperCover.flow, look, visualizer) { state, cover, look, (on, opacity, fps) ->
             wallpaperShows(state?.state, state?.current?.song?.coverArt, cover, look, on, opacity, fps)
-        }.combine(wallpaperImage.flow) { shows, image -> shows to image }.distinctUntilChanged()
+        }.combine(image) { shows, image -> shows to image }.distinctUntilChanged()
     }
 
     /** The song's own preset while it plays, or a new one on the next song if the settings say so (as in the player). */
@@ -183,7 +236,42 @@ class VisualizerWallpaper : WallpaperService() {
         Graph.player.state.map { it?.current }.distinctUntilChanged { a, b -> a?.uid == b?.uid }.collect { item ->
             val changed = last != null && last != item?.uid
             last = item?.uid
-            SongPresets.playing(item?.song?.id, next = changed && Graph.prefs.visualizerNewOnSong.value)
+            // On a TV the TV chooses, and the preset here follows it.
+            if (Graph.tv.remote == null) SongPresets.playing(item?.song?.id, next = changed && Graph.prefs.visualizerNewOnSong.value)
+        }
+    }
+
+    /**
+     * While a TV plays and the visualizer here moves ([moving]): the song decoded here in time with the TV (from the
+     * phone if it is there, else from the server), without sound, and the TV's preset held here too.
+     */
+    private suspend fun followTv(moving: StateFlow<Boolean>) {
+        val core = Graph.core
+        combine(Graph.tv.on, moving) { on, m -> on is PlayingOn.Tv && m }.distinctUntilChanged().collectLatest { on ->
+            if (!on) return@collectLatest
+            var held = false
+            try {
+                coroutineScope {
+                    launch {
+                        Graph.tv.visualizer.collect { (preset, _) ->
+                            if (preset != null && preset in Presets.ids.value) {
+                                core.visualizerShow(preset)
+                                core.visualizerHold(true)
+                                held = true
+                            }
+                        }
+                    }
+                    Graph.player.state.collectLatest { state ->
+                        while (true) {
+                            core.visualizerFollow(state?.current?.song, Graph.player.positionNow(), state?.state == PlayState.PLAYING)
+                            delay(TV_REPORT_MS)
+                        }
+                    }
+                }
+            } finally {
+                core.visualizerFollow(null, 0.0, false)
+                if (held) core.visualizerHold(false)
+            }
         }
     }
 

@@ -6,7 +6,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use infrasonic_engine::output::OutputFactory;
 use infrasonic_engine::{
-    Command, Engine, EngineConfig, Event, QueueEntry, Snapshot, SnapshotReader, Track,
+    Command, Engine, EngineConfig, Event, QueueEntry, Snapshot, SnapshotReader, SourceProvider,
+    Track,
 };
 use infrasonic_subsonic::{Child, Client, ServerInfo, StarTarget, StreamOptions};
 use tokio::sync::mpsc;
@@ -181,6 +182,11 @@ impl Session {
     /// Current engine state.
     pub fn snapshot(&self) -> Snapshot {
         self.engine.snapshot()
+    }
+
+    /// What opens the songs this session plays: local files, the cache, or the server.
+    pub fn source_provider(&self) -> Arc<dyn SourceProvider> {
+        Arc::new(self.provider.clone())
     }
 
     /// Use a song cache and pinned songs (see [`AudioCache`]).

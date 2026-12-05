@@ -232,32 +232,42 @@ pub(crate) struct Shared {
     /// Bumped on every attach and detach: only the render thread of the current attach reports here, not one that
     /// outlived its detach (see [`DETACH_WAIT`]).
     pub(crate) session: u64,
-    /// The picture under the preset's ([`Visualizer::set_backdrop`]), and how opaque the preset's is over it.
-    pub(crate) backdrop: Option<Arc<Backdrop>>,
+    /// The picture under the preset's ([`Visualizer::set_backdrop`]), a picture over that ([`Visualizer::set_cover`])
+    /// where it lies, how opaque the preset's picture is over them, and where in a backdrop wider than the window
+    /// the window looks ([`Visualizer::set_scroll`]).
+    pub(crate) backdrop: Option<Arc<Image>>,
+    pub(crate) cover: Option<(Arc<Image>, [f32; 4])>,
     pub(crate) opacity: f32,
-    /// Bumped on every new backdrop.
+    pub(crate) scroll: f32,
+    /// Bumped on every new backdrop or cover.
     pub(crate) backdrop_version: u64,
 }
 
-/// A picture under the preset's, such as a live wallpaper's image: `width` x `height` pixels, RGBA by rows. It is
-/// stretched over the window, so the host brings it to the window's proportions.
+/// A picture for [`Visualizer::set_backdrop`] or [`Visualizer::set_cover`]: `width` x `height` pixels, RGBA by rows
+/// (the cover's with premultiplied alpha).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Backdrop {
+pub struct Image {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
 }
 
-/// The longest side of a [`Backdrop`]; every graphics device that runs the visualizer has textures this large.
+/// The longest side of an [`Image`]; every graphics device that runs the visualizer has textures this large.
 pub const MAX_BACKDROP_SIDE: u32 = 4096;
 
-impl Backdrop {
-    /// Whether the pixels fit the size, and the size the limit.
-    fn fits(&self) -> bool {
-        (1..=MAX_BACKDROP_SIDE).contains(&self.width)
-            && (1..=MAX_BACKDROP_SIDE).contains(&self.height)
-            && self.rgba.len() as u64 == u64::from(self.width) * u64::from(self.height) * 4
+/// Whether the pixels of `image` fit its size, and the size the limit; `what` it is for the log if not.
+fn fits(image: &Image, what: &str) -> bool {
+    let fits = (1..=MAX_BACKDROP_SIDE).contains(&image.width)
+        && (1..=MAX_BACKDROP_SIDE).contains(&image.height)
+        && image.rgba.len() as u64 == u64::from(image.width) * u64::from(image.height) * 4;
+    if !fits {
+        tracing::warn!(
+            "visualizer: a {what} of {} x {} pixels left out",
+            image.width,
+            image.height
+        );
     }
+    fits
 }
 
 /// How the visualizer renders the preset on screen.
@@ -400,23 +410,34 @@ impl Visualizer {
     }
 
     /// Draw `backdrop` under the preset's picture (`None`: nothing, the preset's picture alone), as a live wallpaper
-    /// does with its image. A backdrop whose pixels do not fit its size, or larger than [`MAX_BACKDROP_SIDE`], is
-    /// left out.
-    pub fn set_backdrop(&self, backdrop: Option<Backdrop>) {
-        let backdrop = backdrop.filter(|b| {
-            let fits = b.fits();
-            if !fits {
-                tracing::warn!(
-                    "visualizer: a backdrop of {} x {} pixels left out",
-                    b.width,
-                    b.height
-                );
-            }
-            fits
-        });
+    /// does with its image: as high as the window, and as wide, or wider for [`Self::set_scroll`]. Over a backdrop
+    /// the preset's dark parts let it show through. A backdrop whose pixels do not fit its size, or larger than
+    /// [`MAX_BACKDROP_SIDE`], is left out.
+    pub fn set_backdrop(&self, backdrop: Option<Image>) {
+        let backdrop = backdrop.filter(|b| fits(b, "backdrop"));
         {
             let mut s = self.shared.lock();
             s.backdrop = backdrop.map(Arc::new);
+            s.backdrop_version += 1;
+        }
+        self.request(Request::Redraw);
+    }
+
+    /// Lay `cover` over the backdrop, stretched over the part of the window from `left`, `top` to `right`, `bottom`
+    /// (fractions of its width and height), where the window stays when the backdrop scrolls. Its alpha lets the
+    /// backdrop through; it is left out as [`Self::set_backdrop`] says, and without a backdrop.
+    pub fn set_cover(&self, cover: Option<Image>, [left, top, right, bottom]: [f32; 4]) {
+        let place = [left, top, right, bottom].map(|f| {
+            if f.is_finite() {
+                f.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        });
+        let cover = cover.filter(|c| fits(c, "cover"));
+        {
+            let mut s = self.shared.lock();
+            s.cover = cover.map(|c| (Arc::new(c), place));
             s.backdrop_version += 1;
         }
         self.request(Request::Redraw);
@@ -430,6 +451,17 @@ impl Visualizer {
         } else {
             1.0
         };
+    }
+
+    /// Where the window looks in a backdrop wider than itself: 0 its left edge, 1 its right edge. A live wallpaper
+    /// follows the home screen's pages with it (parallax).
+    pub fn set_scroll(&self, scroll: f32) {
+        self.shared.lock().scroll = if scroll.is_finite() {
+            scroll.clamp(0.0, 1.0)
+        } else {
+            0.5
+        };
+        self.request(Request::Redraw);
     }
 
     /// The audio the scope got so far will not be heard (the host dropped it, for a seek): the picture forgets it.
@@ -928,7 +960,7 @@ mod tests {
     #[test]
     fn a_backdrop_that_does_not_fit_its_size_is_left_out() {
         let v = Visualizer::new(Scope::new());
-        let backdrop = |width, height, len| Backdrop {
+        let backdrop = |width, height, len| Image {
             width,
             height,
             rgba: vec![0; len],

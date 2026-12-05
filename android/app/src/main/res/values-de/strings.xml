@@ -618,10 +618,16 @@
     <string name="wallpaper_cover_shade">Abdunkeln</string>
     <string name="wallpaper_visualizer_section">Bei Wiedergabe: Visualizer</string>
     <string name="wallpaper_visualizer">Visualizer zeigen</string>
-    <string name="wallpaper_visualizer_hint">Über Bild und Cover; aus, bleibt der Hintergrund ein Standbild. Auch im Widget umschaltbar.</string>
+    <string name="wallpaper_visualizer_hint">Über Bild und Cover, ohne seinen schwarzen Hintergrund; aus, bleibt der Hintergrund ein Standbild. Auch im Widget umschaltbar.</string>
     <string name="wallpaper_fps_hint">Weniger Bilder sparen Akku</string>
     <string name="wallpaper_fade">Überblenden</string>
     <string name="wallpaper_fade_hint">Sanfter Wechsel zwischen Stille und Musik</string>
+    <string name="wallpaper_crop">Ausschnitt wählen</string>
+    <string name="wallpaper_crop_hint">Rahmen ziehen, mit zwei Fingern die Größe ändern</string>
+    <string name="wallpaper_crop_middle">Mitte</string>
+    <string name="wallpaper_crop_done">Übernehmen</string>
+    <string name="wallpaper_parallax">Parallaxe</string>
+    <string name="wallpaper_parallax_hint">Das Bild wandert beim Wischen zwischen den Startbildschirm-Seiten ein Stück mit</string>
     <plurals name="albums_count">
         <item quantity="one">%d Album</item>
         <item quantity="other">%d Alben</item>
