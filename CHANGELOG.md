@@ -260,6 +260,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   over Wi-Fi. A paused queue stays paused until resumed, also after a restart. Songs that could
   not be downloaded wait on the downloads page, and "Try again" there or in the notification
   downloads them once more.
+- Android: swipe a song or an album in a list to the right to add it to the queue, or to the
+  left to play it next (not in the start page's rows of albums, which scroll sideways). TalkBack
+  offers both as actions.
 
 ### Changed
 

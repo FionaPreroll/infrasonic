@@ -158,6 +158,7 @@ private fun Overview(open: (ListTab) -> Unit) {
             }
             LazyRow(Modifier.height(200.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
                 items(a.orEmpty(), key = { it.id }) { al ->
+                    // No swipe to queue: the row scrolls sideways.
                     Box(Modifier.width(140.dp)) { Tile(al.name, al.artist, al.coverArt) { nav.navigate(Routes.album(al.id)) } }
                 }
             }
@@ -236,7 +237,7 @@ private fun AlbumGrid(kind: AlbumListKind, tab: Any) {
     FastScroll(state, label = label) {
         LazyVerticalGrid(GridCells.Adaptive(150.dp), state = state, modifier = Modifier.padding(horizontal = 8.dp)) {
             items(albums, key = { it.id }) { a ->
-                Tile(a.name, a.artist, a.coverArt) { nav.navigate(Routes.album(a.id)) }
+                Tile(a.name, a.artist, a.coverArt, album = a.id) { nav.navigate(Routes.album(a.id)) }
             }
             if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Text("…", Modifier.padding(16.dp)) }
         }
@@ -311,7 +312,7 @@ fun ArtistScreen(id: String) {
                     items(artist.albums, key = { it.id }) { a ->
                         // A local artist's albums include those they only appear on: those name their artist.
                         val sub = if (local && a.artistId != artist.id) albumArtist(a) else a.year?.toString()
-                        Tile(albumName(a.name), sub, a.coverArt) { nav.navigate(Routes.album(a.id)) }
+                        Tile(albumName(a.name), sub, a.coverArt, album = a.id) { nav.navigate(Routes.album(a.id)) }
                     }
                     if (!local) {
                         item(span = { GridItemSpan(maxLineSpan) }) { TopSongs(artist.name) }
@@ -458,7 +459,7 @@ fun GenreScreen(name: String) {
             val grid = rememberLazyGridState()
             FastScroll(grid) {
                 LazyVerticalGrid(GridCells.Adaptive(150.dp), state = grid, modifier = Modifier.padding(horizontal = 8.dp)) {
-                    items(albums, key = { it.id }) { a -> Tile(a.name, a.artist, a.coverArt) { nav.navigate(Routes.album(a.id)) } }
+                    items(albums, key = { it.id }) { a -> Tile(a.name, a.artist, a.coverArt, album = a.id) { nav.navigate(Routes.album(a.id)) } }
                 }
             }
         }

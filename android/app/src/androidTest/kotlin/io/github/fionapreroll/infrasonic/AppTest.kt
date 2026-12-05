@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
@@ -34,6 +35,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -140,8 +142,15 @@ class AppTest {
         compose.waitUntilAtLeastOneExists(hasText("Sine Studies"), 30_000)
         Thread.sleep(1500) // covers
         screenshot("2-albums")
+        // A swipe to the right queues the album, then one to the left plays a song of it next.
+        val queued = Graph.player.queue.value.size
+        compose.onAllNodesWithText("Sine Studies")[0].performTouchInput { swipe(center, center + Offset(width * 2f, 0f), 200) }
+        compose.waitUntil(10_000) { Graph.player.queue.value.size > queued + 1 }
         compose.onAllNodesWithText("Sine Studies")[0].performClick()
         compose.waitUntilAtLeastOneExists(hasText("Low A"), 20_000)
+        val album = Graph.player.queue.value.size
+        compose.onNodeWithText("Low A").performTouchInput { swipe(center, center - Offset(width * 4f, 0f), 200) }
+        compose.waitUntil(10_000) { Graph.player.queue.value.size == album + 1 }
         // The album lasts 12 s and may be over before the UI is idle for the next check, so a
         // thread of its own watches for a second of playback.
         val played = AtomicBoolean(false)
