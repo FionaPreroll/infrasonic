@@ -740,6 +740,46 @@ S = {
     ),
     "tv_server_use": ("Use it", "Verwenden"),
     "dream_name": ("infrasonic visualizer", "infrasonic-Visualizer"),
+    # live wallpaper
+    "wallpaper": ("Live wallpaper", "Live-Hintergrund"),
+    "wallpaper_name": ("infrasonic visualizer", "infrasonic-Visualizer"),
+    "wallpaper_description": (
+        "Your image, and the cover and the visualizer over it while music plays",
+        "Dein Bild, und bei Musik das Cover und der Visualizer darüber",
+    ),
+    "wallpaper_entry_hint": (
+        "Your image, and the cover and the visualizer over it while music plays",
+        "Dein Bild, und bei Musik das Cover und der Visualizer darüber",
+    ),
+    "wallpaper_is_set": ("Is your wallpaper", "Ist dein Hintergrund"),
+    "wallpaper_not_set": ("Not your wallpaper yet", "Noch nicht dein Hintergrund"),
+    "wallpaper_set": ("Set", "Festlegen"),
+    "wallpaper_unsupported": ("This device has no live wallpapers.", "Dieses Gerät kennt keine Live-Hintergründe."),
+    "wallpaper_image": ("Image", "Bild"),
+    "wallpaper_image_hint": (
+        "Shown in silence, and under the cover and the visualizer.",
+        "Wird bei Stille gezeigt und liegt unter Cover und Visualizer.",
+    ),
+    "wallpaper_image_pick": ("Choose image", "Bild wählen"),
+    "wallpaper_image_failed": ("This image cannot be read.", "Dieses Bild lässt sich nicht lesen."),
+    "wallpaper_cover_section": ("While music plays: cover", "Bei Wiedergabe: Cover"),
+    "wallpaper_cover": ("Show the cover", "Cover zeigen"),
+    "wallpaper_cover_hint": ("The song's cover in the middle, over your image", "Das Cover des Songs mittig über deinem Bild"),
+    "wallpaper_cover_size": ("Size", "Größe"),
+    "wallpaper_opacity": ("Opacity", "Deckkraft"),
+    "wallpaper_cover_shade": ("Darken", "Abdunkeln"),
+    "wallpaper_visualizer_section": ("While music plays: visualizer", "Bei Wiedergabe: Visualizer"),
+    "wallpaper_visualizer": ("Show the visualizer", "Visualizer zeigen"),
+    "wallpaper_visualizer_hint": (
+        "Over the image and the cover; off, the wallpaper stays a still picture. Also switched in the widget.",
+        "Über Bild und Cover; aus, bleibt der Hintergrund ein Standbild. Auch im Widget umschaltbar.",
+    ),
+    "wallpaper_fps_hint": ("Fewer frames save battery", "Weniger Bilder sparen Akku"),
+    "wallpaper_fade": ("Blend", "Überblenden"),
+    "wallpaper_fade_hint": (
+        "A gentle change between silence and music",
+        "Sanfter Wechsel zwischen Stille und Musik",
+    ),
 }
 
 P = {

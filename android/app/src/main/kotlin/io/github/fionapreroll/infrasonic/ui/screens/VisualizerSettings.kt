@@ -91,6 +91,15 @@ fun VisualizerSettingsScreen() {
             PrefToggle(prefs.visualizerKeepOn, R.string.visualizer_keep_on, R.string.visualizer_keep_on_hint)
             PrefToggle(prefs.visualizerSecondScreen, R.string.visualizer_second_screen, R.string.visualizer_second_screen_hint)
             if (!LocalTv.current) PrefToggle(prefs.tvVisualizer, R.string.visualizer_on_tv, R.string.visualizer_on_tv_hint)
+            // TVs have no live wallpapers.
+            if (!LocalTv.current) {
+                val nav = LocalNav.current
+                ListItem(
+                    modifier = Modifier.clickable { nav.navigate(Routes.WALLPAPER_SETTINGS) },
+                    headlineContent = { Text(stringResource(R.string.wallpaper)) },
+                    supportingContent = { Text(stringResource(R.string.wallpaper_entry_hint)) },
+                )
+            }
             val titles = listOf(R.string.off, R.string.visualizer_screen_title_start, R.string.visualizer_screen_title_always)
             val screenTitle by prefs.visualizerScreenTitle.flow.collectAsState()
             Choice(
@@ -169,7 +178,7 @@ fun VisualizerSettingsScreen() {
 }
 
 @Composable
-private fun percent(value: Int) = stringResource(R.string.percent, value)
+internal fun percent(value: Int) = stringResource(R.string.percent, value)
 
 /**
  * The full-screen visualizer in small: the picture, and the controls over it as the settings make them. A tap
@@ -215,7 +224,7 @@ private fun Preview(awake: Awake) {
 }
 
 @Composable
-private fun PrefToggle(pref: UiPrefs.Pref<Boolean>, title: Int, hint: Int? = null, onChange: () -> Unit = {}) {
+internal fun PrefToggle(pref: UiPrefs.Pref<Boolean>, title: Int, hint: Int? = null, onChange: () -> Unit = {}) {
     val value by pref.flow.collectAsState()
     Toggle(stringResource(title), hint?.let { stringResource(it) }, value) {
         pref.value = it
@@ -225,7 +234,7 @@ private fun PrefToggle(pref: UiPrefs.Pref<Boolean>, title: Int, hint: Int? = nul
 
 /** A setting on a slider from [range] in [step]s, its value [label]ed at the right; [onChange] while it moves. */
 @Composable
-private fun PrefSlider(
+internal fun PrefSlider(
     pref: UiPrefs.Pref<Int>,
     title: Int,
     range: IntRange,

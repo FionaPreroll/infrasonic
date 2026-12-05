@@ -2,7 +2,6 @@
 package io.github.fionapreroll.infrasonic.widget
 
 import android.app.PendingIntent
-import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
@@ -23,6 +22,7 @@ import io.github.fionapreroll.infrasonic.core.Repeat
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.remote.PlayingOn
 import io.github.fionapreroll.infrasonic.ui.MainActivity
+import io.github.fionapreroll.infrasonic.wallpaper.VisualizerWallpaper
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -70,9 +70,6 @@ class PlayerWidget : AppWidgetProvider() {
 
         /** Buttons that are off. */
         private const val DIM = 110
-
-        /** The app's live wallpaper (wallpaper/VisualizerWallpaper.kt). */
-        private const val LIVE_WALLPAPER = "io.github.fionapreroll.infrasonic.wallpaper.VisualizerWallpaper"
 
         private var listening = false
 
@@ -166,7 +163,7 @@ class PlayerWidget : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.widget_tv, action(context, TV))
 
-            val wallpaper = WallpaperManager.getInstance(context).wallpaperInfo?.component == ComponentName(context.packageName, LIVE_WALLPAPER)
+            val wallpaper = VisualizerWallpaper.isSet(context)
             val visualizer = Graph.prefs.wallpaperVisualizer.value
             views.setViewVisibility(R.id.widget_wallpaper, visible(wallpaper))
             views.setImageViewResource(R.id.widget_wallpaper, if (visualizer) R.drawable.ic_graphic_eq else R.drawable.ic_image)

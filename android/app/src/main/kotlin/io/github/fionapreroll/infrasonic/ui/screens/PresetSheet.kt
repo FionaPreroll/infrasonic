@@ -86,7 +86,6 @@ import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.CoverColours
 import io.github.fionapreroll.infrasonic.core.PresetChange
 import io.github.fionapreroll.infrasonic.core.PresetLibrary
-import io.github.fionapreroll.infrasonic.core.coverColours
 import io.github.fionapreroll.infrasonic.core.presetCategory
 import io.github.fionapreroll.infrasonic.core.visualizerSchemeColours
 import io.github.fionapreroll.infrasonic.data.Graph
@@ -103,6 +102,7 @@ import io.github.fionapreroll.infrasonic.visualizer.LIST
 import io.github.fionapreroll.infrasonic.visualizer.OSCILLOSCOPE
 import io.github.fionapreroll.infrasonic.visualizer.Presets
 import io.github.fionapreroll.infrasonic.visualizer.SceneScheme
+import io.github.fionapreroll.infrasonic.visualizer.coverColoursOf
 import io.github.fionapreroll.infrasonic.visualizer.SongPresets
 import io.github.fionapreroll.infrasonic.visualizer.WATERFALL
 import io.github.fionapreroll.infrasonic.visualizer.list
@@ -521,11 +521,7 @@ fun presetCount(n: Int): String = pluralStringResource(R.plurals.visualizer_pres
 fun rememberCoverColours(wanted: Boolean): CoverColours? {
     val coverId = Graph.player.state.collectAsState().value?.current?.song?.coverArt
     val cover by produceState<CoverColours?>(null, wanted, coverId) {
-        value = coverId?.takeIf { wanted }?.let { Graph.covers.bitmap(it, 96) }?.let { b ->
-            withContext(Dispatchers.Default) {
-                coverColours(IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }.toList())
-            }
-        }
+        value = coverId?.takeIf { wanted }?.let { coverColoursOf(it) }
     }
     return cover
 }
