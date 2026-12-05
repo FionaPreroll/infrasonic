@@ -322,3 +322,45 @@ fn reads_lyrics_from_the_tags() {
     let f = std::fs::File::open(testdata().join(file)).unwrap();
     assert_eq!(tags::lyrics(f, file).unwrap(), None);
 }
+
+/// lofty reads no Matroska or WebM and took them for MPEG, searching every byte for frames.
+#[test]
+fn reads_matroska_and_webm_as_ffmpeg_tags_them() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/matroska");
+    let open = |file: &str| std::fs::File::open(dir.join(file)).unwrap();
+
+    let t = tags::read(open("Web Tone.webm"), "Web Tone.webm").unwrap();
+    assert_eq!(t.title.as_deref(), Some("Web Tone"));
+    assert_eq!(t.artists, ["Ada Sine"]);
+    assert_eq!(t.album.as_deref(), Some("Web Album"));
+    assert_eq!((t.track, t.year), (Some(4), Some(2019)));
+    assert_eq!(t.genres, ["Ambient"]);
+    assert_eq!(t.format.as_deref(), Some("webm"));
+    assert!((0.9..1.2).contains(&t.duration.unwrap()), "{t:?}");
+    assert_eq!(
+        tags::picture(open("Web Tone.webm"), "Web Tone.webm").unwrap(),
+        None
+    );
+
+    let t = tags::read(open("Mka Tone.mka"), "Mka Tone.mka").unwrap();
+    assert_eq!(t.title.as_deref(), Some("Mka Tone"));
+    assert_eq!(t.artists, ["Bo Tone"]);
+    assert_eq!(t.album_artists, ["Various Artists"]);
+    assert_eq!(
+        (t.track, t.track_total, t.disc),
+        (Some(3), Some(9), Some(2))
+    );
+    assert!(t.compilation);
+    let cover = tags::picture(open("Mka Tone.mka"), "Mka Tone.mka")
+        .unwrap()
+        .unwrap();
+    assert_eq!(cover.mime.as_deref(), Some("image/jpeg"));
+    assert_eq!(
+        cover.data,
+        std::fs::read(testdata().join("Collection/Ada Sine/Waves (2021)/cover.jpg")).unwrap()
+    );
+
+    // Not to be changed: the editor says so at once.
+    let err = infrasonic_library::edit::fields(open("Mka Tone.mka"), "Mka Tone.mka").unwrap_err();
+    assert!(err.to_string().contains("Matroska"), "{err}");
+}

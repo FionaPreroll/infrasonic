@@ -150,6 +150,23 @@ private fun <T> rememberLocal(vararg keys: Any?, load: suspend () -> T): T? {
     return value
 }
 
+/** The bar of a running scan: how many files it has read of how many, once it knows. */
+@Composable
+private fun ScanProgress() {
+    val progress by Graph.local.progress.collectAsState()
+    val p = progress
+    if (p == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    LinearProgressIndicator(progress = { p.done.toFloat() / p.total.toFloat() }, modifier = Modifier.fillMaxWidth())
+    Text(
+        stringResource(R.string.local_scan_progress, p.done.toInt(), p.total.toInt()),
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+}
+
 /** The local library: its folders, or its artists, albums or songs by their tags; [route] is the tab it is shown in. */
 @Composable
 fun LocalScreen(route: String) {
@@ -193,7 +210,7 @@ fun LocalScreen(route: String) {
         IconButton(enabled = !scanning, onClick = { Graph.local.scan() }) { Icon(Icons.Default.Refresh, stringResource(R.string.local_rescan)) }
         IconButton(onClick = { nav.navigate(Routes.LOCAL_SETTINGS) }) { Icon(Icons.Default.Settings, stringResource(R.string.local_music)) }
     }) {
-        if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (scanning) ScanProgress()
         if (roots.isEmpty()) {
             NoLibrary()
             return@Screen
@@ -367,7 +384,7 @@ fun LocalSettingsScreen() {
     }
     val device = roots.any { it.id == LocalMusic.DEVICE }
     Screen(stringResource(R.string.local_music)) {
-        if (scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (scanning) ScanProgress()
         LazyColumn {
             item {
                 val unreadable = last?.unreadable?.size ?: 0

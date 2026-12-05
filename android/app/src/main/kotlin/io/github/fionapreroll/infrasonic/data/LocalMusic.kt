@@ -17,10 +17,13 @@ import io.github.fionapreroll.infrasonic.core.Infrasonic
 import io.github.fionapreroll.infrasonic.core.LocalEntry
 import io.github.fionapreroll.infrasonic.core.LocalFileOpener
 import io.github.fionapreroll.infrasonic.core.LocalScan
+import io.github.fionapreroll.infrasonic.core.LocalScanProgress
 import io.github.fionapreroll.infrasonic.core.localFileWanted
 import io.github.fionapreroll.infrasonic.core.logMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,6 +48,10 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
 
     private val _scanning = MutableStateFlow(false)
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
+
+    /** How many files the running scan has read of how many; null while it lists the folders. */
+    private val _progress = MutableStateFlow<LocalScanProgress?>(null)
+    val progress: StateFlow<LocalScanProgress?> = _progress.asStateFlow()
 
     /** Goes up whenever the library changed: pages that show it load again. */
     private val _version = MutableStateFlow(0)
@@ -98,6 +105,12 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
     fun scan() {
         if (_scanning.value) return
         _scanning.value = true
+        val watch = scope.launch {
+            while (isActive) {
+                _progress.value = core.localScanProgress().takeIf { it.total > 0u }
+                delay(PROGRESS_MS)
+            }
+        }
         scope.launch {
             try {
                 val roots = _roots.value
@@ -112,6 +125,8 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
             } catch (e: Exception) {
                 logMessage("warn", "the scan of the local library failed: ${e.message}")
             } finally {
+                watch.cancel()
+                _progress.value = null
                 _scanning.value = false
                 changed()
             }
@@ -246,6 +261,7 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
         /** The most files listed per library folder, as many as the library takes. */
         private const val MAX_FILES = 200_000
         private const val MAX_DEPTH = 32
+        private const val PROGRESS_MS = 500L
     }
 }
 

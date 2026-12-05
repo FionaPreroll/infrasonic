@@ -170,6 +170,20 @@ impl Index {
         self.songs.values()
     }
 
+    /// How many of `entries` a [`scan`](Self::scan) reads: the music files that are new or
+    /// changed.
+    pub fn to_read(&self, entries: &[Entry]) -> usize {
+        entries
+            .iter()
+            .filter(|e| is_audio(&e.path))
+            .filter(|e| {
+                self.songs
+                    .get(&song_id(&e.root, &e.path))
+                    .is_none_or(|s| s.entry != **e)
+            })
+            .count()
+    }
+
     /// Bring the songs of `roots` up to date with `entries`, the complete listing of those
     /// folders: new and changed files are read with `open`, songs no longer listed go. Files
     /// whose size and time did not change are not opened. Songs of other folders stay.
@@ -181,7 +195,7 @@ impl Index {
         mut open: F,
     ) -> Result<ScanReport>
     where
-        R: Read + Seek,
+        R: Read + Seek + Send + Sync,
         F: FnMut(&Entry) -> std::io::Result<R>,
     {
         let mut report = ScanReport::default();

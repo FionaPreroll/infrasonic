@@ -82,6 +82,7 @@
     <string name="local_folders">Ordner der Bibliothek</string>
     <string name="local_rescan">Neu durchsuchen</string>
     <string name="local_scanning">Durchsuche …</string>
+    <string name="local_scan_progress">Lese Tags: %1$d von %2$d</string>
     <string name="local_remove_folder">%1$s aus der Bibliothek entfernen? Die Dateien bleiben, wo sie sind.</string>
     <string name="local_no_picker">Dieses Gerät hat keine Ordnerauswahl.</string>
     <string name="local_permission_denied">Ohne Zugriff auf die Musik des Geräts kann die App sie nicht auflisten.</string>

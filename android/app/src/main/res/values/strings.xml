@@ -83,6 +83,7 @@
     <string name="local_folders">Library folders</string>
     <string name="local_rescan">Scan again</string>
     <string name="local_scanning">Scanning …</string>
+    <string name="local_scan_progress">Reading tags: %1$d of %2$d</string>
     <string name="local_remove_folder">Remove %1$s from the library? The files stay where they are.</string>
     <string name="local_no_picker">This device has no folder picker.</string>
     <string name="local_permission_denied">Without access to the music on the device the app cannot list it.</string>

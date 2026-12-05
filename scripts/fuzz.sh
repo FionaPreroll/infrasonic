@@ -58,12 +58,12 @@ seed_remote() {
 seed_local_tags() {
   local dir=corpus/local_tags i=0
   mkdir -p "$dir"
-  declare -A name=([mp3]=1 [flac]=2 [ogg]=3 [opus]=4 [m4a]=5)
+  declare -A name=([mp3]=1 [flac]=2 [ogg]=3 [opus]=4 [m4a]=5 [webm]=8 [mka]=8)
   while IFS= read -r -d '' f; do
     local ext=${f##*.}
     printf "\\x$(printf %02x "${name[$ext]:-0}")" | cat - "$f" > "$dir/seed-$i.$ext"
     i=$((i + 1))
-  done < <(find ../testdata/local ../testdata/music -type f -print0)
+  done < <(find ../testdata/local ../testdata/music ../testdata/matroska -type f -print0)
 }
 
 # Answers of MusicBrainz as the tests have them.

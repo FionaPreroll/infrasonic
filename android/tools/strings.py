@@ -101,6 +101,7 @@ S = {
     "local_folders": ("Library folders", "Ordner der Bibliothek"),
     "local_rescan": ("Scan again", "Neu durchsuchen"),
     "local_scanning": ("Scanning …", "Durchsuche …"),
+    "local_scan_progress": ("Reading tags: %1$d of %2$d", "Lese Tags: %1$d von %2$d"),
     "local_remove_folder": (
         "Remove %1$s from the library? The files stay where they are.",
         "%1$s aus der Bibliothek entfernen? Die Dateien bleiben, wo sie sind.",

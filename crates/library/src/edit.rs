@@ -93,7 +93,7 @@ impl Fields {
 
 /// The editable values of a song, as [`tags::read`] reads them, with several values joined
 /// by `; `.
-pub fn fields<R: Read + Seek>(mut reader: R, name: &str) -> Result<Fields> {
+pub fn fields<R: Read + Seek + Send + Sync>(mut reader: R, name: &str) -> Result<Fields> {
     reader.rewind().map_err(io)?;
     let t = tags::read(&mut reader, name)?;
     reader.rewind().map_err(io)?;

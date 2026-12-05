@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Reading the tags of an audio file with [lofty](https://docs.rs/lofty).
+//! Reading the tags of an audio file with [lofty](https://docs.rs/lofty), and of Matroska and
+//! WebM files, which lofty cannot read, with Symphonia.
+
+mod matroska;
 
 use std::io::{BufReader, Read, Seek};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -69,20 +72,31 @@ pub(crate) fn options() -> ParseOptions {
 
 /// lofty panics on some broken files (lofty 0.25.5: an overflow in the length of an Opus file
 /// whose last page claims too many samples); such a file counts as one it cannot read.
+fn guarded<T>(name: &str, read: impl FnOnce() -> Result<T>) -> Result<T> {
+    catch_unwind(AssertUnwindSafe(read))
+        .unwrap_or_else(|_| Err(Error::Tags(format!("the tag reader failed on {name}"))))
+}
+
+/// The file as lofty reads it. Matroska and WebM files are refused at once: lofty takes them
+/// for MPEG and searches all of their bytes for frames.
 pub(crate) fn probe<R: Read + Seek>(
     reader: R,
     name: &str,
     options: ParseOptions,
 ) -> Result<lofty::file::TaggedFile> {
-    catch_unwind(AssertUnwindSafe(|| probe_unguarded(reader, name, options)))
-        .unwrap_or_else(|_| Err(Error::Tags(format!("the tag reader failed on {name}"))))
+    guarded(name, || probe_unguarded(reader, name, options))
 }
 
 fn probe_unguarded<R: Read + Seek>(
-    reader: R,
+    mut reader: R,
     name: &str,
     options: ParseOptions,
 ) -> Result<lofty::file::TaggedFile> {
+    if matroska::is_matroska(&mut reader)? {
+        return Err(Error::Tags(format!(
+            "the tags of Matroska and WebM files cannot be changed: {name}"
+        )));
+    }
     let probe = Probe::new(BufReader::new(reader))
         .options(options)
         .guess_file_type()
@@ -102,7 +116,10 @@ fn probe_unguarded<R: Read + Seek>(
 
 /// Read the tags and the length of a song. `name` is the file name, for files whose format
 /// cannot be told from their content.
-pub fn read<R: Read + Seek>(reader: R, name: &str) -> Result<Tags> {
+pub fn read<R: Read + Seek + Send + Sync>(mut reader: R, name: &str) -> Result<Tags> {
+    if matroska::is_matroska(&mut reader)? {
+        return guarded(name, || matroska::read(reader, name));
+    }
     let file = probe(reader, name, options().read_cover_art(false))?;
     let props = file.properties();
     let duration = props.duration().as_secs_f64();
@@ -126,7 +143,10 @@ pub fn read<R: Read + Seek>(reader: R, name: &str) -> Result<Tags> {
 }
 
 /// The front cover from the tags, or else the first picture.
-pub fn picture<R: Read + Seek>(reader: R, name: &str) -> Result<Option<Picture>> {
+pub fn picture<R: Read + Seek + Send + Sync>(mut reader: R, name: &str) -> Result<Option<Picture>> {
+    if matroska::is_matroska(&mut reader)? {
+        return guarded(name, || matroska::picture(reader));
+    }
     let file = probe(reader, name, options().read_properties(false))?;
     let picture = file.tags().iter().find_map(|t| {
         t.get_picture_type(PictureType::CoverFront)
@@ -142,7 +162,10 @@ pub fn picture<R: Read + Seek>(reader: R, name: &str) -> Result<Option<Picture>>
 const MAX_LYRICS: usize = 64 << 10;
 
 /// The lyrics from the tags, as written: LRC or plain text.
-pub fn lyrics<R: Read + Seek>(reader: R, name: &str) -> Result<Option<String>> {
+pub fn lyrics<R: Read + Seek + Send + Sync>(mut reader: R, name: &str) -> Result<Option<String>> {
+    if matroska::is_matroska(&mut reader)? {
+        return guarded(name, || matroska::lyrics(reader));
+    }
     let file = probe(
         reader,
         name,
@@ -224,14 +247,17 @@ fn fill(tags: &mut Tags, tag: &Tag) {
     }
 }
 
-/// The year at the start of a date such as `1997`, `1997-05-01` or `1997/05`.
+/// The year at the start of a date such as `1997`, `1997-05-01`, `1997/05` or `19970501` (as
+/// yt-dlp writes it).
 fn year_of(date: &str) -> Option<i32> {
     let digits: String = date
         .trim()
         .chars()
         .take_while(char::is_ascii_digit)
         .collect();
-    (digits.len() == 4).then(|| digits.parse().ok()).flatten()
+    matches!(digits.len(), 4 | 8)
+        .then(|| digits[..4].parse().ok())
+        .flatten()
 }
 
 fn format_name(t: FileType) -> &'static str {
@@ -261,6 +287,7 @@ mod tests {
     fn reads_years() {
         assert_eq!(year_of("1997"), Some(1997));
         assert_eq!(year_of("1997-05-01"), Some(1997));
+        assert_eq!(year_of("19970501"), Some(1997));
         assert_eq!(year_of("97"), None);
         assert_eq!(year_of(""), None);
     }

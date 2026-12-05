@@ -85,6 +85,13 @@ pub struct LocalScan {
     pub songs: u32,
 }
 
+/// How far the running scan is: files read of those to read. Both 0 while it lists or groups.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
+pub struct LocalScanProgress {
+    pub done: u32,
+    pub total: u32,
+}
+
 /// The library as grouped after the last scan.
 #[derive(Debug, Default)]
 struct View {
@@ -128,6 +135,7 @@ pub(crate) struct LocalLibrary {
     /// On a TV: the relays of paired phones for their libraries, by the phones' ids.
     phones: RwLock<HashMap<String, Client>>,
     musicbrainz: RwLock<Arc<musicbrainz::MusicBrainz>>,
+    progress: Mutex<LocalScanProgress>,
 }
 
 impl std::fmt::Debug for LocalLibrary {
@@ -150,6 +158,7 @@ impl LocalLibrary {
             favorites: Mutex::new(favorites),
             phones: RwLock::new(HashMap::new()),
             musicbrainz: RwLock::new(Arc::default()),
+            progress: Mutex::default(),
         }
     }
 
@@ -410,7 +419,7 @@ impl Infrasonic {
     ) -> Result<LocalScan> {
         let local = self.local.clone();
         self.blocking(move || {
-            let entries = entries
+            let entries: Vec<Entry> = entries
                 .into_iter()
                 .map(|e| Entry {
                     root: e.root,
@@ -424,8 +433,15 @@ impl Infrasonic {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_millis() as i64);
             let opener = local.clone();
-            local.with_index(|index| {
-                let r = index.scan(&roots, entries, now, |e| opener.open_location(&e.location))?;
+            let scanned = local.with_index(|index| {
+                *opener.progress.lock() = LocalScanProgress {
+                    done: 0,
+                    total: index.to_read(&entries) as u32,
+                };
+                let r = index.scan(&roots, entries, now, |e| {
+                    opener.progress.lock().done += 1;
+                    opener.open_location(&e.location)
+                })?;
                 Ok(LocalScan {
                     added: r.added as u32,
                     updated: r.updated as u32,
@@ -434,9 +450,16 @@ impl Infrasonic {
                     unreadable: r.unreadable,
                     songs: index.len() as u32,
                 })
-            })
+            });
+            *local.progress.lock() = LocalScanProgress::default();
+            scanned
         })
         .await
+    }
+
+    /// How far the running scan is, to show while [`local_scan`](Self::local_scan) runs.
+    pub fn local_scan_progress(&self) -> LocalScanProgress {
+        *self.local.progress.lock()
     }
 
     /// Forget the songs of a library folder the user removed.
@@ -778,6 +801,53 @@ mod tests {
             }
             std::thread::park_timeout(std::time::Duration::from_millis(50));
         }
+    }
+
+    /// Opens files by path, as the app opens its documents, and notes how far the scan is.
+    #[cfg(unix)]
+    #[derive(Default)]
+    struct Watching {
+        app: Mutex<std::sync::Weak<Infrasonic>>,
+        seen: Mutex<Vec<LocalScanProgress>>,
+    }
+
+    #[cfg(unix)]
+    impl LocalFileOpener for Watching {
+        fn open(&self, location: String) -> i32 {
+            use std::os::fd::IntoRawFd as _;
+            if let Some(app) = self.app.lock().upgrade() {
+                self.seen.lock().push(app.local_scan_progress());
+            }
+            std::fs::File::open(location).map_or(-1, |f| f.into_raw_fd())
+        }
+
+        fn open_write(&self, _: String) -> i32 {
+            -1
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tells_how_far_the_scan_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(&dir);
+        let opener = Arc::new(Watching::default());
+        *opener.app.lock() = Arc::downgrade(&app);
+        app.local_set_opener(Some(opener.clone()));
+        block(app.local_scan(vec!["Collection".into()], entries("Collection"))).unwrap();
+        let seen: Vec<_> = opener
+            .seen
+            .lock()
+            .iter()
+            .map(|p| (p.done, p.total))
+            .collect();
+        assert_eq!(seen, (1..=13).map(|n| (n, 13)).collect::<Vec<_>>());
+        assert_eq!(app.local_scan_progress(), LocalScanProgress::default());
+
+        // Nothing changed: nothing to read.
+        opener.seen.lock().clear();
+        block(app.local_scan(vec!["Collection".into()], entries("Collection"))).unwrap();
+        assert!(opener.seen.lock().is_empty());
     }
 
     #[test]
