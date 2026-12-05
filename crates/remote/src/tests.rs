@@ -19,6 +19,7 @@ use crate::*;
 struct FakeHost {
     visualizer: Mutex<VisualizerState>,
     commands: Mutex<Vec<VisualizerCommand>>,
+    equalizer: Mutex<Vec<EqualizerCommand>>,
     shown: Mutex<Vec<bool>>,
     plays: Mutex<usize>,
     servers: Mutex<Vec<ServerHandover>>,
@@ -35,6 +36,9 @@ impl Host for FakeHost {
     }
     fn visualizer_command(&self, command: VisualizerCommand) {
         self.commands.lock().push(command);
+    }
+    fn equalizer_command(&self, command: EqualizerCommand) {
+        self.equalizer.lock().push(command);
     }
     fn show_visualizer(&self, on: bool) {
         self.shown.lock().push(on);
@@ -254,6 +258,78 @@ async fn a_paired_phone_connects_and_controls_the_tv() {
         },
     };
     assert!(wire::Wire::check(&wrong).is_err(), "only HTTPS");
+}
+
+fn equalizer(preset: Option<&str>) -> EqualizerState {
+    EqualizerState {
+        enabled: true,
+        preset: preset.map(str::to_string),
+        preamp: -2.0,
+        gains: vec![1.0; limits::EQ_BANDS],
+        presets: vec![EqualizerPreset {
+            id: "bass".into(),
+            name: "bass".into(),
+            built_in: true,
+        }],
+        output_kind: "hdmi".into(),
+        output: String::new(),
+        per_device: true,
+    }
+}
+
+#[tokio::test]
+async fn a_phone_sees_and_changes_the_tvs_equalizer() {
+    let tv = Tv::start().await;
+    let paired = tv.paired_phone().await;
+    // A phone connecting before the TV's app reported it sees none.
+    let (phone, mut updates) = connect(tv.addr(), &paired).await.expect("connect");
+    assert_eq!(phone.state().equalizer, None);
+    tv.receiver.set_equalizer(equalizer(Some("bass")));
+    let eq = wait_update(&mut updates, |u| match u {
+        Update::Equalizer(eq) => Some(eq),
+        _ => None,
+    })
+    .await;
+    assert_eq!(eq, equalizer(Some("bass")));
+    assert_eq!(phone.state().equalizer, Some(eq));
+
+    let levels = EqualizerCommand::Levels {
+        preamp: 0.0,
+        gains: vec![3.0; limits::EQ_BANDS],
+    };
+    phone
+        .send(Request::Equalizer {
+            command: levels.clone(),
+        })
+        .expect("send");
+    until("the equalizer command", || {
+        !tv.host.equalizer.lock().is_empty()
+    })
+    .await;
+    assert_eq!(tv.host.equalizer.lock()[0], levels);
+    let wrong = Request::Equalizer {
+        command: EqualizerCommand::Levels {
+            preamp: 0.0,
+            gains: vec![3.0; 1000],
+        },
+    };
+    assert!(phone.send(wrong).is_err(), "one gain per band");
+
+    // A phone connecting later gets it with the TV's state, within the limits.
+    let mut long = equalizer(None);
+    long.presets = (0..limits::EQ_PRESETS + 5)
+        .map(|i| EqualizerPreset {
+            id: format!("user:{i}"),
+            name: "n".repeat(limits::NAME * 2),
+            built_in: false,
+        })
+        .collect();
+    tv.receiver.set_equalizer(long);
+    drop(phone);
+    let (phone, _updates) = connect(tv.addr(), &paired).await.expect("connect");
+    let eq = phone.state().equalizer.expect("the TV's equalizer");
+    assert_eq!(eq.presets.len(), limits::EQ_PRESETS);
+    assert_eq!(eq.presets[0].name.chars().count(), limits::NAME);
 }
 
 #[tokio::test]

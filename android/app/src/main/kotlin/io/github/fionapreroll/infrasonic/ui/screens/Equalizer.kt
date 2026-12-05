@@ -29,6 +29,10 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -68,7 +72,8 @@ import io.github.fionapreroll.infrasonic.core.SpectrumLevels
 import io.github.fionapreroll.infrasonic.core.SpectrumSpeed
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.playback.EqPreset
-import io.github.fionapreroll.infrasonic.playback.EqualizerManager
+import io.github.fionapreroll.infrasonic.playback.EqControl
+import io.github.fionapreroll.infrasonic.playback.EqState
 import io.github.fionapreroll.infrasonic.playback.FLAT
 import io.github.fionapreroll.infrasonic.playback.OutputDevice
 import io.github.fionapreroll.infrasonic.playback.OutputKind
@@ -263,8 +268,114 @@ private fun SpectrumSheet(onDismiss: () -> Unit) {
     }
 }
 
+/** The equalizer the screens change: the TV's while the phone plays on one that reports it, else this device's. */
 @Composable
-fun EqualizerScreen(eq: EqualizerManager = Graph.equalizer) {
+fun rememberEqControl(): EqControl = Graph.tv.equalizer.collectAsState().value ?: Graph.equalizer
+
+/** For whom the equalizer's settings are: this output, all outputs, or those of the TV. */
+@Composable
+private fun eqTarget(st: EqState, tv: String?): String = when {
+    tv != null && st.perDevice -> stringResource(R.string.eq_on_tv, tv, deviceLabel(st.device))
+    tv != null -> stringResource(R.string.eq_on_tv_all, tv)
+    st.perDevice -> stringResource(R.string.eq_for_device, deviceLabel(st.device))
+    else -> stringResource(R.string.eq_for_all)
+}
+
+/** The presets in a row, the selected one (or "Custom", which saves the bands with [onCustom]) scrolled into view. */
+@Composable
+private fun PresetChips(st: EqState, eq: EqControl, onCustom: () -> Unit, modifier: Modifier = Modifier) {
+    val cur = st.current
+    val chips = remember(st.presets, cur.preset) { (if (cur.preset == null) listOf(null) else emptyList()) + st.presets }
+    val row = rememberLazyListState()
+    LaunchedEffect(Unit) {
+        val i = chips.indexOfFirst { it?.id == cur.preset }
+        if (i > 0) row.scrollToItem(i, -48)
+    }
+    LazyRow(
+        modifier.fillMaxWidth(),
+        state = row,
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(chips, key = { it?.id ?: "" }) { p ->
+            if (p == null) {
+                FilterChip(selected = cur.enabled, onClick = onCustom, label = { Text(stringResource(R.string.eq_custom)) })
+            } else {
+                FilterChip(
+                    selected = cur.enabled && p.id == cur.preset,
+                    onClick = { eq.selectPreset(p.id) },
+                    label = { Text(presetName(p)) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The equalizer over the player's cover or visualizer, for a quick change: on and off, the curve to drag and the
+ * presets; [onOpenPage] opens the whole page.
+ */
+@Composable
+fun EqOverlay(onOpenPage: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val eq = rememberEqControl()
+    val st by eq.state.collectAsState()
+    val cur = st.current
+    var active by remember { mutableStateOf<Int?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    Surface(
+        modifier.testTag("eq-overlay"),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
+        tonalElevation = 2.dp,
+        shadowElevation = 6.dp,
+    ) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+            Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Switch(cur.enabled, { eq.setEnabled(it) })
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(stringResource(R.string.equalizer), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        eqTarget(st, eq.tv),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onOpenPage) { Icon(Icons.Default.Tune, stringResource(R.string.eq_open_page)) }
+                IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.eq_close)) }
+            }
+            EqGraph(
+                gains = cur.levels.gains,
+                enabled = cur.enabled,
+                active = active,
+                highlight = null,
+                onActive = { active = it },
+                onGain = { band, v -> eq.setGain(band, v) },
+                description = stringResource(R.string.eq_curve_description),
+                modifier = Modifier.padding(horizontal = 8.dp).height(180.dp),
+            )
+            PresetChips(st, eq, onCustom = { saving = true }, Modifier.padding(top = 4.dp))
+        }
+    }
+    if (saving) SaveDialog(eq, st.preset) { saving = false }
+}
+
+@Composable
+private fun SaveDialog(eq: EqControl, preset: EqPreset?, onDone: () -> Unit) {
+    TextInputDialog(
+        stringResource(R.string.eq_save_preset),
+        preset?.takeIf { !it.builtIn }?.name.orEmpty(),
+        stringResource(R.string.name),
+        onDismiss = onDone,
+    ) {
+        eq.savePreset(it)
+        onDone()
+    }
+}
+
+@Composable
+fun EqualizerScreen(eq: EqControl = rememberEqControl()) {
     val st by eq.state.collectAsState()
     val cur = st.current
     val gains = cur.levels.gains
@@ -285,7 +396,9 @@ fun EqualizerScreen(eq: EqualizerManager = Graph.equalizer) {
     val spectrumPeaks by prefs.eqSpectrumPeaks.flow.collectAsState()
     val playing = Graph.player.state.collectAsState().value?.state == PlayState.PLAYING
     val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.RESUMED)
-    val listening = showSpectrum && playing && resumed
+    // A TV's equalizer has no spectrum here: the TV plays.
+    val remote = eq.tv != null
+    val listening = showSpectrum && playing && resumed && !remote
     val spectrum = rememberSpectrum(listening, SPECTRUM_SPEEDS[spectrumSpeed.coerceIn(0, 2)])
     val spectrumAlpha by animateFloatAsState(if (listening && spectrum != null) 1f else 0f, label = "spectrum")
     var spectrumSheet by remember { mutableStateOf(false) }
@@ -303,37 +416,47 @@ fun EqualizerScreen(eq: EqualizerManager = Graph.equalizer) {
                     modifier = Modifier.clickable { eq.setEnabled(!cur.enabled) },
                     colors = itemColors,
                     headlineContent = { Text(stringResource(R.string.equalizer)) },
-                    supportingContent = {
-                        Text(
-                            if (st.perDevice) {
-                                stringResource(R.string.eq_for_device, deviceLabel(st.device))
-                            } else {
-                                stringResource(R.string.eq_for_all)
-                            },
-                        )
-                    },
-                    leadingContent = { Icon(deviceIcon(st.device), null) },
+                    supportingContent = { Text(eqTarget(st, eq.tv)) },
+                    leadingContent = { Icon(if (remote) Icons.Default.Tv else deviceIcon(st.device), null) },
                     trailingContent = { Switch(cur.enabled, { eq.setEnabled(it) }) },
                 )
-                HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                ListItem(
-                    modifier = Modifier.clickable { eq.setPerDevice(!st.perDevice) },
-                    colors = itemColors,
-                    headlineContent = { Text(stringResource(R.string.eq_per_device)) },
-                    supportingContent = { Text(stringResource(R.string.eq_per_device_hint)) },
-                    trailingContent = { Switch(st.perDevice, { eq.setPerDevice(it) }) },
-                )
+                // Whether a TV keeps its settings per output is the TV's to say.
+                if (!remote) {
+                    HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ListItem(
+                        modifier = Modifier.clickable { eq.setPerDevice(!st.perDevice) },
+                        colors = itemColors,
+                        headlineContent = { Text(stringResource(R.string.eq_per_device)) },
+                        supportingContent = { Text(stringResource(R.string.eq_per_device_hint)) },
+                        trailingContent = { Switch(st.perDevice, { eq.setPerDevice(it) }) },
+                    )
+                }
+                // A TV has no player with a cover to put it over.
+                if (!LocalTv.current) {
+                    val overlay = prefs.eqOverlay
+                    val on by overlay.flow.collectAsState()
+                    HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ListItem(
+                        modifier = Modifier.clickable { overlay.value = !on },
+                        colors = itemColors,
+                        headlineContent = { Text(stringResource(R.string.eq_overlay)) },
+                        supportingContent = { Text(stringResource(R.string.eq_overlay_hint)) },
+                        trailingContent = { Switch(on, { overlay.value = it }) },
+                    )
+                }
             }
 
             Panel(
                 stringResource(R.string.eq_curve),
-                action = {
-                    FilterChip(
+                action = if (remote) null else {
+                    {
+                        FilterChip(
                         selected = showSpectrum,
                         onClick = { spectrumSheet = true },
                         label = { Text(stringResource(R.string.eq_spectrum)) },
-                        trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
-                    )
+                            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
+                        )
+                    }
                 },
             ) {
                 EqGraph(
@@ -349,31 +472,7 @@ fun EqualizerScreen(eq: EqualizerManager = Graph.equalizer) {
                         GraphSpectrum(it.levels, it.peaks.takeIf { spectrumPeaks }, spectrumBefore, cur.levels.preamp, spectrumAlpha)
                     },
                 )
-                // Presets in a row; the selected one (or "Custom") is scrolled into view.
-                val chips = remember(st.presets, cur.preset) { (if (cur.preset == null) listOf(null) else emptyList()) + st.presets }
-                val row = rememberLazyListState()
-                LaunchedEffect(Unit) {
-                    val i = chips.indexOfFirst { it?.id == cur.preset }
-                    if (i > 0) row.scrollToItem(i, -48)
-                }
-                LazyRow(
-                    Modifier.fillMaxWidth().padding(top = 8.dp),
-                    state = row,
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(chips, key = { it?.id ?: "" }) { p ->
-                        if (p == null) {
-                            FilterChip(selected = cur.enabled, onClick = { saving = true }, label = { Text(stringResource(R.string.eq_custom)) })
-                        } else {
-                            FilterChip(
-                                selected = cur.enabled && p.id == cur.preset,
-                                onClick = { eq.selectPreset(p.id) },
-                                label = { Text(presetName(p)) },
-                            )
-                        }
-                    }
-                }
+                PresetChips(st, eq, onCustom = { saving = true }, Modifier.padding(top = 8.dp))
             }
 
             Panel(stringResource(R.string.eq_tone)) {
@@ -438,17 +537,7 @@ fun EqualizerScreen(eq: EqualizerManager = Graph.equalizer) {
     }
 
     if (spectrumSheet) SpectrumSheet { spectrumSheet = false }
-    if (saving) {
-        TextInputDialog(
-            stringResource(R.string.eq_save_preset),
-            preset?.takeIf { !it.builtIn }?.name.orEmpty(),
-            stringResource(R.string.name),
-            onDismiss = { saving = false },
-        ) {
-            eq.savePreset(it)
-            saving = false
-        }
-    }
+    if (saving) SaveDialog(eq, preset) { saving = false }
     deleting?.let { p ->
         ConfirmDialog(stringResource(R.string.eq_delete_confirm, p.name), { deleting = null }) {
             eq.deletePreset(p.id)

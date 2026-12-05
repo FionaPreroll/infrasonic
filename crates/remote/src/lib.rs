@@ -55,8 +55,8 @@ pub use relay::{Relay, Upstream};
 pub use store::{load_json, save_json};
 pub use tv::{Host, PairedPhone, Receiver};
 pub use wire::{
-    Command, Credential, LibraryHandover, Message, Refusal, Request, ServerHandover,
-    VisualizerCommand, VisualizerState,
+    Command, Credential, EqualizerCommand, EqualizerPreset, EqualizerState, LibraryHandover,
+    Message, Refusal, Request, ServerHandover, VisualizerCommand, VisualizerState,
 };
 
 /// Raised when the version changes in a way older apps cannot read. The engine's

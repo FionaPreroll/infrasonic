@@ -76,6 +76,10 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
     private val _visualizer = MutableStateFlow<Pair<String?, Boolean>>(null to false)
     val visualizer: StateFlow<Pair<String?, Boolean>> = _visualizer.asStateFlow()
 
+    /** The equalizer of the TV that plays, connected, once it reported one (an older app does not). */
+    private val _equalizer = MutableStateFlow<RemoteEqualizer?>(null)
+    val equalizer: StateFlow<RemoteEqualizer?> = _equalizer.asStateFlow()
+
     /** A TV that has no server yet, connected: the phone offers it its own, once per TV while the app runs. */
     val offerServer = MutableStateFlow<PairedTv?>(null)
     private val offered = mutableSetOf<String>()
@@ -187,6 +191,7 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         _on.value = PlayingOn.Here
         _tvName.value = null
         _visualizer.value = null to false
+        equalizer(null, null)
         offerServer.value = null
         pending = null
     }
@@ -196,6 +201,7 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         job?.cancel()
         _on.value = PlayingOn.Connecting(tv, lost)
         _tvName.value = tv.name
+        equalizer(null, null)
         job = scope.launch {
             discovery.start()
             try {
@@ -249,6 +255,7 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         player.useTv(remote)
         _on.value = PlayingOn.Tv(tv, remote)
         _visualizer.value = remote.visualizerPreset() to remote.visualizerHeld()
+        equalizer(tv, remote)
         // While the relay runs, a TV without a server gets it at once: through this phone it needs no login, and a
         // server only the phone reaches (a tailnet) is no use to it anyway. One that played through this phone before
         // gets it again, as the phone's address may have changed. The TV takes it without asking.
@@ -314,12 +321,30 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
                         handOver(on.remote, it)
                     }
                     offerServerTo(on.tv, on.remote)
+                    equalizer(on.tv, on.remote)
                 }
             }
+            is RemoteEvent.Equalizer -> (_on.value as? PlayingOn.Tv)?.let { equalizer(it.tv, it.remote) }
             is RemoteEvent.Visualizer -> _visualizer.value = event.preset to event.held
             is RemoteEvent.Problem -> player.say(event.message)
             // Not on purpose: try again, without handing anything over (the TV is the one truth).
             is RemoteEvent.Closed -> (_on.value as? PlayingOn.Tv)?.let { connect(it.tv, handOver = false, lost = event.reason) }
+        }
+    }
+
+    /** The equalizer of [remote] as it reports it now; none without a [tv]. */
+    private fun equalizer(tv: PairedTv?, remote: TvRemote?) {
+        val state = remote?.equalizerState()
+        val eq = _equalizer.value
+        when {
+            tv == null || remote == null || state == null -> {
+                eq?.close()
+                _equalizer.value = null
+            }
+            eq != null -> eq.update(state)
+            else -> _equalizer.value = RemoteEqualizer(state, tv.name, scope, send = { c ->
+                runCatching { remote.equalizer(c) }.onFailure { logMessage("info", "the TV's equalizer: $it") }
+            })
         }
     }
 

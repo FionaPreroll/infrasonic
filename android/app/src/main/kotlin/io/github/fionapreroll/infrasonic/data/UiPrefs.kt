@@ -105,6 +105,9 @@ class UiPrefs(context: Context) {
     val eqSpectrumSpeed = intPref("eq_spectrum_speed", 1)
     val eqSpectrumPeaks = boolPref("eq_spectrum_peaks", false)
 
+    /** The equalizer button in the player opens the equalizer over the cover or the visualizer, not its page. */
+    val eqOverlay = boolPref("eq_overlay", false)
+
     /** Limit of the cover cache on disk in MiB. */
     val coverCacheMb = intPref("cover_cache_mb", 250)
 

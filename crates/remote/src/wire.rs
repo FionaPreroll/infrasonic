@@ -147,7 +147,10 @@ pub enum Answer {
 impl Wire for Answer {
     fn check(&self) -> Result<(), String> {
         match self {
-            Self::Welcome { tv, .. } => check_name(tv),
+            Self::Welcome { tv, state, .. } => {
+                check_name(tv)?;
+                state.check()
+            }
             Self::Challenge { spake } => check_len("spake", spake, 128),
             Self::Paired {
                 mac,
@@ -242,6 +245,10 @@ pub enum Request {
     UseLibrary {
         library: LibraryHandover,
     },
+    /// Change the TV's equalizer.
+    Equalizer {
+        command: EqualizerCommand,
+    },
     /// A request of a newer app.
     #[serde(other)]
     Unsupported,
@@ -257,6 +264,7 @@ impl Wire for Request {
             Self::Visualizer { command } => command.check(),
             Self::UseServer { server } => server.check(),
             Self::UseLibrary { library } => library.check(),
+            Self::Equalizer { command } => command.check(),
             Self::Ping | Self::Command { .. } | Self::ShowVisualizer { .. } | Self::Unsupported => {
                 Ok(())
             }
@@ -373,6 +381,111 @@ pub struct VisualizerState {
     pub held: bool,
 }
 
+/// A change of the TV's equalizer, which keeps its settings for the output it plays on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EqualizerCommand {
+    Enable {
+        on: bool,
+    },
+    Preset {
+        id: String,
+    },
+    /// The preamp and one gain per band, in dB.
+    Levels {
+        preamp: f32,
+        gains: Vec<f32>,
+    },
+    /// Save the bands as a preset of this name (replacing one of the same name).
+    Save {
+        name: String,
+    },
+    /// Delete a saved preset.
+    Delete {
+        id: String,
+    },
+}
+
+impl EqualizerCommand {
+    fn check(&self) -> Result<(), String> {
+        match self {
+            Self::Preset { id } | Self::Delete { id } => check_len("preset", id, limits::ID_LEN),
+            Self::Levels { gains, .. } => check_bands(gains),
+            Self::Save { name } => check_name(name),
+            Self::Enable { .. } => Ok(()),
+        }
+    }
+}
+
+/// The TV's equalizer as its app reports it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct EqualizerState {
+    pub enabled: bool,
+    /// The preset chosen; `None` once the bands were changed by hand.
+    pub preset: Option<String>,
+    pub preamp: f32,
+    pub gains: Vec<f32>,
+    pub presets: Vec<EqualizerPreset>,
+    /// The output the settings are for, as the TV's app names its kind, and its name; with
+    /// `per_device` off they are the same for every output.
+    pub output_kind: String,
+    pub output: String,
+    pub per_device: bool,
+}
+
+/// A preset of the TV's equalizer; the apps name built-in ones by their id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EqualizerPreset {
+    pub id: String,
+    pub name: String,
+    pub built_in: bool,
+}
+
+impl EqualizerState {
+    /// Within the limits a phone checks: what does not fit is cut, so that a TV with a long
+    /// preset name or very many presets stays reachable.
+    pub fn limited(mut self) -> Self {
+        let name = |s: &str| -> String {
+            s.chars()
+                .filter(|c| !c.is_control())
+                .take(limits::NAME)
+                .collect()
+        };
+        self.presets.retain(|p| p.id.len() <= limits::ID_LEN);
+        self.presets.truncate(limits::EQ_PRESETS);
+        for p in &mut self.presets {
+            p.name = name(&p.name);
+        }
+        self.output = name(&self.output);
+        self.output_kind = name(&self.output_kind);
+        if self
+            .preset
+            .as_ref()
+            .is_some_and(|p| p.len() > limits::ID_LEN)
+        {
+            self.preset = None;
+        }
+        self.gains.resize(limits::EQ_BANDS, 0.0);
+        self
+    }
+
+    fn check(&self) -> Result<(), String> {
+        check_bands(&self.gains)?;
+        if self.presets.len() > limits::EQ_PRESETS {
+            return Err(format!("more than {} presets", limits::EQ_PRESETS));
+        }
+        for p in &self.presets {
+            check_len("preset", &p.id, limits::ID_LEN)?;
+            check_name(&p.name)?;
+        }
+        if let Some(p) = &self.preset {
+            check_len("preset", p, limits::ID_LEN)?;
+        }
+        check_name(&self.output)?;
+        check_name(&self.output_kind)
+    }
+}
+
 /// A server for the TV, from the phone's profile. Carries no password: an OpenSubsonic API key
 /// or a salted token.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -475,6 +588,10 @@ pub enum Message {
     Visualizer {
         state: VisualizerState,
     },
+    /// The TV's equalizer changed.
+    Equalizer {
+        state: EqualizerState,
+    },
     /// A request of this phone failed.
     Problem {
         message: String,
@@ -484,7 +601,15 @@ pub enum Message {
     Unknown,
 }
 
-impl Wire for Message {}
+impl Wire for Message {
+    fn check(&self) -> Result<(), String> {
+        match self {
+            Self::Equalizer { state } => state.check(),
+            Self::State { state } => state.check(),
+            _ => Ok(()),
+        }
+    }
+}
 
 /// What the TV plays and from which server.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -493,6 +618,17 @@ pub struct State {
     pub visualizer: VisualizerState,
     /// Name of the server the TV plays from, if it is connected to one.
     pub server: Option<String>,
+    /// The TV's equalizer, once its app reported it (an older app never does).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equalizer: Option<EqualizerState>,
+}
+
+impl State {
+    pub(crate) fn check(&self) -> Result<(), String> {
+        self.equalizer
+            .as_ref()
+            .map_or(Ok(()), EqualizerState::check)
+    }
 }
 
 fn check_len(what: &str, s: &str, max: usize) -> Result<(), String> {
@@ -516,6 +652,13 @@ fn check_name(s: &str) -> Result<(), String> {
 fn check_hex(s: &str, bytes: usize) -> Result<(), String> {
     if s.len() != bytes * 2 || !s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         return Err(format!("not {bytes} bytes of hex"));
+    }
+    Ok(())
+}
+
+fn check_bands(gains: &[f32]) -> Result<(), String> {
+    if gains.len() != limits::EQ_BANDS {
+        return Err(format!("{} bands, not {}", gains.len(), limits::EQ_BANDS));
     }
     Ok(())
 }
@@ -578,6 +721,33 @@ mod tests {
         let json = br#"{"type":"use_server","server":{"name":"home","url":"https://music.example",
             "credential":{"kind":"plain","username":"u","password":"p"},"allow_self_signed":false,"pinned_certificate":null}}"#;
         assert!(Request::decode(json).is_err());
+    }
+
+    #[test]
+    fn an_older_tv_reports_no_equalizer_and_a_newer_one_only_valid_ones() {
+        // What an older TV sends: no equalizer.
+        let state = serde_json::to_string(&Message::State {
+            state: State::default(),
+        })
+        .expect("json");
+        assert!(!state.contains("equalizer"), "{state}");
+        match Message::decode(state.as_bytes()) {
+            Ok(Message::State { state }) => assert_eq!(state.equalizer, None),
+            other => panic!("{other:?}"),
+        }
+        let bad = Message::Equalizer {
+            state: EqualizerState {
+                gains: vec![0.0; 3],
+                ..EqualizerState::default()
+            },
+        };
+        let json = serde_json::to_vec(&bad).expect("json");
+        assert!(matches!(Message::decode(&json), Err(Error::Protocol(_))));
+        let fixed = Message::Equalizer {
+            state: EqualizerState::default().limited(),
+        };
+        let json = serde_json::to_vec(&fixed).expect("json");
+        assert_eq!(Message::decode(&json).expect("decode"), fixed);
     }
 
     #[test]

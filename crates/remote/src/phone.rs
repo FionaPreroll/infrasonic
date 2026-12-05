@@ -16,7 +16,7 @@ use tokio_rustls::client::TlsStream;
 
 use crate::pairing::{Code, PhoneSide};
 use crate::wire::{self, Answer, Hello, Message, Request, Secret, State, Wire as _};
-use crate::{Error, PROTOCOL_VERSION, Result, VisualizerState, limits, tls};
+use crate::{EqualizerState, Error, PROTOCOL_VERSION, Result, VisualizerState, limits, tls};
 
 /// A TV this phone paired with: what it takes to connect again.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,6 +37,7 @@ pub enum Update {
     /// The queue or everything changed; read [`Connection::state`].
     State,
     Visualizer(VisualizerState),
+    Equalizer(EqualizerState),
     /// A request of this phone failed.
     Problem(String),
     /// The connection ended, and why if not on purpose.
@@ -272,6 +273,10 @@ impl Mirror {
             Message::Visualizer { state } => {
                 self.state.visualizer = state.clone();
                 Some(Update::Visualizer(state))
+            }
+            Message::Equalizer { state } => {
+                self.state.equalizer = Some(state.clone());
+                Some(Update::Equalizer(state))
             }
             Message::Problem { message } => Some(Update::Problem(message)),
             Message::Pong | Message::Unknown => None,
