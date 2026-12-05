@@ -212,7 +212,16 @@ impl LocalLibrary {
     }
 
     pub(crate) fn open_song(&self, id: &str) -> std::io::Result<std::fs::File> {
-        let view = self.view();
+        let mut view = self.view();
+        // A queue put back at start may play before the app loaded the library. A scan holds
+        // the lock with the library loaded, so it is not waited for.
+        if view.library.song(own(id)).is_none()
+            && self.index.try_lock().is_some_and(|index| index.is_none())
+        {
+            self.with_index(|_| Ok(()))
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
+            view = self.view();
+        }
         let song = view.library.song(own(id)).ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotFound, "no longer in the library")
         })?;
@@ -1134,6 +1143,26 @@ mod tests {
             block(app.playlists()),
             Err(FfiError::NotConnected)
         ));
+    }
+
+    /// The app puts the saved queue back before it loads the library.
+    #[cfg(unix)]
+    #[test]
+    fn plays_before_the_library_is_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let songs = {
+            let app = app(&dir);
+            block(app.local_scan(vec!["Loose".into()], entries("Loose"))).unwrap();
+            block(app.local_songs(LocalOrder::Name))
+        };
+        let app = app(&dir);
+        app.connect_local().unwrap();
+        app.play(songs, 0).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while app.state().unwrap().position <= 0.2 {
+            assert!(std::time::Instant::now() < deadline, "does not play");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     #[test]

@@ -316,8 +316,15 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android: the app starts quickly again with a long queue of local songs. It played the saved
+  queue before it had loaded the local library, took every song for gone and skipped through
+  all of them, which kept the app busy until Android reported it as not responding. The
+  queue now plays from the song it stopped at, and the app handles a burst of changes at once
+  instead of one by one.
 - All players: songs that cannot be opened are skipped at most 20 in a row, then playback
   stops; a paused queue stays at the song instead of skipping.
+- Android: the system's media controls may read the covers of what plays; Android refused
+  them before.
 
 - Android: tapping a song in a long list (more than 1000 songs, such as all local songs)
   plays it on the TV too, instead of failing with "at most 1000". The TV gets the song with

@@ -59,6 +59,14 @@ class PlaybackService : MediaLibraryService() {
         session = MediaLibrarySession.Builder(this, player, Callback())
             .setSessionActivity(open)
             .build()
+        // The system's media controls read the cover from the session's artwork URI without connecting.
+        grantCovers(SYSTEM_UI)
+    }
+
+    private fun grantCovers(packageName: String) {
+        runCatching {
+            grantUriPermission(packageName, Covers.ROOT, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -166,12 +174,7 @@ class PlaybackService : MediaLibraryService() {
             if (trusted(session, controller)) {
                 // Android Auto and the like load covers themselves.
                 if (controller.uid != Process.myUid() && controller.packageName != MediaSession.ControllerInfo.LEGACY_CONTROLLER_PACKAGE_NAME) {
-                    runCatching {
-                        grantUriPermission(
-                            controller.packageName, Covers.ROOT,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
-                        )
-                    }
+                    grantCovers(controller.packageName)
                 }
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session).build()
             }
@@ -279,6 +282,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private companion object {
+        const val SYSTEM_UI = "com.android.systemui"
+
         /** Google apps that control media for the user (Assistant, Wear OS) and get the full session. */
         val TRUSTED_PACKAGES = setOf(
             "com.google.android.googlequicksearchbox",

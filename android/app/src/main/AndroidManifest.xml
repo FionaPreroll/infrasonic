@@ -30,8 +30,10 @@
     <!-- Bluetooth only shows the battery of headphones (permissions above); TVs need not have it. -->
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 
-    <!-- Whether there is a save dialog for the error report; many TVs have none. -->
+    <!-- Whether there is a save dialog for the error report; many TVs have none. The system's
+         media controls, to let them read the covers. -->
     <queries>
+        <package android:name="com.android.systemui" />
         <intent>
             <action android:name="android.intent.action.CREATE_DOCUMENT" />
             <category android:name="android.intent.category.OPENABLE" />
@@ -135,7 +137,8 @@
         </receiver>
 
         <!-- Cover art for the notification and Android Auto (read only). Not open to every app:
-             the playback service grants read access to the controllers it trusts. -->
+             the playback service grants read access to the system's media controls and the
+             controllers it trusts. -->
         <provider
             android:name=".data.CoverProvider"
             android:authorities="${applicationId}.covers"
