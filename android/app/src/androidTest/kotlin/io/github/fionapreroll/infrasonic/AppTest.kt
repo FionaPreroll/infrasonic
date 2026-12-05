@@ -43,6 +43,7 @@ import io.github.fionapreroll.infrasonic.core.PlayState
 import io.github.fionapreroll.infrasonic.core.PlayerCommand
 import io.github.fionapreroll.infrasonic.core.presetName
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.playback.FLAT
 import io.github.fionapreroll.infrasonic.ui.MainActivity
 import io.github.fionapreroll.infrasonic.visualizer.FAVORITES
 import io.github.fionapreroll.infrasonic.visualizer.Presets
@@ -180,6 +181,21 @@ class AppTest {
         compose.waitUntilAtLeastOneExists(hasText("Now playing"), 10_000)
         screenshot("4-now-playing")
         compose.onAllNodesWithText("Now playing")[0].assertExists()
+
+        // The quick equalizer over the cover: a preset there changes the equalizer, ✕ closes it.
+        Graph.prefs.eqOverlay.value = true
+        compose.onNodeWithContentDescription("Equalizer").tap()
+        compose.waitUntilAtLeastOneExists(hasTestTag("eq-overlay"), 10_000)
+        compose.onNode(hasText("Bass boost") and hasAnyAncestor(hasTestTag("eq-overlay"))).tap()
+        compose.waitUntil(10_000) { Graph.equalizer.state.value.current.let { it.enabled && it.preset == "bass" } }
+        screenshot("4a-quick-equalizer")
+        compose.onNodeWithContentDescription("Close the equalizer").tap()
+        compose.waitUntilDoesNotExist(hasTestTag("eq-overlay"), 10_000)
+        compose.runOnUiThread {
+            Graph.equalizer.selectPreset(FLAT)
+            Graph.equalizer.setEnabled(false)
+        }
+        Graph.prefs.eqOverlay.value = false
 
         // The visualizer renders the starter presets into its Surface (Rust, wgpu on the emulator's GPU), in the
         // cover, large and full screen; Back leaves full screen.

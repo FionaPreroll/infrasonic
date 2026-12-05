@@ -21,8 +21,8 @@ use crate::identity::Identity;
 use crate::pairing::{self, Code};
 use crate::wire::{self, Answer, Hello, Message, Request, Secret, State, Wire as _};
 use crate::{
-    Error, PROTOCOL_VERSION, Result, ServerHandover, VisualizerCommand, VisualizerState, limits,
-    tls,
+    EqualizerCommand, EqualizerState, Error, PROTOCOL_VERSION, Result, ServerHandover,
+    VisualizerCommand, VisualizerState, limits, tls,
 };
 
 /// What the receiver needs from the TV's app. Called on the receiver's tasks; keep it short.
@@ -31,6 +31,9 @@ pub trait Host: Send + Sync + 'static {
     fn session(&self) -> Option<Arc<Session>>;
     fn visualizer(&self) -> VisualizerState;
     fn visualizer_command(&self, command: VisualizerCommand);
+    /// A phone changes the equalizer; the app reports the result with
+    /// [`Receiver::set_equalizer`].
+    fn equalizer_command(&self, command: EqualizerCommand);
     /// Show the visualizer over the whole screen, or the player again.
     fn show_visualizer(&self, on: bool);
     /// A phone puts songs on the TV to play, new ones or its own queue handed over, so that the
@@ -95,6 +98,7 @@ struct Shared {
     /// Frames for every connected phone.
     updates: broadcast::Sender<Arc<Vec<u8>>>,
     visualizer: Mutex<VisualizerState>,
+    equalizer: Mutex<Option<EqualizerState>>,
     handshakes: Arc<Semaphore>,
     connections: Arc<Semaphore>,
 }
@@ -169,6 +173,7 @@ impl Receiver {
             connected: Mutex::default(),
             updates: broadcast::Sender::new(256),
             visualizer: Mutex::new(VisualizerState::default()),
+            equalizer: Mutex::default(),
             handshakes: Arc::new(Semaphore::new(limits::HANDSHAKES)),
             connections: Arc::new(Semaphore::new(limits::CONNECTIONS)),
         });
@@ -232,6 +237,16 @@ impl Receiver {
             }
         };
         s.broadcast(&message);
+    }
+
+    /// The equalizer as the TV's app has it now; the phones get it at once.
+    pub fn set_equalizer(&self, state: EqualizerState) {
+        let state = state.limited();
+        let s = &self.shared;
+        *s.equalizer.lock() = Some(state.clone());
+        if s.updates.receiver_count() > 0 {
+            s.broadcast(&Message::Equalizer { state });
+        }
     }
 
     /// The TV started or ended a session: the phones get the whole state.
@@ -446,6 +461,7 @@ impl Shared {
             snapshot: session.as_ref().map(|s| s.snapshot()).unwrap_or_default(),
             visualizer: self.host.visualizer(),
             server: session.map(|s| s.profile_name().to_string()),
+            equalizer: self.equalizer.lock().clone(),
         }
     }
 
@@ -579,6 +595,10 @@ impl Shared {
             Request::EnqueueNext { ids } => self.load(phone, ids, Load::Next).await,
             Request::Visualizer { command } => {
                 self.host.visualizer_command(command);
+                None
+            }
+            Request::Equalizer { command } => {
+                self.host.equalizer_command(command);
                 None
             }
             Request::ShowVisualizer { on } => {

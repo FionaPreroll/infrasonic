@@ -293,6 +293,12 @@
     <string name="equalizer">Equalizer</string>
     <string name="eq_for_device">For %1$s</string>
     <string name="eq_for_all">For all outputs</string>
+    <string name="eq_on_tv">On %1$s, for %2$s</string>
+    <string name="eq_on_tv_all">On %1$s, for all its outputs</string>
+    <string name="eq_overlay">Quick equalizer in the player</string>
+    <string name="eq_overlay_hint">The equalizer button in the player opens the equalizer over the cover or the visualizer</string>
+    <string name="eq_open_page">Open the equalizer page</string>
+    <string name="eq_close">Close the equalizer</string>
     <string name="eq_per_device">Separate for each output</string>
     <string name="eq_per_device_hint">Headphones, Bluetooth devices and the speaker each keep their own settings</string>
     <string name="eq_presets">Presets</string>

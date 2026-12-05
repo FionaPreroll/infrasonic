@@ -174,6 +174,8 @@ fun NowPlayingScreen() {
     val item = st?.current
     val prefs = Graph.prefs
     var pane by rememberSaveable { mutableStateOf(Pane.Main) }
+    // The quick equalizer over the cover or the visualizer.
+    var eqOpen by rememberSaveable { mutableStateOf(false) }
     var view by rememberSaveable(stateSaver = PlayerViewSaver) {
         mutableStateOf(PlayerView.opening(prefs.visualizerOnOpen.value, prefs.visualizerShown.value, prefs.visualizerSize.value))
     }
@@ -289,7 +291,10 @@ fun NowPlayingScreen() {
                     }) {
                         Icon(Icons.Default.AutoAwesome, stringResource(R.string.visualizer))
                     }
-                    EqualizerButton()
+                    EqualizerButton(eqOpen && pane == Pane.Main) { on ->
+                        eqOpen = on
+                        if (on) pane = Pane.Main
+                    }
                     IconToggleButton(pane == Pane.Lyrics, { pane = if (it) Pane.Lyrics else Pane.Main }) {
                         Icon(Icons.Default.Lyrics, stringResource(R.string.lyrics))
                     }
@@ -311,6 +316,17 @@ fun NowPlayingScreen() {
                                 Cover(item?.song?.coverArt, square, size = 800, corner = COVER_CORNER)
                             }
                         }
+                    }
+                    if (eqOpen && pane == Pane.Main) {
+                        val nav = LocalNav.current
+                        EqOverlay(
+                            onOpenPage = {
+                                eqOpen = false
+                                nav.navigate(Routes.EQUALIZER)
+                            },
+                            onClose = { eqOpen = false },
+                            Modifier.align(Alignment.Center).padding(horizontal = 12.dp).widthIn(max = 520.dp).fillMaxWidth(),
+                        )
                     }
                 }
                 if (item != null) Controls(item.song)
@@ -362,16 +378,20 @@ private fun CastButton() {
     }
 }
 
+/**
+ * The equalizer, the TV's while the phone plays there, highlighted while it is on: its page, or, if the settings say
+ * so, the quick equalizer over the cover, [open] or not ([onOpen]).
+ */
 @Composable
-private fun EqualizerButton() {
+private fun EqualizerButton(open: Boolean, onOpen: (Boolean) -> Unit) {
     val nav = LocalNav.current
-    val eq by Graph.equalizer.state.collectAsState()
-    IconButton(onClick = { nav.navigate(Routes.EQUALIZER) }) {
-        Icon(
-            Icons.Default.GraphicEq,
-            stringResource(R.string.equalizer),
-            tint = if (eq.current.enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-        )
+    val eq by rememberEqControl().state.collectAsState()
+    val overlay by Graph.prefs.eqOverlay.flow.collectAsState()
+    val tint = if (eq.current.enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current
+    if (overlay) {
+        IconToggleButton(open, onOpen) { Icon(Icons.Default.GraphicEq, stringResource(R.string.equalizer), tint = tint) }
+    } else {
+        IconButton(onClick = { nav.navigate(Routes.EQUALIZER) }) { Icon(Icons.Default.GraphicEq, stringResource(R.string.equalizer), tint = tint) }
     }
 }
 

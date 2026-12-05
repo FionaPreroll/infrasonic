@@ -292,6 +292,12 @@
     <string name="equalizer">Equalizer</string>
     <string name="eq_for_device">Für %1$s</string>
     <string name="eq_for_all">Für alle Ausgaben</string>
+    <string name="eq_on_tv">Auf %1$s, für %2$s</string>
+    <string name="eq_on_tv_all">Auf %1$s, für alle Ausgaben</string>
+    <string name="eq_overlay">Schnell-EQ im Player</string>
+    <string name="eq_overlay_hint">Der Equalizer-Knopf im Player öffnet den Equalizer über dem Cover oder dem Visualizer</string>
+    <string name="eq_open_page">Equalizer-Seite öffnen</string>
+    <string name="eq_close">Equalizer schließen</string>
     <string name="eq_per_device">Getrennt je Ausgabegerät</string>
     <string name="eq_per_device_hint">Kopfhörer, Bluetooth-Geräte und Lautsprecher behalten jeweils eigene Einstellungen</string>
     <string name="eq_presets">Presets</string>

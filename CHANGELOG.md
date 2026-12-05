@@ -33,6 +33,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 - Android: the tag editor looks an album up on MusicBrainz by artist and name: choose the
   release, and its titles, artists, numbers, year, genre and front cover (Cover Art Archive)
   fill the editor, song by song, before you save. No MusicBrainz ids go into the files.
+- Android: a quick equalizer in the player. With "Quick equalizer in the player" on the
+  equalizer page, the equalizer button opens it over the cover or the visualizer: switch it on
+  or off, drag the curve's points and pick a preset without leaving the player.
+- Android: while the phone plays on a TV, the equalizer page and the quick equalizer change the
+  TV's equalizer, for the output it plays on. The TV's app needs this version too.
 - Android: a TV you play on from the phone also plays the music on the phone, with covers and
   lyrics, through the phone in the home network, also when neither has a server. The phone
   passes it on by itself while it has local music; its notification stops that.

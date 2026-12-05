@@ -36,6 +36,134 @@ pub enum TvEvent {
     /// A phone puts songs on the TV to play, new ones or its own queue handed over: the app
     /// comes to the front if it may.
     PhonePlays,
+    /// A phone changes the equalizer; the app reports the result with
+    /// [`Infrasonic::tv_set_equalizer`].
+    Equalizer { command: TvEqualizerCommand },
+}
+
+/// The TV's equalizer, as the TV's app reports it to the phones, and as they see it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TvEqualizer {
+    pub enabled: bool,
+    /// The preset chosen; `None` once the bands were changed by hand.
+    pub preset: Option<String>,
+    pub preamp: f32,
+    pub gains: Vec<f32>,
+    pub presets: Vec<TvEqualizerPreset>,
+    /// The output the settings are for: its kind, as the app names it, and its name. With
+    /// `per_device` off they are the same for every output.
+    pub output_kind: String,
+    pub output: String,
+    pub per_device: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TvEqualizerPreset {
+    pub id: String,
+    pub name: String,
+    /// The apps name built-in presets by their id.
+    pub built_in: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum TvEqualizerCommand {
+    Enable {
+        on: bool,
+    },
+    Preset {
+        id: String,
+    },
+    /// The preamp and one gain per band, in dB.
+    Levels {
+        preamp: f32,
+        gains: Vec<f32>,
+    },
+    /// Save the bands as a preset of this name (replacing one of the same name).
+    Save {
+        name: String,
+    },
+    Delete {
+        id: String,
+    },
+}
+
+impl From<remote::EqualizerState> for TvEqualizer {
+    fn from(s: remote::EqualizerState) -> Self {
+        Self {
+            enabled: s.enabled,
+            preset: s.preset,
+            preamp: s.preamp,
+            gains: s.gains,
+            presets: s
+                .presets
+                .into_iter()
+                .map(|p| TvEqualizerPreset {
+                    id: p.id,
+                    name: p.name,
+                    built_in: p.built_in,
+                })
+                .collect(),
+            output_kind: s.output_kind,
+            output: s.output,
+            per_device: s.per_device,
+        }
+    }
+}
+
+impl From<TvEqualizer> for remote::EqualizerState {
+    fn from(s: TvEqualizer) -> Self {
+        Self {
+            enabled: s.enabled,
+            preset: s.preset,
+            preamp: s.preamp,
+            gains: s.gains,
+            presets: s
+                .presets
+                .into_iter()
+                .map(|p| remote::EqualizerPreset {
+                    id: p.id,
+                    name: p.name,
+                    built_in: p.built_in,
+                })
+                .collect(),
+            output_kind: s.output_kind,
+            output: s.output,
+            per_device: s.per_device,
+        }
+    }
+}
+
+impl From<remote::EqualizerCommand> for TvEqualizerCommand {
+    fn from(c: remote::EqualizerCommand) -> Self {
+        use remote::EqualizerCommand as E;
+        match c {
+            E::Enable { on } => Self::Enable { on },
+            E::Preset { id } => Self::Preset { id },
+            E::Levels { preamp, gains } => Self::Levels { preamp, gains },
+            E::Save { name } => Self::Save { name },
+            E::Delete { id } => Self::Delete { id },
+        }
+    }
+}
+
+impl From<TvEqualizerCommand> for remote::EqualizerCommand {
+    fn from(c: TvEqualizerCommand) -> Self {
+        use TvEqualizerCommand as C;
+        match c {
+            C::Enable { on } => Self::Enable { on },
+            C::Preset { id } => Self::Preset { id },
+            C::Levels { preamp, gains } => Self::Levels { preamp, gains },
+            // A name the TV would not take is cut.
+            C::Save { name } => Self::Save {
+                name: name
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(remote::limits::NAME)
+                    .collect(),
+            },
+            C::Delete { id } => Self::Delete { id },
+        }
+    }
 }
 
 /// A phone the TV knows.
@@ -72,6 +200,10 @@ pub enum RemoteEvent {
     Visualizer {
         preset: Option<String>,
         held: bool,
+    },
+    /// The TV's equalizer changed; also in [`TvRemote::equalizer`].
+    Equalizer {
+        state: TvEqualizer,
     },
     /// A request failed on the TV, e.g. songs it could not find.
     Problem {
@@ -204,6 +336,12 @@ impl remote::Host for TvHost {
             tracing::warn!("{e}");
         }
         self.listener.on_tv_event(TvEvent::PresetLibraryChanged);
+    }
+
+    fn equalizer_command(&self, command: remote::EqualizerCommand) {
+        self.listener.on_tv_event(TvEvent::Equalizer {
+            command: command.into(),
+        });
     }
 
     fn show_visualizer(&self, on: bool) {
@@ -371,6 +509,13 @@ impl Infrasonic {
                 name: p.name,
             })
             .collect()
+    }
+
+    /// The equalizer as the app has it now, for the phones; after every change.
+    pub fn tv_set_equalizer(&self, state: TvEqualizer) {
+        if let Some(tv) = self.tv.read().as_ref() {
+            tv.set_equalizer(state.into());
+        }
     }
 
     /// Forget a phone; it is disconnected and has to pair again.
@@ -633,6 +778,9 @@ fn forward_updates(
                         preset: v.preset,
                         held: v.held,
                     },
+                    remote::Update::Equalizer(state) => RemoteEvent::Equalizer {
+                        state: state.into(),
+                    },
                     remote::Update::Problem(message) => RemoteEvent::Problem { message },
                     remote::Update::Closed(reason) => RemoteEvent::Closed { reason },
                 };
@@ -724,6 +872,18 @@ impl TvRemote {
             TvVisualizerCommand::Skip { id, on } => V::Skip { id, on },
         };
         self.send(Request::Visualizer { command })
+    }
+
+    /// Change the TV's equalizer.
+    pub fn equalizer(&self, command: TvEqualizerCommand) -> TvResult<()> {
+        self.send(Request::Equalizer {
+            command: command.into(),
+        })
+    }
+
+    /// The TV's equalizer; `None` until it reports one (an older app never does).
+    pub fn equalizer_state(&self) -> Option<TvEqualizer> {
+        self.snapshot().equalizer.map(Into::into)
     }
 
     /// Show the visualizer over the TV's screen, or its player again.

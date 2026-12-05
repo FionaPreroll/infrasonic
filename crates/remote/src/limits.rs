@@ -20,6 +20,9 @@ pub const QUEUE: usize = 5000;
 pub const NAME: usize = 64;
 pub const URL: usize = 2048;
 pub const FIELD: usize = 512;
+/// Bands of the equalizer, and the presets a TV reports.
+pub const EQ_BANDS: usize = infrasonic_engine::eq::BANDS.len();
+pub const EQ_PRESETS: usize = 256;
 
 /// Phones a TV keeps paired.
 pub const PHONES: usize = 16;
