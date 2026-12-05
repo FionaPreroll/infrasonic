@@ -316,6 +316,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- All players: songs that cannot be opened are skipped at most 20 in a row, then playback
+  stops; a paused queue stays at the song instead of skipping.
+
 - Android: tapping a song in a long list (more than 1000 songs, such as all local songs)
   plays it on the TV too, instead of failing with "at most 1000". The TV gets the song with
   up to 100 before it and the rest after it, up to 10000 songs: the song starts at once and

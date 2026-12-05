@@ -473,6 +473,9 @@ struct Segment {
 const MAX_RECOVERIES: usize = 3;
 const RECOVERY_WINDOW: Duration = Duration::from_secs(30);
 
+/// Songs that cannot be opened skipped in a row before playback stops.
+const MAX_SKIPPED: usize = 20;
+
 struct Worker {
     config: EngineConfig,
     provider: Arc<dyn SourceProvider>,
@@ -1156,8 +1159,14 @@ impl Worker {
         self.failures_in_row += 1;
         let idx = self.queue.index_of(uid);
         let next = self.queue.next_index(idx, false);
+        // A paused queue (one put back at start) stays at its song; playing skips a few
+        // broken songs, not a whole library of them.
         match next {
-            Some(n) if self.failures_in_row < self.queue.len() && Some(n) != idx => {
+            Some(n)
+                if !self.want_pause
+                    && self.failures_in_row < self.queue.len().min(MAX_SKIPPED)
+                    && Some(n) != idx =>
+            {
                 self.play_index(n, 0.0, self.want_pause);
             }
             _ => {
