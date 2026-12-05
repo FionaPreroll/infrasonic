@@ -45,9 +45,9 @@ command: `volume 40`, `seek 1:30`, `replaygain album`, `bitrate 192 opus`, `them
 Without a connection to the server (or with `--offline`), infrasonic starts with the pinned songs
 and plays them from the local cache.
 
-Also included: scrobbling (Last.fm rules), gapless playback for every format (also across sample
-rate changes), ReplayGain from the server or the file tags, a persistent audio cache with
-preloading of the next songs, queue sync with the
+Also included: scrobbling (Last.fm rules; plays made while the server is away are sent later),
+gapless playback for every format (also across sample rate changes), ReplayGain from the server
+or the file tags, a persistent audio cache with preloading of the next songs, queue sync with the
 server (restored on start, saved on quit), system media keys (MPRIS on Linux, Now Playing on
 macOS, SMTC on Windows) and cover art in Kitty, iTerm2 and Sixel terminals (half blocks
 elsewhere).

@@ -329,6 +329,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Terminal player, Android: plays are no longer lost while the server cannot be reached (offline,
+  or answering with an error such as 502 Bad Gateway). They are kept on the device, up to
+  100,000 of them, and sent later in the order they were played, each with the time it started:
+  right after the next play, and otherwise again after 30 seconds, then after longer pauses up
+  to 30 minutes, and at the next start.
 - Android: visualizer presets show their own warp effect again on TV boxes and other devices
   whose graphics chip lacks independent blending (such as the VideoCore V): every preset fell
   back to the plain warp. Presets with motion vectors also no longer wait for the graphics chip

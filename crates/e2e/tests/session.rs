@@ -302,6 +302,66 @@ async fn check_prefetch(server: &Server) {
     session.shutdown().await.expect("shutdown");
 }
 
+/// Plays kept while the server was away reach it in order, with the time they were played.
+async fn check_kept_scrobbles(server: &Server) {
+    use infrasonic_core::scrobbles::ScrobbleStore;
+    let (out, _capture) = capturing_output(1.0);
+    let (session, mut rx) = Session::connect(
+        &server.name,
+        &server.profile(),
+        PlaybackConfig::default(),
+        out,
+    )
+    .await
+    .expect("connect");
+    let songs = formats_album_songs(&session).await;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = ScrobbleStore::open(dir.path(), "server").expect("store");
+    let yesterday = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("time")
+        .as_millis() as u64
+        - 86_400_000;
+    for (i, song) in songs.iter().take(2).enumerate() {
+        store
+            .push(&song.id, yesterday + i as u64 * 300_000)
+            .expect("push");
+    }
+    session.set_scrobble_store(Some(store.clone()));
+    let events = wait_for(&mut rx, Duration::from_secs(20), |e| {
+        *e == SessionEvent::Scrobbled {
+            id: songs[1].id.clone(),
+        }
+    })
+    .await;
+    let scrobbled: Vec<&SessionEvent> = events
+        .iter()
+        .filter(|e| matches!(e, SessionEvent::Scrobbled { .. } | SessionEvent::Error(_)))
+        .collect();
+    assert_eq!(
+        scrobbled,
+        [
+            &SessionEvent::Scrobbled {
+                id: songs[0].id.clone()
+            },
+            &SessionEvent::Scrobbled {
+                id: songs[1].id.clone()
+            }
+        ],
+        "{}",
+        server.name
+    );
+    assert!(store.is_empty().expect("len"), "{}", server.name);
+    session.shutdown().await.expect("shutdown");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_sends_kept_scrobbles() {
+    for s in servers() {
+        check_kept_scrobbles(&s).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn session_prefetches_one_at_a_time() {
     for s in servers() {

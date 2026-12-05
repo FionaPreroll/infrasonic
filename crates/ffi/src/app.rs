@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use infrasonic_core::cache::AudioCache;
 use infrasonic_core::http::Failure;
+use infrasonic_core::scrobbles::ScrobbleStore;
 use infrasonic_core::{Session, SessionEvent};
 use infrasonic_engine::output::{CpalOutputFactory, NullOutputFactory, OutputFactory, OutputSpec};
 use infrasonic_engine::scope::{Scope, ScopeReader, ScopedOutputFactory};
@@ -470,6 +471,10 @@ impl Infrasonic {
             &profile.key(),
             settings.cache_mb * MIB,
         ))));
+        match ScrobbleStore::open(&self.data_dir, &profile.key()) {
+            Ok(store) => session.set_scrobble_store(Some(store)),
+            Err(e) => tracing::warn!("scrobbles are not kept while the server is away: {e}"),
+        }
         session.set_pin_bit_rate(
             settings
                 .pin_quality

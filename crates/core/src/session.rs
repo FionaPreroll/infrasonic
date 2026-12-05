@@ -16,6 +16,7 @@ use crate::cache::AudioCache;
 use crate::config::{PlaybackConfig, Profile, resolve_auth};
 use crate::http::{Failure, HttpSourceProvider};
 use crate::scrobble::{ScrobbleAction, ScrobbleTracker};
+use crate::scrobbles::{self, ScrobbleStore};
 use crate::{CoreError, track_from_child};
 
 /// Events for frontends.
@@ -45,6 +46,9 @@ pub struct Session {
     playback: PlaybackConfig,
     profile_name: String,
     events: mpsc::UnboundedSender<SessionEvent>,
+    scrobbles: Arc<parking_lot::Mutex<Option<Arc<ScrobbleStore>>>>,
+    /// Asks the task that submits the kept plays to try now.
+    submit: mpsc::UnboundedSender<()>,
 }
 
 fn now_ms() -> u64 {
@@ -134,12 +138,22 @@ impl Session {
             output,
         );
         let (tx, rx) = mpsc::unbounded_channel();
+        let scrobbles = Arc::default();
+        let (submit, wake) = mpsc::unbounded_channel();
+        handle.spawn(scrobbles::run(
+            client.clone(),
+            Arc::clone(&scrobbles),
+            tx.clone(),
+            wake,
+        ));
         spawn_event_pump(Pump {
             events: engine.events().clone(),
             tx: tx.clone(),
             client: client.clone(),
             handle,
             scrobble: playback.scrobble,
+            scrobbles: Arc::clone(&scrobbles),
+            submit: submit.clone(),
             provider: provider.clone(),
             snapshot: engine.snapshot_reader(),
             preload: playback.preload_songs as usize,
@@ -153,6 +167,8 @@ impl Session {
                 playback,
                 profile_name: profile_name.to_string(),
                 events: tx,
+                scrobbles,
+                submit,
             },
             rx,
         )
@@ -196,6 +212,13 @@ impl Session {
 
     pub fn cache(&self) -> Option<Arc<AudioCache>> {
         self.provider.cache()
+    }
+
+    /// Keep plays in `store` until the server took them, and submit those already kept.
+    /// Without a store a play that fails is lost.
+    pub fn set_scrobble_store(&self, store: Option<Arc<ScrobbleStore>>) {
+        *self.scrobbles.lock() = store;
+        let _ = self.submit.send(());
     }
 
     /// The file the song `id` plays from without the server, if there is one (see
@@ -485,6 +508,8 @@ struct Pump {
     client: Client,
     handle: tokio::runtime::Handle,
     scrobble: bool,
+    scrobbles: Arc<parking_lot::Mutex<Option<Arc<ScrobbleStore>>>>,
+    submit: mpsc::UnboundedSender<()>,
     provider: HttpSourceProvider,
     snapshot: SnapshotReader,
     preload: usize,
@@ -509,25 +534,49 @@ fn prefetch(p: &Pump, playing: &QueueEntry) {
     });
 }
 
+/// Send "now playing" right away; keep a play in the store and have it submitted from there
+/// (without a store, send it right away too).
+fn submit(p: &Pump, action: ScrobbleAction) {
+    if let ScrobbleAction::Submit { id, time_ms } = &action
+        && let Some(store) = p.scrobbles.lock().clone()
+    {
+        match store.push(id, *time_ms) {
+            Ok(()) => {
+                let _ = p.submit.send(());
+                return;
+            }
+            Err(e) => tracing::warn!("scrobbles: keeping {id} failed: {e}"),
+        }
+    }
+    let (client, tx) = (p.client.clone(), p.tx.clone());
+    p.handle.spawn(async move {
+        let (id, res, submitted) = match action {
+            ScrobbleAction::NowPlaying { id } => {
+                let r = client.scrobble(&id, false, None).await;
+                (id, r, false)
+            }
+            ScrobbleAction::Submit { id, time_ms } => {
+                let r = client.scrobble(&id, true, Some(time_ms)).await;
+                (id, r, true)
+            }
+        };
+        match res {
+            Ok(()) if submitted => {
+                let _ = tx.send(SessionEvent::Scrobbled { id });
+            }
+            Ok(()) => {}
+            Err(e) => {
+                let _ = tx.send(SessionEvent::Error(format!("scrobble failed: {e}")));
+            }
+        }
+    });
+}
+
 fn spawn_event_pump(p: Pump) {
     let _ = std::thread::Builder::new()
         .name("infrasonic-events".into())
         .spawn(move || {
-            let Pump {
-                events,
-                tx,
-                client,
-                handle,
-                scrobble,
-                ..
-            } = &p;
-            let (events, tx, client, handle, scrobble) = (
-                events.clone(),
-                tx.clone(),
-                client.clone(),
-                handle.clone(),
-                *scrobble,
-            );
+            let (events, tx, scrobble) = (p.events.clone(), p.tx.clone(), p.scrobble);
             let mut tracker = ScrobbleTracker::new();
             while let Ok(ev) = events.recv() {
                 if let Event::TrackChanged(Some(e)) = &ev {
@@ -548,30 +597,7 @@ fn spawn_event_pump(p: Pump) {
                     }
                 };
                 if scrobble && let Some(action) = action.filter(|a| !local(a)) {
-                    let client = client.clone();
-                    let tx = tx.clone();
-                    handle.spawn(async move {
-                        let (id, res, submitted) = match action {
-                            ScrobbleAction::NowPlaying { id } => {
-                                let r = client.scrobble(&id, false, None).await;
-                                (id, r, false)
-                            }
-                            ScrobbleAction::Submit { id, time_ms } => {
-                                let r = client.scrobble(&id, true, Some(time_ms)).await;
-                                (id, r, true)
-                            }
-                        };
-                        match res {
-                            Ok(()) if submitted => {
-                                let _ = tx.send(SessionEvent::Scrobbled { id });
-                            }
-                            Ok(()) => {}
-                            Err(e) => {
-                                let _ =
-                                    tx.send(SessionEvent::Error(format!("scrobble failed: {e}")));
-                            }
-                        }
-                    });
+                    submit(&p, action);
                 }
                 if tx.send(SessionEvent::Engine(ev)).is_err() {
                     break;
