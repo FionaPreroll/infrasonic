@@ -25,6 +25,8 @@
     <!-- One app for phones and TVs (Android TV, Google TV, Fire TV): a TV has no touchscreen. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- Android TV has no live wallpapers. -->
+    <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
     <!-- Bluetooth only shows the battery of headphones (permissions above); TVs need not have it. -->
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 
@@ -103,6 +105,26 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </service>
+
+        <!-- The live wallpaper: an image, and the cover and the visualizer over it while music plays. -->
+        <service
+            android:name=".wallpaper.VisualizerWallpaper"
+            android:exported="true"
+            android:label="@string/wallpaper_name"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/wallpaper" />
+        </service>
+        <!-- Its settings, opened from Android's wallpaper picker (ui/MainActivity.kt). -->
+        <activity-alias
+            android:name=".wallpaper.WallpaperSettings"
+            android:exported="true"
+            android:label="@string/wallpaper"
+            android:targetActivity=".ui.MainActivity" />
 
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"

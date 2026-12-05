@@ -58,6 +58,8 @@ pub struct Settings {
     pub delay_ms: u32,
     pub oscilloscope: OscilloscopeSettings,
     pub waterfall: WaterfallSettings,
+    /// The longest side of the preset's picture in pixels, scaled up to the window; 0: the window's.
+    pub max_side: u32,
 }
 
 impl Default for Settings {
@@ -70,6 +72,7 @@ impl Default for Settings {
             delay_ms: 0,
             oscilloscope: OscilloscopeSettings::default(),
             waterfall: WaterfallSettings::default(),
+            max_side: 0,
         }
     }
 }
@@ -229,6 +232,32 @@ pub(crate) struct Shared {
     /// Bumped on every attach and detach: only the render thread of the current attach reports here, not one that
     /// outlived its detach (see [`DETACH_WAIT`]).
     pub(crate) session: u64,
+    /// The picture under the preset's ([`Visualizer::set_backdrop`]), and how opaque the preset's is over it.
+    pub(crate) backdrop: Option<Arc<Backdrop>>,
+    pub(crate) opacity: f32,
+    /// Bumped on every new backdrop.
+    pub(crate) backdrop_version: u64,
+}
+
+/// A picture under the preset's, such as a live wallpaper's image: `width` x `height` pixels, RGBA by rows. It is
+/// stretched over the window, so the host brings it to the window's proportions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Backdrop {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// The longest side of a [`Backdrop`]; every graphics device that runs the visualizer has textures this large.
+pub const MAX_BACKDROP_SIDE: u32 = 4096;
+
+impl Backdrop {
+    /// Whether the pixels fit the size, and the size the limit.
+    fn fits(&self) -> bool {
+        (1..=MAX_BACKDROP_SIDE).contains(&self.width)
+            && (1..=MAX_BACKDROP_SIDE).contains(&self.height)
+            && self.rgba.len() as u64 == u64::from(self.width) * u64::from(self.height) * 4
+    }
 }
 
 /// How the visualizer renders the preset on screen.
@@ -252,6 +281,8 @@ pub(crate) enum Request {
     Show(String),
     /// The audio the scope holds will not be heard.
     Flush,
+    /// The backdrop changed: a still picture is drawn anew.
+    Redraw,
     /// Ends the render thread (in the browser, the host drops the renderer instead).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Stop,
@@ -368,6 +399,39 @@ impl Visualizer {
         self.shared.lock().latency_ms = ms.min(MAX_LATENCY_MS);
     }
 
+    /// Draw `backdrop` under the preset's picture (`None`: nothing, the preset's picture alone), as a live wallpaper
+    /// does with its image. A backdrop whose pixels do not fit its size, or larger than [`MAX_BACKDROP_SIDE`], is
+    /// left out.
+    pub fn set_backdrop(&self, backdrop: Option<Backdrop>) {
+        let backdrop = backdrop.filter(|b| {
+            let fits = b.fits();
+            if !fits {
+                tracing::warn!(
+                    "visualizer: a backdrop of {} x {} pixels left out",
+                    b.width,
+                    b.height
+                );
+            }
+            fits
+        });
+        {
+            let mut s = self.shared.lock();
+            s.backdrop = backdrop.map(Arc::new);
+            s.backdrop_version += 1;
+        }
+        self.request(Request::Redraw);
+    }
+
+    /// How opaque the preset's picture is over the backdrop, 0 to 1; without a backdrop it is always opaque. The host
+    /// may change it every frame, to blend the picture in or out.
+    pub fn set_opacity(&self, opacity: f32) {
+        self.shared.lock().opacity = if opacity.is_finite() {
+            opacity.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+    }
+
     /// The audio the scope got so far will not be heard (the host dropped it, for a seek): the picture forgets it.
     pub fn flush(&self) {
         self.request(Request::Flush);
@@ -376,6 +440,34 @@ impl Visualizer {
     /// Start rendering into `window`, `width` x `height` pixels; a window attached before is detached first.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn attach<W>(&self, window: W, width: u32, height: u32)
+    where
+        W: wgpu::rwh::HasWindowHandle
+            + wgpu::rwh::HasDisplayHandle
+            + std::fmt::Debug
+            + Send
+            + Sync
+            + 'static,
+    {
+        self.start(window, width, height, false);
+    }
+
+    /// Draw only the backdrop into `window`, as a still picture: without presets and audio, and without a frame
+    /// more until the backdrop or the size changes. A window attached before is detached first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn attach_still<W>(&self, window: W, width: u32, height: u32)
+    where
+        W: wgpu::rwh::HasWindowHandle
+            + wgpu::rwh::HasDisplayHandle
+            + std::fmt::Debug
+            + Send
+            + Sync
+            + 'static,
+    {
+        self.start(window, width, height, true);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start<W>(&self, window: W, width: u32, height: u32, still: bool)
     where
         W: wgpu::rwh::HasWindowHandle
             + wgpu::rwh::HasDisplayHandle
@@ -403,7 +495,11 @@ impl Visualizer {
                 // wgpu panics on some driver and handle failures; that must end in an error the app shows, not in a
                 // thread that is silently gone.
                 let run = std::panic::AssertUnwindSafe(|| {
-                    render::run(window, width, height, scope, shared, session, rx)
+                    if still {
+                        render::run_still(window, width, height, shared, rx)
+                    } else {
+                        render::run(window, width, height, scope, shared, session, rx)
+                    }
                 });
                 if let Err(panic) = std::panic::catch_unwind(run) {
                     let why = panic
@@ -827,6 +923,36 @@ mod tests {
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    fn a_backdrop_that_does_not_fit_its_size_is_left_out() {
+        let v = Visualizer::new(Scope::new());
+        let backdrop = |width, height, len| Backdrop {
+            width,
+            height,
+            rgba: vec![0; len],
+        };
+        v.set_backdrop(Some(backdrop(2, 1, 8)));
+        assert!(v.shared.lock().backdrop.is_some());
+        for wrong in [
+            backdrop(2, 1, 7),
+            backdrop(0, 0, 0),
+            backdrop(
+                MAX_BACKDROP_SIDE + 1,
+                1,
+                (MAX_BACKDROP_SIDE as usize + 1) * 4,
+            ),
+        ] {
+            v.set_backdrop(Some(wrong));
+            assert!(v.shared.lock().backdrop.is_none());
+        }
+        v.set_opacity(1.5);
+        assert_eq!(v.shared.lock().opacity, 1.0);
+        v.set_opacity(f32::NAN);
+        assert_eq!(v.shared.lock().opacity, 1.0);
+        v.set_opacity(-1.0);
+        assert_eq!(v.shared.lock().opacity, 0.0);
     }
 
     #[test]

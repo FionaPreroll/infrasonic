@@ -206,4 +206,20 @@ class UiPrefs(context: Context) {
 
     /** The oscilloscope and the waterfall come up between the presets of "All". */
     val visualizerScenesInAll = boolPref("visualizer_scenes_in_all", true)
+
+    /**
+     * The live wallpaper while music plays: the song's cover over the image (its size in percent of the narrower side,
+     * how opaque, how much darker), and the visualizer over both (how opaque; switched on and off by [wallpaperVisualizer]); off, the
+     * still image alone. Its frame rate (0 for Auto), and whether it blends between silence and music.
+     */
+    val wallpaperCover = boolPref("wallpaper_cover", false)
+    val wallpaperCoverSize = intPref("wallpaper_cover_size", 70)
+    val wallpaperCoverOpacity = intPref("wallpaper_cover_opacity", 100)
+    val wallpaperCoverShade = intPref("wallpaper_cover_shade", 0)
+    val wallpaperVisualizerOpacity = intPref("wallpaper_visualizer_opacity", 65)
+    val wallpaperFps = intPref("wallpaper_fps", 30)
+    val wallpaperFade = boolPref("wallpaper_fade", true)
+
+    /** Bumped when the wallpaper's image changes (it is kept as wallpaper/WallpaperImage.kt says). */
+    val wallpaperImage = intPref("wallpaper_image", 0)
 }

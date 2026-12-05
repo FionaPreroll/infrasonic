@@ -7,7 +7,13 @@ import io.github.fionapreroll.infrasonic.core.OscilloscopeSettings
 import io.github.fionapreroll.infrasonic.core.OscilloscopeView
 import io.github.fionapreroll.infrasonic.core.VisualizerScheme
 import io.github.fionapreroll.infrasonic.core.WaterfallSettings
+import io.github.fionapreroll.infrasonic.core.VisualizerSettings
+import io.github.fionapreroll.infrasonic.core.coverColours
+import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.data.UiPrefs
+import io.github.fionapreroll.infrasonic.playback.OutputDevice
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** The colour schemes of the oscilloscope and the waterfall, as the preset sheet shows them; the last takes the cover's. */
 enum class SceneScheme { Phosphor, Amber, Ice, Fire, Magma, Viridis, Rainbow, Gray, Cover }
@@ -25,6 +31,31 @@ fun SceneScheme.toCore(cover: CoverColours?): VisualizerScheme = when (this) {
 }
 
 private fun scheme(index: Int) = SceneScheme.entries.getOrElse(index) { SceneScheme.Gray }
+
+/**
+ * The visualizer's settings as [prefs] keep them, at [fps] with pictures at most [side] pixels long (null: the
+ * window's size), for the display's [hz], the delay of [device] and [cover]'s colours for the cover scheme.
+ */
+fun visualizerSettings(prefs: UiPrefs, device: OutputDevice, fps: Int, side: Int?, hz: Float, cover: CoverColours?): VisualizerSettings {
+    val (oscilloscope, waterfall) = sceneSettings(prefs, cover)
+    return VisualizerSettings(
+        fps.toUInt(),
+        hz,
+        prefs.visualizerSeconds.value.toFloat(),
+        prefs.visualizerBlend.value / 10f,
+        visualizerDelay(prefs.visualizerDelays.value, device).toUInt(),
+        oscilloscope,
+        waterfall,
+        (side ?: 0).toUInt(),
+    )
+}
+
+/** The colours of the cover [id] for the cover scheme. */
+suspend fun coverColoursOf(id: String): CoverColours? = Graph.covers.bitmap(id, 96)?.let { b ->
+    withContext(Dispatchers.Default) {
+        coverColours(IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }.toList())
+    }
+}
 
 /** The scenes' settings as [prefs] keep them, with [cover]'s colours for the cover scheme. */
 fun sceneSettings(prefs: UiPrefs, cover: CoverColours?): Pair<OscilloscopeSettings, WaterfallSettings> =

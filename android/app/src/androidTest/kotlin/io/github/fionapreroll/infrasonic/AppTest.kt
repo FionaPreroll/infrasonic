@@ -273,6 +273,15 @@ class AppTest {
         compose.waitUntilAtLeastOneExists(hasTestTag("visualizer-preview"), 10_000)
         compose.waitUntil(30_000) { Graph.core.visualizerPreset() != null }
         screenshot("6-visualizer-settings")
+        // Settings › Visualizer › Live wallpaper: the cover's sliders come with the cover.
+        compose.onNodeWithText("Live wallpaper").performScrollTo().tap()
+        compose.waitUntilAtLeastOneExists(hasText("Not your wallpaper yet"), 10_000)
+        compose.onNodeWithText("Show the cover").performScrollTo().tap()
+        compose.waitUntilAtLeastOneExists(hasText("Darken"), 10_000)
+        assertTrue(Graph.prefs.wallpaperCover.value)
+        screenshot("6b-wallpaper-settings")
+        back()
+        compose.waitUntilAtLeastOneExists(hasTestTag("visualizer-preview"), 10_000)
         // The preset browser: a preset found by its name goes into a new list of one's own by a long press, and the
         // list opens to be edited.
         compose.onNodeWithText("Manage presets and lists").performScrollTo().tap()

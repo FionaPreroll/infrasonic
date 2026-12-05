@@ -357,6 +357,7 @@ impl VisPrefs {
                 seconds: self.fall_seconds.clamp(1, 60) as f32,
                 scheme: self.fall_scheme.scheme(cover),
             },
+            max_side: 0,
         }
     }
 

@@ -10,6 +10,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: a live wallpaper (Settings › Visualizer › Live wallpaper). It shows an image chosen
+  from the gallery, and while music plays the song's cover over it (size, opacity and darkening
+  adjustable) and the visualizer over both (with its own opacity and frame rate), blending in
+  and out gently. In silence, and with the visualizer switched off, it is a still picture that
+  takes no battery; the visualizer only renders while music plays and the home screen shows.
 - Android: a new look for the home screen widget: title, the place in the queue, artist and
   album over the wallpaper without a background, and buttons for repeat, 10 seconds back,
   previous, play/pause, next, 30 seconds forward and shuffle. Narrow widgets leave out the seek and then the repeat and shuffle

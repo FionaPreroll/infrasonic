@@ -1628,6 +1628,27 @@ impl Infrasonic {
         self.visualizer.set_settings(settings.to_visualizer());
     }
 
+    /// Draw `rgba` (`width` x `height` pixels, RGBA by rows, in the window's proportions) under the preset's
+    /// picture, as the live wallpaper does with its image; a still attach draws it alone.
+    pub fn visualizer_set_backdrop(&self, width: u32, height: u32, rgba: Vec<u8>) {
+        self.visualizer
+            .set_backdrop(Some(infrasonic_visualizer::Backdrop {
+                width,
+                height,
+                rgba,
+            }));
+    }
+
+    /// The preset's picture alone again, without a backdrop.
+    pub fn visualizer_clear_backdrop(&self) {
+        self.visualizer.set_backdrop(None);
+    }
+
+    /// How opaque the preset's picture is over the backdrop, 0 to 1.
+    pub fn visualizer_set_opacity(&self, opacity: f32) {
+        self.visualizer.set_opacity(opacity);
+    }
+
     /// Which presets to play, and how; a preset on screen that it skips makes way for the next.
     pub fn visualizer_set_order(&self, order: VisualizerOrder) {
         self.visualizer.set_order(order.into());

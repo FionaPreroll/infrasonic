@@ -159,6 +159,12 @@ class MainActivity : AppCompatActivity() {
             setIntent(Intent(this, MainActivity::class.java))
             return
         }
+        // Android's wallpaper picker opens the live wallpaper's settings through this alias of the activity.
+        if (intent?.component?.className == WALLPAPER_SETTINGS) {
+            openRoute.tryEmit(Routes.WALLPAPER_SETTINGS)
+            setIntent(Intent(this, MainActivity::class.java))
+            return
+        }
         if (intent?.action == OPEN_DOWNLOADS) {
             openRoute.tryEmit(Routes.DOWNLOADS)
             setIntent(Intent(this, MainActivity::class.java))
@@ -200,6 +206,9 @@ class MainActivity : AppCompatActivity() {
     companion object {
         /** Opens the downloads page. */
         const val OPEN_DOWNLOADS = "io.github.fionapreroll.infrasonic.OPEN_DOWNLOADS"
+
+        /** The activity alias for the live wallpaper's settings (AndroidManifest.xml, xml/wallpaper.xml). */
+        const val WALLPAPER_SETTINGS = "io.github.fionapreroll.infrasonic.wallpaper.WallpaperSettings"
     }
 
     override fun onStop() {

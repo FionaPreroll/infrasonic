@@ -1111,6 +1111,8 @@ pub struct VisualizerSettings {
     pub delay_ms: u32,
     pub oscilloscope: OscilloscopeSettings,
     pub waterfall: WaterfallSettings,
+    /// The longest side of the preset's picture in pixels, scaled up to the window; 0: the window's.
+    pub max_side: u32,
 }
 
 /// Colours of the oscilloscope and the waterfall, from quiet (dark) to loud (bright).
@@ -1230,6 +1232,7 @@ impl VisualizerSettings {
                 seconds: finite(self.waterfall.seconds, 60.0).max(1.0),
                 scheme: self.waterfall.scheme.into(),
             },
+            max_side: self.max_side,
         }
     }
 }

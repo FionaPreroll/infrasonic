@@ -112,7 +112,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.PresetLibrary
-import io.github.fionapreroll.infrasonic.core.VisualizerSettings
 import io.github.fionapreroll.infrasonic.core.presetName
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.visualizer.VisualizerControl
@@ -128,9 +127,9 @@ import io.github.fionapreroll.infrasonic.visualizer.SongPresets
 import io.github.fionapreroll.infrasonic.visualizer.VisualizerSurface
 import io.github.fionapreroll.infrasonic.visualizer.WATERFALL
 import io.github.fionapreroll.infrasonic.visualizer.rendering
-import io.github.fionapreroll.infrasonic.visualizer.sceneSettings
 import io.github.fionapreroll.infrasonic.visualizer.screenBrightness
 import io.github.fionapreroll.infrasonic.visualizer.visualizerDelay
+import io.github.fionapreroll.infrasonic.visualizer.visualizerSettings
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.max
@@ -229,13 +228,7 @@ fun rememberVisualizer(): VisualizerStatus {
     val hz = LocalView.current.display?.refreshRate ?: 0f
     LaunchedEffect(Unit) { Presets.prepare(context.applicationContext) }
     LaunchedEffect(seconds, blend, fps, hz, delayMs, scene, cover) {
-        VisualizerSurface.fps = fps
-        val (oscilloscope, waterfall) = sceneSettings(prefs, cover)
-        withContext(Dispatchers.IO) {
-            Graph.core.visualizerSetSettings(
-                VisualizerSettings(fps.toUInt(), hz, seconds.toFloat(), blend / 10f, delayMs.toUInt(), oscilloscope, waterfall),
-            )
-        }
+        VisualizerSurface.settings = visualizerSettings(prefs, eq.device, fps, null, hz, cover)
     }
     // What plays: the list of the preset library.
     val library by Graph.presetLibrary.state.collectAsState()
