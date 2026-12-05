@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Tags of Matroska and WebM files (`.mka`, `.webm`), which lofty cannot read, with Symphonia's
-//! demuxer, the one that plays them. Only read: the tag editor cannot change them.
+//! demuxer, the one that plays them. `edit/matroska.rs` writes them.
 
 use std::io::{Read, Seek, SeekFrom};
 
@@ -17,7 +17,7 @@ use crate::{Error, Result};
 const MAGIC: [u8; 4] = [0x1A, 0x45, 0xDF, 0xA3];
 
 /// Whether `reader` holds a Matroska or WebM file; it is at its start again afterwards.
-pub(super) fn is_matroska<R: Read + Seek>(reader: &mut R) -> Result<bool> {
+pub(crate) fn is_matroska<R: Read + Seek>(reader: &mut R) -> Result<bool> {
     let mut head = [0; 4];
     let found = reader.read_exact(&mut head).is_ok() && head == MAGIC;
     reader.rewind().map_err(|e| Error::Tags(e.to_string()))?;
@@ -78,6 +78,22 @@ fn is_image(mime: &str) -> bool {
     mime.starts_with("image/")
 }
 
+/// The comment, and whether a picture is attached, for the tag editor.
+pub(crate) fn comment_and_cover<R: Read + Seek + Send + Sync>(
+    reader: R,
+) -> Result<(Option<String>, bool)> {
+    let (mut mkv, _) = open(reader)?;
+    let comment = simple_tags(&mut mkv)
+        .iter()
+        .filter(|t| t.name == "COMMENT")
+        .find_map(|t| clean(&t.value));
+    let cover = mkv
+        .attachments()
+        .iter()
+        .any(|a| matches!(a, Attachment::File(f) if f.media_type.as_deref().is_some_and(is_image)));
+    Ok((comment, cover))
+}
+
 pub(super) fn lyrics<R: Read + Seek + Send + Sync>(reader: R) -> Result<Option<String>> {
     let (mut mkv, _) = open(reader)?;
     let tags = simple_tags(&mut mkv);
@@ -135,18 +151,14 @@ struct Simple {
     value: String,
 }
 
-/// The text tags of the file and its tracks, in the order of the file.
+/// The text tags of the file, in its order; not those of a track (ffmpeg's encoder and length
+/// of a stream), which the tag editor leaves alone too.
 fn simple_tags(mkv: &mut MkvReader) -> Vec<Simple> {
     let mut out = Vec::new();
     let mut md = mkv.metadata();
     loop {
         if let Some(rev) = md.current() {
-            let all = rev
-                .media
-                .tags
-                .iter()
-                .chain(rev.per_track.iter().flat_map(|t| t.metadata.tags.iter()));
-            out.extend(all.filter_map(simple));
+            out.extend(rev.media.tags.iter().filter_map(simple));
         }
         if md.pop().is_none() {
             break;
@@ -200,14 +212,15 @@ fn many<'a>(values: impl Iterator<Item = &'a str>) -> Vec<String> {
         .collect()
 }
 
-/// `title` is the title of the whole file, where ffmpeg writes the song's title.
+/// `title` is the title of the whole file, where ffmpeg writes the song's title; a `TITLE` tag
+/// (as the tag editor writes it) comes first.
 fn fill(tags: &mut Tags, all: &[Simple], title: Option<String>) {
     let track_title = at(all, TRACK, "TITLE").next().is_some();
     let track_artist = at(all, TRACK, "ARTIST").next().is_some();
     tags.title = at(all, TRACK, "TITLE")
+        .chain(at(all, ALBUM, "TITLE"))
         .find_map(clean)
-        .or(title)
-        .or_else(|| at(all, ALBUM, "TITLE").find_map(clean));
+        .or(title);
     tags.album = named(all, &["ALBUM"])
         .chain(at(all, ALBUM, "TITLE").filter(|_| track_title))
         .find_map(clean);
@@ -251,7 +264,7 @@ fn number<'a>(mut values: impl Iterator<Item = &'a str>) -> (Option<u32>, Option
 /// How far into the file its title is looked for; ffmpeg writes it in the first kilobyte.
 const HEAD: u64 = 64 << 10;
 
-const SEGMENT: u64 = 0x1853_8067;
+pub(crate) const SEGMENT: u64 = 0x1853_8067;
 const INFO: u64 = 0x1549_A966;
 const TITLE: u64 = 0x7BA9;
 
@@ -276,7 +289,7 @@ fn child(mut data: &[u8], id: u64) -> Option<&[u8]> {
 
 /// The id, the body and what follows of the EBML element at the start of `data`. A body that
 /// goes past `data`, or of unknown size, ends with `data`.
-fn element(data: &[u8]) -> Option<(u64, &[u8], &[u8])> {
+pub(crate) fn element(data: &[u8]) -> Option<(u64, &[u8], &[u8])> {
     let (id, a) = vint(data, true)?;
     let (size, b) = vint(&data[a..], false)?;
     let body = &data[a + b..];
@@ -289,7 +302,7 @@ fn element(data: &[u8]) -> Option<(u64, &[u8], &[u8])> {
 }
 
 /// An EBML number of variable length and its length in bytes; ids keep their length marker.
-fn vint(data: &[u8], marker: bool) -> Option<(u64, usize)> {
+pub(crate) fn vint(data: &[u8], marker: bool) -> Option<(u64, usize)> {
     let first = *data.first()?;
     let len = first.leading_zeros() as usize + 1;
     if len > 8 || data.len() < len {

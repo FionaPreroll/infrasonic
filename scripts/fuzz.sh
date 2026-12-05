@@ -66,6 +66,17 @@ seed_local_tags() {
   done < <(find ../testdata/local ../testdata/music ../testdata/matroska -type f -print0)
 }
 
+# The Matroska test files, each with a short and a long title (the first byte).
+seed_matroska_edit() {
+  local dir=corpus/matroska_edit i=0
+  mkdir -p "$dir"
+  for f in ../testdata/matroska/*; do
+    printf '\x01' | cat - "$f" > "$dir/seed-$i"
+    printf '\x40' | cat - "$f" > "$dir/seed-$((i + 1))"
+    i=$((i + 2))
+  done
+}
+
 # Answers of MusicBrainz as the tests have them.
 seed_musicbrainz() {
   mkdir -p corpus/musicbrainz
@@ -74,6 +85,7 @@ seed_musicbrainz() {
 
 seed_decode
 seed_local_tags
+seed_matroska_edit
 seed_musicbrainz
 seed_responses
 seed_presets

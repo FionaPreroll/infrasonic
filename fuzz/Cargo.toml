@@ -111,3 +111,10 @@ path = "fuzz_targets/musicbrainz.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "matroska_edit"
+path = "fuzz_targets/matroska_edit.rs"
+test = false
+doc = false
+bench = false
