@@ -222,4 +222,10 @@ class UiPrefs(context: Context) {
 
     /** Bumped when the wallpaper's image changes (it is kept as wallpaper/WallpaperImage.kt says). */
     val wallpaperImage = intPref("wallpaper_image", 0)
+
+    /** The part of the wallpaper's image shown, as wallpaper/WallpaperPicture.kt keeps it ("" for the middle). */
+    val wallpaperCrop = stringPref("wallpaper_crop", "")
+
+    /** The wallpaper's image moves a little as the launcher's pages are swiped; the cover and the visualizer stay. */
+    val wallpaperParallax = boolPref("wallpaper_parallax", false)
 }

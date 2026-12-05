@@ -20,7 +20,7 @@ use crate::auto::{BENCHMARK_SECONDS, Benchmark, Governor, Move};
 use crate::builtin::{Scene, Scenes};
 use crate::performance::Span;
 use crate::playlist::preset_name;
-use crate::{Backdrop, Collections, Limits, MAX_DELAY_MS, Rendering, Request, Settings, Shared};
+use crate::{Collections, Image, Limits, MAX_DELAY_MS, Rendering, Request, Settings, Shared};
 
 /// Audio kept for the next frame at most; anything older is dropped (the reader fell behind, e.g. after a stall).
 const MAX_PCM_SECONDS: f64 = 0.25;
@@ -94,30 +94,34 @@ pub(crate) fn run_still<W>(
     const RETRY: Duration = Duration::from_millis(100);
     let outcome = Gpu::new(Arc::new(window), width, height).and_then(|mut gpu| {
         let mut shown = None;
-        let mut still = None;
         loop {
             if let Some(why) = gpu.lost.lock().clone() {
                 return Err(format!("the graphics device was lost ({why})"));
             }
-            let (version, backdrop) = {
+            let (version, scroll) = {
                 let s = shared.lock();
-                (s.backdrop_version, s.backdrop.clone())
+                (s.backdrop_version, s.scroll)
             };
-            if shown != Some(version) {
-                let view = backdrop_view(
-                    &gpu.device,
-                    &gpu.queue,
-                    gpu.config.format,
-                    backdrop.as_deref(),
-                );
-                still = Some(Upscale::new(&gpu.device, gpu.config.format, (1, 1), &view));
-                shown = Some(version);
+            if shown
+                .as_ref()
+                .is_none_or(|(l, _): &(Layers, Upscale)| l.version != version)
+            {
+                let layers =
+                    Layers::new(&gpu.device, &gpu.queue, gpu.config.format, &shared.lock());
+                let up = Upscale::new(&gpu.device, gpu.config.format, (1, 1), &layers);
+                shown = Some((layers, up));
             }
-            let drawn = match (gpu.acquire(), &still) {
-                (Some(frame), Some(still)) => {
+            let drawn = match (gpu.acquire(), &shown) {
+                (Some(frame), Some((layers, still))) => {
                     let view = frame.texture.create_view(&Default::default());
                     let mut enc = gpu.device.create_command_encoder(&Default::default());
-                    still.draw(&gpu.queue, &mut enc, &view, 0.0);
+                    let window = (gpu.config.width, gpu.config.height);
+                    still.draw(
+                        &gpu.queue,
+                        &mut enc,
+                        &view,
+                        layers.look(0.0, scroll, window),
+                    );
                     gpu.queue.submit(Some(enc.finish()));
                     gpu.queue.present(frame);
                     true
@@ -482,10 +486,11 @@ struct Session {
     benchmark: Option<(Benchmark, Option<Instant>)>,
     /// The engine's picture where it is smaller than the window, or where it goes over a backdrop.
     upscale: Option<Upscale>,
-    /// The backdrop's version ([`Shared::backdrop_version`]), the picture under the preset's (black without one),
-    /// whether there is one, and how opaque the preset's picture is over it.
-    backdrop: (u64, wgpu::TextureView, bool),
+    /// The pictures under the preset's, how opaque the preset's picture is over them, and where the window looks
+    /// in the backdrop.
+    layers: Layers,
     opacity: f32,
+    scroll: f32,
     /// The attach this session renders for ([`Shared::session`]).
     session: u64,
     /// A scene of the visualizer's own on screen instead of the engine's preset, and their GPU state.
@@ -530,7 +535,7 @@ impl Session {
             (f64::from(spec.sample_rate) * SCOPE_SECONDS) as usize * spec.channels.max(1);
         let reader = scope.open(capacity);
         let engine = new_engine(gpu.target(), spec, &settings, &limits, &collections)?;
-        let backdrop = backdrop_view(&gpu.device, &gpu.queue, gpu.config.format, None);
+        let layers = Layers::none(&gpu.device, &gpu.queue, gpu.config.format);
         let now = Instant::now();
         let mut session = Self {
             gpu,
@@ -558,9 +563,9 @@ impl Session {
             governor: None,
             benchmark: None,
             upscale: None,
-            // a version no backdrop has: the first frame takes up the one there is
-            backdrop: (u64::MAX, backdrop, false),
+            layers,
             opacity: 1.0,
+            scroll: 0.5,
             session,
             scene: None,
             scenes: None,
@@ -648,8 +653,9 @@ impl Session {
             None => self.engine.render(&mut enc, picture, clock),
         }
         if let Some(up) = &self.upscale {
-            let opacity = if self.backdrop.2 { self.opacity } else { 1.0 };
-            up.draw(&self.gpu.queue, &mut enc, &view, opacity);
+            let window = (self.gpu.config.width, self.gpu.config.height);
+            let look = self.layers.look(self.opacity, self.scroll, window);
+            up.draw(&self.gpu.queue, &mut enc, &view, look);
         }
         let encoded = drawing.elapsed().as_secs_f32();
         // The first frame after a load may compile shaders: it says nothing about the GPU's time for a frame. The
@@ -801,37 +807,36 @@ impl Session {
             .upscale
             .as_ref()
             .is_some_and(|u| u.size == (w, h) && u.format == self.gpu.config.format);
-        if (w, h) == window && !self.backdrop.2 {
+        if (w, h) == window && !self.layers.on {
             self.upscale = None;
         } else if !fitting {
             self.upscale = Some(Upscale::new(
                 &self.gpu.device,
                 self.gpu.config.format,
                 (w, h),
-                &self.backdrop.1,
+                &self.layers,
             ));
         }
         Ok(())
     }
 
-    /// Take up the host's backdrop and the picture's opacity over it.
+    /// Take up the host's backdrop and cover, the picture's opacity over them and the scroll.
     fn follow_backdrop(&mut self, shared: &Mutex<Shared>) -> Result<(), String> {
-        let (version, backdrop) = {
+        {
             let s = shared.lock();
             self.opacity = s.opacity;
-            if s.backdrop_version == self.backdrop.0 {
+            self.scroll = s.scroll;
+            if s.backdrop_version == self.layers.version {
                 return Ok(());
             }
-            (s.backdrop_version, s.backdrop.clone())
-        };
-        let view = backdrop_view(
-            &self.gpu.device,
-            &self.gpu.queue,
-            self.gpu.config.format,
-            backdrop.as_deref(),
-        );
-        self.backdrop = (version, view, backdrop.is_some());
-        // its picture binds the new backdrop
+            self.layers = Layers::new(
+                &self.gpu.device,
+                &self.gpu.queue,
+                self.gpu.config.format,
+                &s,
+            );
+        }
+        // its picture binds the new layers
         self.upscale = None;
         self.fit()
     }
@@ -1177,9 +1182,9 @@ struct Upscale {
     format: wgpu::TextureFormat,
     pipeline: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
-    /// The backdrop and the opacity.
+    /// The layers under the picture and how it lies over them ([`Layers::look`]).
     under: wgpu::BindGroup,
-    opacity: wgpu::Buffer,
+    look: wgpu::Buffer,
 }
 
 const UPSCALE: &str = r"
@@ -1191,11 +1196,21 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
     return Out(vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv);
 }
 @group(1) @binding(0) var backdrop: texture_2d<f32>;
-@group(1) @binding(1) var<uniform> opacity: vec4<f32>;
+@group(1) @binding(1) var cover: texture_2d<f32>;
+// over: opacity, keyed (1) or not (0), the backdrop's left edge and width in the window; place: the cover's
+struct Look { over: vec4<f32>, place: vec4<f32> };
+@group(1) @binding(2) var<uniform> look: Look;
 @fragment fn fs(o: Out) -> @location(0) vec4<f32> {
     let p = textureSample(picture, scaling, o.uv);
-    let b = textureSample(backdrop, scaling, o.uv);
-    return vec4<f32>(mix(b.rgb, p.rgb, opacity.x), 1.0);
+    var b = textureSample(backdrop, scaling, vec2<f32>(look.over.z + o.uv.x * look.over.w, o.uv.y)).rgb;
+    let size = max(look.place.zw - look.place.xy, vec2<f32>(1e-6));
+    let at = (o.uv - look.place.xy) / size;
+    let c = textureSample(cover, scaling, clamp(at, vec2<f32>(0.0), vec2<f32>(1.0)));
+    let inside = select(0.0, 1.0, all(at >= vec2<f32>(0.0)) && all(at <= vec2<f32>(1.0)));
+    b = b * (1.0 - c.a * inside) + c.rgb * inside;
+    // keyed: the preset's dark parts let the layers through, its bright ones lie over them
+    let key = mix(1.0, smoothstep(0.02, 0.3, max(p.r, max(p.g, p.b))), look.over.y);
+    return vec4<f32>(mix(b, p.rgb, look.over.x * key), 1.0);
 }
 ";
 
@@ -1204,7 +1219,7 @@ impl Upscale {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         (width, height): (u32, u32),
-        backdrop: &wgpu::TextureView,
+        layers: &Layers,
     ) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("picture"),
@@ -1266,9 +1281,9 @@ impl Upscale {
                 },
             ],
         });
-        let opacity = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("opacity"),
-            size: 16,
+        let look = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("look"),
+            size: 32,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1278,11 +1293,15 @@ impl Upscale {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(backdrop),
+                    resource: wgpu::BindingResource::TextureView(&layers.backdrop),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: opacity.as_entire_binding(),
+                    resource: wgpu::BindingResource::TextureView(&layers.cover),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: look.as_entire_binding(),
                 },
             ],
         });
@@ -1293,23 +1312,20 @@ impl Upscale {
             pipeline,
             group,
             under,
-            opacity,
+            look,
         }
     }
 
-    /// Draw the picture over `out`, `opacity` opaque over the backdrop.
+    /// Draw the picture over `out`, over the layers as [`Layers::look`] says.
     fn draw(
         &self,
         queue: &wgpu::Queue,
         enc: &mut wgpu::CommandEncoder,
         out: &wgpu::TextureView,
-        opacity: f32,
+        look: [f32; 8],
     ) {
-        let bytes: Vec<u8> = [opacity, 0.0, 0.0, 0.0]
-            .iter()
-            .flat_map(|f| f.to_le_bytes())
-            .collect();
-        queue.write_buffer(&self.opacity, 0, &bytes);
+        let bytes: Vec<u8> = look.iter().flat_map(|f| f.to_le_bytes()).collect();
+        queue.write_buffer(&self.look, 0, &bytes);
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("upscale"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1330,24 +1346,92 @@ impl Upscale {
     }
 }
 
-/// The `backdrop` as a texture for a window of `format` (one black pixel without one): its bytes as they are, as
-/// the engine writes its picture.
-fn backdrop_view(
+/// The pictures under the preset's: the backdrop (one black pixel without one) and the cover over it (one clear
+/// pixel without one), as textures for a window of `format`.
+pub(crate) struct Layers {
+    /// [`Shared::backdrop_version`] they were made at.
+    version: u64,
+    backdrop: wgpu::TextureView,
+    cover: wgpu::TextureView,
+    /// There is a backdrop; its width over its height.
+    on: bool,
+    aspect: f32,
+    /// Where the cover lies: left, top, right, bottom, as fractions of the window.
+    place: [f32; 4],
+}
+
+impl Layers {
+    /// No layers: the picture alone.
+    fn none(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        Self {
+            // a version no backdrop has: the first frame takes up the one there is
+            version: u64::MAX,
+            backdrop: texture(device, queue, format, None, [0, 0, 0, 255]),
+            cover: texture(device, queue, format, None, [0; 4]),
+            on: false,
+            aspect: 1.0,
+            place: [0.0; 4],
+        }
+    }
+
+    /// The layers `s` holds.
+    fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        s: &Shared,
+    ) -> Self {
+        let backdrop = s.backdrop.as_deref();
+        let cover = s.cover.as_ref().filter(|_| backdrop.is_some());
+        Self {
+            version: s.backdrop_version,
+            backdrop: texture(device, queue, format, backdrop, [0, 0, 0, 255]),
+            cover: texture(device, queue, format, cover.map(|(c, _)| &**c), [0; 4]),
+            on: backdrop.is_some(),
+            aspect: backdrop.map_or(1.0, |b| b.width as f32 / b.height as f32),
+            place: cover.map_or([0.0; 4], |(_, place)| *place),
+        }
+    }
+
+    /// How the picture lies over the layers in a `window` of this size: `opacity` opaque and keyed over a backdrop
+    /// (opaque without one), and the part of a wider backdrop that `scroll` asks for, for the shader.
+    fn look(&self, opacity: f32, scroll: f32, (width, height): (u32, u32)) -> [f32; 8] {
+        if !self.on {
+            return [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+        }
+        let shown = (width as f32 / height.max(1) as f32 / self.aspect).min(1.0);
+        let [left, top, right, bottom] = self.place;
+        [
+            opacity,
+            1.0,
+            scroll * (1.0 - shown),
+            shown,
+            left,
+            top,
+            right,
+            bottom,
+        ]
+    }
+}
+
+/// `image` as a texture for a window of `format` (one pixel of `none` without one): its bytes as they are, as the
+/// engine writes its picture.
+fn texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     format: wgpu::TextureFormat,
-    backdrop: Option<&Backdrop>,
+    image: Option<&Image>,
+    none: [u8; 4],
 ) -> wgpu::TextureView {
-    let black = [0, 0, 0, 255];
     let (width, height, rgba) =
-        backdrop.map_or((1, 1, &black[..]), |b| (b.width, b.height, &b.rgba[..]));
+        image.map_or((1, 1, &none[..]), |b| (b.width, b.height, &b.rgba[..]));
     let size = wgpu::Extent3d {
         width,
         height,
         depth_or_array_layers: 1,
     };
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("backdrop"),
+        label: Some("layer"),
         size,
         mip_level_count: 1,
         sample_count: 1,
@@ -1723,8 +1807,8 @@ mod tests {
             return;
         };
         let format = wgpu::TextureFormat::Rgba8Unorm;
-        let black = backdrop_view(&device, &queue, format, None);
-        let up = Upscale::new(&device, format, (4, 2), &black);
+        let layers = Layers::none(&device, &queue, format);
+        let up = Upscale::new(&device, format, (4, 2), &layers);
         let window = picture(&device, 16, 8);
         let mut enc = device.create_command_encoder(&Default::default());
         enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1748,7 +1832,7 @@ mod tests {
             &queue,
             &mut enc,
             &window.create_view(&Default::default()),
-            1.0,
+            layers.look(1.0, 0.5, (16, 8)),
         );
         queue.submit(Some(enc.finish()));
         let px = pixels(&device, &queue, &window);
@@ -1761,59 +1845,164 @@ mod tests {
         );
     }
 
+    /// Layers of `backdrop` and `cover` placed at `place`, as the host sets them.
+    fn layers_of(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        backdrop: Image,
+        cover: Option<(Image, [f32; 4])>,
+    ) -> Layers {
+        let shared = Shared {
+            backdrop: Some(Arc::new(backdrop)),
+            cover: cover.map(|(c, place)| (Arc::new(c), place)),
+            ..Default::default()
+        };
+        Layers::new(device, queue, wgpu::TextureFormat::Rgba8Unorm, &shared)
+    }
+
+    /// Render `picture_colour` through `layers` into an 8 x 4 window, as `look` says.
+    fn through(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layers: &Layers,
+        picture_colour: wgpu::Color,
+        look: [f32; 8],
+    ) -> Vec<[u8; 4]> {
+        let up = Upscale::new(device, wgpu::TextureFormat::Rgba8Unorm, (8, 4), layers);
+        let window = picture(device, 8, 4);
+        let mut enc = device.create_command_encoder(&Default::default());
+        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &up.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(picture_colour),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        up.draw(
+            queue,
+            &mut enc,
+            &window.create_view(&Default::default()),
+            look,
+        );
+        queue.submit(Some(enc.finish()));
+        pixels(device, queue, &window)
+    }
+
     #[test]
     fn the_picture_lies_over_the_backdrop_as_opaque_as_asked() {
         let Some((device, queue)) = device() else {
             eprintln!("SKIP: no wgpu adapter");
             return;
         };
-        let format = wgpu::TextureFormat::Rgba8Unorm;
         // a backdrop blue on the left, green on the right, stretched over the window
-        let backdrop = Backdrop {
+        let backdrop = Image {
             width: 2,
             height: 1,
             rgba: vec![0, 0, 255, 255, 0, 255, 0, 255],
         };
-        let under = backdrop_view(&device, &queue, format, Some(&backdrop));
-        let up = Upscale::new(&device, format, (8, 4), &under);
-        let window = picture(&device, 8, 4);
-        let draw = |opacity: f32| {
-            let mut enc = device.create_command_encoder(&Default::default());
-            enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &up.view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::RED),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-            up.draw(
-                &queue,
-                &mut enc,
-                &window.create_view(&Default::default()),
-                opacity,
-            );
-            queue.submit(Some(enc.finish()));
-            pixels(&device, &queue, &window)
-        };
-        let px = draw(0.0);
+        let layers = layers_of(&device, &queue, backdrop, None);
+        let red = wgpu::Color::RED;
+        let px = through(&device, &queue, &layers, red, layers.look(0.0, 0.5, (8, 4)));
         assert_eq!(px[0], [0, 0, 255, 255], "the backdrop alone");
         assert_eq!(px[7], [0, 255, 0, 255]);
-        let px = draw(0.25);
+        let px = through(
+            &device,
+            &queue,
+            &layers,
+            red,
+            layers.look(0.25, 0.5, (8, 4)),
+        );
         assert!(
             px[0][0].abs_diff(64) <= 1 && px[0][2].abs_diff(191) <= 1,
             "{:?}",
             px[0]
         );
-        let px = draw(1.0);
+        let px = through(&device, &queue, &layers, red, layers.look(1.0, 0.5, (8, 4)));
         assert!(
             px.iter().all(|p| *p == [255, 0, 0, 255]),
             "the picture alone: {:?}",
             px[0]
+        );
+        // the preset's black lets the backdrop through, however opaque
+        let px = through(
+            &device,
+            &queue,
+            &layers,
+            wgpu::Color::BLACK,
+            layers.look(1.0, 0.5, (8, 4)),
+        );
+        assert_eq!(px[0], [0, 0, 255, 255], "keyed out");
+        // without a backdrop nothing is keyed
+        let none = Layers::none(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+        let px = through(
+            &device,
+            &queue,
+            &none,
+            wgpu::Color::BLACK,
+            none.look(0.3, 0.5, (8, 4)),
+        );
+        assert_eq!(px[0], [0, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_wide_backdrop_scrolls_under_the_cover() {
+        let Some((device, queue)) = device() else {
+            eprintln!("SKIP: no wgpu adapter");
+            return;
+        };
+        // twice as wide as the window: blue on its left half, green on its right half
+        let backdrop = Image {
+            width: 8,
+            height: 1,
+            rgba: [[0, 0, 255, 255]; 4]
+                .into_iter()
+                .chain([[0, 255, 0, 255]; 4])
+                .flatten()
+                .collect(),
+        };
+        // a white cover, half clear, on the right half of the window
+        let cover = Image {
+            width: 1,
+            height: 1,
+            rgba: vec![128, 128, 128, 128],
+        };
+        let layers = layers_of(
+            &device,
+            &queue,
+            backdrop,
+            Some((cover, [0.5, 0.0, 1.0, 1.0])),
+        );
+        let black = wgpu::Color::BLACK;
+        let left = through(
+            &device,
+            &queue,
+            &layers,
+            black,
+            layers.look(0.0, 0.0, (8, 4)),
+        );
+        assert_eq!(left[1], [0, 0, 255, 255], "the backdrop's left half");
+        assert!(
+            left[6][0].abs_diff(128) <= 1 && left[6][2].abs_diff(255) <= 1,
+            "the cover over it: {:?}",
+            left[6]
+        );
+        let right = through(
+            &device,
+            &queue,
+            &layers,
+            black,
+            layers.look(0.0, 1.0, (8, 4)),
+        );
+        assert_eq!(right[1], [0, 255, 0, 255], "the backdrop's right half");
+        assert!(
+            right[6][0].abs_diff(128) <= 1 && right[6][1].abs_diff(255) <= 1,
+            "the cover stays: {:?}",
+            right[6]
         );
     }
 

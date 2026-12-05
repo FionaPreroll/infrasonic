@@ -48,6 +48,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.ui.LocalNav
+import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
 import io.github.fionapreroll.infrasonic.ui.components.SectionTitle
 import io.github.fionapreroll.infrasonic.ui.toast
@@ -74,6 +76,7 @@ fun WallpaperSettingsScreen() {
             WallpaperSet()
             SectionTitle(stringResource(R.string.wallpaper_image))
             ImageRow()
+            PrefToggle(prefs.wallpaperParallax, R.string.wallpaper_parallax, R.string.wallpaper_parallax_hint)
 
             HorizontalDivider()
             SectionTitle(stringResource(R.string.wallpaper_cover_section))
@@ -132,6 +135,7 @@ private fun WallpaperSet() {
 @Composable
 private fun ImageRow() {
     val context = LocalContext.current
+    val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val version by Graph.prefs.wallpaperImage.flow.collectAsState()
     val thumbnail by produceState<Bitmap?>(null, version) {
@@ -156,8 +160,13 @@ private fun ImageRow() {
                     Text(stringResource(R.string.wallpaper_image_pick))
                 }
                 if (thumbnail != null) {
-                    OutlinedButton(onClick = { WallpaperImage.remove(context) }) { Text(stringResource(R.string.remove)) }
+                    OutlinedButton(onClick = { nav.navigate(Routes.WALLPAPER_CROP) }, Modifier.testTag("wallpaper-crop-open")) {
+                        Text(stringResource(R.string.wallpaper_crop))
+                    }
                 }
+            }
+            if (thumbnail != null) {
+                OutlinedButton(onClick = { WallpaperImage.remove(context) }, Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.remove)) }
             }
         }
     }

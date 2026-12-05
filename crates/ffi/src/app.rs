@@ -9,10 +9,10 @@ use std::sync::Arc;
 use infrasonic_core::cache::AudioCache;
 use infrasonic_core::http::Failure;
 use infrasonic_core::{Session, SessionEvent};
-use infrasonic_engine::Command;
 use infrasonic_engine::output::{CpalOutputFactory, NullOutputFactory, OutputFactory, OutputSpec};
 use infrasonic_engine::scope::{Scope, ScopeReader, ScopedOutputFactory};
 use infrasonic_engine::spectrum::{Ballistics, Spectrum};
+use infrasonic_engine::{Command, Follower};
 use infrasonic_subsonic::{self as ss, Client, SearchOptions, StarTarget};
 use infrasonic_visualizer::Visualizer;
 use parking_lot::{Mutex, RwLock};
@@ -155,6 +155,8 @@ pub struct Infrasonic {
     /// What every session's output plays, for the visualizer and the spectrum.
     scope: Arc<Scope>,
     pub(crate) visualizer: Arc<Visualizer>,
+    /// Decodes into the scope what plays on the TV, for the visualizer here; with the session it opens songs from.
+    follower: Mutex<Option<(std::sync::Weak<Session>, Follower)>>,
     /// The visualizer's favourites, skipped presets and lists (crates/ffi/src/presets.rs).
     pub(crate) presets: Mutex<infrasonic_visualizer::library::PresetLibrary>,
     /// The spectrum behind the equalizer curve, while the app shows it.
@@ -349,6 +351,7 @@ impl Infrasonic {
             speed: Mutex::new(1.0),
             visualizer,
             scope,
+            follower: Mutex::new(None),
             meter: Mutex::new(None),
             downloads: Mutex::new(HashMap::new()),
             download_task: tokio::sync::Mutex::new(None),
@@ -1628,15 +1631,62 @@ impl Infrasonic {
         self.visualizer.set_settings(settings.to_visualizer());
     }
 
-    /// Draw `rgba` (`width` x `height` pixels, RGBA by rows, in the window's proportions) under the preset's
-    /// picture, as the live wallpaper does with its image; a still attach draws it alone.
+    /// Draw `rgba` (`width` x `height` pixels, RGBA by rows, as high as the window and as wide or wider) under the
+    /// preset's picture, as the live wallpaper does with its image; a still attach draws it alone.
     pub fn visualizer_set_backdrop(&self, width: u32, height: u32, rgba: Vec<u8>) {
         self.visualizer
-            .set_backdrop(Some(infrasonic_visualizer::Backdrop {
+            .set_backdrop(Some(infrasonic_visualizer::Image {
                 width,
                 height,
                 rgba,
             }));
+    }
+
+    /// Lay `rgba` (premultiplied alpha) over the backdrop, from `left`, `top` to `right`, `bottom` of the window
+    /// (fractions); `width` 0 takes it away.
+    #[allow(clippy::too_many_arguments)]
+    pub fn visualizer_set_cover(
+        &self,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        left: f32,
+        top: f32,
+        right: f32,
+        bottom: f32,
+    ) {
+        let cover = (width > 0).then_some(infrasonic_visualizer::Image {
+            width,
+            height,
+            rgba,
+        });
+        self.visualizer.set_cover(cover, [left, top, right, bottom]);
+    }
+
+    /// Where the window looks in a wider backdrop, 0 (left) to 1 (right).
+    pub fn visualizer_set_scroll(&self, scroll: f32) {
+        self.visualizer.set_scroll(scroll);
+    }
+
+    /// `song` plays on the TV at `position` seconds now, paused unless `playing`: the visualizer here shows it as if
+    /// it played here, decoding the song itself (from the device or the cache if it is there). `None` stops that.
+    pub fn visualizer_follow(&self, song: Option<Song>, position: f64, playing: bool) {
+        let mut follower = self.follower.lock();
+        let (Some(song), Ok(session)) = (song, self.session()) else {
+            *follower = None;
+            return;
+        };
+        if follower
+            .as_ref()
+            .is_none_or(|(s, _)| s.as_ptr() != Arc::as_ptr(&session))
+        {
+            let f = Follower::new(Arc::clone(&self.scope), session.source_provider());
+            *follower = Some((Arc::downgrade(&session), f));
+        }
+        if let Some((_, f)) = follower.as_ref() {
+            let track = infrasonic_core::track_from_child(&ss::Child::from(&song));
+            f.follow(track, position, playing);
+        }
     }
 
     /// The preset's picture alone again, without a backdrop.

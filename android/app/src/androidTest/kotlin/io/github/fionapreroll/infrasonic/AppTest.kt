@@ -49,6 +49,7 @@ import io.github.fionapreroll.infrasonic.playback.FLAT
 import io.github.fionapreroll.infrasonic.ui.MainActivity
 import io.github.fionapreroll.infrasonic.visualizer.FAVORITES
 import io.github.fionapreroll.infrasonic.visualizer.Presets
+import io.github.fionapreroll.infrasonic.wallpaper.WallpaperImage
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -280,6 +281,23 @@ class AppTest {
         compose.waitUntilAtLeastOneExists(hasText("Darken"), 10_000)
         assertTrue(Graph.prefs.wallpaperCover.value)
         screenshot("6b-wallpaper-settings")
+        // A wide image: its part is chosen by dragging the frame.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val wide = java.io.File(context.cacheDir, "wide.png").apply {
+            val gradient = IntArray(1200 * 400) { i -> android.graphics.Color.rgb(i % 1200 * 255 / 1200, 80, 160) }
+            outputStream().use { Bitmap.createBitmap(gradient, 1200, 400, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        assertTrue(kotlinx.coroutines.runBlocking { WallpaperImage.pick(context, android.net.Uri.fromFile(wide)) })
+        compose.onNodeWithTag("wallpaper-crop-open").performScrollTo().tap()
+        compose.waitUntilAtLeastOneExists(hasTestTag("wallpaper-crop"), 10_000)
+        compose.onNodeWithTag("wallpaper-crop").performTouchInput { swipe(center, center + Offset(width / 3f, 0f), 300) }
+        screenshot("6c-wallpaper-crop")
+        compose.onNodeWithText("Use").tap()
+        compose.waitUntilAtLeastOneExists(hasText("Not your wallpaper yet"), 10_000)
+        // moved to the right of the middle
+        val crop = Graph.prefs.wallpaperCrop.value.split(",").map { it.toFloat() }
+        assertTrue("${Graph.prefs.wallpaperCrop.value}", (crop[0] + crop[2]) / 2 > 0.55f)
+        WallpaperImage.remove(context)
         back()
         compose.waitUntilAtLeastOneExists(hasTestTag("visualizer-preview"), 10_000)
         // The preset browser: a preset found by its name goes into a new list of one's own by a long press, and the

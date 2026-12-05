@@ -33,12 +33,15 @@ object WallpaperImage {
         val part = File(target.path + ".part")
         part.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
         part.renameTo(target)
+        // The part chosen of the image before is no part of this one.
+        Graph.prefs.wallpaperCrop.value = ""
         changed()
         true
     }
 
     fun remove(context: Context) {
         file(context).delete()
+        Graph.prefs.wallpaperCrop.value = ""
         changed()
     }
 
@@ -47,13 +50,24 @@ object WallpaperImage {
     }
 
     /** The image, if one was picked, read only as large as it must be to fill [width] x [height] pixels. */
-    fun load(context: Context, width: Int, height: Int): Bitmap? {
+    fun load(context: Context, width: Int, height: Int): Bitmap? =
+        load(context, width, height) { w, h -> Box(0f, 0f, w.toFloat(), h.toFloat()) }?.first
+
+    /**
+     * The image, if one was picked, read only as large as it must be for its [part] (given the image's size) to fill
+     * [width] x [height] pixels; with that part in the pixels read.
+     */
+    fun load(context: Context, width: Int, height: Int, part: (Int, Int) -> Box): Pair<Bitmap, Box>? {
         val path = file(context).takeIf { it.isFile }?.path ?: return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val crop = part(bounds.outWidth, bounds.outHeight)
         var sample = 1
-        while (bounds.outWidth / (sample * 2) >= width && bounds.outHeight / (sample * 2) >= height) sample *= 2
-        return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
+        while (crop.width / (sample * 2) >= width && crop.height / (sample * 2) >= height) sample *= 2
+        val bitmap = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val scale = bitmap.width.toFloat() / bounds.outWidth
+        return bitmap to Box(crop.left * scale, crop.top * scale, crop.right * scale, crop.bottom * scale)
     }
 
     /** [uri] decoded at most [MAX_SIDE] long, turned as the camera took it (Android 9 and later). */

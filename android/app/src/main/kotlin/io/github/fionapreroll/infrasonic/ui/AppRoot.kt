@@ -100,6 +100,7 @@ import io.github.fionapreroll.infrasonic.ui.screens.ServersScreen
 import io.github.fionapreroll.infrasonic.ui.screens.SettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.EqualizerScreen
 import io.github.fionapreroll.infrasonic.ui.screens.PresetBrowserScreen
+import io.github.fionapreroll.infrasonic.ui.screens.WallpaperCropScreen
 import io.github.fionapreroll.infrasonic.ui.screens.WallpaperSettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.PresetBundleDialog
 import io.github.fionapreroll.infrasonic.ui.screens.VisualizerSettingsScreen
@@ -156,6 +157,7 @@ object Routes {
     const val VISUALIZER_SETTINGS = "settings/visualizer"
     const val PRESET_BROWSER = "settings/visualizer/presets"
     const val WALLPAPER_SETTINGS = "settings/visualizer/wallpaper"
+    const val WALLPAPER_CROP = "settings/visualizer/wallpaper/crop"
     const val NEW_SERVER = "new"
     private fun e(s: String) = Uri.encode(s)
     fun server(id: String) = "server/${e(id)}"
@@ -341,6 +343,7 @@ private fun Pages(nav: NavHostController, start: String, modifier: Modifier) {
         composable(Routes.VISUALIZER_SETTINGS) { VisualizerSettingsScreen() }
         composable(Routes.PRESET_BROWSER) { PresetBrowserScreen() }
         composable(Routes.WALLPAPER_SETTINGS) { WallpaperSettingsScreen() }
+        composable(Routes.WALLPAPER_CROP) { WallpaperCropScreen() }
     }
 }
 

@@ -771,14 +771,26 @@ S = {
     "wallpaper_visualizer_section": ("While music plays: visualizer", "Bei Wiedergabe: Visualizer"),
     "wallpaper_visualizer": ("Show the visualizer", "Visualizer zeigen"),
     "wallpaper_visualizer_hint": (
-        "Over the image and the cover; off, the wallpaper stays a still picture. Also switched in the widget.",
-        "Über Bild und Cover; aus, bleibt der Hintergrund ein Standbild. Auch im Widget umschaltbar.",
+        "Over the image and the cover, without its black background; off, the wallpaper stays a still picture. Also switched in the widget.",
+        "Über Bild und Cover, ohne seinen schwarzen Hintergrund; aus, bleibt der Hintergrund ein Standbild. Auch im Widget umschaltbar.",
     ),
     "wallpaper_fps_hint": ("Fewer frames save battery", "Weniger Bilder sparen Akku"),
     "wallpaper_fade": ("Blend", "Überblenden"),
     "wallpaper_fade_hint": (
         "A gentle change between silence and music",
         "Sanfter Wechsel zwischen Stille und Musik",
+    ),
+    "wallpaper_crop": ("Choose part", "Ausschnitt wählen"),
+    "wallpaper_crop_hint": (
+        "Drag the frame, two fingers change its size",
+        "Rahmen ziehen, mit zwei Fingern die Größe ändern",
+    ),
+    "wallpaper_crop_middle": ("Middle", "Mitte"),
+    "wallpaper_crop_done": ("Use", "Übernehmen"),
+    "wallpaper_parallax": ("Parallax", "Parallaxe"),
+    "wallpaper_parallax_hint": (
+        "The image moves a little as you swipe between home screen pages",
+        "Das Bild wandert beim Wischen zwischen den Startbildschirm-Seiten ein Stück mit",
     ),
 }
 

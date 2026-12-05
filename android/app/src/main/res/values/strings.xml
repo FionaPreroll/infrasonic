@@ -619,10 +619,16 @@
     <string name="wallpaper_cover_shade">Darken</string>
     <string name="wallpaper_visualizer_section">While music plays: visualizer</string>
     <string name="wallpaper_visualizer">Show the visualizer</string>
-    <string name="wallpaper_visualizer_hint">Over the image and the cover; off, the wallpaper stays a still picture. Also switched in the widget.</string>
+    <string name="wallpaper_visualizer_hint">Over the image and the cover, without its black background; off, the wallpaper stays a still picture. Also switched in the widget.</string>
     <string name="wallpaper_fps_hint">Fewer frames save battery</string>
     <string name="wallpaper_fade">Blend</string>
     <string name="wallpaper_fade_hint">A gentle change between silence and music</string>
+    <string name="wallpaper_crop">Choose part</string>
+    <string name="wallpaper_crop_hint">Drag the frame, two fingers change its size</string>
+    <string name="wallpaper_crop_middle">Middle</string>
+    <string name="wallpaper_crop_done">Use</string>
+    <string name="wallpaper_parallax">Parallax</string>
+    <string name="wallpaper_parallax_hint">The image moves a little as you swipe between home screen pages</string>
     <plurals name="albums_count">
         <item quantity="one">%d album</item>
         <item quantity="other">%d albums</item>
