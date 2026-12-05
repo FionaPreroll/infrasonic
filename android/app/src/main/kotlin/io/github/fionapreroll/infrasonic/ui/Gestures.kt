@@ -25,6 +25,18 @@ fun dropTarget(from: Int, offset: Float, rowHeight: Float, count: Int): Int {
     return (from + (offset / rowHeight).roundToInt()).coerceIn(0, count - 1)
 }
 
+/**
+ * How many pixels a list [height] pixels high scrolls in [seconds] while a row [rowHeight] pixels high is dragged to
+ * [top] (pixels from the list's top): nothing while the row is inside, more the further it leaves, up to 15 rows a
+ * second once half of it is out. Negative scrolls up.
+ */
+fun edgeScroll(top: Float, rowHeight: Float, height: Float, seconds: Float): Float {
+    val out = maxOf(-top, top + rowHeight - height)
+    if (out <= 0f || rowHeight <= 0f) return 0f
+    val by = (out / (rowHeight / 2)).coerceAtMost(1f) * 15 * rowHeight * seconds
+    return if (top < 0f) -by else by
+}
+
 /** The line of synced lyrics that is sung at [ms], or -1 before the first. */
 fun currentLyricsLine(starts: List<Long?>, ms: Long): Int {
     var current = -1
