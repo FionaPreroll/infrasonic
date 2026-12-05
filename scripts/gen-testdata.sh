@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Regenerates the synthetic test music in testdata/music, testdata/gapless and testdata/local.
+# Regenerates the synthetic test music in testdata/music, testdata/gapless, testdata/local and
+# testdata/matroska.
 # Needs ffmpeg.
 # The files are sine tones generated here, so there are no third-party rights in them.
 set -euo pipefail
@@ -118,3 +119,15 @@ printf '[00:00.00]Loud, line one\n[00:00.50]Loud, line two\n' > "$C/Motortone/No
 mkdir -p "$C/Broken"
 echo "This is no audio file." > "$C/Broken/not audio.mp3"
 echo "local:"; find "$L" -type f | sort
+
+# Matroska and WebM tagged as ffmpeg (and so yt-dlp) tags them, for crates/library/tests/library.rs:
+# the title in the segment's information, the rest at the album level, a date as yt-dlp writes it,
+# the cover as an attached file.
+M=testdata/matroska
+rm -rf "$M"
+local_tone "$M/Web Tone.webm" 450 -metadata "title=Web Tone" -metadata "artist=Ada Sine" -metadata "album=Web Album" \
+  -metadata "date=20190315" -metadata "track=4" -metadata "genre=Ambient" -ar 48000 -c:a libopus -b:a 16k
+local_tone "$M/Mka Tone.mka" 460 -metadata "title=Mka Tone" -metadata "artist=Bo Tone" -metadata "album_artist=Various Artists" \
+  -metadata "album=Mka Album" -metadata "track=3/9" -metadata "disc=2" -metadata "compilation=1" -c:a flac \
+  -attach "$W/cover.jpg" -metadata:s:t mimetype=image/jpeg -metadata:s:t filename=cover.jpg
+echo "matroska:"; find "$M" -type f | sort

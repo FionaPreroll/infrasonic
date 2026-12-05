@@ -915,6 +915,7 @@ dependencies = [
  "redb",
  "serde",
  "serde_json",
+ "symphonia",
  "thiserror",
  "tracing",
  "unicode-normalization",

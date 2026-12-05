@@ -27,5 +27,9 @@ mojibake (`MotÃ¶rtone`), two genres in one tag, a file that is no audio, a `co
 album, a `.lrc` file beside a song and lyrics in a song's tags. 1 s mono tones in FLAC, MP3,
 Vorbis, Opus and AAC, made by the same script. `crates/ffi` and the app's JVM tests use it too.
 
+`matroska/` holds a WebM (Opus) and a Matroska (FLAC) tone of 1 s, tagged as ffmpeg and so yt-dlp
+tag them (title in the segment's information, the rest at the album level, a date like `20190315`),
+the Matroska file with `cover.jpg` attached, for `crates/library/tests/library.rs`.
+
 `tls/` holds two self-signed test certificates with their keys (EC P-256, made with
 `openssl req -x509`, valid until 2126), for `crates/subsonic/tests/tls.rs`. They protect nothing.

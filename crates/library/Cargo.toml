@@ -10,6 +10,8 @@ authors.workspace = true
 
 [dependencies]
 lofty = "0.25"
+# Matroska and WebM, which lofty cannot read.
+symphonia = { workspace = true, features = ["mkv"] }
 redb = "5"
 unicode-normalization = "0.1"
 serde.workspace = true
