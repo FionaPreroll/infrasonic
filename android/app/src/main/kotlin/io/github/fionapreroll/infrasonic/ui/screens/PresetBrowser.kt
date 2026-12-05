@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
@@ -284,7 +285,8 @@ private fun ListEditor(key: String, library: PresetLibrary, playing: String?, on
     val list = library.list(key) ?: return
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    val reorder = rememberReorder(list.presets.size) { from, to -> Graph.presetLibrary.change(PresetChange.Move(key, from.toUInt(), to.toUInt())) }
+    val rows = rememberLazyListState()
+    val reorder = rememberReorder(list.presets.size, rows) { from, to -> Graph.presetLibrary.change(PresetChange.Move(key, from.toUInt(), to.toUInt())) }
     Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         OrderButtons(library.shuffled(key), Modifier.weight(1f)) { on -> Graph.presetLibrary.change(PresetChange.Shuffle(key, on)) }
         IconButton({ Graph.presetLibrary.change(PresetChange.Play(key)) }) {
@@ -298,7 +300,7 @@ private fun ListEditor(key: String, library: PresetLibrary, playing: String?, on
         IconButton({ deleting = true }) { Icon(Icons.Default.Delete, stringResource(R.string.delete)) }
     }
     if (list.presets.isEmpty()) Empty(stringResource(R.string.visualizer_list_empty))
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = rows, contentPadding = PaddingValues(bottom = 16.dp)) {
         itemsIndexed(list.presets, key = { _, id -> id }) { i, id ->
             val moveUp = stringResource(R.string.move_up)
             val moveDown = stringResource(R.string.move_down)

@@ -666,7 +666,7 @@ internal fun QueuePane() {
             Empty(stringResource(R.string.queue_empty))
             return@Column
         }
-        val reorder = rememberReorder(queue.size) { from, to -> Graph.player.command(PlayerCommand.Move(from.toUInt(), to.toUInt())) }
+        val reorder = rememberReorder(queue.size, list) { from, to -> Graph.player.command(PlayerCommand.Move(from.toUInt(), to.toUInt())) }
         FastScroll(list) {
             LazyColumn(Modifier.fillMaxSize(), state = list) {
                 itemsIndexed(queue, key = { _, q -> q.uid.toLong() }) { i, q ->
