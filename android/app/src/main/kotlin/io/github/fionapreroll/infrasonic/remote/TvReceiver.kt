@@ -19,12 +19,14 @@ import com.google.common.util.concurrent.ListenableFuture
 import io.github.fionapreroll.infrasonic.core.Infrasonic
 import io.github.fionapreroll.infrasonic.core.PairedPhone
 import io.github.fionapreroll.infrasonic.core.ServerProfile
+import io.github.fionapreroll.infrasonic.core.TvEqualizerCommand
 import io.github.fionapreroll.infrasonic.core.TvEvent
 import io.github.fionapreroll.infrasonic.core.TvException
 import io.github.fionapreroll.infrasonic.core.TvListener
 import io.github.fionapreroll.infrasonic.core.logMessage
 import io.github.fionapreroll.infrasonic.data.Connection
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.playback.EqLevels
 import io.github.fionapreroll.infrasonic.playback.PlaybackService
 import io.github.fionapreroll.infrasonic.playback.reason
 import io.github.fionapreroll.infrasonic.ui.MainActivity
@@ -73,6 +75,8 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
                 port = p.toInt()
                 _phones.value = core.tvPhones()
                 announce()
+                // Phones show and change the equalizer of what the TV plays on.
+                scope.launch { Graph.equalizer.state.collect { core.tvSetEqualizer(it.toTv()) } }
                 service = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
             }.onFailure { Log.w("infrasonic", "the TV receiver does not run: ${(it as? TvException)?.reason() ?: it}") }
         }
@@ -168,7 +172,20 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
                 is TvEvent.PresetLibraryChanged -> Graph.presetLibrary.reload()
                 is TvEvent.ShowVisualizer -> visualizer.value = event.on
                 is TvEvent.PhonePlays -> comeToFront()
+                is TvEvent.Equalizer -> equalizer(event.command)
             }
+        }
+    }
+
+    /** A phone changes the equalizer; the change comes back to it with the new state. */
+    private fun equalizer(c: TvEqualizerCommand) {
+        val eq = Graph.equalizer
+        when (c) {
+            is TvEqualizerCommand.Enable -> eq.setEnabled(c.on)
+            is TvEqualizerCommand.Preset -> eq.selectPreset(c.id)
+            is TvEqualizerCommand.Levels -> eq.setLevels(EqLevels(c.preamp, c.gains))
+            is TvEqualizerCommand.Save -> eq.savePreset(c.name)
+            is TvEqualizerCommand.Delete -> eq.deletePreset(c.id)
         }
     }
 

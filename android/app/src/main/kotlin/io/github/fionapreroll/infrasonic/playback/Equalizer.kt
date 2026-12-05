@@ -66,6 +66,29 @@ val BUILT_IN_PRESETS: List<EqPreset> = listOf(
     "acoustic" to floatArrayOf(3f, 3f, 2f, 1f, 1f, 1f, 2f, 2f, 2f, 1f),
 ).map { (id, g) -> EqPreset(id, id, EqLevels(0f, g.toList()), builtIn = true) }
 
+/** What the equalizer's screens change: this device's equalizer, or a TV's while the phone plays there. */
+interface EqControl {
+    val state: StateFlow<EqState>
+
+    /** Name of the TV whose equalizer this is; null for this device's. */
+    val tv: String? get() = null
+
+    fun setEnabled(enabled: Boolean)
+    fun selectPreset(id: String)
+    fun setGain(band: Int, db: Float)
+
+    /** Set all bands at once (the tone controls move several). */
+    fun setGains(gains: List<Float>)
+    fun setPreamp(db: Float)
+
+    /** Save the current bands as a preset named [name]; its id where it is known at once. */
+    fun savePreset(name: String): String?
+    fun deletePreset(id: String)
+
+    /** Keep settings per output device, or one for all. */
+    fun setPerDevice(on: Boolean)
+}
+
 /** Where the equalizer settings are kept (shared preferences in the app, memory in tests). */
 interface EqStore {
     fun load(): String?
@@ -82,7 +105,7 @@ class EqualizerManager(
     private val store: EqStore,
     private val apply: (EqLevels?) -> Unit,
     device: OutputDevice = OutputDevice.SPEAKER,
-) {
+) : EqControl {
     private var userPresets: List<EqPreset>
     private val devices: MutableMap<String, DeviceEq>
     private var perDevice: Boolean
@@ -91,7 +114,7 @@ class EqualizerManager(
     private var appliedOnce = false
 
     private val _state: MutableStateFlow<EqState>
-    val state: StateFlow<EqState>
+    override val state: StateFlow<EqState>
 
     init {
         val json = store.load()?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -125,16 +148,16 @@ class EqualizerManager(
     }
 
     @Synchronized
-    fun setEnabled(enabled: Boolean) = change { it.copy(enabled = enabled) }
+    override fun setEnabled(enabled: Boolean) = change { it.copy(enabled = enabled) }
 
     @Synchronized
-    fun selectPreset(id: String) {
+    override fun selectPreset(id: String) {
         val p = (BUILT_IN_PRESETS + userPresets).firstOrNull { it.id == id } ?: return
         change { it.copy(preset = p.id, levels = p.levels, enabled = true) }
     }
 
     @Synchronized
-    fun setGain(band: Int, db: Float) {
+    override fun setGain(band: Int, db: Float) {
         if (band !in 0 until EQ_BANDS) return
         change {
             val gains = it.levels.gains.toMutableList().apply { this[band] = clamp(db) }
@@ -142,15 +165,21 @@ class EqualizerManager(
         }
     }
 
-    /** Set all bands at once (the tone controls move several). */
     @Synchronized
-    fun setGains(gains: List<Float>) {
+    override fun setGains(gains: List<Float>) {
         if (gains.size != EQ_BANDS) return
         change { it.copy(preset = null, levels = it.levels.copy(gains = gains.map(::clamp))) }
     }
 
+    /** Set the preamp and all bands at once (a phone does, for a TV). */
     @Synchronized
-    fun setPreamp(db: Float) = change { it.copy(preset = null, levels = it.levels.copy(preamp = clamp(db))) }
+    fun setLevels(levels: EqLevels) {
+        if (levels.gains.size != EQ_BANDS) return
+        change { it.copy(preset = null, levels = EqLevels(clamp(levels.preamp), levels.gains.map(::clamp))) }
+    }
+
+    @Synchronized
+    override fun setPreamp(db: Float) = change { it.copy(preset = null, levels = it.levels.copy(preamp = clamp(db))) }
 
     /**
      * Save the current bands as a preset named [name], replacing a saved preset of the same
@@ -158,7 +187,7 @@ class EqualizerManager(
      * Returns its id, or null for an empty name.
      */
     @Synchronized
-    fun savePreset(name: String): String? {
+    override fun savePreset(name: String): String? {
         val n = name.trim()
         if (n.isEmpty()) return null
         val old = userPresets.firstOrNull { it.name.equals(n, ignoreCase = true) }
@@ -173,7 +202,7 @@ class EqualizerManager(
 
     /** Delete a saved preset; devices that used it keep its bands. */
     @Synchronized
-    fun deletePreset(id: String) {
+    override fun deletePreset(id: String) {
         if (userPresets.none { it.id == id }) return
         userPresets = userPresets.filter { it.id != id }
         for ((k, v) in devices) if (v.preset == id) devices[k] = v.copy(preset = null)
@@ -181,9 +210,8 @@ class EqualizerManager(
         publish()
     }
 
-    /** Keep settings per output device, or one for all. */
     @Synchronized
-    fun setPerDevice(on: Boolean) {
+    override fun setPerDevice(on: Boolean) {
         if (on == perDevice) return
         // Start from what is heard now, so that the switch itself changes nothing.
         val now = current()
@@ -233,7 +261,7 @@ class EqualizerManager(
         /** Key of the settings shared by all devices. */
         const val SHARED = "*"
 
-        private fun clamp(db: Float) = if (db.isFinite()) db.coerceIn(-EQ_MAX_DB, EQ_MAX_DB) else 0f
+        fun clamp(db: Float) = if (db.isFinite()) db.coerceIn(-EQ_MAX_DB, EQ_MAX_DB) else 0f
 
         private fun writeLevels(l: EqLevels) = JSONObject().put("preamp", l.preamp.toDouble())
             .put("gains", JSONArray().apply { l.gains.forEach { put(it.toDouble()) } })
