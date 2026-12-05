@@ -10,6 +10,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: the error report can be shared with another app (Settings › Troubleshooting › Share
+  error report), and where Flexwormhole is installed, sent with it in one step: it shows a code to
+  receive the report on a computer with `wormhole receive`. Made for TVs, which often have neither
+  a save dialog nor a share menu. The report also tells how much memory was free.
 - Android: a live wallpaper (Settings › Visualizer › Live wallpaper). It shows an image chosen
   from the gallery, and while music plays the song's cover over it (size, opacity and darkening
   adjustable) and the visualizer over both (with its own opacity and frame rate), blending in

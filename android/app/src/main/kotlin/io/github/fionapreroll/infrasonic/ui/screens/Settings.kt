@@ -339,6 +339,25 @@ fun SettingsScreen() {
                 headlineContent = { Text(stringResource(R.string.error_report)) },
                 supportingContent = { Text(stringResource(R.string.error_report_hint)) },
             )
+            // Flexwormhole on its own entry, since TVs may have no share menu; the share menu for the other apps.
+            val shareTargets = remember { ErrorReport.shareTargets(context) }
+            fun share(app: String?) = scope.launch {
+                if (!ErrorReport.share(context, app)) context.toast(R.string.error_report_share_failed)
+            }
+            if (ErrorReport.FLEXWORMHOLE in shareTargets) {
+                ListItem(
+                    modifier = Modifier.clickable { share(ErrorReport.FLEXWORMHOLE) },
+                    headlineContent = { Text(stringResource(R.string.error_report_wormhole)) },
+                    supportingContent = { Text(stringResource(R.string.error_report_wormhole_hint)) },
+                )
+            }
+            if ((shareTargets - ErrorReport.FLEXWORMHOLE).isNotEmpty()) {
+                ListItem(
+                    modifier = Modifier.clickable { share(null) },
+                    headlineContent = { Text(stringResource(R.string.error_report_share)) },
+                    supportingContent = { Text(stringResource(R.string.error_report_share_hint)) },
+                )
+            }
 
             HorizontalDivider()
             SectionTitle(stringResource(R.string.about))

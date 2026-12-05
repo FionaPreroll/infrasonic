@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.fionapreroll.infrasonic.data
 
+import android.app.Activity
+import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -9,9 +11,11 @@ import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
+import android.os.Debug
 import android.provider.MediaStore
 import android.view.Display
 import androidx.annotation.RequiresApi
+import androidx.core.content.FileProvider
 import io.github.fionapreroll.infrasonic.BuildConfig
 import io.github.fionapreroll.infrasonic.core.coreVersion
 import io.github.fionapreroll.infrasonic.core.logMessage
@@ -27,7 +31,8 @@ import java.util.Locale
  * The error report for the developer (Settings › Troubleshooting): the app, the device and the settings that
  * matter for streaming, downloads and the visualizer, then what the core measured and logged, earlier runs too.
  *
- * It is saved where the user picks. Where there is no save dialog (many TVs), it goes to the Download folder, where
+ * It is saved where the user picks, or shared with another app ([share]), such as Flexwormhole, which sends it to
+ * another device with magic-wormhole. Where there is no save dialog (many TVs), it goes to the Download folder, where
  * file managers find it, and can be copied to the clipboard; before Android 10, which needs a permission for that
  * folder, it goes to [FILE] in the app's external files, where
  * `adb pull /sdcard/Android/data/<package>/files/error-report.txt` fetches it. [ErrorReportActivity] saves it there
@@ -57,6 +62,37 @@ object ErrorReport {
 
     /** Android TV's `com.android.tv.frameworkpackagestubs` (and Android Automotive's) only show a toast. */
     fun isStub(packageName: String): Boolean = packageName.endsWith(".frameworkpackagestubs")
+
+    /** Flexwormhole, which sends a shared file with magic-wormhole: made for TVs, which have no other way out. */
+    const val FLEXWORMHOLE = "io.github.fionapreroll.flexwormhole"
+
+    /** The apps the report can be shared with, Android TV's stubs left out. */
+    fun shareTargets(context: Context): Set<String> {
+        @Suppress("DEPRECATION") // the flags overload is API 33
+        return context.packageManager.queryIntentActivities(Intent(Intent.ACTION_SEND).setType("text/plain"), 0)
+            .map { it.activityInfo.packageName }.filterNot(::isStub).toSet()
+    }
+
+    /** Write the report to the app's cache and an intent that shares it, with [app] only if given. */
+    suspend fun shareIntent(context: Context, app: String? = null): Intent = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "reports").apply { deleteRecursively(); mkdirs() }
+        val file = File(dir, fileName()).apply { writeText(Graph.core.errorReport(about(context))) }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.reports", file)
+        Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(app)
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .putExtra(Intent.EXTRA_SUBJECT, file.name)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .apply { clipData = ClipData.newRawUri(file.name, uri) }
+    }
+
+    /** Hand the report to [app], or to the share menu; false if that failed. */
+    suspend fun share(context: Context, app: String?): Boolean = runCatching {
+        val send = shareIntent(context, app)
+        val start = if (app != null) send else Intent.createChooser(send, null)
+        if (context !is Activity) start.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(start)
+    }.onSuccess { logMessage("info", "error report shared with ${app ?: "the share menu"}") }
+        .onFailure { logMessage("warn", "cannot share the error report: $it") }.isSuccess
 
     /** Write the report to [uri], a document the user picked; false if that failed. */
     suspend fun save(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
@@ -151,11 +187,15 @@ object ErrorReport {
             else -> "$kbps kbit/s"
         }
         fun on(b: Boolean) = if (b) "on" else "off"
+        val memory = ActivityManager.MemoryInfo()
+        context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(memory)
+        fun mb(bytes: Long) = "${bytes shr 20} MB"
         val build = "${BuildConfig.VERSION_CODE}, ${BuildConfig.FLAVOR}${if (BuildConfig.DEBUG) ", debug" else ""}"
         return """
             App: infrasonic ${BuildConfig.VERSION_NAME} ($build), core ${coreVersion()}
             Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.SUPPORTED_ABIS.firstOrNull()}
             Display: ${display?.refreshRate?.toInt()} Hz, modes $rates
+            Memory: ${mb(memory.availMem)} of ${mb(memory.totalMem)} free, low below ${mb(memory.threshold)}; the app ${mb(Debug.getPss() shl 10)}
             Server: $server
             Network: ${if (Graph.network.metered.value) "metered" else "not metered"}
             Streaming: Wi-Fi ${rate(p.wifiBitRate.value)}, mobile ${rate(p.mobileBitRate.value)}, downloads ${rate(p.pinBitRate.value)}, format ${p.format.value.ifEmpty { "server's" }}
@@ -165,3 +205,9 @@ object ErrorReport {
         """.trimIndent()
     }
 }
+
+/**
+ * Serves the shared error report ([ErrorReport.shareIntent]): a class of its own, since the GitHub build declares
+ * [FileProvider] for its updates. `getUriForFile` reads the paths from the manifest's meta-data.
+ */
+class ReportProvider : FileProvider()

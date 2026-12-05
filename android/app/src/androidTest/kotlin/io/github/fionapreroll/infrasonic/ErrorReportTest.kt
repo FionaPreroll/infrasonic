@@ -2,6 +2,8 @@
 package io.github.fionapreroll.infrasonic
 
 import android.content.ContentUris
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -10,6 +12,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.fionapreroll.infrasonic.data.ErrorReport
 import io.github.fionapreroll.infrasonic.data.ErrorReportActivity
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -17,8 +21,8 @@ import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * The error report for devices without a save dialog: the Download folder, and `adb shell am start` saves it where
- * `adb pull` fetches it.
+ * The error report for devices without a save dialog: the Download folder, `adb shell am start` saves it where
+ * `adb pull` fetches it, and other apps such as Flexwormhole get it shared.
  */
 @RunWith(AndroidJUnit4::class)
 class ErrorReportTest {
@@ -62,5 +66,21 @@ class ErrorReportTest {
         } finally {
             resolver.delete(uri, null, null)
         }
+    }
+
+    @Test
+    fun aSharedReportIsAFileTheOtherAppCanRead() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val send = runBlocking { ErrorReport.shareIntent(context, ErrorReport.FLEXWORMHOLE) }
+        assertEquals(Intent.ACTION_SEND, send.action)
+        assertEquals(ErrorReport.FLEXWORMHOLE, send.`package`)
+        assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        @Suppress("DEPRECATION") // the typed overload is API 33
+        val uri = checkNotNull(send.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        assertEquals(uri, send.clipData?.getItemAt(0)?.uri)
+        val text = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes().decodeToString() }
+        assertTrue(text, text.startsWith("infrasonic error report"))
+        assertTrue(text, "\nMemory: " in text)
+        assertTrue(text, "== Log ==" in text)
     }
 }

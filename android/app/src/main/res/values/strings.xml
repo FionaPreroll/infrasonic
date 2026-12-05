@@ -275,6 +275,11 @@
     <string name="error_report_downloads">This device has no save dialog, so the report is in its Download folder, where a file manager app can pass it on:</string>
     <string name="error_report_copy">Copy to clipboard</string>
     <string name="error_report_copy_failed">The error report could not be copied</string>
+    <string name="error_report_share">Share error report</string>
+    <string name="error_report_share_hint">Send it with another app, such as e-mail</string>
+    <string name="error_report_wormhole">Send error report with Flexwormhole</string>
+    <string name="error_report_wormhole_hint">Flexwormhole shows a code; receive it on your computer with wormhole receive</string>
+    <string name="error_report_share_failed">The error report could not be shared</string>
     <string name="about">About</string>
     <string name="about_text">Free software under the GPL 3.0. Core %1$s.</string>
     <string name="yes">Yes</string>
