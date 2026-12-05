@@ -347,6 +347,12 @@ S = {
     "update_failed": ("Could not get the new version.", "Die neue Version ließ sich nicht laden."),
     # widget, Android Auto
     "widget_description": ("Current song with controls", "Aktueller Titel mit Steuerung"),
+    "widget_rewind": ("Back 10 seconds", "10 Sekunden zurück"),
+    "widget_forward": ("Forward 30 seconds", "30 Sekunden vor"),
+    "widget_play_on_tv": ("Play on %1$s", "Auf %1$s abspielen"),
+    "widget_play_here": ("Play on this phone", "Auf diesem Handy abspielen"),
+    "widget_wallpaper_visualizer": ("Wallpaper: visualizer, tap for the still picture", "Hintergrund: Visualizer, tippen für das Standbild"),
+    "widget_wallpaper_still": ("Wallpaper: still picture, tap for the visualizer", "Hintergrund: Standbild, tippen für den Visualizer"),
     # equalizer
     "equalizer": ("Equalizer", "Equalizer"),
     "eq_for_device": ("For %1$s", "Für %1$s"),

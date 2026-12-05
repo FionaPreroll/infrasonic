@@ -41,7 +41,6 @@ import io.github.fionapreroll.infrasonic.ui.screens.TvServerOffer
 import io.github.fionapreroll.infrasonic.update.AppUpdates
 import io.github.fionapreroll.infrasonic.visualizer.Presets
 import kotlinx.coroutines.launch
-import io.github.fionapreroll.infrasonic.widget.PlayerWidget
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -55,7 +54,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Graph.init(application)
-        PlayerWidget.follow(this)
         askForNotifications()
         handle(intent)
         // Also when Android brings the app back after it ended its process, e.g. for an update.

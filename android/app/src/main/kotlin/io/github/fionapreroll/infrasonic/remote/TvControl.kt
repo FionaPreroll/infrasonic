@@ -152,6 +152,14 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         if (playing) player.command(PlayerCommand.Play)
     }
 
+    /** The TV played on last, else the first one paired: the widget's TV button plays there. */
+    val lastTv: PairedTv? get() = tvs.value.let { tvs -> tvs.find { it.id == addresses.getString(LAST, null) } ?: tvs.firstOrNull() }
+
+    /** The widget's TV button: back here while a TV plays or connects, else on [lastTv]. */
+    fun toggle() {
+        if (playingOn() != null) playHere() else lastTv?.let(::playOn)
+    }
+
     /** Let go of the TV, which plays on; the phone shows its own player again. */
     fun disconnect() = release()
 
@@ -199,6 +207,7 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
     private fun connect(tv: PairedTv, handOver: Boolean, lost: String? = null) {
         val gen = ++generation
         job?.cancel()
+        addresses.edit { putString(LAST, tv.id) }
         _on.value = PlayingOn.Connecting(tv, lost)
         _tvName.value = tv.name
         equalizer(null, null)
@@ -390,5 +399,8 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
 
         /** Before a TV's id: the TV plays through this phone's relay. */
         const val RELAYED = "relay:"
+
+        /** The TV played on last ([lastTv]). */
+        const val LAST = "last:"
     }
 }

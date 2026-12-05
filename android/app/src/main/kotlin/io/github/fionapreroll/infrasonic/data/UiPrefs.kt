@@ -66,6 +66,9 @@ class UiPrefs(context: Context) {
     /** The relay for TVs is switched on: it starts again with the app, after an update and after a restart. */
     val relay = boolPref("relay", false)
 
+    /** The live wallpaper shows the visualizer while music plays; off, only its still picture (the widget's toggle). */
+    val wallpaperVisualizer = boolPref("wallpaper_visualizer", true)
+
     /** Use only downloaded songs, even with a connection. */
     val offlineMode = boolPref("offline_mode", false)
 

@@ -4,12 +4,15 @@ package io.github.fionapreroll.infrasonic
 import android.app.Application
 import io.github.fionapreroll.infrasonic.core.AndroidAudio
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.widget.PlayerWidget
 
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
         AndroidAudio.init(this)
         Graph.init(this)
+        // Also when only the playback service runs, started by a media button or the widget.
+        PlayerWidget.follow(this)
     }
 
     override fun onTrimMemory(level: Int) {

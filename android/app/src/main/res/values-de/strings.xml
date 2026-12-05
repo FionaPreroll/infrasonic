@@ -292,6 +292,12 @@
     <string name="update_none">infrasonic ist aktuell.</string>
     <string name="update_failed">Die neue Version ließ sich nicht laden.</string>
     <string name="widget_description">Aktueller Titel mit Steuerung</string>
+    <string name="widget_rewind">10 Sekunden zurück</string>
+    <string name="widget_forward">30 Sekunden vor</string>
+    <string name="widget_play_on_tv">Auf %1$s abspielen</string>
+    <string name="widget_play_here">Auf diesem Handy abspielen</string>
+    <string name="widget_wallpaper_visualizer">Hintergrund: Visualizer, tippen für das Standbild</string>
+    <string name="widget_wallpaper_still">Hintergrund: Standbild, tippen für den Visualizer</string>
     <string name="equalizer">Equalizer</string>
     <string name="eq_for_device">Für %1$s</string>
     <string name="eq_for_all">Für alle Ausgaben</string>

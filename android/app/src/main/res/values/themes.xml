@@ -7,9 +7,19 @@
     </style>
 
     <style name="WidgetButton">
-        <item name="android:layout_width">44dp</item>
-        <item name="android:layout_height">44dp</item>
+        <item name="android:layout_width">38dp</item>
+        <item name="android:layout_height">40dp</item>
         <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
         <item name="android:scaleType">center</item>
+    </style>
+
+    <style name="WidgetText">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:shadowColor">@color/widget_shadow</item>
+        <item name="android:shadowDy">1</item>
+        <item name="android:shadowRadius">4</item>
     </style>
 </resources>
