@@ -421,12 +421,18 @@ fn long_tracks_start_where_they_were_left() {
         min_duration: Some(30.0),
         points: vec![(short.id.clone(), 2.0)],
     });
-    // Short tracks ignore resume points.
+    // Short tracks ignore resume points: the first position is the start, not 2 s. (A
+    // snapshot taken later may be past 2 s already at this speed.)
     r.play(vec![short.clone()]);
-    r.until(Duration::from_secs(10), "playing", |_| {
-        r.engine.snapshot().position > 0.5
+    let mut first = -1.0;
+    r.until(Duration::from_secs(10), "playing", |ev| {
+        if let Event::Position { position, .. } = ev {
+            first = *position;
+            return true;
+        }
+        false
     });
-    assert!(r.engine.snapshot().position < 2.0);
+    assert!((0.0..1.0).contains(&first), "started at {first}");
 
     r.play(vec![long.clone()]);
     r.until(Duration::from_secs(10), "20 s", |_| {
