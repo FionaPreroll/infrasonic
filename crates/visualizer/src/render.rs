@@ -20,7 +20,7 @@ use crate::auto::{BENCHMARK_SECONDS, Benchmark, Governor, Move};
 use crate::builtin::{Scene, Scenes};
 use crate::performance::Span;
 use crate::playlist::preset_name;
-use crate::{Collections, Limits, MAX_DELAY_MS, Rendering, Request, Settings, Shared};
+use crate::{Backdrop, Collections, Limits, MAX_DELAY_MS, Rendering, Request, Settings, Shared};
 
 /// Audio kept for the next frame at most; anything older is dropped (the reader fell behind, e.g. after a stall).
 const MAX_PCM_SECONDS: f64 = 0.25;
@@ -70,6 +70,78 @@ pub(crate) fn run<W>(
         Ok(())
     });
     stopped(&shared, session, outcome);
+}
+
+/// Draw only the backdrop into the attached `window` until it is stopped, a frame whenever the backdrop or the size
+/// changes: on the render thread, which sleeps in between.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn run_still<W>(
+    window: W,
+    width: u32,
+    height: u32,
+    shared: Arc<Mutex<Shared>>,
+    requests: Receiver<Request>,
+) where
+    W: wgpu::rwh::HasWindowHandle
+        + wgpu::rwh::HasDisplayHandle
+        + std::fmt::Debug
+        + Send
+        + Sync
+        + 'static,
+{
+    use crossbeam_channel::RecvTimeoutError;
+    /// How soon a frame the surface did not give is asked for again.
+    const RETRY: Duration = Duration::from_millis(100);
+    let outcome = Gpu::new(Arc::new(window), width, height).and_then(|mut gpu| {
+        let mut shown = None;
+        let mut still = None;
+        loop {
+            if let Some(why) = gpu.lost.lock().clone() {
+                return Err(format!("the graphics device was lost ({why})"));
+            }
+            let (version, backdrop) = {
+                let s = shared.lock();
+                (s.backdrop_version, s.backdrop.clone())
+            };
+            if shown != Some(version) {
+                let view = backdrop_view(
+                    &gpu.device,
+                    &gpu.queue,
+                    gpu.config.format,
+                    backdrop.as_deref(),
+                );
+                still = Some(Upscale::new(&gpu.device, gpu.config.format, (1, 1), &view));
+                shown = Some(version);
+            }
+            let drawn = match (gpu.acquire(), &still) {
+                (Some(frame), Some(still)) => {
+                    let view = frame.texture.create_view(&Default::default());
+                    let mut enc = gpu.device.create_command_encoder(&Default::default());
+                    still.draw(&gpu.queue, &mut enc, &view, 0.0);
+                    gpu.queue.submit(Some(enc.finish()));
+                    gpu.queue.present(frame);
+                    true
+                }
+                _ => false,
+            };
+            let request = if drawn {
+                requests.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            } else {
+                requests.recv_timeout(RETRY)
+            };
+            match request {
+                Ok(Request::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                Ok(Request::Resize(w, h)) => {
+                    gpu.resize(w, h);
+                }
+                Ok(_) | Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
+    });
+    // Not the visualizer's error: the next still picture or preset may well draw.
+    if let Err(e) = outcome {
+        tracing::warn!("visualizer: the still picture stopped: {e}");
+    }
 }
 
 /// A new attach renders: no error from before stands.
@@ -408,8 +480,12 @@ struct Session {
     governor: Option<(Governor, f32)>,
     /// Auto's benchmark while it runs, and when its preset on screen came (none yet: it starts).
     benchmark: Option<(Benchmark, Option<Instant>)>,
-    /// The engine's picture where it is smaller than the window.
+    /// The engine's picture where it is smaller than the window, or where it goes over a backdrop.
     upscale: Option<Upscale>,
+    /// The backdrop's version ([`Shared::backdrop_version`]), the picture under the preset's (black without one),
+    /// whether there is one, and how opaque the preset's picture is over it.
+    backdrop: (u64, wgpu::TextureView, bool),
+    opacity: f32,
     /// The attach this session renders for ([`Shared::session`]).
     session: u64,
     /// A scene of the visualizer's own on screen instead of the engine's preset, and their GPU state.
@@ -454,6 +530,7 @@ impl Session {
             (f64::from(spec.sample_rate) * SCOPE_SECONDS) as usize * spec.channels.max(1);
         let reader = scope.open(capacity);
         let engine = new_engine(gpu.target(), spec, &settings, &limits, &collections)?;
+        let backdrop = backdrop_view(&gpu.device, &gpu.queue, gpu.config.format, None);
         let now = Instant::now();
         let mut session = Self {
             gpu,
@@ -481,6 +558,9 @@ impl Session {
             governor: None,
             benchmark: None,
             upscale: None,
+            // a version no backdrop has: the first frame takes up the one there is
+            backdrop: (u64::MAX, backdrop, false),
+            opacity: 1.0,
             session,
             scene: None,
             scenes: None,
@@ -512,6 +592,7 @@ impl Session {
             Request::Next => self.switch(Switch::Next, false, shared),
             Request::Previous => self.switch(Switch::Previous, false, shared),
             Request::Show(id) => self.switch(Switch::Show(id), false, shared),
+            Request::Redraw => {}
             Request::Flush => {
                 self.pcm.clear();
                 self.reader.read(&mut self.pcm);
@@ -527,6 +608,7 @@ impl Session {
             return Err(format!("the graphics device was lost ({why})"));
         }
         self.follow_shared(shared)?;
+        self.follow_backdrop(shared)?;
         self.benchmark_on(shared)?;
         let preset_seconds = f64::from(self.settings.preset_seconds);
         if preset_seconds > 0.0
@@ -551,6 +633,7 @@ impl Session {
         };
         // what presets see as `fps`
         self.engine.set_fps(self.fps().round() as u32);
+        let picture = self.upscale.as_ref().map_or(&view, |up| &up.view);
         match self.scene {
             Some(scene) => {
                 let target = self.gpu.target();
@@ -558,17 +641,15 @@ impl Session {
                     scene,
                     &target,
                     &mut enc,
-                    &view,
+                    picture,
                     &self.settings,
                 );
             }
-            None => match &self.upscale {
-                Some(up) => {
-                    self.engine.render(&mut enc, &up.view, clock);
-                    up.draw(&mut enc, &view);
-                }
-                None => self.engine.render(&mut enc, &view, clock),
-            },
+            None => self.engine.render(&mut enc, picture, clock),
+        }
+        if let Some(up) = &self.upscale {
+            let opacity = if self.backdrop.2 { self.opacity } else { 1.0 };
+            up.draw(&self.gpu.queue, &mut enc, &view, opacity);
         }
         let encoded = drawing.elapsed().as_secs_f32();
         // The first frame after a load may compile shaders: it says nothing about the GPU's time for a frame. The
@@ -692,15 +773,18 @@ impl Session {
         }
     }
 
-    /// The size of the preset's picture: Auto's for the preset on screen, else the window's.
+    /// The size of the preset's picture: Auto's for the preset on screen, else the window's, at most
+    /// [`Settings::max_side`] on its longest side.
     fn picture(&self) -> (u32, u32) {
         let (w, h) = (self.gpu.config.width, self.gpu.config.height);
-        match &self.governor {
-            Some((g, _)) if self.benchmark.is_none() && self.scene.is_none() => {
-                g.level().size(w, h)
-            }
-            _ => (w, h),
+        if self.benchmark.is_some() || self.scene.is_some() {
+            return (w, h);
         }
+        let (w, h) = match &self.governor {
+            Some((g, _)) => g.level().size(w, h),
+            None => (w, h),
+        };
+        crate::auto::Level::fit(w, h, self.settings.max_side)
     }
 
     /// Bring the engine to the picture's size and frame rate: smaller than the window, it renders into the
@@ -717,16 +801,39 @@ impl Session {
             .upscale
             .as_ref()
             .is_some_and(|u| u.size == (w, h) && u.format == self.gpu.config.format);
-        if (w, h) == window {
+        if (w, h) == window && !self.backdrop.2 {
             self.upscale = None;
         } else if !fitting {
             self.upscale = Some(Upscale::new(
                 &self.gpu.device,
                 self.gpu.config.format,
                 (w, h),
+                &self.backdrop.1,
             ));
         }
         Ok(())
+    }
+
+    /// Take up the host's backdrop and the picture's opacity over it.
+    fn follow_backdrop(&mut self, shared: &Mutex<Shared>) -> Result<(), String> {
+        let (version, backdrop) = {
+            let s = shared.lock();
+            self.opacity = s.opacity;
+            if s.backdrop_version == self.backdrop.0 {
+                return Ok(());
+            }
+            (s.backdrop_version, s.backdrop.clone())
+        };
+        let view = backdrop_view(
+            &self.gpu.device,
+            &self.gpu.queue,
+            self.gpu.config.format,
+            backdrop.as_deref(),
+        );
+        self.backdrop = (version, view, backdrop.is_some());
+        // its picture binds the new backdrop
+        self.upscale = None;
+        self.fit()
     }
 
     /// Follow [`Settings::fps`] and the display's rate into Auto and out of it; on a device Auto knows nothing of,
@@ -1061,14 +1168,18 @@ impl Blend {
     }
 }
 
-/// The preset's picture at a smaller size than the window (Auto's [`crate::auto::Level::side`]): the engine renders into it, and
-/// it is drawn over the window, scaled up smoothly.
+/// The preset's picture at a smaller size than the window (Auto's [`crate::auto::Level::side`]), or over a backdrop:
+/// the engine renders into it, and it is drawn over the window, scaled up smoothly, over the backdrop as opaque as
+/// asked.
 struct Upscale {
     view: wgpu::TextureView,
     size: (u32, u32),
     format: wgpu::TextureFormat,
     pipeline: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
+    /// The backdrop and the opacity.
+    under: wgpu::BindGroup,
+    opacity: wgpu::Buffer,
 }
 
 const UPSCALE: &str = r"
@@ -1079,7 +1190,13 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
     let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
     return Out(vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv);
 }
-@fragment fn fs(o: Out) -> @location(0) vec4<f32> { return textureSample(picture, scaling, o.uv); }
+@group(1) @binding(0) var backdrop: texture_2d<f32>;
+@group(1) @binding(1) var<uniform> opacity: vec4<f32>;
+@fragment fn fs(o: Out) -> @location(0) vec4<f32> {
+    let p = textureSample(picture, scaling, o.uv);
+    let b = textureSample(backdrop, scaling, o.uv);
+    return vec4<f32>(mix(b.rgb, p.rgb, opacity.x), 1.0);
+}
 ";
 
 impl Upscale {
@@ -1087,6 +1204,7 @@ impl Upscale {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         (width, height): (u32, u32),
+        backdrop: &wgpu::TextureView,
     ) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("picture"),
@@ -1148,17 +1266,50 @@ impl Upscale {
                 },
             ],
         });
+        let opacity = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("opacity"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let under = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("backdrop"),
+            layout: &pipeline.get_bind_group_layout(1),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(backdrop),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: opacity.as_entire_binding(),
+                },
+            ],
+        });
         Self {
             view,
             size: (width, height),
             format,
             pipeline,
             group,
+            under,
+            opacity,
         }
     }
 
-    /// Draw the picture over `out`.
-    fn draw(&self, enc: &mut wgpu::CommandEncoder, out: &wgpu::TextureView) {
+    /// Draw the picture over `out`, `opacity` opaque over the backdrop.
+    fn draw(
+        &self,
+        queue: &wgpu::Queue,
+        enc: &mut wgpu::CommandEncoder,
+        out: &wgpu::TextureView,
+        opacity: f32,
+    ) {
+        let bytes: Vec<u8> = [opacity, 0.0, 0.0, 0.0]
+            .iter()
+            .flat_map(|f| f.to_le_bytes())
+            .collect();
+        queue.write_buffer(&self.opacity, 0, &bytes);
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("upscale"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1174,8 +1325,52 @@ impl Upscale {
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
+        pass.set_bind_group(1, &self.under, &[]);
         pass.draw(0..3, 0..1);
     }
+}
+
+/// The `backdrop` as a texture for a window of `format` (one black pixel without one): its bytes as they are, as
+/// the engine writes its picture.
+fn backdrop_view(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    format: wgpu::TextureFormat,
+    backdrop: Option<&Backdrop>,
+) -> wgpu::TextureView {
+    let black = [0, 0, 0, 255];
+    let (width, height, rgba) =
+        backdrop.map_or((1, 1, &black[..]), |b| (b.width, b.height, &b.rgba[..]));
+    let size = wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("backdrop"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: if format.is_srgb() {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        },
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        texture.as_image_copy(),
+        rgba,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 4),
+            rows_per_image: None,
+        },
+        size,
+    );
+    texture.create_view(&Default::default())
 }
 
 /// Measures how long the GPU takes for a frame, every [`GPU_SAMPLE_EVERY`]: from the submit until the queue reports
@@ -1528,7 +1723,8 @@ mod tests {
             return;
         };
         let format = wgpu::TextureFormat::Rgba8Unorm;
-        let up = Upscale::new(&device, format, (4, 2));
+        let black = backdrop_view(&device, &queue, format, None);
+        let up = Upscale::new(&device, format, (4, 2), &black);
         let window = picture(&device, 16, 8);
         let mut enc = device.create_command_encoder(&Default::default());
         enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1548,7 +1744,12 @@ mod tests {
             })],
             ..Default::default()
         });
-        up.draw(&mut enc, &window.create_view(&Default::default()));
+        up.draw(
+            &queue,
+            &mut enc,
+            &window.create_view(&Default::default()),
+            1.0,
+        );
         queue.submit(Some(enc.finish()));
         let px = pixels(&device, &queue, &window);
         assert_eq!(px.len(), 16 * 8);
@@ -1557,6 +1758,62 @@ mod tests {
                 .all(|p| p[0] == 255 && p[1] == 0 && p[2].abs_diff(128) <= 1),
             "{:?}",
             &px[..4]
+        );
+    }
+
+    #[test]
+    fn the_picture_lies_over_the_backdrop_as_opaque_as_asked() {
+        let Some((device, queue)) = device() else {
+            eprintln!("SKIP: no wgpu adapter");
+            return;
+        };
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        // a backdrop blue on the left, green on the right, stretched over the window
+        let backdrop = Backdrop {
+            width: 2,
+            height: 1,
+            rgba: vec![0, 0, 255, 255, 0, 255, 0, 255],
+        };
+        let under = backdrop_view(&device, &queue, format, Some(&backdrop));
+        let up = Upscale::new(&device, format, (8, 4), &under);
+        let window = picture(&device, 8, 4);
+        let draw = |opacity: f32| {
+            let mut enc = device.create_command_encoder(&Default::default());
+            enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &up.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::RED),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            up.draw(
+                &queue,
+                &mut enc,
+                &window.create_view(&Default::default()),
+                opacity,
+            );
+            queue.submit(Some(enc.finish()));
+            pixels(&device, &queue, &window)
+        };
+        let px = draw(0.0);
+        assert_eq!(px[0], [0, 0, 255, 255], "the backdrop alone");
+        assert_eq!(px[7], [0, 255, 0, 255]);
+        let px = draw(0.25);
+        assert!(
+            px[0][0].abs_diff(64) <= 1 && px[0][2].abs_diff(191) <= 1,
+            "{:?}",
+            px[0]
+        );
+        let px = draw(1.0);
+        assert!(
+            px.iter().all(|p| *p == [255, 0, 0, 255]),
+            "the picture alone: {:?}",
+            px[0]
         );
     }
 

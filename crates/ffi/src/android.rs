@@ -56,7 +56,7 @@ fn visualizer() -> Option<Arc<Visualizer>> {
 mod jni {
     use std::sync::Once;
 
-    use jni_sys::{JNIEnv, JavaVM, jclass, jint, jobject};
+    use jni_sys::{JNIEnv, JavaVM, jboolean, jclass, jint, jobject};
     use ndk::native_window::NativeWindow;
     use wgpu_handles::*;
 
@@ -86,8 +86,9 @@ mod jni {
         });
     }
 
-    /// `external fun nativeAttach(surface: Surface, width: Int, height: Int)` in
-    /// `io.github.fionapreroll.infrasonic.visualizer.VisualizerSurface`: render into `surface`.
+    /// `external fun nativeAttach(surface: Surface, width: Int, height: Int, still: Boolean)` in
+    /// `io.github.fionapreroll.infrasonic.visualizer.VisualizerSurface`: render into `surface`, or with `still` draw
+    /// only the backdrop into it.
     ///
     /// # Safety
     /// Called by the Java VM with a valid environment and a `android.view.Surface`.
@@ -98,6 +99,7 @@ mod jni {
         surface: jobject,
         width: jint,
         height: jint,
+        still: jboolean,
     ) {
         // SAFETY: `env` and `surface` come from the VM for this call; `from_surface` takes its
         // own reference on the ANativeWindow, which `NativeWindow` releases when dropped.
@@ -107,7 +109,11 @@ mod jni {
             return;
         };
         let size = |n: jint| u32::try_from(n).unwrap_or(1).max(1);
-        v.attach(AndroidWindow(window), size(width), size(height));
+        if still {
+            v.attach_still(AndroidWindow(window), size(width), size(height));
+        } else {
+            v.attach(AndroidWindow(window), size(width), size(height));
+        }
     }
 
     /// `external fun nativeResize(width: Int, height: Int)`.

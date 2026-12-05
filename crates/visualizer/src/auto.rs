@@ -52,15 +52,17 @@ pub(crate) struct Level {
 impl Level {
     /// The size of the picture in a window of `width` x `height`; the display scales it up.
     pub(crate) fn size(&self, width: u32, height: u32) -> (u32, u32) {
+        Self::fit(width, height, self.side.unwrap_or(0))
+    }
+
+    /// `width` x `height` made smaller, in proportion, to at most `side` on the longest side (0: as it is).
+    pub(crate) fn fit(width: u32, height: u32, side: u32) -> (u32, u32) {
         let longest = width.max(height);
-        match self.side {
-            Some(side) if longest > side => {
-                let scale =
-                    |n: u32| ((u64::from(n) * u64::from(side) / u64::from(longest)) as u32).max(1);
-                (scale(width), scale(height))
-            }
-            _ => (width, height),
+        if side == 0 || longest <= side {
+            return (width, height);
         }
+        let scale = |n: u32| ((u64::from(n) * u64::from(side) / u64::from(longest)) as u32).max(1);
+        (scale(width), scale(height))
     }
 
     fn pixels(&self, (width, height): (u32, u32)) -> f32 {
