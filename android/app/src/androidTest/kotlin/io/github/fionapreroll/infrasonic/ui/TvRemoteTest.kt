@@ -130,7 +130,8 @@ class TvRemoteTest {
     fun aRowMovesWithTheRemote() {
         val rows = mutableStateListOf("a", "b", "c")
         tv {
-            val reorder = rememberReorder(rows.size) { from, to -> rows.add(to, rows.removeAt(from)) }
+            // Only a drag scrolls the list, which a remote does not.
+            val reorder = rememberReorder(rows.size, androidx.compose.foundation.lazy.rememberLazyListState()) { from, to -> rows.add(to, rows.removeAt(from)) }
             Column {
                 rows.forEach { r ->
                     androidx.compose.runtime.key(r) {

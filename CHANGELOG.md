@@ -302,6 +302,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   searched byte by byte for a second or two each and then showed without tags. Their tags cannot
   be changed yet. A scan also shows how many files it has read of how many, instead of seeming
   to hang at the old number of songs.
+- Android: a song dragged in the queue, or a preset in a list of your own, to the top or bottom
+  edge scrolls the list along, so that it can be moved further than the screen shows.
 - Android: exporting the error report works on TVs such as the 1&1 TV Box, whose Android only
   pretends to have a save dialog and then says that no app is installed for it. Where there is no
   save dialog, the report now goes to the Download folder, where a file manager app can pass it
