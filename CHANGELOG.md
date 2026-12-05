@@ -30,6 +30,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   stays untouched, a failed write leaves the file as it was, and Undo brings back the last
   change. Files of "all music on the device" can be changed from Android 11, after Android
   asks you.
+- Android: a TV you play on from the phone also plays the music on the phone, with covers and
+  lyrics, through the phone in the home network, also when neither has a server. The phone
+  passes it on by itself while it has local music; its notification stops that.
 - Android: on a TV the music plays on after you leave the app, also over a home screen that
   plays live TV: other apps no longer pause it there. Settings › Playback › Pause for other
   apps switches back to pausing, as on phones, where it stays on. The error report says when

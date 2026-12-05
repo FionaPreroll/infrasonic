@@ -910,3 +910,77 @@ fn the_tv_plays_through_the_phones_relay() {
         tv.disconnect();
     }
 }
+
+/// No server anywhere: the TV plays the phone's local music through the phone's relay.
+#[test]
+fn the_tv_plays_the_phones_local_music() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (tv, _events, phone, port) = tv_and_phone(&dir);
+    let music = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/local");
+    let entries = infrasonic_library::walk(&music.join("Collection"), "Collection")
+        .into_iter()
+        .map(|e| LocalEntry {
+            root: e.root,
+            path: e.path,
+            location: e.location,
+            size: e.size,
+            modified: e.modified,
+        })
+        .collect();
+    block(phone.local_scan(vec!["Collection".into()], entries)).expect("scan");
+    let waves = block(phone.local_albums(LocalOrder::Name))
+        .into_iter()
+        .find(|a| a.name == "Waves")
+        .expect("Waves");
+    let songs = block(phone.album(waves.id.clone())).expect("album").songs;
+    let lyrics = block(phone.local_songs(LocalOrder::Name))
+        .into_iter()
+        .find(|s| s.title == "Loud")
+        .expect("the song with lyrics");
+    tv.connect_local().expect("the TV plays its own music only");
+
+    block(phone.clone().relay_start(0)).expect("relay");
+    let id = phone.remote_tvs()[0].id.clone();
+    let rec = Arc::new(RemoteRecorder::default());
+    let remote =
+        block(phone.remote_connect(id, "127.0.0.1".into(), port, rec.clone())).expect("connect");
+    phone
+        .remote_use_library(remote.clone())
+        .expect("hand over the library");
+    let mut ids: Vec<String> = songs.iter().map(|s| s.id.clone()).collect();
+    ids.push(lyrics.id.clone());
+    remote.play(ids, 0).expect("play");
+    until("the TV plays the phone's song", || {
+        tv.state().is_some_and(|st| {
+            st.state == PlayState::Playing
+                && st.current.is_some_and(|c| c.song.title == songs[0].title)
+        })
+    });
+
+    // On the TV the songs name the phone: their covers and lyrics come from there too.
+    let queue = tv.queue();
+    let phone_id = tv.tv_phones()[0].id.clone();
+    assert_eq!(queue[0].song.id, format!("{}@{phone_id}", songs[0].id));
+    let cover = queue[0].song.cover_art.clone().expect("cover");
+    let picture = block(tv.cover_art(cover, None)).expect("the phone's cover");
+    assert_eq!(&picture[..2], [0xFF, 0xD8], "the JPEG beside the album");
+    let words = block(tv.lyrics(queue[3].song.clone()))
+        .expect("lyrics")
+        .expect("the .lrc beside the song");
+    assert!(words.synced, "{words:?}");
+    // Handed back, the phone knows its songs again.
+    let back = block(phone.song(queue[0].song.id.clone())).expect("the phone's own song");
+    assert_eq!(back.title, songs[0].title);
+    until("the whole queue played", || {
+        tv.state().is_some_and(|st| st.index == Some(3))
+    });
+    assert!(
+        !rec.0
+            .lock()
+            .iter()
+            .any(|e| matches!(e, RemoteEvent::Problem { .. })),
+        "{:?}",
+        rec.0.lock()
+    );
+    phone.relay_stop();
+}

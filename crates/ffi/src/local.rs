@@ -7,18 +7,22 @@
 //! Ids tell local items apart: `local:` songs, `local-album:`, `local-artist:` and
 //! `local-folder:`. The calls of [`Infrasonic`] that take an id answer for local ids from here
 //! ([`is_local_item`]). Favorites of local items are kept by the app, not in the files.
+//!
+//! On a TV, the items of a paired phone's library carry the phone's id
+//! ([`infrasonic_core::on_phone`]) and come from the phone's relay ([`LocalLibrary::phone`]).
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use infrasonic_core::is_local;
+use infrasonic_core::phone_item;
 use infrasonic_engine::MediaSource;
 use infrasonic_engine::source::MAX_STREAM_BYTES;
 use infrasonic_library::{
     self as lib, Entry, Index, Library, LocalSong, UNKNOWN_ARTIST_ID, VARIOUS_ARTISTS_ID,
 };
+use infrasonic_subsonic::Client;
 use parking_lot::{Mutex, RwLock};
 
 use crate::app::{Infrasonic, read_json, write_json};
@@ -33,9 +37,12 @@ const FOLDER_PREFIX: &str = "local-folder:";
 /// The largest cover picture read from a folder.
 const MAX_COVER_BYTES: u64 = 16 << 20;
 
-/// Whether an id names something of the local library: a song, album, artist or folder.
-pub(crate) fn is_local_item(id: &str) -> bool {
-    is_local(id) || id.starts_with("local-")
+pub(crate) use infrasonic_core::is_local_item;
+
+/// The item of this device's library an id names: one handed back from a TV names the phone
+/// (here).
+pub(crate) fn own(id: &str) -> &str {
+    phone_item(id).map_or(id, |(id, _)| id)
 }
 
 /// How the app opens the files it listed.
@@ -116,6 +123,8 @@ pub(crate) struct LocalLibrary {
     view: RwLock<Arc<View>>,
     opener: RwLock<Option<Arc<dyn LocalFileOpener>>>,
     favorites: Mutex<HashSet<String>>,
+    /// On a TV: the relays of paired phones for their libraries, by the phones' ids.
+    phones: RwLock<HashMap<String, Client>>,
 }
 
 impl std::fmt::Debug for LocalLibrary {
@@ -136,6 +145,7 @@ impl LocalLibrary {
             view: RwLock::new(Arc::new(View::default())),
             opener: RwLock::new(None),
             favorites: Mutex::new(favorites),
+            phones: RwLock::new(HashMap::new()),
         }
     }
 
@@ -188,6 +198,73 @@ impl LocalLibrary {
         song(s, &self.view(), &favorites)
     }
 
+    pub(crate) fn open_song(&self, id: &str) -> std::io::Result<std::fs::File> {
+        let view = self.view();
+        let song = view.library.song(own(id)).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::NotFound, "no longer in the library")
+        })?;
+        self.open_location(&song.location)
+    }
+
+    /// The cover of the album `id`: the folder's picture, else one in a song's tags.
+    pub(crate) fn cover(&self, id: &str) -> Result<Vec<u8>> {
+        let view = self.view();
+        let a = view.library.album(id).ok_or_else(|| not_found(id))?;
+        if let Some(file) = view.library.cover_file(id) {
+            match self.read_location(file, MAX_COVER_BYTES) {
+                Ok(bytes) => return Ok(bytes),
+                Err(e) => tracing::debug!("cannot read the cover {file}: {e}"),
+            }
+        }
+        for s in a.songs.iter().filter_map(|s| view.library.song(s)).take(3) {
+            let Ok(f) = self.open_location(&s.location) else {
+                continue;
+            };
+            if let Ok(Some(p)) = lib::tags::picture(f, &s.path) {
+                return Ok(p.data);
+            }
+        }
+        Err(FfiError::Other {
+            reason: "no cover".into(),
+        })
+    }
+
+    /// The lyrics of the song `id`: its `.lrc` file, else its tags.
+    pub(crate) fn lyrics(&self, id: &str) -> Result<Option<infrasonic_core::lyrics::Lyrics>> {
+        let view = self.view();
+        let s = view.library.song(id).ok_or_else(|| not_found(id))?;
+        let text = match view.library.lyrics_file(id) {
+            Some(file) => self
+                .read_location(file, MAX_STREAM_BYTES.min(1 << 20))
+                .ok()
+                .and_then(|b| lib::tags::clean_lyrics(&b)),
+            None => None,
+        };
+        let text = match text {
+            Some(t) => Some(t),
+            None => self
+                .open_location(&s.location)
+                .ok()
+                .and_then(|f| lib::tags::lyrics(f, &s.path).ok().flatten()),
+        };
+        Ok(text.and_then(|t| infrasonic_core::lyrics::Lyrics::from_text(&t)))
+    }
+
+    pub(crate) fn set_phone(&self, phone: &str, relay: Client) {
+        self.phones.write().insert(phone.to_string(), relay);
+    }
+
+    /// The relay of the paired phone `phone`, for the items of its library.
+    pub(crate) fn phone(&self, phone: &str) -> Option<Client> {
+        self.phones.read().get(phone).cloned()
+    }
+
+    /// The relay and item for an item of a paired phone's library.
+    pub(crate) fn on_phone(&self, id: &str) -> Option<(Client, String)> {
+        let (id, phone) = phone_item(id)?;
+        Some((self.phone(phone)?, id.to_string()))
+    }
+
     fn set_favorite(&self, id: &str, on: bool) -> Result<()> {
         let mut favorites = self.favorites.lock();
         if on {
@@ -201,11 +278,11 @@ impl LocalLibrary {
 
 impl infrasonic_core::http::LocalFiles for LocalLibrary {
     fn open(&self, id: &str) -> std::io::Result<Box<dyn MediaSource>> {
-        let view = self.view();
-        let song = view.library.song(id).ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::NotFound, "no longer in the library")
-        })?;
-        Ok(Box::new(self.open_location(&song.location)?))
+        Ok(Box::new(self.open_song(id)?))
+    }
+
+    fn phone(&self, phone: &str) -> Option<Client> {
+        LocalLibrary::phone(self, phone)
     }
 }
 
@@ -603,57 +680,29 @@ impl Infrasonic {
 
     /// The cover of a local album (its id is the `cover_art` of its songs): the picture in its
     /// folder, else the first picture in the tags of its songs.
-    pub(crate) async fn local_cover(&self, id: String) -> Result<Vec<u8>> {
+    pub(crate) async fn local_cover(&self, id: String, size: Option<u32>) -> Result<Vec<u8>> {
+        if let Some((relay, id)) = self.local.on_phone(&id) {
+            return self
+                .run(async move { Ok(relay.get_cover_art(&id, size).await?) })
+                .await;
+        }
         let local = self.local.clone();
-        self.blocking(move || {
-            let view = local.view();
-            let a = view.library.album(&id).ok_or_else(|| not_found(&id))?;
-            if let Some(file) = view.library.cover_file(&id) {
-                match local.read_location(file, MAX_COVER_BYTES) {
-                    Ok(bytes) => return Ok(bytes),
-                    Err(e) => tracing::debug!("cannot read the cover {file}: {e}"),
-                }
-            }
-            for s in a.songs.iter().filter_map(|s| view.library.song(s)).take(3) {
-                let Ok(f) = local.open_location(&s.location) else {
-                    continue;
-                };
-                if let Ok(Some(p)) = lib::tags::picture(f, &s.path) {
-                    return Ok(p.data);
-                }
-            }
-            Err(FfiError::Other {
-                reason: "no cover".into(),
-            })
-        })
-        .await
+        self.blocking(move || local.cover(own(&id))).await
     }
 
     /// Lyrics of a local song: its `.lrc` file, else its tags.
     pub(crate) async fn local_lyrics(&self, id: String) -> Result<Option<Lyrics>> {
+        if let Some((relay, id)) = self.local.on_phone(&id) {
+            return self
+                .run(async move {
+                    let list = relay.get_lyrics_by_song_id(&id).await?;
+                    Ok(infrasonic_core::lyrics::Lyrics::best(&list).map(Lyrics::from))
+                })
+                .await;
+        }
         let local = self.local.clone();
-        self.blocking(move || {
-            let view = local.view();
-            let s = view.library.song(&id).ok_or_else(|| not_found(&id))?;
-            let text = match view.library.lyrics_file(&id) {
-                Some(file) => local
-                    .read_location(file, MAX_STREAM_BYTES.min(1 << 20))
-                    .ok()
-                    .and_then(|b| lib::tags::clean_lyrics(&b)),
-                None => None,
-            };
-            let text = match text {
-                Some(t) => Some(t),
-                None => local
-                    .open_location(&s.location)
-                    .ok()
-                    .and_then(|f| lib::tags::lyrics(f, &s.path).ok().flatten()),
-            };
-            Ok(text
-                .and_then(|t| infrasonic_core::lyrics::Lyrics::from_text(&t))
-                .map(Lyrics::from))
-        })
-        .await
+        self.blocking(move || Ok(local.lyrics(own(&id))?.map(Lyrics::from)))
+            .await
     }
 
     pub(crate) fn local_set_starred(&self, id: &str, starred: bool) -> Result<()> {
@@ -677,6 +726,8 @@ impl Infrasonic {
 
 #[cfg(test)]
 mod tests {
+    use infrasonic_core::is_local;
+
     use super::*;
 
     fn testdata() -> PathBuf {

@@ -500,3 +500,142 @@ async fn the_tv_plays_the_phones_songs_through_the_relay_to_the_end() {
     assert!(ended.is_ok(), "the queue did not end; errors: {errors:?}");
     assert!(errors.is_empty(), "{errors:?}");
 }
+
+/// A phone without a server, with a local library of one song.
+struct LibraryOnly {
+    song: ss::Child,
+    file: std::path::PathBuf,
+}
+
+impl Upstream for LibraryOnly {
+    fn client(&self) -> Option<Client> {
+        None
+    }
+
+    fn library_song(&self, id: &str) -> Option<ss::Child> {
+        (id == self.song.id).then(|| self.song.clone())
+    }
+
+    fn library_file(&self, id: &str) -> Option<std::io::Result<std::fs::File>> {
+        (id == self.song.id).then(|| std::fs::File::open(&self.file))
+    }
+
+    fn library_cover(&self, id: &str) -> Option<Vec<u8>> {
+        (id == "local-album:1").then(|| b"\x89PNG and so on".to_vec())
+    }
+
+    fn library_lyrics(&self, id: &str) -> Option<Vec<ss::StructuredLyrics>> {
+        (id == self.song.id).then(|| {
+            vec![ss::StructuredLyrics {
+                lang: "xxx".into(),
+                line: vec![ss::LyricsLine {
+                    start: None,
+                    value: "la la".into(),
+                }],
+                ..Default::default()
+            }]
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_tv_plays_the_phones_library_with_a_token_for_it_alone() {
+    let dir = tempfile::tempdir().expect("dir");
+    let file = dir.path().join("song.flac");
+    let audio: Vec<u8> = (0..50_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&file, &audio).expect("song");
+    let song = ss::Child {
+        id: "local:1".into(),
+        title: "On the phone".into(),
+        content_type: Some("audio/flac".into()),
+        cover_art: Some("local-album:1".into()),
+        ..Default::default()
+    };
+    let phone = Arc::new(LibraryOnly { song, file });
+    let relay = Relay::start("127.0.0.1:0".parse().expect("addr"), dir.path(), phone)
+        .await
+        .expect("relay");
+    // Without a server there is no token for one, but one for the library.
+    relay.grant("tv-1").expect_err("no server");
+    let token = relay.grant_library("tv-1").expect("grant");
+    let tv = tv(&relay, &token.0);
+
+    let found = tv.get_song("local:1").await.expect("the phone's song");
+    assert_eq!(found.title, "On the phone");
+    assert_eq!(
+        api_code(tv.get_song("local:2").await.expect_err("none")),
+        70
+    );
+    let response = tv
+        .stream_http()
+        .get(tv.stream_url("local:1", &StreamOptions::default()))
+        .header("Range", "bytes=1000-")
+        .send()
+        .await
+        .expect("stream");
+    assert_eq!(response.status(), 206);
+    assert_eq!(response.headers()["content-type"], "audio/flac");
+    assert_eq!(response.bytes().await.expect("bytes"), audio[1000..]);
+    let cover = tv
+        .get_cover_art("local-album:1", None)
+        .await
+        .expect("cover");
+    assert!(cover.starts_with(b"\x89PNG"));
+    let lyrics = tv.get_lyrics_by_song_id("local:1").await.expect("lyrics");
+    assert_eq!(lyrics[0].line[0].value, "la la");
+    // Only what a player needs of a song.
+    assert_eq!(
+        api_code(tv.get_album("local-album:1").await.expect_err("album")),
+        70
+    );
+    // The library's token reaches no server, and a server's token no library.
+    assert_eq!(api_code(tv.ping().await.expect_err("no server")), 0);
+    let stranger = self::tv(&relay, &"00".repeat(32));
+    assert_eq!(
+        api_code(stranger.get_song("local:1").await.expect_err("stranger")),
+        44
+    );
+
+    // A new token for the library replaces the old one, not the one for a server.
+    let again = relay.grant_library("tv-1").expect("again");
+    assert_eq!(api_code(tv.get_song("local:1").await.expect_err("old")), 44);
+    self::tv(&relay, &again.0)
+        .get_song("local:1")
+        .await
+        .expect("new token");
+    relay.revoke("tv-1").expect("revoke");
+    assert_eq!(
+        api_code(
+            self::tv(&relay, &again.0)
+                .get_song("local:1")
+                .await
+                .expect_err("revoked")
+        ),
+        44
+    );
+}
+
+#[tokio::test]
+async fn tokens_for_the_server_and_the_library_are_apart() {
+    let s = setup().await;
+    ping_answers(&s.server).await;
+    let server = s.relay.grant("tv-1").expect("grant");
+    let library = s.relay.grant_library("tv-1").expect("grant");
+    tv(&s.relay, &server.0)
+        .ping()
+        .await
+        .expect("the server's token");
+    assert_eq!(
+        api_code(tv(&s.relay, &library.0).ping().await.expect_err("library")),
+        44
+    );
+    assert_eq!(
+        api_code(
+            tv(&s.relay, &server.0)
+                .get_song("local:1")
+                .await
+                .expect_err("server")
+        ),
+        44
+    );
+}

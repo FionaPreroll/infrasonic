@@ -33,6 +33,12 @@ pub struct HttpSourceProvider {
 /// Opens the songs of the local library ([`crate::is_local`]) for playback.
 pub trait LocalFiles: Send + Sync + std::fmt::Debug {
     fn open(&self, id: &str) -> std::io::Result<Box<dyn MediaSource>>;
+
+    /// On a TV, the relay of the paired phone `phone`, which serves the songs of its local
+    /// library ([`crate::on_phone`]).
+    fn phone(&self, _phone: &str) -> Option<Client> {
+        None
+    }
 }
 
 /// Cache variant name for stream options: the original file or a transcoding.
@@ -175,6 +181,13 @@ impl SourceProvider for HttpSourceProvider {
         if crate::is_local(&track.id) {
             let local = self.local.read().clone();
             let local = local.ok_or_else(|| EngineError::Source("no local library".into()))?;
+            if let Some((id, phone)) = crate::phone_item(&track.id)
+                && let Some(relay) = local.phone(phone)
+            {
+                // The file as it is, never kept here.
+                let url = relay.stream_url(id, &StreamOptions::default());
+                return Ok(self.stream(relay.stream_http().clone(), url, None));
+            }
             return local
                 .open(&track.id)
                 .map_err(|e| EngineError::Source(format!("cannot open {}: {e}", track.title)));
@@ -194,15 +207,26 @@ impl SourceProvider for HttpSourceProvider {
             }
         }
         let url = self.client.stream_url(&track.id, &opts);
-        let (writer, reader) = stream_pair(None);
-        let http = self.http.clone();
         let tee = cache.and_then(|c| c.begin(&track.id, &v, false));
+        Ok(self.stream(self.http.clone(), url, tee))
+    }
+}
+
+impl HttpSourceProvider {
+    /// Play `url` while it downloads, keeping it in `tee` if given.
+    fn stream(
+        &self,
+        http: reqwest::Client,
+        url: url::Url,
+        tee: Option<CacheWriter>,
+    ) -> Box<dyn MediaSource> {
+        let (writer, reader) = stream_pair(None);
         let playing = Playing::new(&self.playing);
         self.handle.spawn(async move {
             let _playing = playing;
             download(http, url, writer, tee).await;
         });
-        Ok(Box::new(reader))
+        Box::new(reader)
     }
 }
 

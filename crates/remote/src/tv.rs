@@ -8,6 +8,7 @@ use std::sync::Arc;
 use futures::StreamExt as _;
 use infrasonic_core::Session;
 use infrasonic_engine::Event;
+use infrasonic_subsonic::{Auth, Child, Client};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
@@ -37,6 +38,10 @@ pub trait Host: Send + Sync + 'static {
     fn phone_plays(&self);
     /// A phone hands the TV a server.
     fn use_server(&self, server: ServerHandover);
+    /// The phone `phone` hands the TV its relay for the songs of its local library.
+    fn use_library(&self, phone: &str, relay: Client);
+    /// The relay of the phone `phone`'s local library, once it handed it.
+    fn library(&self, phone: &str) -> Option<Client>;
     /// The receiver changed the pairing code (after wrong codes), or closed pairing (`None`:
     /// a phone paired, or too many wrong codes).
     fn pairing(&self, code: Option<Code>);
@@ -505,7 +510,7 @@ impl Shared {
                     wire::read_message(&mut rd, limits::FRAME_TO_TV),
                 )
                 .await??;
-                if let Some(reply) = self.handle(request).await {
+                if let Some(reply) = self.handle(phone, request).await {
                     replies.send(reply).await.map_err(|_| Error::Closed)?;
                 }
             }
@@ -525,7 +530,7 @@ impl Shared {
     }
 
     /// Do what a phone asks; the answer, if there is one besides the change itself.
-    async fn handle(&self, request: Request) -> Option<Message> {
+    async fn handle(&self, phone: &str, request: Request) -> Option<Message> {
         let problem = |message: &str| {
             Some(Message::Problem {
                 message: message.to_string(),
@@ -543,6 +548,7 @@ impl Shared {
             Request::Play { ids, start } => {
                 self.host.phone_plays();
                 self.load(
+                    phone,
                     ids,
                     Load::Set {
                         start,
@@ -559,6 +565,7 @@ impl Shared {
             } => {
                 self.host.phone_plays();
                 self.load(
+                    phone,
                     ids,
                     Load::Set {
                         start,
@@ -568,8 +575,8 @@ impl Shared {
                 )
                 .await
             }
-            Request::Enqueue { ids } => self.load(ids, Load::Append).await,
-            Request::EnqueueNext { ids } => self.load(ids, Load::Next).await,
+            Request::Enqueue { ids } => self.load(phone, ids, Load::Append).await,
+            Request::EnqueueNext { ids } => self.load(phone, ids, Load::Next).await,
             Request::Visualizer { command } => {
                 self.host.visualizer_command(command);
                 None
@@ -582,12 +589,25 @@ impl Shared {
                 self.host.use_server(server);
                 None
             }
+            Request::UseLibrary { library } => {
+                let relay = Client::builder(&library.url, Auth::ApiKey { key: library.key.0 })
+                    .trust_own_certificate(Some(&library.certificate))
+                    .build();
+                match relay {
+                    Ok(relay) => {
+                        self.host.use_library(phone, relay);
+                        None
+                    }
+                    Err(e) => problem(&format!("the phone's library: {e}")),
+                }
+            }
             Request::Unsupported => problem("the TV's app is older than the phone's; update it"),
         }
     }
 
-    /// Ask the server for the songs and put them in the queue.
-    async fn load(&self, ids: Vec<String>, how: Load) -> Option<Message> {
+    /// Ask the server for the songs and put them in the queue; songs of the phone's local
+    /// library its relay.
+    async fn load(&self, phone: &str, ids: Vec<String>, how: Load) -> Option<Message> {
         let problem = |message: String| Some(Message::Problem { message });
         let Some(session) = self.host.session() else {
             return problem(NO_SERVER.into());
@@ -598,15 +618,24 @@ impl Shared {
             return problem(format!("the queue holds at most {} songs", limits::QUEUE));
         }
         let client = session.client().clone();
+        let library = self.host.library(phone);
         let lookups = ids.iter().cloned().map(|id| {
             let client = client.clone();
+            let library = library.clone();
             async move {
-                client
-                    .get_song(&id)
+                // Handed back and forth, a song of the phone's library may name the phone.
+                let id = infrasonic_core::phone_item(&id).map_or(id.as_str(), |(id, _)| id);
+                let on_phone = infrasonic_core::is_local(id);
+                let from = if on_phone { library? } else { client };
+                let mut song = from
+                    .get_song(id)
                     .await
                     .inspect_err(|e| tracing::debug!("TV receiver: song {id}: {e}"))
-                    .ok()
-                    .map(|c| infrasonic_core::track_from_child(&c))
+                    .ok()?;
+                if on_phone {
+                    from_phone(&mut song, phone);
+                }
+                Some(infrasonic_core::track_from_child(&song))
             }
         });
         let found: Vec<Option<infrasonic_engine::Track>> = futures::stream::iter(lookups)
@@ -642,6 +671,23 @@ impl Shared {
 }
 
 const NO_SERVER: &str = "the TV is not connected to a server";
+
+/// The ids of a song of the phone `phone`'s local library as the TV knows them, which name the
+/// phone ([`infrasonic_core::on_phone`]): its file, cover and lyrics come from that phone.
+fn from_phone(song: &mut Child, phone: &str) {
+    let ids = [
+        Some(&mut song.id),
+        song.cover_art.as_mut(),
+        song.album_id.as_mut(),
+        song.artist_id.as_mut(),
+        song.parent.as_mut(),
+    ];
+    for id in ids.into_iter().flatten() {
+        if infrasonic_core::is_local_item(id) {
+            *id = infrasonic_core::on_phone(id, phone);
+        }
+    }
+}
 
 enum Load {
     Set {

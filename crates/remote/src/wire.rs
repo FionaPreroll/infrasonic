@@ -238,6 +238,10 @@ pub enum Request {
     UseServer {
         server: ServerHandover,
     },
+    /// The songs of the phone's local library come from its relay ([`crate::relay`]).
+    UseLibrary {
+        library: LibraryHandover,
+    },
     /// A request of a newer app.
     #[serde(other)]
     Unsupported,
@@ -252,6 +256,7 @@ impl Wire for Request {
             | Self::EnqueueNext { ids } => check_ids(ids),
             Self::Visualizer { command } => command.check(),
             Self::UseServer { server } => server.check(),
+            Self::UseLibrary { library } => library.check(),
             Self::Ping | Self::Command { .. } | Self::ShowVisualizer { .. } | Self::Unsupported => {
                 Ok(())
             }
@@ -402,6 +407,26 @@ impl ServerHandover {
                 check_len("salt", salt, limits::FIELD)
             }
         }
+    }
+}
+
+/// The phone's relay for the songs of its local library: its address, a token for the
+/// library alone, and its certificate to pin (SHA-256, hex).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LibraryHandover {
+    pub url: String,
+    pub key: Secret,
+    pub certificate: String,
+}
+
+impl LibraryHandover {
+    fn check(&self) -> Result<(), String> {
+        check_len("url", &self.url, limits::URL)?;
+        if !self.url.starts_with("https://") {
+            return Err("the relay's address is no https URL".into());
+        }
+        check_len("key", &self.key.0, limits::FIELD)?;
+        check_hex(&self.certificate, 32)
     }
 }
 

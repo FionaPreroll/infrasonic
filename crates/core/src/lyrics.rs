@@ -108,6 +108,25 @@ impl From<&StructuredLyrics> for Lyrics {
     }
 }
 
+impl From<&Lyrics> for StructuredLyrics {
+    /// As a server sends them, e.g. a phone's relay for the songs of its local library.
+    fn from(l: &Lyrics) -> Self {
+        Self {
+            lang: l.lang.clone().unwrap_or_else(|| "xxx".into()),
+            synced: l.synced,
+            line: l
+                .lines
+                .iter()
+                .map(|x| infrasonic_subsonic::LyricsLine {
+                    start: x.start_ms,
+                    value: x.text.clone(),
+                })
+                .collect(),
+            ..Self::default()
+        }
+    }
+}
+
 /// LRC lyrics: `[mm:ss.xx]` time tags, several per line allowed, and `[offset:±ms]`. The lines
 /// sorted by time, or none if the text has no time tags.
 pub fn parse_lrc(text: &str) -> Option<Vec<Line>> {
@@ -205,6 +224,15 @@ mod tests {
             ..synced(&[(200, "first")], None)
         });
         assert!(plain.lines.iter().all(|x| x.start_ms.is_none()));
+    }
+
+    #[test]
+    fn lyrics_go_back_as_a_server_sends_them() {
+        let lrc = Lyrics::from_text("[00:01.00]one\n[00:02.50]two").expect("lyrics");
+        let back = Lyrics::from(&StructuredLyrics::from(&lrc));
+        assert_eq!(back, lrc);
+        let plain = Lyrics::from_text("one\ntwo").expect("lyrics");
+        assert_eq!(Lyrics::from(&StructuredLyrics::from(&plain)), plain);
     }
 
     #[test]
