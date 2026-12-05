@@ -534,10 +534,8 @@ fn lost_device_while_paused_stays_paused() {
 #[test]
 fn broken_track_is_skipped() {
     let e = engine(20.0, None);
-    let mut broken = Track::new("broken", "Broken");
-    broken.suffix = Some("mp3".into());
     e.send(Command::SetQueue {
-        tracks: vec![broken, track(&format!("{SINE}/01 - Low A.flac"))],
+        tracks: vec![broken(), track(&format!("{SINE}/01 - Low A.flac"))],
         start: 0,
         position: 0.0,
         play: true,
@@ -549,6 +547,54 @@ fn broken_track_is_skipped() {
             |ev| matches!(ev, Event::TrackChanged(Some(t)) if t.track.title.contains("Low A"))
         )
     );
+}
+
+fn broken() -> Track {
+    let mut t = Track::new("broken", "Broken");
+    t.suffix = Some("mp3".into());
+    t
+}
+
+#[test]
+fn many_broken_tracks_stop_playback() {
+    let e = engine(20.0, None);
+    let mut tracks = vec![broken(); 50];
+    tracks.push(track(&format!("{SINE}/01 - Low A.flac")));
+    e.send(Command::SetQueue {
+        tracks,
+        start: 0,
+        position: 0.0,
+        play: true,
+    });
+    let mut errors = 0;
+    let events = wait_for(&e, Duration::from_secs(10), |ev| {
+        errors += usize::from(matches!(ev, Event::Error(_)));
+        errors > 0 && *ev == Event::StateChanged(PlayState::Stopped)
+    });
+    assert_eq!(errors, 20, "{events:?}");
+    assert!(
+        !events.iter().any(
+            |ev| matches!(ev, Event::TrackChanged(Some(t)) if t.track.title.contains("Low A"))
+        )
+    );
+}
+
+#[test]
+fn paused_queue_stays_at_a_broken_track() {
+    let e = engine(20.0, None);
+    e.send(Command::SetQueue {
+        tracks: vec![broken(), track(&format!("{SINE}/01 - Low A.flac"))],
+        start: 0,
+        position: 0.0,
+        play: false,
+    });
+    let mut errors = 0;
+    let events = wait_for(&e, Duration::from_secs(10), |ev| {
+        errors += usize::from(matches!(ev, Event::Error(_)));
+        errors > 0 && *ev == Event::StateChanged(PlayState::Stopped)
+    });
+    assert_eq!(errors, 1, "{events:?}");
+    assert_eq!(e.snapshot().current_index, Some(0));
 }
 
 #[test]

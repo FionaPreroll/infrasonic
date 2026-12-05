@@ -126,16 +126,48 @@ class PlayerController(private val core: Infrasonic) : PlayerListener {
             }
             is PlayerEvent.Scrobbled -> return
             is PlayerEvent.Error -> _messages.tryEmit(e.message)
-            is PlayerEvent.QueueChanged -> _queue.value = currentQueue()
-            is PlayerEvent.TrackChanged -> {
-                _queue.value = currentQueue()
-                onTrack(e.item)
+            is PlayerEvent.QueueChanged -> pending.queue = true
+            is PlayerEvent.TrackChanged -> pending.apply {
+                queue = true
+                track = true
+                item = e.item
+                save = true
             }
-            is PlayerEvent.StateChanged -> if (e.state == PlayState.PAUSED || e.state == PlayState.STOPPED) onPaused()
+            is PlayerEvent.StateChanged -> {
+                if (e.state == PlayState.PAUSED || e.state == PlayState.STOPPED) onPaused()
+                if (e.state == PlayState.PAUSED) pending.save = true
+            }
             else -> {}
         }
+        if (!posted) {
+            posted = true
+            main.post(::applyPending)
+        }
+    }
+
+    /** What events changed since [applyPending] last ran. */
+    private class Pending {
+        var queue = false
+        var track = false
+        var item: QueueItem? = null
+        var save = false
+    }
+
+    private var pending = Pending()
+    private var posted = false
+
+    /**
+     * Apply the events that arrived since the last call at once: for a burst of events, a queue of thousands of songs
+     * is read, saved and handed to the media session once, not once per event.
+     */
+    private fun applyPending() {
+        val p = pending
+        pending = Pending()
+        posted = false
+        if (p.queue) _queue.value = currentQueue()
+        if (p.track) onTrack(p.item)
         refreshState()
-        if (e is PlayerEvent.StateChanged && e.state == PlayState.PAUSED || e is PlayerEvent.TrackChanged) saveLocalQueue()
+        if (p.save) saveLocalQueue()
         listeners.forEach { it() }
     }
 
