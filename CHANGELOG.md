@@ -306,6 +306,12 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android: tapping a song in a long list (more than 1000 songs, such as all local songs)
+  plays it on the TV too, instead of failing with "at most 1000". The TV gets the song with
+  up to 100 before it and the rest after it, up to 10000 songs: the song starts at once and
+  the others follow piece by piece, while pause and skip still answer right away. Adding many
+  songs to the TV's queue goes the same way. The TV's app needs this version to hold more than
+  5000 songs.
 - Android: a library folder inside another one (such as Music and Music/storage-0), or
   beside "All music on the device", no longer brings its songs in twice: each file counts once,
   in the outer folder.
