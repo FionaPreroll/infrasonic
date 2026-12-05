@@ -10,6 +10,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: a new look for the home screen widget: title, the place in the queue, artist and
+  album over the wallpaper without a background, and buttons for repeat, 10 seconds back,
+  previous, play/pause, next, 30 seconds forward and shuffle. Narrow widgets leave out the seek and then the repeat and shuffle
+  buttons. With a paired TV, a button plays on the TV played on last and back on the phone; with
+  the app's live wallpaper on, a button switches it between the visualizer and its still picture.
 - Android: folders can be left out of the local library, with the folders inside them
   (Local music › Excluded folders), such as the recordings of a messenger inside Music.
 - Android: a library of the music on the device, in the new Local tab. Choose its folders in

@@ -2,7 +2,10 @@
 <resources>
     <color name="brand">#7C4DFF</color>
     <color name="window_background">#FFFBFE</color>
-    <color name="widget_background">#F2FFFBFE</color>
-    <color name="widget_text">#1C1B1F</color>
-    <color name="widget_text_secondary">#49454F</color>
+    <!-- The widget sits on the wallpaper without a background: light text with a shadow, buttons in lavender. -->
+    <color name="widget_title">#FFFFFFFF</color>
+    <color name="widget_subtitle">#E6FFFFFF</color>
+    <color name="widget_shadow">#99000000</color>
+    <color name="widget_pill">#40FFFFFF</color>
+    <color name="widget_button">#D0BCFF</color>
 </resources>
