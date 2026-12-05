@@ -17,6 +17,7 @@
 pub mod convert;
 pub mod decode;
 pub mod eq;
+pub mod follow;
 pub mod gain;
 mod mp4edit;
 pub mod output;
@@ -28,6 +29,7 @@ pub mod spectrum;
 pub mod tempo;
 
 pub use eq::Equalizer;
+pub use follow::Follower;
 pub use gain::{ReplayGain, ReplayGainConfig, ReplayGainMode};
 pub use player::{Command, Engine, EngineConfig, Event, PlayState, Pump, Snapshot, SnapshotReader};
 pub use queue::{Queue, QueueEntry, RepeatMode};
