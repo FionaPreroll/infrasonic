@@ -108,7 +108,7 @@ pub fn format_time(ms: u64) -> String {
 }
 
 /// The recent lines, at most [`MAX_LINES`], and natively a file that keeps them across restarts
-/// ([`Journal::with_file`]).
+/// ([`Journal::with_file`]). A line that comes again right after itself is only counted: one line says how often.
 #[derive(Debug, Default)]
 pub struct Journal {
     inner: Mutex<Inner>,
@@ -119,6 +119,8 @@ struct Inner {
     lines: VecDeque<Line>,
     /// Lines pushed so far.
     count: u64,
+    /// The last line kept, and how often it came again right after.
+    last: Option<(Line, u64)>,
     #[cfg(not(target_arch = "wasm32"))]
     file: Option<file::JournalFile>,
 }
@@ -134,16 +136,36 @@ impl Journal {
     }
 
     pub fn push(&self, line: Line) {
-        let mut inner = self.inner();
+        let mut guard = self.inner();
+        let inner = &mut *guard;
+        inner.count += 1;
+        let again = match &mut inner.last {
+            Some((last, times))
+                if (last.level, &last.target, &last.message)
+                    == (line.level, &line.target, &line.message) =>
+            {
+                *times += 1;
+                Some((again(last, *times, line.time), *times))
+            }
+            _ => None,
+        };
+        // In memory the count stands right after the line and grows; the file gets it once the run ends.
+        if let Some((again, times)) = again {
+            if times > 1 {
+                inner.lines.pop_back();
+            }
+            inner.keep(again);
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(f) = &mut inner.file {
+            if let (Some((_, 1..)), Some(again)) = (&inner.last, inner.lines.back()) {
+                f.append(again);
+            }
             f.append(&line);
         }
-        if inner.lines.len() >= MAX_LINES {
-            inner.lines.pop_front();
-        }
-        inner.lines.push_back(line);
-        inner.count += 1;
+        inner.last = Some((line.clone(), 0));
+        inner.keep(line);
     }
 
     /// The file it writes, if it has one.
@@ -168,7 +190,11 @@ impl Journal {
         let inner = self.inner();
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(f) = &inner.file {
-            return f.text();
+            let mut text = f.text();
+            if let (Some((_, 1..)), Some(again)) = (&inner.last, inner.lines.back()) {
+                let _ = writeln!(text, "{again}");
+            }
+            return text;
         }
         inner.lines.iter().fold(String::new(), |mut out, l| {
             let _ = writeln!(out, "{l}");
@@ -178,6 +204,28 @@ impl Journal {
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Inner {
+    fn keep(&mut self, line: Line) {
+        if self.lines.len() >= MAX_LINES {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(line);
+    }
+}
+
+/// The line that says `line` came `times` more times, the last at `time`.
+fn again(line: &Line, times: u64, time: u64) -> Line {
+    Line {
+        time,
+        level: line.level,
+        target: line.target.clone(),
+        message: format!(
+            "… the same {times} more time{}",
+            if times == 1 { "" } else { "s" }
+        ),
     }
 }
 
@@ -255,7 +303,8 @@ mod file {
     }
 }
 
-/// A `tracing` layer that hands every event to `sink` as a [`Line`].
+/// A `tracing` layer that hands every event to `sink` as a [`Line`]. Events of the `log` crate (wgpu, lactea,
+/// symphonia) keep their own target, without the `log.*` fields `tracing-log` adds.
 pub fn layer<F: Fn(Line) + Send + Sync + 'static>(sink: F) -> Sink<F> {
     Sink(sink)
 }
@@ -274,27 +323,39 @@ impl<S: Subscriber, F: Fn(Line) + Send + Sync + 'static> Layer<S> for Sink<F> {
         let mut message = Message::default();
         event.record(&mut message);
         let meta = event.metadata();
-        (self.0)(Line::now(*meta.level(), meta.target(), message.0));
+        let target = message.target.as_deref().unwrap_or(meta.target());
+        (self.0)(Line::now(*meta.level(), target, message.text));
     }
 }
 
 #[derive(Default)]
-struct Message(String);
+struct Message {
+    text: String,
+    /// `log.target` of an event of the `log` crate.
+    target: Option<String>,
+}
 
 impl Visit for Message {
     fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        if field.name() == "message" {
-            let _ = write!(self.0, "{value:?}");
-        } else {
-            let _ = write!(self.0, " {}={value:?}", field.name());
+        match field.name() {
+            "message" => {
+                let _ = write!(self.text, "{value:?}");
+            }
+            name if name.starts_with("log.") => {}
+            name => {
+                let _ = write!(self.text, " {name}={value:?}");
+            }
         }
     }
 
     fn record_str(&mut self, field: &Field, value: &str) {
-        if field.name() == "message" {
-            self.0.push_str(value);
-        } else {
-            let _ = write!(self.0, " {}={value}", field.name());
+        match field.name() {
+            "message" => self.text.push_str(value),
+            "log.target" => self.target = Some(value.to_owned()),
+            name if name.starts_with("log.") => {}
+            name => {
+                let _ = write!(self.text, " {name}={value}");
+            }
         }
     }
 }
@@ -383,8 +444,8 @@ mod tests {
         assert!(j.lines().len() == 1, "memory holds this run only");
 
         let filler = "x".repeat(1000);
-        for _ in 0..(MAX_FILE_BYTES / 1000) * 3 {
-            j.push(line(&filler));
+        for i in 0..(MAX_FILE_BYTES / 1000) * 3 {
+            j.push(line(&format!("{i} {filler}")));
         }
         j.push(line("the newest"));
         let size = |p: &std::path::Path| std::fs::metadata(p).map_or(0, |m| m.len());
@@ -419,6 +480,67 @@ mod tests {
             serde_json::from_str::<Line>(&json).ok().as_ref(),
             Some(&lines[0])
         );
+    }
+
+    #[test]
+    fn events_of_the_log_crate_keep_their_target() {
+        let journal = Arc::new(Journal::default());
+        let sink = Arc::clone(&journal);
+        let subscriber = tracing_subscriber::registry().with(layer(move |l| sink.push(l)));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::event!(
+                target: "log",
+                Level::ERROR,
+                log.target = "wgpu_hal::gles::adapter",
+                log.module_path = "wgpu_hal::gles::adapter",
+                log.file = "src/gles/adapter.rs",
+                log.line = 1416u32,
+                "Fake map"
+            );
+        });
+        let lines = journal.lines();
+        assert_eq!(lines[0].target, "wgpu_hal::gles::adapter");
+        assert_eq!(lines[0].message, "Fake map");
+    }
+
+    #[test]
+    fn a_line_that_comes_again_is_counted() {
+        let dir = tempfile::tempdir().expect("dir");
+        let j = Journal::with_file(dir.path().join("infrasonic.log"));
+        j.push(line("start"));
+        for _ in 0..700 {
+            j.push(line("Fake map"));
+        }
+        assert_eq!(j.lines().len(), 3);
+        assert!(
+            j.text().ends_with(": … the same 699 more times\n"),
+            "{}",
+            j.text()
+        );
+
+        j.push(line("Fake map"));
+        j.push(line("then this"));
+        j.push(line("Fake map"));
+        j.push(line("Fake map"));
+        let messages: Vec<_> = j.lines().into_iter().map(|l| l.message).collect();
+        assert_eq!(
+            messages,
+            [
+                "start",
+                "Fake map",
+                "… the same 700 more times",
+                "then this",
+                "Fake map",
+                "… the same 1 more time"
+            ]
+        );
+        assert_eq!(j.generation(), 705);
+        let text = j.text();
+        let file: Vec<_> = text
+            .lines()
+            .map(|l| l.split_once(": ").map_or(l, |(_, m)| m))
+            .collect();
+        assert_eq!(file, messages);
     }
 
     #[test]

@@ -287,6 +287,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- All players: the error log counts a line that comes again right after itself instead of
+  writing it again, and names the library a message of the graphics or audio code comes from. A
+  visualizer on an older TV filled the whole log within minutes with the same few lines; now the
+  report goes back hours.
 - Android: on a TV, the player's button below the song opens the settings; pairing a phone moved
   there (Settings › Phone as remote › Pair phone). In the visualizer, ▼ on the remote skips the
   preset, as ⊘ does on a phone, and OK takes the skip back while the message shows; ▲ still opens
