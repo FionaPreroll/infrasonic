@@ -99,6 +99,12 @@ S = {
         "Findet die Musik in allen Ordnern, auch in neuen. Cover und Liedtexte kommen dann nur aus den Dateien selbst.",
     ),
     "local_folders": ("Library folders", "Ordner der Bibliothek"),
+    "local_excluded": ("Excluded folders", "Ausgeschlossene Ordner"),
+    "local_excluded_hint": (
+        "Music in these folders and the folders inside them stays out of the library.",
+        "Musik in diesen Ordnern und ihren Unterordnern kommt nicht in die Bibliothek.",
+    ),
+    "local_exclude": ("Exclude a folder", "Ordner ausschließen"),
     "local_rescan": ("Scan again", "Neu durchsuchen"),
     "local_scanning": ("Scanning …", "Durchsuche …"),
     "local_scan_progress": ("Reading tags: %1$d of %2$d", "Lese Tags: %1$d von %2$d"),
