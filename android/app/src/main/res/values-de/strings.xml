@@ -274,6 +274,11 @@
     <string name="error_report_downloads">Dieses Gerät hat keinen Speichern-Dialog, deshalb liegt der Bericht in seinem Download-Ordner, wo eine Dateimanager-App ihn weitergeben kann:</string>
     <string name="error_report_copy">In die Zwischenablage kopieren</string>
     <string name="error_report_copy_failed">Der Fehlerbericht konnte nicht kopiert werden</string>
+    <string name="error_report_share">Fehlerbericht teilen</string>
+    <string name="error_report_share_hint">Mit einer anderen App senden, etwa per E-Mail</string>
+    <string name="error_report_wormhole">Fehlerbericht mit Flexwormhole senden</string>
+    <string name="error_report_wormhole_hint">Flexwormhole zeigt einen Code; empfange ihn am Computer mit wormhole receive</string>
+    <string name="error_report_share_failed">Der Fehlerbericht konnte nicht geteilt werden</string>
     <string name="about">Über</string>
     <string name="about_text">Freie Software unter der GPL 3.0. Kern %1$s.</string>
     <string name="yes">Ja</string>

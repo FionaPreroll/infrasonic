@@ -327,6 +327,14 @@ S = {
     ),
     "error_report_copy": ("Copy to clipboard", "In die Zwischenablage kopieren"),
     "error_report_copy_failed": ("The error report could not be copied", "Der Fehlerbericht konnte nicht kopiert werden"),
+    "error_report_share": ("Share error report", "Fehlerbericht teilen"),
+    "error_report_share_hint": ("Send it with another app, such as e-mail", "Mit einer anderen App senden, etwa per E-Mail"),
+    "error_report_wormhole": ("Send error report with Flexwormhole", "Fehlerbericht mit Flexwormhole senden"),
+    "error_report_wormhole_hint": (
+        "Flexwormhole shows a code; receive it on your computer with wormhole receive",
+        "Flexwormhole zeigt einen Code; empfange ihn am Computer mit wormhole receive",
+    ),
+    "error_report_share_failed": ("The error report could not be shared", "Der Fehlerbericht konnte nicht geteilt werden"),
     "about": ("About", "Über"),
     "about_text": ("Free software under the GPL 3.0. Core %1$s.", "Freie Software unter der GPL 3.0. Kern %1$s."),
     # updates (GitHub build only)

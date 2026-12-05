@@ -39,6 +39,11 @@
             <category android:name="android.intent.category.OPENABLE" />
             <data android:mimeType="text/plain" />
         </intent>
+        <!-- Apps the error report can be shared with, such as Flexwormhole. -->
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
     </queries>
 
     <application
@@ -144,6 +149,17 @@
             android:authorities="${applicationId}.covers"
             android:exported="false"
             android:grantUriPermissions="true" />
+
+        <!-- The error report, for the app it is shared with. -->
+        <provider
+            android:name=".data.ReportProvider"
+            android:authorities="${applicationId}.reports"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/report_paths" />
+        </provider>
 
         <receiver
             android:name=".widget.PlayerWidget"
