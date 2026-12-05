@@ -337,7 +337,7 @@ private fun Albums(query: String, order: LocalOrder, route: String) {
     }) {
         LazyVerticalGrid(GridCells.Adaptive(150.dp), state = grid, modifier = Modifier.padding(horizontal = 8.dp)) {
             items(albums, key = { it.id }) { a ->
-                Tile(albumName(a.name), albumArtist(a), a.coverArt) { nav.navigate(Routes.album(a.id)) }
+                Tile(albumName(a.name), albumArtist(a), a.coverArt, album = a.id) { nav.navigate(Routes.album(a.id)) }
             }
         }
     }

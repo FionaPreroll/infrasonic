@@ -58,6 +58,7 @@ import io.github.fionapreroll.infrasonic.ui.components.FastScroll
 import io.github.fionapreroll.infrasonic.ui.components.ErrorBox
 import io.github.fionapreroll.infrasonic.ui.components.Loader
 import io.github.fionapreroll.infrasonic.ui.components.SectionTitle
+import io.github.fionapreroll.infrasonic.ui.components.QueueSwipe
 import io.github.fionapreroll.infrasonic.ui.components.SongRow
 import io.github.fionapreroll.infrasonic.ui.components.TextInputDialog
 import io.github.fionapreroll.infrasonic.ui.components.errorText
@@ -230,12 +231,14 @@ fun SearchScreen() {
                 }
                 if (r.albums.isNotEmpty()) item { SectionTitle(stringResource(R.string.albums)) }
                 items(r.albums, key = { "b" + it.id }) { a ->
-                    ListItem(
-                        modifier = Modifier.clickable { nav.navigate(Routes.album(a.id)) },
-                        leadingContent = { Cover(a.coverArt, Modifier.size(48.dp), size = 96, corner = 4.dp) },
-                        headlineContent = { Text(albumName(a.name)) },
-                        supportingContent = albumArtist(a)?.let { { Text(it) } },
-                    )
+                    QueueSwipe({ Graph.core.album(a.id).songs }) {
+                        ListItem(
+                            modifier = Modifier.clickable { nav.navigate(Routes.album(a.id)) },
+                            leadingContent = { Cover(a.coverArt, Modifier.size(48.dp), size = 96, corner = 4.dp) },
+                            headlineContent = { Text(albumName(a.name)) },
+                            supportingContent = albumArtist(a)?.let { { Text(it) } },
+                        )
+                    }
                 }
                 if (r.songs.isNotEmpty()) item { SectionTitle(stringResource(R.string.songs)) }
                 itemsIndexed(r.songs, key = { _, s -> "s" + s.id }) { i, s -> SongRow(s, onClick = { Graph.player.play(r.songs, i) }) }

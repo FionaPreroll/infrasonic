@@ -196,7 +196,10 @@ fun SectionTitle(text: String) {
     )
 }
 
-/** A song in a list: tap plays the list from here, the menu (also the remote's ☰ key) has everything else. */
+/**
+ * A song in a list: tap plays the list from here, a swipe queues it ([QueueSwipe]), the menu (also the remote's ☰ key)
+ * has everything else.
+ */
 @Composable
 fun SongRow(
     song: Song,
@@ -208,29 +211,31 @@ fun SongRow(
     val pinnedTick by Graph.player.pinned.collectAsState()
     val pinned = remember(song.id, pinnedTick) { Graph.core.isPinned(song.id) }
     var menu by remember { mutableStateOf(false) }
-    ListItem(
-        modifier = Modifier.onMenuKey { menu = true }.buttonsInside().clickable(onClick = onClick),
-        leadingContent = {
-            if (showCover) {
-                Cover(song.coverArt, Modifier.size(48.dp), size = 96, corner = 4.dp)
-            } else {
-                Text(leading ?: "", modifier = Modifier.width(28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        headlineContent = { Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (song.starred) Icon(Icons.Default.Favorite, null, Modifier.size(14.dp).padding(end = 2.dp), tint = MaterialTheme.colorScheme.primary)
-                if (pinned) Icon(Icons.Default.DownloadDone, null, Modifier.size(14.dp).padding(end = 2.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(
-                    listOfNotNull(song.artist.ifEmpty { null }, formatTime(song.duration?.toDouble())).joinToString(" · "),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        },
-        trailingContent = { SongMenu(song, pinned, menu, { menu = it }, extraMenu) },
-    )
+    QueueSwipe({ listOf(song) }) {
+        ListItem(
+            modifier = Modifier.onMenuKey { menu = true }.buttonsInside().clickable(onClick = onClick),
+            leadingContent = {
+                if (showCover) {
+                    Cover(song.coverArt, Modifier.size(48.dp), size = 96, corner = 4.dp)
+                } else {
+                    Text(leading ?: "", modifier = Modifier.width(28.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            headlineContent = { Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            supportingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (song.starred) Icon(Icons.Default.Favorite, null, Modifier.size(14.dp).padding(end = 2.dp), tint = MaterialTheme.colorScheme.primary)
+                    if (pinned) Icon(Icons.Default.DownloadDone, null, Modifier.size(14.dp).padding(end = 2.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        listOfNotNull(song.artist.ifEmpty { null }, formatTime(song.duration?.toDouble())).joinToString(" · "),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            trailingContent = { SongMenu(song, pinned, menu, { menu = it }, extraMenu) },
+        )
+    }
 }
 
 @Composable
@@ -360,14 +365,16 @@ fun AddToPlaylistDialog(songIds: List<String>, onDone: () -> Unit) {
     )
 }
 
-/** An album, artist or playlist tile for grids. */
+/** An album tile for grids; with the [album]'s id a swipe queues its songs ([QueueSwipe]). */
 @Composable
-fun Tile(title: String, subtitle: String?, cover: String?, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick).padding(8.dp)) {
-        Cover(cover, Modifier.fillMaxWidth().aspectRatio(1f))
-        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
-        if (subtitle != null) {
-            Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun Tile(title: String, subtitle: String?, cover: String?, album: String? = null, onClick: () -> Unit) {
+    QueueSwipe(album?.let { id -> { Graph.core.album(id).songs } }) {
+        Column(Modifier.clickable(onClick = onClick).padding(8.dp)) {
+            Cover(cover, Modifier.fillMaxWidth().aspectRatio(1f))
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+            if (subtitle != null) {
+                Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
