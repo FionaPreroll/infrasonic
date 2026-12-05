@@ -81,6 +81,9 @@
     <string name="local_device_music">All music on the device</string>
     <string name="local_device_music_hint">Finds the music in every folder, new ones too. Covers and lyrics then only come from the files themselves.</string>
     <string name="local_folders">Library folders</string>
+    <string name="local_excluded">Excluded folders</string>
+    <string name="local_excluded_hint">Music in these folders and the folders inside them stays out of the library.</string>
+    <string name="local_exclude">Exclude a folder</string>
     <string name="local_rescan">Scan again</string>
     <string name="local_scanning">Scanning …</string>
     <string name="local_scan_progress">Reading tags: %1$d of %2$d</string>

@@ -10,6 +10,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: folders can be left out of the local library, with the folders inside them
+  (Local music › Excluded folders), such as the recordings of a messenger inside Music.
 - Android: a library of the music on the device, in the new Local tab. Choose its folders in
   the system's folder picker (also on SD cards and USB drives), or all music on the device; the
   app reads their tags, scans them again at every start and on Refresh, and shows them by folder,
@@ -300,6 +302,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android: a library folder inside another one (such as Music and Music/storage-0), or
+  beside "All music on the device", no longer brings its songs in twice: each file counts once,
+  in the outer folder.
 - Android: the local library reads the tags, length and cover of WebM and Matroska audio
   (`.webm`, `.mka`, as yt-dlp saves them), and scans them quickly: they were taken for MP3,
   searched byte by byte for a second or two each and then showed without tags. Their tags cannot
