@@ -316,6 +316,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android: visualizer presets show their own warp effect again on TV boxes and other devices
+  whose graphics chip lacks independent blending (such as the VideoCore V): every preset fell
+  back to the plain warp. Presets with motion vectors also no longer wait for the graphics chip
+  every frame there.
 - Android: the app starts quickly again with a long queue of local songs. It played the saved
   queue before it had loaded the local library, took every song for gone and skipped through
   all of them, which kept the app busy until Android reported it as not responding. The
