@@ -1,0 +1,14 @@
+{"id":"1c7b1f9d-2e20-4b6f-8d3c-4a6e8f9bac21","title":"Waves","status":"Official","date":"",
+ "artist-credit":[{"name":"Ada Sine","joinphrase":" & ","artist":{"id":"6c3f1a2b-0000-4000-8000-000000000001","name":"Ada Sine"}},{"name":"The Squares","joinphrase":"","artist":{"id":"6c3f1a2b-0000-4000-8000-000000000002","name":"The Squares"}}],
+ "release-group":{"id":"aa000000-0000-4000-8000-000000000001","primary-type":"Album","first-release-date":"2019-02-01",
+   "genres":[{"id":"g1","name":"electronic","count":2},{"id":"g2","name":"hip hop","count":5}]},
+ "genres":[],
+ "media":[
+  {"position":1,"format":"CD","track-count":2,"tracks":[
+    {"id":"t1","number":"1","position":1,"title":"Low Tide","length":61000,"recording":{"id":"r1","title":"Low Tide","length":61000}},
+    {"id":"t2","number":"2","position":2,"title":"","length":null,"recording":{"id":"r2","title":"High Tide"},
+     "artist-credit":[{"name":"Ada Sine","joinphrase":" feat. ","artist":{"id":"6c3f1a2b-0000-4000-8000-000000000001"}},{"name":"MC Square","artist":{"id":"x"}}]}]},
+  {"position":2,"format":"CD","track-count":2,"tracks":[
+    {"id":"t3","number":"1","position":1,"title":"Undertow","length":120000},
+    {"id":"t4","number":"2","position":2,"title":"Low Tide","length":62000}]}
+ ]}

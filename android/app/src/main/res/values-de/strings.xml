@@ -108,6 +108,11 @@
     <string name="tag_cover">Cover</string>
     <string name="tags_mixed">(verschieden)</string>
     <string name="tags_from_names">Aus Dateinamen</string>
+    <string name="tags_musicbrainz">Bei MusicBrainz nachschlagen</string>
+    <string name="tags_musicbrainz_cover">Auch das Cover übernehmen</string>
+    <string name="tags_musicbrainz_none">Nichts gefunden</string>
+    <string name="tags_musicbrainz_no_match">Keiner der Titel passt zu dieser Veröffentlichung</string>
+    <string name="tags_musicbrainz_hint">Von MusicBrainz.org und dem Cover Art Archive: Namen, Nummern, Jahr und Genre für den Editor, die du vor dem Speichern noch ändern kannst. Es kommen keine MusicBrainz-IDs in die Dateien.</string>
     <string name="tags_pattern">Muster</string>
     <string name="tags_pattern_hint">Jedes Feld nimmt einen Teil des Namens, das letzte den Rest; antippen fügt es an.</string>
     <string name="tags_pattern_none">Das Muster passt auf keinen Dateinamen.</string>
@@ -592,6 +597,14 @@
     <plurals name="tags_editing">
         <item quantity="one">%d Titel</item>
         <item quantity="other">%d Titel</item>
+    </plurals>
+    <plurals name="tags_musicbrainz_tracks">
+        <item quantity="one">%d Titel</item>
+        <item quantity="other">%d Titel</item>
+    </plurals>
+    <plurals name="tags_musicbrainz_unmatched">
+        <item quantity="one">%d Titel passt zu keinem der Veröffentlichung und bleibt, wie er ist</item>
+        <item quantity="other">%d Titel passen zu keinem der Veröffentlichung und bleiben, wie sie sind</item>
     </plurals>
     <plurals name="local_unreadable">
         <item quantity="one">%d Datei war nicht lesbar; sie zeigt, was ihr Name sagt</item>

@@ -104,3 +104,10 @@ path = "fuzz_targets/local_tags.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "musicbrainz"
+path = "fuzz_targets/musicbrainz.rs"
+test = false
+doc = false
+bench = false

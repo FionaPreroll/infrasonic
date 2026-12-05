@@ -2529,6 +2529,7 @@ dependencies = [
  "tracing-subscriber",
  "uniffi",
  "url",
+ "wiremock",
 ]
 
 [[package]]

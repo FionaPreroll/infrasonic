@@ -30,6 +30,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   stays untouched, a failed write leaves the file as it was, and Undo brings back the last
   change. Files of "all music on the device" can be changed from Android 11, after Android
   asks you.
+- Android: the tag editor looks an album up on MusicBrainz by artist and name: choose the
+  release, and its titles, artists, numbers, year, genre and front cover (Cover Art Archive)
+  fill the editor, song by song, before you save. No MusicBrainz ids go into the files.
 - Android: a TV you play on from the phone also plays the music on the phone, with covers and
   lyrics, through the phone in the home network, also when neither has a server. The phone
   passes it on by itself while it has local music; its notification stops that.

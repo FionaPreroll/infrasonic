@@ -28,8 +28,10 @@ use parking_lot::{Mutex, RwLock};
 use crate::app::{Infrasonic, read_json, write_json};
 
 mod edit;
+mod musicbrainz;
 use crate::types::*;
 pub use edit::*;
+pub use musicbrainz::*;
 
 /// Ids of local folders start like this; those of albums with `local-album:`, of artists
 /// with `local-artist:` (crates/library), of songs with `local:`.
@@ -125,6 +127,7 @@ pub(crate) struct LocalLibrary {
     favorites: Mutex<HashSet<String>>,
     /// On a TV: the relays of paired phones for their libraries, by the phones' ids.
     phones: RwLock<HashMap<String, Client>>,
+    musicbrainz: RwLock<Arc<musicbrainz::MusicBrainz>>,
 }
 
 impl std::fmt::Debug for LocalLibrary {
@@ -146,6 +149,7 @@ impl LocalLibrary {
             opener: RwLock::new(None),
             favorites: Mutex::new(favorites),
             phones: RwLock::new(HashMap::new()),
+            musicbrainz: RwLock::new(Arc::default()),
         }
     }
 
@@ -1060,5 +1064,94 @@ mod tests {
             block(app.playlists()),
             Err(FfiError::NotConnected)
         ));
+    }
+
+    #[test]
+    fn looks_albums_up_on_musicbrainz() {
+        use wiremock::matchers::{header, method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        const ID: &str = "1c7b1f9d-2e20-4b6f-8d3c-4a6e8f9bac21";
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let server = rt.block_on(MockServer::start());
+        let search =
+            std::fs::read(testdata().join("../../crates/library/tests/musicbrainz/search.json"))
+                .unwrap();
+        let release = r#"{"id":"1c7b1f9d-2e20-4b6f-8d3c-4a6e8f9bac21","title":"Waves","date":"2021-05-07",
+            "artist-credit":[{"name":"Ada Sine","artist":{"id":"a"}}],
+            "media":[{"position":1,"tracks":[{"position":1,"title":"First Wave"}]},
+                     {"position":2,"tracks":[{"position":1,"title":"Second Wave"},{"position":2,"title":"Third Wave (Remix)"}]}]}"#;
+        let ok = |body: Vec<u8>| ResponseTemplate::new(200).set_body_raw(body, "application/json");
+        rt.block_on(async {
+            Mock::given(method("GET"))
+                .and(path("/ws/2/release"))
+                .and(query_param(
+                    "query",
+                    r#"release:"Waves" AND artist:"Ada Sine""#,
+                ))
+                .and(header("user-agent", lib::musicbrainz::USER_AGENT))
+                .respond_with(ok(search))
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path(format!("/ws/2/release/{ID}")))
+                .respond_with(ok(release.as_bytes().to_vec()))
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path(format!("/covers/release/{ID}/front-500")))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_raw(vec![0xFF, 0xD8, 0xFF], "image/jpeg"),
+                )
+                .mount(&server)
+                .await;
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(&dir);
+        *app.local.musicbrainz.write() = Arc::new(musicbrainz::MusicBrainz::at(
+            format!("{}/ws/2/", server.uri()),
+            format!("{}/covers/", server.uri()),
+        ));
+        let music = copy_of("Collection", dir.path());
+        block(app.local_scan(vec!["Collection".into()], entries_in(&music, "Collection"))).unwrap();
+        let waves = block(app.local_albums(LocalOrder::Name))
+            .into_iter()
+            .find(|a| a.name == "Waves")
+            .unwrap();
+        let ids: Vec<String> = block(app.album(waves.id))
+            .unwrap()
+            .songs
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+
+        let started = std::time::Instant::now();
+        let found = block(app.musicbrainz_search("Ada Sine".into(), "Waves".into())).unwrap();
+        assert_eq!(found[0].id, ID);
+        let tags = block(app.musicbrainz_tags(ID.into(), ids.clone())).unwrap();
+        assert!(
+            started.elapsed() >= std::time::Duration::from_secs(1),
+            "one request a second"
+        );
+        assert!(tags.unmatched.is_empty(), "{tags:?}");
+        let titles: Vec<_> = tags
+            .changes
+            .iter()
+            .map(|c| c.edit.title.clone().unwrap())
+            .collect();
+        assert_eq!(titles, ["First Wave", "Second Wave", "Third Wave (Remix)"]);
+        let third = &tags.changes[2].edit;
+        assert_eq!(
+            (third.disc, third.track, third.year),
+            (Some(2), Some(2), Some(2021))
+        );
+        let cover = block(app.musicbrainz_cover(ID.into())).unwrap();
+        assert_eq!(cover.as_deref(), Some(&[0xFF, 0xD8, 0xFF][..]));
+        assert_eq!(block(app.musicbrainz_cover("other".into())).unwrap(), None);
+        // Written like any change in the editor.
+        let report = block(app.local_write_tags(tags.changes)).unwrap();
+        assert_eq!(report.written, 3, "{report:?}");
+        let written = block(app.local_tags(ids)).unwrap();
+        assert_eq!(written[2].title.as_deref(), Some("Third Wave (Remix)"));
+        assert_eq!(written[2].album_artist.as_deref(), Some("Ada Sine"));
     }
 }

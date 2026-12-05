@@ -66,8 +66,15 @@ seed_local_tags() {
   done < <(find ../testdata/local ../testdata/music -type f -print0)
 }
 
+# Answers of MusicBrainz as the tests have them.
+seed_musicbrainz() {
+  mkdir -p corpus/musicbrainz
+  cp ../crates/library/tests/musicbrainz/*.json corpus/musicbrainz/
+}
+
 seed_decode
 seed_local_tags
+seed_musicbrainz
 seed_responses
 seed_presets
 seed_remote

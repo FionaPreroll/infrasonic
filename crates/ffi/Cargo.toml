@@ -51,6 +51,7 @@ raw-window-handle = "0.6"
 
 [dev-dependencies]
 infrasonic-e2e = { path = "../e2e" }
+wiremock.workspace = true
 tempfile.workspace = true
 
 # The generated scaffolding needs `unsafe`, so this crate does not forbid it like the others.
