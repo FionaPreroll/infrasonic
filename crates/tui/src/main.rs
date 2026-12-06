@@ -22,6 +22,7 @@ use infrasonic::theme::{self, Theme};
 use infrasonic::{app, i18n, logging, setup};
 use infrasonic_core::cache::{AudioCache, server_key};
 use infrasonic_core::config::BrowseMode;
+use infrasonic_core::scrobbles::ScrobbleStore;
 use infrasonic_core::{Config, CoreError, Paths, Profile, Session, SessionEvent};
 use infrasonic_engine::output::{CpalOutputFactory, output_device_names};
 use ratatui::Terminal;
@@ -145,11 +146,16 @@ async fn connect(
 async fn play(ctx: &Context, name: &str, profile: &Profile) -> anyhow::Result<Option<String>> {
     let (session, events) = connect(ctx, name, profile).await?;
     let session = Arc::new(session);
+    let server = server_key(&profile.url, &profile.username);
+    match ScrobbleStore::open(&ctx.paths.data_dir, &server) {
+        Ok(store) => session.set_scrobble_store(Some(store)),
+        Err(e) => tracing::warn!("scrobbles are not kept while the server is away: {e}"),
+    }
     if ctx.config.playback.cache_mb > 0 {
         let cache = AudioCache::new(
             &ctx.paths.cache_dir,
             &ctx.paths.data_dir,
-            &server_key(&profile.url, &profile.username),
+            &server,
             ctx.config.playback.cache_mb << 20,
         );
         session.set_cache(Some(Arc::new(cache)));

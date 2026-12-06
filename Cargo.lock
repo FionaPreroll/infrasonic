@@ -2451,6 +2451,7 @@ dependencies = [
  "keyring",
  "parking_lot",
  "proptest",
+ "redb",
  "reqwest",
  "serde",
  "serde_json",

@@ -14,6 +14,8 @@ pub mod http;
 pub mod lyrics;
 pub mod scrobble;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod scrobbles;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod session;
 
 pub use infrasonic_engine as engine;
