@@ -221,6 +221,17 @@ impl Session {
         let _ = self.submit.send(());
     }
 
+    /// How many plays wait to be submitted, in words for the error report.
+    pub fn scrobbles_waiting(&self) -> String {
+        if !self.playback.scrobble {
+            return "off".into();
+        }
+        self.scrobbles
+            .lock()
+            .as_ref()
+            .map_or_else(|| "not kept".into(), |s| s.waiting())
+    }
+
     /// The file the song `id` plays from without the server, if there is one (see
     /// [`AudioCache::lookup`]).
     pub fn local_file(&self, id: &str) -> Option<std::path::PathBuf> {

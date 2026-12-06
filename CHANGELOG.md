@@ -291,6 +291,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Terminal player, Android: the error report tells how many plays wait to be scrobbled until the
+  server is back, and the log how many were waiting when the server failed and when it took them.
 - All players: the visualizer draws the lines of presets (waves, motion vectors, shape outlines)
   with the graphics chip instead of the processor. They look the same, and presets full of lines
   need up to seven times less of the processor, which on TVs decides whether they run smoothly.

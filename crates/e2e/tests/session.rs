@@ -327,6 +327,7 @@ async fn check_kept_scrobbles(server: &Server) {
             .push(&song.id, yesterday + i as u64 * 300_000)
             .expect("push");
     }
+    assert_eq!(session.scrobbles_waiting(), "not kept");
     session.set_scrobble_store(Some(store.clone()));
     let events = wait_for(&mut rx, Duration::from_secs(20), |e| {
         *e == SessionEvent::Scrobbled {
@@ -352,6 +353,7 @@ async fn check_kept_scrobbles(server: &Server) {
         server.name
     );
     assert!(store.is_empty().expect("len"), "{}", server.name);
+    assert_eq!(session.scrobbles_waiting(), "0 waiting");
     session.shutdown().await.expect("shutdown");
 }
 
