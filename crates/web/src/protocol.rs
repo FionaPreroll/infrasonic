@@ -335,6 +335,7 @@ mod tests {
                 }],
                 auto: infrasonic_visualizer::AutoMemory {
                     device: "Mali-G52 (Gl)".into(),
+                    renderer: infrasonic_visualizer::RENDERER,
                     presets: [(
                         "Dancer/one.milk".to_owned(),
                         infrasonic_visualizer::Remembered {

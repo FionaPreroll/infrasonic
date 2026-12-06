@@ -2624,6 +2624,7 @@ dependencies = [
  "infrasonic-engine",
  "lactea",
  "lactea-host",
+ "lactea-render",
  "miniz_oxide 0.9.1",
  "parking_lot",
  "pollster",

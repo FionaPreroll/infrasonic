@@ -31,7 +31,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub use archive::{Archive, ReadAt};
-pub use auto::{AutoMemory, Remembered};
+pub use auto::{AutoMemory, RENDERER, Remembered};
 pub use builtin::{OSCILLOSCOPE, WATERFALL, cover_colours};
 use crossbeam_channel::Sender;
 use infrasonic_engine::scope::Scope;
