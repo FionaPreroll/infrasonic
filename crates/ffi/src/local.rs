@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read as _;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use infrasonic_core::phone_item;
 use infrasonic_engine::MediaSource;
@@ -129,6 +130,8 @@ fn folder_id(root: &str, path: &str) -> String {
 pub(crate) struct LocalLibrary {
     dir: PathBuf,
     index: Mutex<Option<Index>>,
+    /// Whether the index was opened and the view shows it.
+    loaded: AtomicBool,
     view: RwLock<Arc<View>>,
     opener: RwLock<Option<Arc<dyn LocalFileOpener>>>,
     favorites: Mutex<HashSet<String>>,
@@ -153,6 +156,7 @@ impl LocalLibrary {
         Self {
             dir,
             index: Mutex::new(None),
+            loaded: AtomicBool::new(false),
             view: RwLock::new(Arc::new(View::default())),
             opener: RwLock::new(None),
             favorites: Mutex::new(favorites),
@@ -176,6 +180,7 @@ impl LocalLibrary {
         let out = f(index).map_err(other)?;
         let library = Library::build(index.songs(), index.sidecars());
         *self.view.write() = Arc::new(View::new(library));
+        self.loaded.store(true, Ordering::Release);
         Ok(out)
     }
 
@@ -213,11 +218,9 @@ impl LocalLibrary {
 
     pub(crate) fn open_song(&self, id: &str) -> std::io::Result<std::fs::File> {
         let mut view = self.view();
-        // A queue put back at start may play before the app loaded the library. A scan holds
-        // the lock with the library loaded, so it is not waited for.
-        if view.library.song(own(id)).is_none()
-            && self.index.try_lock().is_some_and(|index| index.is_none())
-        {
+        // A queue put back at start may play before the app loaded the library; then it is
+        // loaded here, or waited for while another call loads it.
+        if view.library.song(own(id)).is_none() && !self.loaded.load(Ordering::Acquire) {
             self.with_index(|_| Ok(()))
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
             view = self.view();
@@ -1145,24 +1148,33 @@ mod tests {
         ));
     }
 
-    /// The app puts the saved queue back before it loads the library.
+    /// The app puts the saved queue back before it loads the library, and may open several
+    /// songs while it loads.
     #[cfg(unix)]
     #[test]
     fn plays_before_the_library_is_loaded() {
         let dir = tempfile::tempdir().unwrap();
-        let songs = {
-            let app = app(&dir);
-            block(app.local_scan(vec!["Loose".into()], entries("Loose"))).unwrap();
-            block(app.local_songs(LocalOrder::Name))
-        };
+        let path = dir.path().join("data/library/index.redb");
+        let mut index = Index::open(&path).unwrap();
+        let entries = lib::walk(&testdata().join("Loose"), "Loose");
+        index
+            .scan(&["Loose".into()], entries, 0, |e| {
+                std::fs::File::open(&e.location)
+            })
+            .unwrap();
+        let ids: Vec<String> = index.songs().map(|s| s.id.clone()).collect();
+        drop(index);
+
         let app = app(&dir);
-        app.connect_local().unwrap();
-        app.play(songs, 0).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while app.state().unwrap().position <= 0.2 {
-            assert!(std::time::Instant::now() < deadline, "does not play");
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
+        let opened = std::thread::scope(|s| {
+            let open = || ids.iter().all(|id| app.local.open_song(id).is_ok());
+            let threads: Vec<_> = (0..4).map(|_| s.spawn(open)).collect();
+            threads.into_iter().all(|t| t.join().unwrap())
+        });
+        assert!(
+            opened,
+            "a song could not be opened while the library loaded"
+        );
     }
 
     #[test]
