@@ -30,6 +30,9 @@ const ROOM: f32 = 0.5;
 const UP_AFTER: f32 = 10.0;
 /// Presets remembered at most.
 const MAX_REMEMBERED: usize = 5000;
+/// The engine's way of drawing the levels in an [`AutoMemory`] were measured with. Raised when a change makes presets
+/// much faster or slower, so that Auto measures them again; 1: lines drawn by the GPU.
+pub const RENDERER: u32 = 1;
 
 /// The starter presets the benchmark renders, light, middling and heavy on a Fire TV, for [`BENCHMARK_SECONDS`] each.
 pub(crate) const BENCHMARK: [&str; 3] = [
@@ -132,6 +135,8 @@ pub(crate) fn describe(display_hz: f32, index: usize) -> String {
 pub struct AutoMemory {
     /// The graphics adapter the levels hold for: on another one Auto starts anew.
     pub device: String,
+    /// The [`RENDERER`] they were measured with: with another one Auto starts anew.
+    pub renderer: u32,
     pub presets: BTreeMap<String, Remembered>,
     /// The level presets not seen yet start at, from the benchmark.
     pub start: Option<u8>,
@@ -167,11 +172,12 @@ impl AutoMemory {
         self.start.is_none() && self.presets.is_empty()
     }
 
-    /// The memory for `device`: this one, or a new one if it holds for another device.
+    /// The memory for `device`: this one, or a new one if it holds for another device or renderer.
     pub(crate) fn for_device(&mut self, device: &str) {
-        if self.device != device {
+        if self.device != device || self.renderer != RENDERER {
             *self = Self {
                 device: device.to_owned(),
+                renderer: RENDERER,
                 ..Self::default()
             };
         }
@@ -651,6 +657,13 @@ mod tests {
         let mut g = Governor::new(60.0);
         assert_eq!(g.enter("any", &memory), level(30.0, Some(640)));
         // another device forgets it all
+        memory.for_device("other GPU");
+        assert!(memory.is_new());
+        memory.start = Some(4);
+        memory.for_device("other GPU");
+        assert_eq!(memory.start, Some(4));
+        // and so does another renderer, which measured the presets of a memory made before it
+        memory.renderer = RENDERER - 1;
         memory.for_device("other GPU");
         assert!(memory.is_new());
     }

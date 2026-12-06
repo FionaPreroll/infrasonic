@@ -289,7 +289,12 @@ impl Gpu {
             .await
             .map_err(|e| format!("no graphics adapter: {e}"))?;
         let info = adapter.get_info();
-        tracing::info!("visualizer: {} ({:?})", info.name, info.backend);
+        // one line per window shown: the player's cover, full screen, a second screen, the wallpaper
+        tracing::info!(
+            "visualizer: {} ({:?}), window {width}x{height}",
+            info.name,
+            info.backend
+        );
         // What the adapter has: GLES devices do not reach WebGPU's default limits, and the engine checks sizes
         // against these.
         let (device, queue) = adapter
@@ -1704,6 +1709,12 @@ pub(crate) fn new_engine(
     };
     let mut engine = Engine::new(target.device, target.queue, cfg)
         .map_err(|e| format!("cannot start the engine: {e}"))?;
+    // Lactea's default traces every line pixel by pixel on the CPU, exact to projectM for its comparisons; the GPU's
+    // own lines look the same and take a fraction of the CPU's time, which TV boxes lack. Inherited by the renderers
+    // of later presets.
+    engine
+        .renderer_mut()
+        .set_stroke_raster(lactea_render::StrokeRaster::Native);
     engine.set_texture_provider(collections.textures(limits.texture_bytes));
     Ok(engine)
 }
@@ -2124,6 +2135,11 @@ mod tests {
         assert!(prepare(&engine, &collections, crate::builtin::WATERFALL).is_none());
         assert!(prepare(&engine, &collections, "Test/gone.milk").is_none());
         load(&mut engine, &collections, "Test/glow.milk", Transition::Cut).expect("load");
+        // the GPU draws the lines, also for a preset loaded after the engine started
+        assert_eq!(
+            engine.renderer().stroke_raster(),
+            lactea_render::StrokeRaster::Native
+        );
         let pcm: Vec<f32> = (0..1600 * 2)
             .map(|i| ((i as f32) * 0.03).sin() * 0.5)
             .collect();

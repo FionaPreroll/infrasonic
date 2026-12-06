@@ -291,6 +291,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- All players: the visualizer draws the lines of presets (waves, motion vectors, shape outlines)
+  with the graphics chip instead of the processor. They look the same, and presets full of lines
+  need up to seven times less of the processor, which on TVs decides whether they run smoothly.
+  Auto measures the presets once more, so presets it passed over as too slow get another chance.
 - All players: the error log counts a line that comes again right after itself instead of
   writing it again, and names the library a message of the graphics or audio code comes from. A
   visualizer on an older TV filled the whole log within minutes with the same few lines; now the
