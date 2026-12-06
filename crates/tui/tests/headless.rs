@@ -298,6 +298,7 @@ async fn check(server: &Server) {
         text.contains("Server: ") && !text.contains("Server: offline"),
         "{text}"
     );
+    assert!(text.contains("\nScrobbles: "), "{text}");
     assert!(text.contains("== Log =="), "{text}");
     h.key(KeyCode::Char('q'));
     assert!(h.app.quit);

@@ -641,11 +641,12 @@ impl App {
         };
         format!(
             "App: infrasonic {} (terminal player)\nSystem: {} {}\nTerminal: {}\nServer: {server}\n\
-             Streaming: {streaming}\nCache: {} MB, {} songs ahead\nOutput: {}\n",
+             Scrobbles: {}\nStreaming: {streaming}\nCache: {} MB, {} songs ahead\nOutput: {}\n",
             env!("CARGO_PKG_VERSION"),
             std::env::consts::OS,
             std::env::consts::ARCH,
             std::env::var("TERM").unwrap_or_default(),
+            self.session.scrobbles_waiting(),
             p.cache_mb,
             p.preload_songs,
             p.device.as_deref().unwrap_or("default"),

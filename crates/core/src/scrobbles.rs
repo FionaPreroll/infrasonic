@@ -149,6 +149,14 @@ impl ScrobbleStore {
     pub fn is_empty(&self) -> std::io::Result<bool> {
         Ok(self.len()? == 0)
     }
+
+    /// How many plays are waiting, in words for the log and the error report.
+    pub fn waiting(&self) -> String {
+        match self.len() {
+            Ok(n) => format!("{n} waiting"),
+            Err(e) => format!("unknown how many waiting ({e})"),
+        }
+    }
 }
 
 /// What [`flush`] left.
@@ -169,13 +177,15 @@ fn refused(e: &Error) -> bool {
 
 /// Submit the waiting plays of `store` in order, until all are gone or the server cannot be
 /// reached. Each submitted play is reported as [`SessionEvent::Scrobbled`]. `report` says
-/// whether a failure goes to `events` as an error.
+/// whether a failure goes to `events` as an error; without it this is a retry, and plays it
+/// submits after all are logged.
 pub async fn flush(
     client: &Client,
     store: &ScrobbleStore,
     events: &mpsc::UnboundedSender<SessionEvent>,
     report: bool,
 ) -> Flushed {
+    let mut sent = 0;
     loop {
         let batch = match store.first(BATCH) {
             Ok(b) => b,
@@ -185,6 +195,9 @@ pub async fn flush(
             }
         };
         if batch.is_empty() {
+            if !report && sent > 0 {
+                tracing::info!("scrobbles: the server took {sent} that waited");
+            }
             return Flushed::All;
         }
         for play in batch {
@@ -198,7 +211,8 @@ pub async fn flush(
                     Err(e) => {
                         if report {
                             let _ = events.send(SessionEvent::Error(format!(
-                                "scrobble failed, sending it later: {e}"
+                                "scrobble failed, {} to be sent later: {e}",
+                                store.waiting()
                             )));
                         }
                         return Flushed::Later;
@@ -209,6 +223,7 @@ pub async fn flush(
                 return Flushed::Later;
             }
             if submitted {
+                sent += 1;
                 let _ = events.send(SessionEvent::Scrobbled { id: play.id });
             }
         }
@@ -346,8 +361,15 @@ mod tests {
             flush(&client(&server), &store, &tx, true).await,
             Flushed::Later
         );
-        assert!(matches!(rx.try_recv(), Ok(SessionEvent::Error(_))));
-        assert_eq!(store.len().unwrap(), 3);
+        // the log tells how many wait
+        let Ok(SessionEvent::Error(e)) = rx.try_recv() else {
+            panic!("no error");
+        };
+        assert!(
+            e.starts_with("scrobble failed, 3 waiting to be sent later: "),
+            "{e}"
+        );
+        assert_eq!(store.waiting(), "3 waiting");
         drop(bad_gateway);
 
         // The server does not know "b" any more: it is dropped, the others go through.

@@ -76,13 +76,19 @@ pub fn log_message(level: String, message: String) {
 #[uniffi::export]
 impl Infrasonic {
     /// The error report for the developer: `about` (the app, the device and the settings that
-    /// matter, a `name: value` per line), how the visualizer's presets ran, and the log.
+    /// matter, a `name: value` per line) with the plays waiting for the server, how the
+    /// visualizer's presets ran, and the log.
     pub fn error_report(&self, about: String) -> String {
         let presets = performance::table(&self.visualizer.performance());
-        let underruns = self.session().map_or_else(
-            |_| "no session".to_string(),
+        let session = self.session().ok();
+        let underruns = session.as_ref().map_or_else(
+            || "no session".to_string(),
             |s| s.snapshot().underruns.to_string(),
         );
+        let scrobbles = session
+            .as_ref()
+            .map_or_else(|| "no session".to_string(), |s| s.scrobbles_waiting());
+        let about = format!("{}\nScrobbles: {scrobbles}", about.trim_end());
         let log = JOURNAL.get().map(|j| j.text()).unwrap_or_default();
         diagnostics::report(
             &about,
@@ -115,7 +121,10 @@ mod tests {
         let app = Infrasonic::with_null_output(path("data"), path("cache"), 1.0).expect("app");
         let report = app.error_report("App: infrasonic test\n".into());
         assert!(report.starts_with("infrasonic error report"), "{report}");
-        assert!(report.contains("\nApp: infrasonic test\n"), "{report}");
+        assert!(
+            report.contains("\nApp: infrasonic test\nScrobbles: no session\n"),
+            "{report}"
+        );
         assert!(report.contains("== Audio: times it ran dry in this session ==\nno session\n"));
         assert!(report.contains("== Visualizer: presets, slowest first ==\n  fps"));
         assert!(
