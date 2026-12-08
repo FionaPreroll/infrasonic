@@ -42,6 +42,8 @@ parking_lot = "0.12"
 redb = "5"
 tempfile = "3"
 proptest = "1"
+# Benchmarks only (`cargo bench`); no plots, no thread pool.
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 wiremock = "0.6"
 
 [workspace.lints.rust]
@@ -67,6 +69,13 @@ opt-level = 2
 # opus-decoder 0.1.1 with a speed fix and an overflow fix; see vendor/opus-decoder/INFRASONIC.md.
 [patch.crates-io]
 opus-decoder = { path = "vendor/opus-decoder" }
+
+# Profiling (perf, samply, simpleperf, the benches): release with line tables and symbols, so that profiles show
+# function names and lines. `cargo build --profile profiling`, `cargo bench --profile profiling`.
+[profile.profiling]
+inherits = "release"
+debug = "line-tables-only"
+strip = false
 
 # The web player: smaller WebAssembly at a small speed cost (`scripts/web.sh`).
 [profile.web]
