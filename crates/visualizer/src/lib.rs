@@ -19,6 +19,8 @@
 
 pub mod archive;
 mod auto;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod bench;
 mod builtin;
 pub mod bundle;
 pub mod library;

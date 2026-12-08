@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The profiling kit on other systems, started by hand: the engine's and the library's benches
+# (compared with a baseline on the same runner) and the visualizer's preset bench. The results are
+# in each job's summary and artifacts. GitHub's runners have no GPU: Linux renders with lavapipe,
+# Windows with WARP, macOS with the virtual machine's Metal device; compare runs with each other,
+# not with phones.
+name: Profile
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Branch, tag or commit the benches are compared with (empty for none)
+        default: main
+      presets:
+        description: Presets for the preset bench
+        type: choice
+        options: [starter, full]
+        default: starter
+      limit:
+        description: At most this many presets, spread over the collection (0 for all)
+        default: "100"
+      size:
+        description: Picture size of the preset bench
+        default: 1280x720
+      frames:
+        description: Frames measured per preset
+        default: "240"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  benches:
+    name: Benches (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: System libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
+      - run: rustup show
+      # The baseline is measured first, on the same runner, into the same target directory.
+      # Inputs through the environment, never spliced into the script.
+      - name: Baseline
+        if: inputs.baseline != ''
+        env:
+          BASELINE: ${{ inputs.baseline }}
+        run: |
+          git fetch origin "$BASELINE" || true
+          git worktree add "$RUNNER_TEMP/baseline" "$(git rev-parse --verify "origin/$BASELINE" 2>/dev/null || echo "$BASELINE")"
+          cd "$RUNNER_TEMP/baseline"
+          if [ -f crates/engine/benches/engine.rs ]; then
+            CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" cargo bench --profile profiling \
+              -p infrasonic-engine -p infrasonic-library --bench engine --bench library -- --save-baseline base
+          fi
+      - name: Benches
+        run: |
+          cargo bench --profile profiling -p infrasonic-engine -p infrasonic-library \
+            --bench engine --bench library -- --baseline-lenient base 2>&1 | tee benches.txt
+          { echo '### Benches (${{ matrix.os }})'; echo '```'
+            grep -E '^[a-z_]+/|time:|thrpt:|change:|Performance has|No change|Change within' benches.txt
+            echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benches-${{ matrix.os }}
+          path: |
+            benches.txt
+            target/criterion
+          retention-days: 30
+
+  presets:
+    name: Preset bench (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: System libraries and software Vulkan
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config mesa-vulkan-drivers
+      - run: rustup show
+      - name: Preset bench
+        env:
+          PRESETS: ${{ inputs.presets }}
+          LIMIT: ${{ inputs.limit }}
+          SIZE: ${{ inputs.size }}
+          FRAMES: ${{ inputs.frames }}
+          OUT: preset-bench.csv
+        run: |
+          scripts/preset-bench.sh "$PRESETS" --limit "$LIMIT" --size "$SIZE" --frames "$FRAMES" 2>&1 | tee preset-bench.log
+          { echo '### Preset bench (${{ matrix.os }})'; echo '```'
+            grep -E ' presets at ' preset-bench.log
+            sed -n '/^slowest:/,$p' preset-bench.log
+            echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preset-bench-${{ matrix.os }}
+          path: |
+            preset-bench.csv
+            preset-bench.log
+          retention-days: 30

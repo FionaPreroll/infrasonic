@@ -21,8 +21,13 @@ tracing.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+criterion.workspace = true
 # Only the containers, to show that a change of the tags leaves the audio as it was.
 symphonia = { workspace = true, features = ["mp3", "flac", "ogg", "isomp4", "aac"] }
+
+[[bench]]
+name = "library"
+harness = false
 
 [lints]
 workspace = true

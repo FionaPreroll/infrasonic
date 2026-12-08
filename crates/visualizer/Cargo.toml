@@ -47,6 +47,12 @@ wgpu = { version = "30", default-features = false, features = ["vulkan"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+# examples/preset_bench.rs
+clap = { version = "4.6", features = ["derive"] }
+
+[features]
+## Metal and DirectX 12 for the preset bench on macOS and Windows, where the app does not run the visualizer.
+bench-backends = ["wgpu/metal", "wgpu/dx12"]
 
 [lints]
 workspace = true
