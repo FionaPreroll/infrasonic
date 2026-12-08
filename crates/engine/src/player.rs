@@ -470,8 +470,10 @@ struct Segment {
 }
 
 /// How often the output may fail within [`RECOVERY_WINDOW`] and still be opened again.
-const MAX_RECOVERIES: usize = 3;
+const MAX_RECOVERIES: usize = 5;
 const RECOVERY_WINDOW: Duration = Duration::from_secs(30);
+/// The wait before the second try at opening a failed output, doubled for every further one.
+const RECOVERY_WAIT: Duration = Duration::from_millis(500);
 
 /// Songs that cannot be opened skipped in a row before playback stops.
 const MAX_SKIPPED: usize = 20;
@@ -517,6 +519,8 @@ struct Worker {
     failures_in_row: usize,
     /// When the output was opened again after the device failed (see `recover_output`).
     recoveries: VecDeque<Instant>,
+    /// When to open the output that failed again; while paused, not before playback goes on.
+    reopen_at: Option<Instant>,
     eq: Option<Equalizer>,
     speed: f32,
     /// The last `crossfade` seconds of the active track, held back for a crossfade.
@@ -587,6 +591,7 @@ impl Worker {
             last_position_event: Instant::now(),
             failures_in_row: 0,
             recoveries: VecDeque::new(),
+            reopen_at: None,
             eq: None,
             speed: 1.0,
             tail: Vec::new(),
@@ -659,6 +664,7 @@ impl Worker {
             }
             self.fill();
             self.update_position();
+            self.reopen_output();
             self.publish();
         }
         self.remember();
@@ -873,6 +879,7 @@ impl Worker {
         }
         match self.factory.open(self.shared.clone(), self.config.buffer) {
             Ok((out, producer)) => {
+                self.reopen_at = None;
                 self.spec = out.spec();
                 self.shared.set_equalizer(self.eq.as_ref(), self.spec);
                 self.shared.set_speed(self.speed, self.spec);
@@ -1314,6 +1321,7 @@ impl Worker {
         }
         self.reset_pipeline();
         self.want_pause = false;
+        self.reopen_at = None;
         self.shared.set_paused(false);
         self.position = 0.0;
         self.set_state(PlayState::Stopped);
@@ -1623,38 +1631,57 @@ impl Worker {
     }
 
     /// The output device went away or its stream must be built again (e.g. another sample
-    /// rate): open the output again, on the default device if that one is gone, and go on
-    /// where playback was, paused if it was paused. The open decoder carries on, so a song
-    /// that streams is not fetched again. Gives up if the device keeps failing.
+    /// rate): drop it and open it again (`reopen_output`), on the default device if that one
+    /// is gone. The first time at once; while the device keeps failing (Android takes the
+    /// output away for a call, or while it switches to headphones) with longer waits. Gives up
+    /// if it fails too often.
     fn recover_output(&mut self) {
+        self.stop_output();
+        if self.state == PlayState::Stopped {
+            // The next song played opens a new output.
+            return;
+        }
         let now = Instant::now();
         self.recoveries
             .retain(|t| now.duration_since(*t) < RECOVERY_WINDOW);
-        let resume = self
-            .queue
-            .current_index()
-            .filter(|_| self.state != PlayState::Stopped);
+        let tries = self.recoveries.len() as u32;
+        if tries as usize >= MAX_RECOVERIES {
+            self.emit(Event::Error("audio device lost".into()));
+            self.stop();
+            return;
+        }
+        self.recoveries.push_back(now);
+        let wait = match tries {
+            0 => Duration::ZERO,
+            n => RECOVERY_WAIT * (1 << (n - 1)),
+        };
+        self.reopen_at = Some(now + wait);
+        self.set_state(self.opening_state());
+    }
+
+    /// Open the output that failed again once it is time, and go on where playback was. While
+    /// paused it stays closed until playback goes on: a device that is away for a while (a
+    /// call) does not use up the tries. The open decoder carries on, so a song that streams is
+    /// not fetched again.
+    fn reopen_output(&mut self) {
+        if self.want_pause || self.reopen_at.is_none_or(|at| Instant::now() < at) {
+            return;
+        }
+        self.reopen_at = None;
+        let Some(index) = self.queue.current_index() else {
+            return;
+        };
         let position = self.position;
-        self.stop_output();
-        match resume {
-            Some(index) if self.recoveries.len() < MAX_RECOVERIES => {
-                self.recoveries.push_back(now);
-                tracing::info!("audio output failed, opening it again at {position:.1} s");
-                if !self.ensure_output() {
-                    self.stop();
-                    return;
-                }
-                self.shared.set_paused(self.want_pause);
-                if self.current_uid.is_some() {
-                    self.seek(position);
-                } else {
-                    self.play_index(index, position, self.want_pause);
-                }
-            }
-            _ => {
-                self.emit(Event::Error("audio device lost".into()));
-                self.stop();
-            }
+        tracing::info!("audio output failed, opening it again at {position:.1} s");
+        if !self.ensure_output() {
+            self.stop();
+            return;
+        }
+        self.shared.set_paused(false);
+        if self.current_uid.is_some() {
+            self.seek(position);
+        } else {
+            self.play_index(index, position, false);
         }
     }
 
