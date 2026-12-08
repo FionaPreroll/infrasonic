@@ -335,6 +335,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Terminal player, Android: playback no longer stops with "audio device lost" when the audio
+  output goes away while paused, for example while another app or a call has the sound: the
+  output is opened again when playback goes on. While playing, an output that fails again right
+  after opening (as while Android switches between speaker, headphones and a call) gets a few
+  seconds, with longer waits between the tries, before playback gives up.
 - Terminal player, Android: plays are no longer lost while the server cannot be reached (offline,
   or answering with an error such as 502 Bad Gateway). They are kept on the device, up to
   100,000 of them, and sent later in the order they were played, each with the time it started:

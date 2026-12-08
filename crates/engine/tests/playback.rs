@@ -449,9 +449,9 @@ fn seeking_keeps_the_next_song() {
     assert_eq!(opened.load(Ordering::SeqCst), 3);
 }
 
-/// The Bluetooth speaker is switched off: the app pauses, then the device goes away. The
-/// engine opens another output, stays paused where it was, without a "buffering" state and
-/// without fetching the song again, and plays on when asked.
+/// The Bluetooth speaker is switched off, or a call takes the output: the app pauses, then the
+/// device goes away. The engine stays paused where it was, without a "buffering" state, without
+/// fetching the song again and without opening another output before it is asked to play on.
 #[test]
 fn lost_device_while_paused_stays_paused() {
     let last = Arc::new(Mutex::new(None::<Arc<OutputShared>>));
@@ -491,7 +491,7 @@ fn lost_device_while_paused_stays_paused() {
     if let Some(s) = last.lock().as_ref() {
         s.mark_failed();
     }
-    // Long enough for the song to be opened again, if it were.
+    // Long enough for the output and the song to be opened again, if they were.
     let until = Instant::now() + Duration::from_secs(2);
     let mut seen = Vec::new();
     while Instant::now() < until {
@@ -501,8 +501,8 @@ fn lost_device_while_paused_stays_paused() {
     }
     assert_eq!(
         opened.load(Ordering::SeqCst),
-        2,
-        "the output was not opened again"
+        1,
+        "the output was opened again while paused"
     );
     assert!(
         !seen
@@ -529,6 +529,7 @@ fn lost_device_while_paused_stays_paused() {
         Duration::from_secs(5),
         |ev| matches!(ev, Event::Position { position, .. } if *position > at + 0.5),
     );
+    assert_eq!(opened.load(Ordering::SeqCst), 2);
 }
 
 #[test]
@@ -724,7 +725,7 @@ fn lost_device_is_opened_again() {
     assert_eq!(opened.load(Ordering::SeqCst), 2);
 
     // A device that keeps failing ends playback with an error.
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut lost = false;
     while Instant::now() < deadline && !lost {
         fail(&last);
@@ -733,7 +734,60 @@ fn lost_device_is_opened_again() {
         }
     }
     assert!(lost, "no error after repeated failures");
-    assert_eq!(opened.load(Ordering::SeqCst), 4);
+    assert_eq!(opened.load(Ordering::SeqCst), 6);
+}
+
+/// While Android moves the output (a call ends, headphones take over), a new output fails at
+/// once a few times in a row. The engine waits longer before each try and plays on once the
+/// device is back.
+#[test]
+fn device_that_fails_for_a_while_comes_back() {
+    let last = Arc::new(Mutex::new(None::<Arc<OutputShared>>));
+    let opened = Arc::new(AtomicUsize::new(0));
+    let out = FlakyOutput {
+        inner: NullOutputFactory::new(SPEC, 1.0),
+        last: last.clone(),
+        opened: opened.clone(),
+    };
+    let e = Engine::new(EngineConfig::default(), file_provider(), Box::new(out));
+    e.send(Command::SetQueue {
+        tracks: sine_album(),
+        start: 1,
+        position: 0.0,
+        play: true,
+    });
+    wait_for(
+        &e,
+        Duration::from_secs(5),
+        |ev| matches!(ev, Event::Position { position, .. } if *position > 1.0),
+    );
+    let mut seen = Vec::new();
+    for n in 1..=4 {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while opened.load(Ordering::SeqCst) < n && Instant::now() < deadline {
+            if let Ok(ev) = e.events().recv_timeout(Duration::from_millis(10)) {
+                seen.push(ev);
+            }
+        }
+        assert_eq!(opened.load(Ordering::SeqCst), n, "{seen:?}");
+        if let Some(s) = last.lock().as_ref() {
+            s.mark_failed();
+        }
+    }
+    let at = e.snapshot().position;
+    seen.extend(wait_for(
+        &e,
+        Duration::from_secs(15),
+        |ev| matches!(ev, Event::Position { position, .. } if *position > at + 1.0),
+    ));
+    assert!(
+        !seen.iter().any(|ev| matches!(ev, Event::Error(_))),
+        "{seen:?}"
+    );
+    let s = e.snapshot();
+    assert_eq!(s.state, PlayState::Playing);
+    assert_eq!(s.current_index, Some(1));
+    assert_eq!(opened.load(Ordering::SeqCst), 5);
 }
 
 #[test]
