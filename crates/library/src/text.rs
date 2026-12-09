@@ -68,7 +68,41 @@ pub fn sort_key(text: &str) -> String {
 /// Compare names as people expect: by [`sort_key`], numbers by their value ("CD 2" before
 /// "CD 10").
 pub fn natural_cmp(a: &str, b: &str) -> Ordering {
-    let (a, b) = (sort_key(a), sort_key(b));
+    NaturalKey::new(a).cmp(&NaturalKey::new(b))
+}
+
+/// A name's [`sort_key`], ordered like [`natural_cmp`]: for sorting with
+/// `sort_by_cached_key`, which makes the key once per name instead of twice per comparison.
+#[derive(Debug, Clone)]
+pub struct NaturalKey(String);
+
+impl NaturalKey {
+    pub fn new(name: &str) -> Self {
+        Self(sort_key(name))
+    }
+}
+
+impl Ord for NaturalKey {
+    fn cmp(&self, other: &Self) -> Ordering {
+        compare_keys(&self.0, &other.0)
+    }
+}
+
+impl PartialOrd for NaturalKey {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for NaturalKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for NaturalKey {}
+
+fn compare_keys(a: &str, b: &str) -> Ordering {
     let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
     loop {
         match (a.peek().copied(), b.peek().copied()) {
@@ -237,6 +271,10 @@ mod tests {
         names.sort_by(|a, b| natural_cmp(a, b));
         assert_eq!(names, ["Album", "CD 1", "cd 2", "CD 10", "the Zebra"]);
         assert_eq!(natural_cmp("Track 02", "Track 2"), Ordering::Equal);
+        // the same order with the key made once per name
+        names.reverse();
+        names.sort_by_cached_key(|n| NaturalKey::new(n));
+        assert_eq!(names, ["Album", "CD 1", "cd 2", "CD 10", "the Zebra"]);
     }
 
     #[test]
