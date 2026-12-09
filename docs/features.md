@@ -132,8 +132,8 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 
 | ID | Feature | Android | Web | Terminal | Code |
 |---|---|---|---|---|---|
-| LOC-folders | Choose, exclude and scan folders | ✓ | ✗ (no folders) | – | library; ffi `local.rs` → core |
-| LOC-browse | Local music by artist, album, folder | ✓ | ✗ (no folders) | – | `library::group` |
+| LOC-folders | Choose, exclude and scan folders | ✓ | ✗ (no folders) | – | `core::local`, library; choosing and excluding in Kotlin |
+| LOC-browse | Local music by artist, album, folder | ✓ | ✗ (no folders) | – | `core::local`, `library::group` |
 | LOC-mixed | One queue of local and server songs | ✓ | ✗ (no folders) | – | core |
 | LOC-tags | Tag editor, several songs at once, file name patterns | ✓ | ✗ (no folders) | – | `library::edit`, ffi |
 | LOC-mb | Look albums up on MusicBrainz | ✓ | ✗ (no folders) | – | `library::musicbrainz` |

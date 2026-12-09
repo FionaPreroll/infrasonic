@@ -195,7 +195,7 @@ the player deploys it to GitHub Pages (https://fionapreroll.github.io/infrasonic
 |---|---|
 | `crates/subsonic` | Async Subsonic/OpenSubsonic client (API 1.16.1 and newer, token, password and API key auth). Also builds for WebAssembly. |
 | `crates/engine` | Playback engine: decoding with Symphonia and opus-decoder, rubato resampling, gapless queue, cpal output. Builds for WebAssembly and Android. |
-| `crates/core` | Configuration and profiles, HTTP streaming into the engine, audio cache and pinning, scrobbling, lyrics, queue sync, the log journal and the error report. The web player uses its lyrics, scrobbling rules, conversions and the error report. |
+| `crates/core` | Configuration and profiles, HTTP streaming into the engine, audio cache and pinning, the local library as players show it (`crates/core/src/local.rs`: scan, favourites, and songs, albums, artists and folders in the shapes of a server's), scrobbling, lyrics, queue sync, the log journal and the error report. The web player uses its lyrics, scrobbling rules, conversions and the error report. |
 | `crates/library` | The local music library: scanning music folders (only new or changed files), reading tags with lofty, the index (redb), and artists, albums, songs and folders grouped from them, with compilations and poor tags handled. How it groups: `crates/library/src/group.rs`. |
 | `crates/tui` | The `infrasonic` terminal player (ratatui). |
 | `crates/headless` | `infrasonic-headless`, a player without UI, also for `adb shell` on Android. |

@@ -133,9 +133,8 @@ impl Infrasonic {
         artist: String,
         album: String,
     ) -> Result<Vec<MbRelease>> {
-        let local = self.local.clone();
+        let mbz = self.musicbrainz.read().clone();
         self.run(async move {
-            let mbz = local.musicbrainz.read().clone();
             let (path, params) = mb::search(&artist, &album);
             let body = mbz
                 .get(&mbz.api, &path, &params, mb::MAX_RESPONSE as u64)
@@ -162,8 +161,8 @@ impl Infrasonic {
     /// The tags the release `release` gives the songs `ids` (as the user sees them, in order).
     pub async fn musicbrainz_tags(&self, release: String, ids: Vec<String>) -> Result<MbTags> {
         let local = self.local.clone();
+        let mbz = self.musicbrainz.read().clone();
         self.run(async move {
-            let mbz = local.musicbrainz.read().clone();
             let (path, params) = mb::release(&release).ok_or_else(|| FfiError::Other {
                 reason: "no MusicBrainz release".into(),
             })?;
@@ -204,9 +203,8 @@ impl Infrasonic {
 
     /// The front cover of the release `release` from the Cover Art Archive, if it has one.
     pub async fn musicbrainz_cover(&self, release: String) -> Result<Option<Vec<u8>>> {
-        let local = self.local.clone();
+        let mbz = self.musicbrainz.read().clone();
         self.run(async move {
-            let mbz = local.musicbrainz.read().clone();
             let Some(path) = mb::cover(&release) else {
                 return Ok(None);
             };

@@ -421,8 +421,7 @@ impl remote::Upstream for PhoneUpstream {
     }
 
     fn library_song(&self, id: &str) -> Option<infrasonic_subsonic::Child> {
-        let song = self.0.upgrade()?.local_song(crate::local::own(id)).ok()?;
-        Some(infrasonic_subsonic::Child::from(&song))
+        self.0.upgrade()?.local.song(crate::local::own(id)).ok()
     }
 
     fn library_file(&self, id: &str) -> Option<std::io::Result<std::fs::File>> {
