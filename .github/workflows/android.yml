@@ -19,6 +19,12 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Gradle retries a download that failed on 429 Too Many Requests, 5xx or a timeout 3 times
+  # within 3 s, then gives up on the repository for the whole build. Here 5 times, waiting 4, 8,
+  # 16 and 32 s in between. Not more: Maven Central blocks longer the more a blocked address asks
+  # (android/settings.gradle.kts asks its mirror first). Other errors, a missing artifact or a
+  # failing test among them, are never retried.
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=5 -Dorg.gradle.internal.repository.initial.backoff=4000
 
 jobs:
   build:
