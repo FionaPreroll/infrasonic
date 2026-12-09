@@ -53,6 +53,8 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 - **UX-paging**: lists load more while scrolling; no "Load more" button.
 - **UX-focus**: opening a page with a remote or the keyboard moves the focus into its content, not
   into the menu.
+- **UX-responsive**: every screen works at any window size and aspect ratio and keeps scroll
+  position, selection and focus while it changes (layouts in [design.md](design.md#layout)).
 
 ## Connection and servers
 

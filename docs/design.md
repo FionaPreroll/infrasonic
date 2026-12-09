@@ -26,9 +26,10 @@ terminal allows, the terminal player. What the players do and where things are i
 
 ## Tokens
 
-One set of values for every player. When the players are reworked, they move into one file that
-generates the Compose theme, the CSS variables, the Slint globals and the terminal theme, as
-`android/tools/strings.py` does for the texts.
+One set of values for every player, kept in [`design/tokens.toml`](../design/tokens.toml). A
+generator will write the Compose theme, the CSS variables, the Slint globals and the terminal theme
+from it, as `android/tools/strings.py` does for the texts; until then the table below and the file
+must agree.
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
@@ -57,6 +58,26 @@ generates the Compose theme, the CSS variables, the Slint globals and the termin
   separated by space or a 1 px line, not by cards inside cards.
 - Motion: 120–200 ms, only for state changes (open, close, move, focus). No parallax, glow, pulsing
   or shimmer. Loading shows the list's shape, not a spinner in the middle.
+
+## Layout
+
+Every screen works at any window size and aspect ratio: windows are resized, phones turn, tablets
+split, TVs are wide. The layout follows the width it has, not the kind of device.
+
+- **Compact**, below 600 px: one column, bottom bar, mini player above it, the player as a full
+  sheet.
+- **Medium**, 600 to 1024 px: a rail with icons instead of the bottom bar, two columns where a list
+  and its detail fit side by side.
+- **Expanded**, from 1024 px: the sidebar with names and album lists, the player bar at the bottom.
+- Grids fill the width with covers of at least 160 px (desktop, web) or 140 px (phone) instead of a
+  fixed number of columns. Text that does not fit ends in an ellipsis and shows in full on hover or
+  focus.
+- Wide and low (phone in landscape, a short window): the player puts cover or visualizer on the
+  left and the controls on the right instead of shrinking both.
+- Resizing keeps the scroll position, the selection and the focus. Nothing reloads.
+- The visualizer fills whatever area it gets; presets render at any aspect ratio.
+- The desktop window can shrink to 360 × 480 px. Screenshot tests cover a compact, a medium and an
+  expanded width.
 
 ## Behaviour ([features.md](features.md): UX-*)
 
