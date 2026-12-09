@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
@@ -462,14 +465,17 @@ private fun TvRail(tab: String?) {
         },
         windowInsets = WindowInsets(0),
     ) {
-        // Search is a field on the phone's album page; the remote reaches it here.
-        (barAndMore().first + searchTab + moreTab).forEach { t ->
-            NavigationRailItem(
-                selected = t.route == tab,
-                onClick = { nav.openTab(t.route) },
-                icon = { Icon(t.icon, null) },
-                label = { Text(stringResource(t.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            )
+        // Six items and the player are taller than a low screen (a phone on its side): the rail scrolls to the focus.
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Search is a field on the phone's album page; the remote reaches it here.
+            (barAndMore().first + searchTab + moreTab).forEach { t ->
+                NavigationRailItem(
+                    selected = t.route == tab,
+                    onClick = { nav.openTab(t.route) },
+                    icon = { Icon(t.icon, null) },
+                    label = { Text(stringResource(t.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
         }
     }
 }
