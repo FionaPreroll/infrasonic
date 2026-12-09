@@ -36,10 +36,15 @@ light in its pull request.
   (NAV-*, LIB-songs, LIB-rating, LIB-years)
 - **android-settings**: settings in SET-order (Visualizer second), one-line summaries, search;
   the preferences, the visualizer's included, stored as `core::settings::Settings` through the
-  FFI. (SET-*)
+  FFI. On the TV too, "Phone as remote" becomes the group Devices. (SET-*)
+- **android-player**: the player on the phone as a full sheet: cover or visualizer with the
+  preset's name, title and artist with the favourite, progress, the controls with play/pause as the
+  one main button, and queue, equalizer, Play on and lyrics in one row below. (NAV-player)
 - **android-tokens**: the generated `ui/Tokens.kt` instead of Material's default violet.
 - **tui-structure**: sections `1`–`9` from the navigation settings, queue and lyrics as views of
   the player, the log under settings, local folders. **After** core-local. (NAV-*, LOC-*)
+- **tui-equalizer**: the equalizer in the terminal player, opened from the player with `E`, with
+  the presets from `core`. **After** core-comfort. (PLAY-eq)
 - **responsive**: compact, medium and expanded layouts on web and Android, phone landscape for the
   player, screenshot tests at three widths. (UX-responsive)
 
