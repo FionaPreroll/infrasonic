@@ -1,0 +1,680 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The settings every player shares (`docs/features.md`, SET-shared): one schema with defaults
+//! and limits, grouped as the settings pages show them ([`Group`]), and the navigation the user
+//! arranges (NAV-config). The players only store it, as JSON or TOML; nothing here touches a file,
+//! so the web player uses it too.
+//!
+//! Settings written by a newer player load in an older one: unknown fields and unknown sections
+//! are dropped, missing ones take their defaults. [`Settings::fixed`] brings every value into its
+//! range after loading.
+
+use std::ops::RangeInclusive;
+
+use serde::de::IntoDeserializer;
+use serde::de::value::StrDeserializer;
+use serde::{Deserialize, Serialize};
+
+/// The largest stored settings a player reads; anything longer is not settings.
+pub const MAX_BYTES: usize = 64 * 1024;
+
+/// The groups of the settings pages, in the order every player shows them (SET-order).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Group {
+    Playback,
+    Visualizer,
+    Appearance,
+    Offline,
+    Local,
+    Servers,
+    Devices,
+    Troubleshooting,
+    About,
+}
+
+impl Group {
+    pub const ALL: [Self; 9] = [
+        Self::Playback,
+        Self::Visualizer,
+        Self::Appearance,
+        Self::Offline,
+        Self::Local,
+        Self::Servers,
+        Self::Devices,
+        Self::Troubleshooting,
+        Self::About,
+    ];
+}
+
+/// Which ReplayGain value to apply.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReplayGainSetting {
+    #[default]
+    Off,
+    Track,
+    Album,
+    /// Album gain while an album plays in order, track gain otherwise.
+    Auto,
+}
+
+impl From<ReplayGainSetting> for infrasonic_engine::ReplayGainMode {
+    fn from(s: ReplayGainSetting) -> Self {
+        match s {
+            ReplayGainSetting::Off => Self::Off,
+            ReplayGainSetting::Track => Self::Track,
+            ReplayGainSetting::Album => Self::Album,
+            ReplayGainSetting::Auto => Self::Auto,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+    /// Dark with black grounds, for OLED screens.
+    Black,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    /// The system's, English where it is neither English nor German.
+    #[default]
+    Auto,
+    En,
+    De,
+}
+
+/// Everything the players share.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// The schema's version, for changes that defaults alone cannot carry.
+    pub version: u32,
+    pub playback: Playback,
+    pub appearance: Appearance,
+    pub offline: Offline,
+}
+
+impl Settings {
+    pub const VERSION: u32 = 1;
+
+    /// These settings with every value in its range and the navigation complete.
+    pub fn fixed(mut self) -> Self {
+        self.version = Self::VERSION;
+        self.playback = self.playback.fixed();
+        self.offline = self.offline.fixed();
+        self.appearance.navigation = self.appearance.navigation.fixed();
+        self
+    }
+}
+
+/// Settings › Playback.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Playback {
+    /// 0–100.
+    pub volume: u8,
+    /// Highest bit rate in kbit/s, 0 for the original files.
+    pub max_bit_rate: u32,
+    /// The bit rate on a mobile network; `None` takes `max_bit_rate`.
+    pub mobile_bit_rate: Option<u32>,
+    /// Transcoding target when a bit rate applies, such as `opus`; empty lets the server choose.
+    pub format: String,
+    pub replay_gain: ReplayGainSetting,
+    /// Added to the ReplayGain value, in dB.
+    pub replay_gain_preamp: f32,
+    /// Gain for songs without ReplayGain values, in dB.
+    pub replay_gain_fallback: f32,
+    pub prevent_clipping: bool,
+    /// Seconds over which songs fade into each other, 0 for gapless.
+    pub crossfade_secs: f32,
+    pub speed_music: f32,
+    /// Speed of podcasts and audio books.
+    pub speed_spoken: f32,
+    /// Tracks at least this many minutes long start where they were left; 0 turns it off.
+    pub resume_after_minutes: u32,
+    pub scrobble: bool,
+    /// Restore the queue saved on the server and save it while playing.
+    pub sync_queue: bool,
+    /// Songs after the next one that are loaded in advance.
+    pub preload_songs: u32,
+    /// Pause while another app plays (where the system tells).
+    pub pause_for_others: bool,
+}
+
+pub const VOLUME: RangeInclusive<u8> = 0..=100;
+pub const BIT_RATE: RangeInclusive<u32> = 0..=3000;
+pub const GAIN_DB: RangeInclusive<f32> = -15.0..=15.0;
+pub const CROSSFADE_SECS: RangeInclusive<f32> = 0.0..=12.0;
+pub const SPEED: RangeInclusive<f32> = 0.5..=3.0;
+pub const RESUME_MINUTES: RangeInclusive<u32> = 0..=600;
+pub const PRELOAD_SONGS: RangeInclusive<u32> = 0..=10;
+const FORMAT_LEN: usize = 16;
+
+impl Default for Playback {
+    fn default() -> Self {
+        Self {
+            volume: 80,
+            max_bit_rate: 0,
+            mobile_bit_rate: None,
+            format: String::new(),
+            replay_gain: ReplayGainSetting::Auto,
+            replay_gain_preamp: 0.0,
+            replay_gain_fallback: 0.0,
+            prevent_clipping: true,
+            crossfade_secs: 0.0,
+            speed_music: 1.0,
+            speed_spoken: 1.0,
+            resume_after_minutes: 15,
+            scrobble: true,
+            sync_queue: true,
+            preload_songs: 2,
+            pause_for_others: true,
+        }
+    }
+}
+
+impl Playback {
+    fn fixed(self) -> Self {
+        let d = Self::default();
+        let format = if self.format.len() <= FORMAT_LEN
+            && self.format.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            self.format
+        } else {
+            d.format
+        };
+        Self {
+            volume: clamp(self.volume, VOLUME),
+            max_bit_rate: clamp(self.max_bit_rate, BIT_RATE),
+            mobile_bit_rate: self.mobile_bit_rate.map(|b| clamp(b, BIT_RATE)),
+            format,
+            replay_gain_preamp: clamp_f(self.replay_gain_preamp, GAIN_DB, d.replay_gain_preamp),
+            replay_gain_fallback: clamp_f(
+                self.replay_gain_fallback,
+                GAIN_DB,
+                d.replay_gain_fallback,
+            ),
+            crossfade_secs: clamp_f(self.crossfade_secs, CROSSFADE_SECS, d.crossfade_secs),
+            speed_music: clamp_f(self.speed_music, SPEED, d.speed_music),
+            speed_spoken: clamp_f(self.speed_spoken, SPEED, d.speed_spoken),
+            resume_after_minutes: clamp(self.resume_after_minutes, RESUME_MINUTES),
+            preload_songs: clamp(self.preload_songs, PRELOAD_SONGS),
+            ..self
+        }
+    }
+
+    /// ReplayGain settings for the engine.
+    pub fn replay_gain_config(&self) -> infrasonic_engine::ReplayGainConfig {
+        infrasonic_engine::ReplayGainConfig {
+            mode: self.replay_gain.into(),
+            preamp_db: self.replay_gain_preamp,
+            fallback_db: self.replay_gain_fallback,
+            prevent_clipping: self.prevent_clipping,
+        }
+    }
+}
+
+/// Settings › Appearance.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    pub theme: Theme,
+    pub language: Language,
+    /// Colours from the wallpaper, where the system offers them.
+    pub dynamic_color: bool,
+    pub navigation: Navigation,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            theme: Theme::System,
+            language: Language::Auto,
+            dynamic_color: false,
+            navigation: Navigation::default(),
+        }
+    }
+}
+
+/// Settings › Offline and storage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Offline {
+    /// Play only what is kept on the device, even with a connection.
+    pub offline_mode: bool,
+    /// Keep the favourite songs offline by themselves.
+    pub auto_favorites: bool,
+    /// Download only over Wi-Fi, where the system tells.
+    pub wifi_only: bool,
+    /// Bit rate of songs kept offline; `None` keeps them as they stream.
+    pub download_bit_rate: Option<u32>,
+    /// Size of the song cache in MiB; 0 turns it off. Songs kept offline do not count.
+    pub cache_mb: u64,
+}
+
+pub const CACHE_MB: RangeInclusive<u64> = 0..=1024 * 1024;
+
+impl Default for Offline {
+    fn default() -> Self {
+        Self {
+            offline_mode: false,
+            auto_favorites: false,
+            wifi_only: true,
+            download_bit_rate: None,
+            cache_mb: 2048,
+        }
+    }
+}
+
+impl Offline {
+    fn fixed(self) -> Self {
+        Self {
+            download_bit_rate: self.download_bit_rate.map(|b| clamp(b, BIT_RATE)),
+            cache_mb: clamp(self.cache_mb, CACHE_MB),
+            ..self
+        }
+    }
+}
+
+/// The sections of the navigation (NAV-structure), in their default order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Section {
+    Albums,
+    Artists,
+    Songs,
+    Genres,
+    Playlists,
+    Folders,
+    Local,
+    Podcasts,
+    Radio,
+    Shares,
+    Bookmarks,
+    Offline,
+}
+
+impl Section {
+    pub const ALL: [Self; 12] = [
+        Self::Albums,
+        Self::Artists,
+        Self::Songs,
+        Self::Genres,
+        Self::Playlists,
+        Self::Folders,
+        Self::Local,
+        Self::Podcasts,
+        Self::Radio,
+        Self::Shares,
+        Self::Bookmarks,
+        Self::Offline,
+    ];
+}
+
+/// The lists under Albums, in their default order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlbumList {
+    All,
+    Random,
+    Favorites,
+    TopRated,
+    Newest,
+    Recent,
+    Frequent,
+}
+
+impl AlbumList {
+    pub const ALL: [Self; 7] = [
+        Self::All,
+        Self::Random,
+        Self::Favorites,
+        Self::TopRated,
+        Self::Newest,
+        Self::Recent,
+        Self::Frequent,
+    ];
+}
+
+/// A section or album list, and whether the user shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shown<T> {
+    pub id: T,
+    pub shown: bool,
+}
+
+/// The sections and album lists in the user's order (NAV-config).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "RawNavigation")]
+pub struct Navigation {
+    pub sections: Vec<Shown<Section>>,
+    pub album_lists: Vec<Shown<AlbumList>>,
+}
+
+impl Default for Navigation {
+    /// Every section and list, shown, in their default order.
+    fn default() -> Self {
+        Self {
+            sections: Vec::new(),
+            album_lists: Vec::new(),
+        }
+        .fixed()
+    }
+}
+
+impl Navigation {
+    /// Each section and list once, the missing ones shown at the end, at least one section shown.
+    fn fixed(self) -> Self {
+        let mut sections = complete(self.sections, &Section::ALL);
+        if !sections.iter().any(|s| s.shown) {
+            sections[0].shown = true;
+        }
+        Self {
+            sections,
+            album_lists: complete(self.album_lists, &AlbumList::ALL),
+        }
+    }
+
+    /// The sections to show, in order, of those `offered` (by the server and the platform).
+    pub fn visible(&self, offered: impl Fn(Section) -> bool) -> Vec<Section> {
+        self.sections
+            .iter()
+            .filter(|s| s.shown && offered(s.id))
+            .map(|s| s.id)
+            .collect()
+    }
+
+    /// The album lists to show, in order.
+    pub fn visible_album_lists(&self) -> Vec<AlbumList> {
+        self.album_lists
+            .iter()
+            .filter(|l| l.shown)
+            .map(|l| l.id)
+            .collect()
+    }
+
+    /// Shows or hides `section`. The last shown section stays: false if it was refused.
+    pub fn set_shown(&mut self, section: Section, shown: bool) -> bool {
+        let others = self.sections.iter().any(|s| s.shown && s.id != section);
+        if !shown && !others {
+            return false;
+        }
+        for s in &mut self.sections {
+            if s.id == section {
+                s.shown = shown;
+            }
+        }
+        true
+    }
+
+    /// Moves `section` to position `to` (clamped to the end).
+    pub fn move_section(&mut self, section: Section, to: usize) {
+        move_to(&mut self.sections, section, to);
+    }
+
+    pub fn set_album_list_shown(&mut self, list: AlbumList, shown: bool) {
+        for l in &mut self.album_lists {
+            if l.id == list {
+                l.shown = shown;
+            }
+        }
+    }
+
+    pub fn move_album_list(&mut self, list: AlbumList, to: usize) {
+        move_to(&mut self.album_lists, list, to);
+    }
+}
+
+/// Stored navigation: ids as text, so that sections of a newer player load as nothing.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct RawNavigation {
+    sections: Vec<RawShown>,
+    album_lists: Vec<RawShown>,
+}
+
+#[derive(Deserialize)]
+struct RawShown {
+    id: String,
+    shown: bool,
+}
+
+/// At most this many stored entries are looked at, whatever the file holds.
+const MAX_ENTRIES: usize = 64;
+
+fn known<T: for<'de> Deserialize<'de>>(raw: Vec<RawShown>) -> Vec<Shown<T>> {
+    raw.into_iter()
+        .take(MAX_ENTRIES)
+        .filter_map(|r| {
+            let id: StrDeserializer<'_, serde::de::value::Error> =
+                r.id.as_str().into_deserializer();
+            Some(Shown {
+                id: T::deserialize(id).ok()?,
+                shown: r.shown,
+            })
+        })
+        .collect()
+}
+
+impl From<RawNavigation> for Navigation {
+    fn from(raw: RawNavigation) -> Self {
+        Self {
+            sections: known(raw.sections),
+            album_lists: known(raw.album_lists),
+        }
+        .fixed()
+    }
+}
+
+/// `entries` without repeats, with the ids of `all` it lacks added, shown, at the end.
+fn complete<T: Copy + PartialEq>(entries: Vec<Shown<T>>, all: &[T]) -> Vec<Shown<T>> {
+    let mut out: Vec<Shown<T>> = Vec::with_capacity(all.len());
+    for e in entries {
+        if !out.iter().any(|o| o.id == e.id) {
+            out.push(e);
+        }
+    }
+    for &id in all {
+        if !out.iter().any(|o| o.id == id) {
+            out.push(Shown { id, shown: true });
+        }
+    }
+    out
+}
+
+fn move_to<T: PartialEq>(entries: &mut Vec<Shown<T>>, id: T, to: usize) {
+    if let Some(from) = entries.iter().position(|e| e.id == id) {
+        let e = entries.remove(from);
+        entries.insert(to.min(entries.len()), e);
+    }
+}
+
+fn clamp<T: PartialOrd + Copy>(v: T, range: RangeInclusive<T>) -> T {
+    if v < *range.start() {
+        *range.start()
+    } else if v > *range.end() {
+        *range.end()
+    } else {
+        v
+    }
+}
+
+/// `v` in `range`; `default` for NaN.
+fn clamp_f(v: f32, range: RangeInclusive<f32>, default: f32) -> f32 {
+    if v.is_nan() { default } else { clamp(v, range) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn groups_follow_the_catalogue() {
+        let names: Vec<String> = Group::ALL
+            .iter()
+            .map(|g| serde_json::to_string(g).unwrap_or_default())
+            .collect();
+        assert_eq!(
+            names.join(","),
+            r#""playback","visualizer","appearance","offline","local","servers","devices","troubleshooting","about""#
+        );
+    }
+
+    #[test]
+    fn empty_settings_are_the_defaults() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.fixed(), Settings::default().fixed());
+        assert_eq!(Settings::default().fixed().version, Settings::VERSION);
+    }
+
+    #[test]
+    fn settings_survive_a_round_trip_through_json_and_toml() {
+        let mut s = Settings::default().fixed();
+        s.playback.crossfade_secs = 4.0;
+        s.appearance.theme = Theme::Black;
+        s.appearance.navigation.move_section(Section::Genres, 1);
+        s.appearance.navigation.set_shown(Section::Radio, false);
+        let json = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), s);
+        let toml = toml::to_string(&s).unwrap();
+        assert_eq!(toml::from_str::<Settings>(&toml).unwrap(), s);
+    }
+
+    #[test]
+    fn values_out_of_range_are_brought_into_it() {
+        let s: Settings = serde_json::from_str(
+            r#"{"playback": {"volume": 250, "replay_gain_preamp": 99, "speed_music": 0.1,
+                "crossfade_secs": -3, "preload_songs": 1000, "format": "../../etc"},
+                "offline": {"cache_mb": 99999999999}}"#,
+        )
+        .unwrap();
+        let s = s.fixed();
+        assert_eq!(s.playback.volume, 100);
+        assert_eq!(s.playback.replay_gain_preamp, 15.0);
+        assert_eq!(s.playback.speed_music, 0.5);
+        assert_eq!(s.playback.crossfade_secs, 0.0);
+        assert_eq!(s.playback.preload_songs, 10);
+        assert_eq!(s.playback.format, "");
+        assert_eq!(s.offline.cache_mb, *CACHE_MB.end());
+        let p = Playback {
+            speed_spoken: f32::NAN,
+            ..Playback::default()
+        };
+        assert_eq!(p.fixed().speed_spoken, 1.0);
+    }
+
+    #[test]
+    fn a_newer_players_settings_load() {
+        let s: Settings = serde_json::from_str(
+            r#"{"version": 7, "future": {"x": 1}, "playback": {"volume": 50, "new_thing": true},
+                "appearance": {"theme": "dark", "navigation": {"sections": [
+                    {"id": "holograms", "shown": true}, {"id": "genres", "shown": true},
+                    {"id": "albums", "shown": false}]}}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.playback.volume, 50);
+        assert_eq!(s.appearance.theme, Theme::Dark);
+        let nav = &s.appearance.navigation;
+        assert_eq!(nav.sections.len(), Section::ALL.len());
+        assert_eq!(
+            nav.sections[0],
+            Shown {
+                id: Section::Genres,
+                shown: true
+            }
+        );
+        assert_eq!(
+            nav.sections[1],
+            Shown {
+                id: Section::Albums,
+                shown: false
+            }
+        );
+        assert_eq!(nav.album_lists.len(), AlbumList::ALL.len());
+    }
+
+    #[test]
+    fn navigation_keeps_each_section_once_and_one_shown() {
+        let nav: Navigation = serde_json::from_str(
+            r#"{"sections": [{"id": "songs", "shown": false}, {"id": "songs", "shown": true}],
+                "album_lists": []}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            nav.sections[0],
+            Shown {
+                id: Section::Songs,
+                shown: false
+            }
+        );
+        assert_eq!(
+            nav.sections
+                .iter()
+                .filter(|s| s.id == Section::Songs)
+                .count(),
+            1
+        );
+
+        let mut nav = Navigation::default();
+        for s in Section::ALL {
+            nav.set_shown(s, false);
+        }
+        assert_eq!(nav.visible(|_| true), vec![Section::Offline]);
+        assert!(!nav.set_shown(Section::Offline, false));
+    }
+
+    #[test]
+    fn visible_sections_follow_the_order_and_what_is_offered() {
+        let mut nav = Navigation::default();
+        nav.move_section(Section::Genres, 0);
+        nav.move_section(Section::Albums, 99);
+        nav.set_shown(Section::Playlists, false);
+        let offered = |s| !matches!(s, Section::Podcasts | Section::Radio);
+        let visible = nav.visible(offered);
+        assert_eq!(
+            &visible[..3],
+            &[Section::Genres, Section::Artists, Section::Songs]
+        );
+        assert_eq!(visible.last(), Some(&Section::Albums));
+        assert!(!visible.contains(&Section::Playlists));
+        assert!(!visible.contains(&Section::Podcasts));
+
+        nav.set_album_list_shown(AlbumList::TopRated, false);
+        nav.move_album_list(AlbumList::Newest, 0);
+        assert_eq!(
+            nav.visible_album_lists(),
+            vec![
+                AlbumList::Newest,
+                AlbumList::All,
+                AlbumList::Random,
+                AlbumList::Favorites,
+                AlbumList::Recent,
+                AlbumList::Frequent
+            ]
+        );
+    }
+
+    #[test]
+    fn stored_navigation_is_read_up_to_a_limit() {
+        let many: Vec<String> = (0..10_000)
+            .map(|i| format!(r#"{{"id": "s{i}", "shown": true}}"#))
+            .chain([r#"{"id": "radio", "shown": false}"#.to_string()])
+            .collect();
+        let nav: Navigation =
+            serde_json::from_str(&format!(r#"{{"sections": [{}]}}"#, many.join(","))).unwrap();
+        // The radio entry lies past the limit: Radio comes back with its default.
+        assert!(
+            nav.sections
+                .iter()
+                .any(|s| s.id == Section::Radio && s.shown)
+        );
+        assert_eq!(nav.sections.len(), Section::ALL.len());
+    }
+}

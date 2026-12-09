@@ -78,28 +78,7 @@ pub enum BrowseMode {
     Tags,
 }
 
-/// Which ReplayGain value to apply.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ReplayGainSetting {
-    #[default]
-    Off,
-    Track,
-    Album,
-    /// Album gain while an album plays in order, track gain otherwise.
-    Auto,
-}
-
-impl From<ReplayGainSetting> for infrasonic_engine::ReplayGainMode {
-    fn from(s: ReplayGainSetting) -> Self {
-        match s {
-            ReplayGainSetting::Off => Self::Off,
-            ReplayGainSetting::Track => Self::Track,
-            ReplayGainSetting::Album => Self::Album,
-            ReplayGainSetting::Auto => Self::Auto,
-        }
-    }
-}
+pub use crate::settings::ReplayGainSetting;
 
 /// Playback settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

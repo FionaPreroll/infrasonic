@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Application logic shared by the infrasonic frontends: configuration and server profiles,
-//! streaming from Subsonic into the engine, scrobbling, lyrics and play queue synchronisation.
-//! For the web player (WebAssembly) only the lyrics, the scrobbling rules, the conversions
-//! between songs and tracks and the diagnostics; it streams and keeps its settings in the browser.
+//! Application logic shared by the infrasonic frontends: configuration and server profiles, the
+//! settings every player shares, streaming from Subsonic into the engine, scrobbling, lyrics and
+//! play queue synchronisation. For the web player (WebAssembly) only the settings, the lyrics,
+//! the scrobbling rules, the conversions between songs and tracks and the diagnostics; it streams
+//! and stores its settings in the browser.
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cache;
@@ -17,6 +18,7 @@ pub mod scrobble;
 pub mod scrobbles;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod session;
+pub mod settings;
 
 pub use infrasonic_engine as engine;
 pub use infrasonic_subsonic as subsonic;
