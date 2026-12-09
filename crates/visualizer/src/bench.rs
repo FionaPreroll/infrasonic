@@ -32,6 +32,8 @@ pub struct Options {
     pub frames: u32,
     /// The rate the presets are told and the clock follows; the bench itself renders as fast as it can.
     pub fps: u32,
+    /// Prepare each preset before its load, as the app does outside the browser while the preset before plays.
+    pub ahead: bool,
 }
 
 /// Milliseconds per frame.
@@ -60,6 +62,8 @@ impl Stats {
 /// The times of one preset.
 #[derive(Debug, Clone)]
 pub struct Timing {
+    /// The preparation before the load, with [`Options::ahead`].
+    pub prepare: Option<Duration>,
     pub load: Duration,
     /// The first frame after the load, CPU and GPU, where shaders are compiled.
     pub first: Duration,
@@ -139,6 +143,10 @@ impl Bench {
             channels: 2,
         };
         let engine = new_engine(target, spec, &settings, &Limits::phone(), &collections)?;
+        // as the app does before the first blend
+        if options.transition_seconds > 0.0 {
+            engine.preparer().prepare_transitions();
+        }
         Ok(Self {
             timestamps: (!features.is_empty()).then(|| Timestamps::new(&device)),
             adapter: format!("{} ({:?}, {})", info.name, info.backend, info.driver),
@@ -167,6 +175,23 @@ impl Bench {
     /// Load preset `id` (or a scene of the visualizer's own) and time its frames.
     pub fn run(&mut self, id: &str) -> Result<Timing, String> {
         let scene = Scene::from_name(id);
+        let preparing = Instant::now();
+        if self.options.ahead {
+            match scene {
+                Some(_) if self.scenes.is_none() => {
+                    self.scenes = Some(Scenes::new(&Target {
+                        device: &self.device,
+                        queue: &self.queue,
+                        width: self.options.width,
+                        height: self.options.height,
+                        format: FORMAT,
+                    }));
+                }
+                Some(_) => {}
+                None => self.engine.preparer().prepare(&self.collections.read(id)?),
+            }
+        }
+        let prepare = self.options.ahead.then(|| preparing.elapsed());
         let started = Instant::now();
         if scene.is_none() {
             let transition = match self.options.transition_seconds {
@@ -244,6 +269,7 @@ impl Bench {
             }
         }
         Ok(Timing {
+            prepare,
             load,
             first,
             warmup_max,
@@ -378,17 +404,22 @@ mod tests {
             warmup: 4,
             frames: 5,
             fps: 60,
+            ahead: false,
         };
         let collections = Collections::new(&[dir.path().into()], Vec::new());
         let Ok(mut bench) = Bench::new(wgpu::Backends::all(), collections, options) else {
             eprintln!("SKIP: no wgpu adapter");
             return;
         };
-        for id in ["wave.milk", crate::WATERFALL] {
-            let t = bench.run(id).expect("timed");
-            assert!(t.cpu.mean > 0.0 && t.cpu.max >= t.cpu.p95, "{id}: {t:?}");
-            assert!(t.wall.mean > 0.0 && t.warmup_max >= t.first, "{id}: {t:?}");
-            assert_eq!(t.gpu.is_some(), bench.has_timestamps());
+        for ahead in [false, true] {
+            bench.options.ahead = ahead;
+            for id in ["wave.milk", crate::WATERFALL] {
+                let t = bench.run(id).expect("timed");
+                assert!(t.cpu.mean > 0.0 && t.cpu.max >= t.cpu.p95, "{id}: {t:?}");
+                assert!(t.wall.mean > 0.0 && t.warmup_max >= t.first, "{id}: {t:?}");
+                assert_eq!(t.gpu.is_some(), bench.has_timestamps());
+                assert_eq!(t.prepare.is_some(), ahead, "{id}: {t:?}");
+            }
         }
         assert!(bench.run("gone.milk").is_err());
     }

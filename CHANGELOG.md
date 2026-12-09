@@ -337,6 +337,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android, Web player: the visualizer no longer freezes for a moment at the first blend from
+  one preset into the next (up to a second on a Mac): the blend's shaders are built ahead, on
+  Android in the background while the preset before plays, in the web player when the
+  visualizer starts. On Android the oscilloscope and the waterfall are also prepared in the
+  background before they come up, instead of stalling their first frame.
 - Terminal player, Android: playback no longer stops with "audio device lost" when the audio
   output goes away while paused, for example while another app or a call has the sound: the
   output is opened again when playback goes on. While playing, an output that fails again right

@@ -26,6 +26,10 @@ on:
       frames:
         description: Frames measured per preset
         default: "240"
+      ahead:
+        description: Prepare each preset before its load, as the app does outside the browser
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -105,9 +109,11 @@ jobs:
           LIMIT: ${{ inputs.limit }}
           SIZE: ${{ inputs.size }}
           FRAMES: ${{ inputs.frames }}
+          AHEAD: ${{ inputs.ahead }}
           OUT: preset-bench.csv
         run: |
-          scripts/preset-bench.sh "$PRESETS" --limit "$LIMIT" --size "$SIZE" --frames "$FRAMES" 2>&1 | tee preset-bench.log
+          ahead=(); if [ "$AHEAD" = true ]; then ahead=(--ahead); fi
+          scripts/preset-bench.sh "$PRESETS" --limit "$LIMIT" --size "$SIZE" --frames "$FRAMES" ${ahead[@]+"${ahead[@]}"} 2>&1 | tee preset-bench.log
           { echo '### Preset bench (${{ matrix.os }})'; echo '```'
             grep -E ' presets at ' preset-bench.log
             sed -n '/^slowest:/,$p' preset-bench.log
