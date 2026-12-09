@@ -291,6 +291,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- All players: the visualizer needs less of the processor. It computes the per-vertex motion of a
+  preset for many points of the mesh at once (about a third less time for it, with the same
+  picture) and keeps its graphics buffers from frame to frame instead of making new ones. Auto
+  frame rate measures the presets again.
 - Android: a large local library opens and updates faster: sorting its songs, albums, artists
   and folders by name now takes about half the time.
 - Terminal player, Android: the error report tells how many plays wait to be scrobbled until the
