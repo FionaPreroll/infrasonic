@@ -37,6 +37,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -260,6 +263,7 @@ fun SongMenu(
 ) {
     var addTo by remember { mutableStateOf(false) }
     var fillIn by remember { mutableStateOf(false) }
+    var rating by remember { mutableStateOf(false) }
     val nav = LocalNav.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -305,6 +309,7 @@ fun SongMenu(
             DropdownMenuItem(text = { Text(stringResource(R.string.download)) }, onClick = { close(); Downloads.songs(context, listOf(song)) })
         }
         if (!local) DropdownMenuItem(text = { Text(stringResource(R.string.add_to_playlist)) }, onClick = { close(); addTo = true })
+        if (!local) DropdownMenuItem(text = { Text(stringResource(R.string.rate)) }, onClick = { close(); rating = true })
         song.albumId?.let { id ->
             DropdownMenuItem(text = { Text(stringResource(R.string.go_to_album)) }, onClick = { close(); nav.navigate(Routes.album(id)) })
         }
@@ -321,6 +326,40 @@ fun SongMenu(
     }
     if (addTo) AddToPlaylistDialog(listOf(song.id)) { addTo = false }
     if (fillIn) FillInDialog(listOf(song.id)) { fillIn = false }
+    if (rating) RatingDialog(song) { rating = false }
+}
+
+/** Rates [song] with 1 to 5 stars on the server, or takes its rating back (LIB-rating). */
+@Composable
+fun RatingDialog(song: Song, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val now = song.rating?.toInt() ?: 0
+    fun rate(stars: Int) {
+        onDone()
+        scope.launch {
+            runCatching { Graph.core.setRating(song.id, stars.toUByte()).also { Graph.pages.stale() } }.onFailure { context.toast(it) }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        text = {
+            Row {
+                (1..5).forEach { n ->
+                    IconButton(onClick = { rate(n) }) {
+                        Icon(
+                            if (n <= now) Icons.Default.Star else Icons.Default.StarBorder,
+                            pluralStringResource(R.plurals.stars, n, n),
+                            tint = if (n <= now) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.cancel)) } },
+        dismissButton = { if (now > 0) TextButton(onClick = { rate(0) }) { Text(stringResource(R.string.rating_remove)) } },
+    )
 }
 
 /** Create a share link on the server and hand it to the system share sheet. */

@@ -165,6 +165,17 @@ fn library_and_playback() {
 
         let found = block(a.search("song".into(), 20, 0)).expect("search");
         assert!(!found.songs.is_empty(), "{}", s.name);
+        // Songs lists them all, page by page.
+        let first = block(a.all_songs(2, 0)).expect("songs");
+        let next = block(a.all_songs(500, 2)).expect("more songs");
+        assert_eq!(first.len(), 2, "{}", s.name);
+        let all: Vec<_> = first.iter().chain(&next).map(|x| &x.id).collect();
+        assert!(all.contains(&&album.songs[0].id), "{}: {all:?}", s.name);
+        assert!(
+            !next.iter().any(|x| first.iter().any(|f| f.id == x.id)),
+            "{}",
+            s.name
+        );
         let folder = block(a.folder(None)).expect("folders");
         assert!(!folder.folders.is_empty(), "{}", s.name);
         let sub = block(a.folder(Some(folder.folders[0].id.clone()))).expect("folder");

@@ -85,6 +85,7 @@ import io.github.fionapreroll.infrasonic.data.LocalRoot
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
+import io.github.fionapreroll.infrasonic.ui.inBar
 import io.github.fionapreroll.infrasonic.ui.ScrollToTopOnReselect
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
 import io.github.fionapreroll.infrasonic.ui.components.Cover
@@ -182,7 +183,7 @@ fun LocalScreen(route: String) {
     val songOrder by Graph.prefs.localSongOrder.flow.collectAsState()
     var filter by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    Screen(stringResource(R.string.local), back = false, actions = {
+    Screen(stringResource(R.string.local), back = !inBar(route), actions = {
         if (view != LocalView.Folders) {
             IconButton(onClick = { filtering = !filtering; filter = "" }) { Icon(Icons.Default.FilterList, stringResource(R.string.local_filter)) }
         }

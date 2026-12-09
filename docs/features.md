@@ -74,17 +74,17 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 | ID | Feature | Android | Web | Terminal | Code |
 |---|---|---|---|---|---|
 | LIB-browse | Artists, albums, songs | ✓ | ✓ | ✓ | each player |
-| LIB-songs | All songs as a section | – | ✓ | – | subsonic |
+| LIB-songs | All songs as a section | ✓ | ✓ | – | subsonic |
 | LIB-folders | The server's folders | ✓ | – | ✓ | each player |
 | LIB-lists | Album lists (NAV-structure) | ✓ | ✓ | ✓ | each player |
 | LIB-genres | Albums and songs by genre | ✓ | ✓ | ✓ | each player |
-| LIB-years | Albums by year | – | ✓ | ✓ | each player |
+| LIB-years | Albums by year | ✓ (by decade) | ✓ | ✓ | each player |
 | LIB-artist | Artist page: biography, top songs, similar artists | ✓ | ✓ | ~ (similar songs) | each player |
 | LIB-random | Play random songs, as many as set | ~ (always 100) | ~ (always 50) | ✓ | each player |
 | LIB-search | Search | ✓ | ✓ | ✓ | subsonic |
 | LIB-voice | Voice search | ✓ | ✗ (no assistant) | ✗ (terminal) | Kotlin |
 | LIB-star | Favourites | ✓ | ✓ | ✓ | subsonic |
-| LIB-rating | Ratings, 0–5 stars | – | ✓ | ✓ | subsonic |
+| LIB-rating | Ratings, 0–5 stars | ✓ | ✓ | ✓ | subsonic |
 | LIB-lyrics | Lyrics, synchronised where the server has them | ✓ | ✓ | ✓ | `core::lyrics` |
 | LIB-playlists | Playlists: view and edit | ✓ | ✓ | ✓ | each player |
 | LIB-podcasts | Podcasts | ✓ | – | – | ffi, Kotlin |

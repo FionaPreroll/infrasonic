@@ -56,6 +56,9 @@ import io.github.fionapreroll.infrasonic.remote.RelayService
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
+import io.github.fionapreroll.infrasonic.ui.BAR_SECTIONS
+import io.github.fionapreroll.infrasonic.ui.label
+import io.github.fionapreroll.infrasonic.ui.rememberSections
 import io.github.fionapreroll.infrasonic.ui.isTv
 import io.github.fionapreroll.infrasonic.ui.toast
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
@@ -139,6 +142,13 @@ fun SettingsScreen() {
                     }
                 },
             ) { AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(it)) }
+            // The bottom bar's sections as the summary (SET-summary).
+            val bar = rememberSections().take(BAR_SECTIONS).map { stringResource(it.label) }
+            ListItem(
+                modifier = Modifier.clickable { nav.navigate(Routes.NAVIGATION_SETTINGS) },
+                headlineContent = { Text(stringResource(R.string.navigation)) },
+                supportingContent = { Text(bar.joinToString(" · ")) },
+            )
 
             HorizontalDivider()
             SectionTitle(stringResource(R.string.quality))
