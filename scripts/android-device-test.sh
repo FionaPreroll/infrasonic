@@ -28,8 +28,8 @@ if [ "$status" -ne 0 ]; then
   # The end of the app's log: what it did last, and the screen's tree a failed test printed.
   echo "--- logcat (app) ---"
   timeout 60 adb logcat -d -v brief 'infrasonic:*' '*:S' | grep -v -e 'wgpu' -e 'hyper_util' -e 'reqwest' | tail -300 || true
-  echo "--- logcat (what had the focus when a TV test failed) ---"
-  timeout 60 adb logcat -d -v brief 'TvRemoteTest:*' 'TvPlayerTest:*' '*:S' | tail -100 || true
+  echo "--- logcat (what had the focus when a TV test failed, the screen when AppTest failed) ---"
+  timeout 60 adb logcat -d -v brief 'TvRemoteTest:*' 'TvPlayerTest:*' 'AppTest:*' '*:S' | tail -400 || true
   echo "--- logcat (crashes, ANRs, the app's process) ---"
   timeout 60 adb logcat -d -v brief 'AndroidRuntime:E' 'DEBUG:*' 'libc:*' 'ActivityManager:*' 'ActivityTaskManager:W' \
     'TestRunner:*' '*:S' | grep -E -e 'AndroidRuntime|DEBUG|libc|TestRunner|ANR|infrasonic' | tail -150 || true
