@@ -26,10 +26,11 @@ terminal allows, the terminal player. What the players do and where things are i
 
 ## Tokens
 
-One set of values for every player, kept in [`design/tokens.toml`](../design/tokens.toml). A
-generator will write the Compose theme, the CSS variables, the Slint globals and the terminal theme
-from it, as `android/tools/strings.py` does for the texts; until then the table below and the file
-must agree.
+One set of values for every player, kept in [`design/tokens.toml`](../design/tokens.toml).
+[`design/tokens.py`](../design/tokens.py) writes the Compose tokens (`ui/Tokens.kt`), the CSS
+variables (`crates/web/www/tokens.css`), the Slint global (`design/tokens.slint`) and the terminal
+themes (`crates/tui/src/tokens.rs`) from it and refuses texts below 4.5:1 on the grounds; CI fails
+while a written file is out of date. The table below and the file must agree.
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
@@ -40,9 +41,10 @@ must agree.
 | line | #24242A | #E2E2E6 | dividers |
 | text | #ECECEF | #18181B | primary text |
 | text-2 | #A6A6AE | #52525B | secondary text (≥ 4.5:1) |
-| text-3 | #8A8A93 | #71717A | counts, durations, placeholders (≥ 4.5:1) |
+| text-3 | #8A8A93 | #6C6C75 | counts, durations, placeholders (≥ 4.5:1) |
 | accent | #C8B6FF | #5B3FD6 | playing song, current section, focus, the one main button |
 | on-accent | #1A1426 | #FFFFFF | text on accent |
+| danger | #FF8A80 | #C62828 | errors, a failed download; text and icons only (≥ 4.5:1) |
 | black theme | ground #000000, surface #0A0A0A, raised #141414 | | OLED |
 
 - Accent is lavender, deliberately not Material You's default violet and never a gradient. It marks
