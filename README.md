@@ -72,7 +72,8 @@ password_command = "pass show music.example.org"
 volume = 80
 scrobble = true
 max_bit_rate = 0          # kbit/s; 0 streams the original file
-save_queue_on_exit = true
+# format = "opus"         # what the server transcodes to when max_bit_rate is set
+sync_queue = true         # restore the queue saved on the server, save it when quitting
 random_songs = 50
 seek_step = 10
 # device = "…"            # see infrasonic --list-devices
@@ -80,15 +81,20 @@ replay_gain = "auto"      # off, track, album, or auto (album gain when the queu
 replay_gain_preamp = 0.0  # dB
 replay_gain_fallback = 0.0  # dB for songs without ReplayGain data
 prevent_clipping = true
-cache_mb = 1024           # audio cache; pinned songs do not count and are never evicted
 preload_songs = 2         # songs downloaded ahead of the playing one
 
-[ui]
+[offline]
+cache_mb = 2048           # audio cache; pinned songs do not count and are never evicted
+
+[appearance]
+language = "auto"         # en, de, or auto (from LANG)
+theme = "system"          # system, light, dark or black; picks the terminal theme below if unset
+
+[ui]                      # what only the terminal player has
 cover_art = true
 mouse = true
 browse_mode = "folders"   # or "tags"
-language = "auto"         # en, de, or auto (from LANG)
-theme = "default"         # default, light, mono, or a file themes/NAME.toml next to this file
+# theme = "default"       # default, light, mono, or a file themes/NAME.toml next to this file
 
 [ui.colors]               # single colours on top of the theme: names, "#rrggbb" or 0–255
 # accent = "#88c0d0"      # also dim, error, warn, playing, header, selected_fg, selected_bg

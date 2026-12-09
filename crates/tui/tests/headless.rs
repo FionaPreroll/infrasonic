@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use infrasonic::app::{App, Msg, Page};
 use infrasonic::cover::Cover;
-use infrasonic_core::config::{PlaybackConfig, UiConfig};
+use infrasonic_core::config::{Playback, UiConfig};
 use infrasonic_core::diagnostics::Journal;
 use infrasonic_core::{Session, SessionEvent};
 use infrasonic_e2e::{Server, null_output, servers};
@@ -28,10 +28,10 @@ struct Harness {
 
 impl Harness {
     async fn new(server: &Server) -> Self {
-        let playback = PlaybackConfig {
-            save_queue_on_exit: false,
+        let playback = Playback {
+            sync_queue: false,
             scrobble: false,
-            ..PlaybackConfig::default()
+            ..Playback::default()
         };
         let (session, events) = Session::connect(
             &server.name,

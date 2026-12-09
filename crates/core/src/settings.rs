@@ -4,7 +4,7 @@
 //! arranges (NAV-config). The players only store it, as JSON or TOML; nothing here touches a file,
 //! so the web player uses it too.
 //!
-//! Settings written by a newer player load in an older one: unknown fields and unknown sections
+//! Settings written by a newer player load in an older one: unknown fields, values and sections
 //! are dropped, missing ones take their defaults. [`Settings::fixed`] brings every value into its
 //! range after loading.
 
@@ -50,12 +50,13 @@ impl Group {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ReplayGainSetting {
-    #[default]
-    Off,
     Track,
     Album,
     /// Album gain while an album plays in order, track gain otherwise.
     Auto,
+    #[default]
+    #[serde(other)]
+    Off,
 }
 
 impl From<ReplayGainSetting> for infrasonic_engine::ReplayGainMode {
@@ -72,22 +73,35 @@ impl From<ReplayGainSetting> for infrasonic_engine::ReplayGainMode {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
-    #[default]
-    System,
     Light,
     Dark,
     /// Dark with black grounds, for OLED screens.
     Black,
+    #[default]
+    #[serde(other)]
+    System,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Language {
-    /// The system's, English where it is neither English nor German.
-    #[default]
-    Auto,
     En,
     De,
+    /// The system's, English where it is neither English nor German.
+    #[default]
+    #[serde(other)]
+    Auto,
+}
+
+impl Language {
+    /// `auto`, `en` or `de`, as the settings store it.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::En => "en",
+            Self::De => "de",
+        }
+    }
 }
 
 /// Everything the players share.
@@ -99,6 +113,7 @@ pub struct Settings {
     pub playback: Playback,
     pub appearance: Appearance,
     pub offline: Offline,
+    pub visualizer: Visualizer,
 }
 
 impl Settings {
@@ -109,6 +124,7 @@ impl Settings {
         self.version = Self::VERSION;
         self.playback = self.playback.fixed();
         self.offline = self.offline.fixed();
+        self.visualizer = self.visualizer.fixed();
         self.appearance.navigation = self.appearance.navigation.fixed();
         self
     }
@@ -146,6 +162,12 @@ pub struct Playback {
     pub preload_songs: u32,
     /// Pause while another app plays (where the system tells).
     pub pause_for_others: bool,
+    /// The output device by name; `None` for the system's.
+    pub device: Option<String>,
+    /// Seconds a seek key jumps.
+    pub seek_step: u32,
+    /// Songs that "random songs" adds.
+    pub random_songs: u32,
 }
 
 pub const VOLUME: RangeInclusive<u8> = 0..=100;
@@ -155,7 +177,10 @@ pub const CROSSFADE_SECS: RangeInclusive<f32> = 0.0..=12.0;
 pub const SPEED: RangeInclusive<f32> = 0.5..=3.0;
 pub const RESUME_MINUTES: RangeInclusive<u32> = 0..=600;
 pub const PRELOAD_SONGS: RangeInclusive<u32> = 0..=10;
+pub const SEEK_STEP: RangeInclusive<u32> = 1..=600;
+pub const RANDOM_SONGS: RangeInclusive<u32> = 1..=500;
 const FORMAT_LEN: usize = 16;
+const DEVICE_LEN: usize = 256;
 
 impl Default for Playback {
     fn default() -> Self {
@@ -176,12 +201,16 @@ impl Default for Playback {
             sync_queue: true,
             preload_songs: 2,
             pause_for_others: true,
+            device: None,
+            seek_step: 10,
+            random_songs: 50,
         }
     }
 }
 
 impl Playback {
-    fn fixed(self) -> Self {
+    /// These settings with every value in its range.
+    pub fn fixed(self) -> Self {
         let d = Self::default();
         let format = if self.format.len() <= FORMAT_LEN
             && self.format.bytes().all(|b| b.is_ascii_alphanumeric())
@@ -206,6 +235,9 @@ impl Playback {
             speed_spoken: clamp_f(self.speed_spoken, SPEED, d.speed_spoken),
             resume_after_minutes: clamp(self.resume_after_minutes, RESUME_MINUTES),
             preload_songs: clamp(self.preload_songs, PRELOAD_SONGS),
+            device: self.device.filter(|d| d.len() <= DEVICE_LEN),
+            seek_step: clamp(self.seek_step, SEEK_STEP),
+            random_songs: clamp(self.random_songs, RANDOM_SONGS),
             ..self
         }
     }
@@ -229,6 +261,8 @@ pub struct Appearance {
     pub language: Language,
     /// Colours from the wallpaper, where the system offers them.
     pub dynamic_color: bool,
+    /// Left out of what is written while it is the default, which keeps files short.
+    #[serde(skip_serializing_if = "Navigation::is_default")]
     pub navigation: Navigation,
 }
 
@@ -274,10 +308,204 @@ impl Default for Offline {
 }
 
 impl Offline {
-    fn fixed(self) -> Self {
+    /// These settings with every value in its range.
+    pub fn fixed(self) -> Self {
         Self {
             download_bit_rate: self.download_bit_rate.map(|b| clamp(b, BIT_RATE)),
             cache_mb: clamp(self.cache_mb, CACHE_MB),
+            ..self
+        }
+    }
+}
+
+/// What the player shows when it opens.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnOpen {
+    Cover,
+    /// The visualizer in the cover.
+    InCover,
+    Large,
+    Full,
+    /// What it showed last.
+    #[default]
+    #[serde(other)]
+    Last,
+}
+
+/// When the full-screen visualizer and a second screen show the song's title or the battery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Show {
+    Never,
+    Always,
+    /// The title for a while when a song starts; the battery below 20 %.
+    #[serde(other)]
+    Sometimes,
+}
+
+/// What the oscilloscope draws.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScopeView {
+    /// The left channel above the right one.
+    Stereo,
+    /// Left against right.
+    Xy,
+    /// The middle of both channels.
+    #[default]
+    #[serde(other)]
+    Wave,
+}
+
+/// How long the oscilloscope's trace glows after.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Afterglow {
+    Off,
+    Long,
+    #[default]
+    #[serde(other)]
+    Short,
+}
+
+/// Colours of the oscilloscope and the waterfall; `Cover` takes the playing cover's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scheme {
+    Phosphor,
+    Amber,
+    Ice,
+    Fire,
+    Magma,
+    Viridis,
+    Rainbow,
+    Cover,
+    #[serde(other)]
+    Gray,
+}
+
+/// Settings › Visualizer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Visualizer {
+    pub on_open: OnOpen,
+    /// Full screen while a phone lies on its side.
+    pub landscape_full: bool,
+    /// The screen stays on while the visualizer shows.
+    pub keep_on: bool,
+    /// Full screen hides the system's bars.
+    pub hide_bars: bool,
+    /// A second screen (cable, mirroring) shows the visualizer while the app is open.
+    pub second_screen: bool,
+    pub screen_title: Show,
+    /// How much the full-screen controls show, in percent: after a while, after a touch, the
+    /// title and the bar apart from the buttons, and the shade behind them.
+    pub rest: u8,
+    pub touch: u8,
+    pub title: u8,
+    pub shade: u8,
+    /// Seconds after a touch until the controls go back to `rest`.
+    pub timeout: u8,
+    /// A touch on invisible controls only shows them.
+    pub first_touch_shows: bool,
+    /// A small cover beside the title in full screen.
+    pub cover_in_full: bool,
+    pub battery: Show,
+    /// The battery of the Bluetooth output as well.
+    pub bluetooth_battery: bool,
+    /// Seconds a preset stays, 0 until changed by hand.
+    pub seconds: u32,
+    /// Tenths of a second one preset blends into the next.
+    pub blend: u32,
+    /// A new preset with every new song.
+    pub new_on_song: bool,
+    /// The display's full resolution instead of at most 1280 pixels.
+    pub hd: bool,
+    /// Frames a second, 0 for as fast as each preset runs well.
+    pub fps: u32,
+    pub show_fps: bool,
+    /// 15 frames a second at half the resolution.
+    pub saver: bool,
+    /// Milliseconds the picture waits for the sound, besides the latency the player measures.
+    pub delay_ms: u32,
+    pub scope_view: ScopeView,
+    pub afterglow: Afterglow,
+    pub grid: bool,
+    pub bold: bool,
+    pub scope_scheme: Scheme,
+    /// Seconds the waterfall shows.
+    pub fall_seconds: u32,
+    pub fall_scheme: Scheme,
+    pub fall_labels: bool,
+    /// The oscilloscope and the waterfall come up among all presets.
+    pub scenes_in_all: bool,
+    /// Look for a newer preset collection.
+    pub collection_updates: bool,
+}
+
+pub const PERCENT: RangeInclusive<u8> = 0..=100;
+pub const TIMEOUT_SECS: RangeInclusive<u8> = 1..=60;
+pub const PRESET_SECONDS: RangeInclusive<u32> = 0..=3600;
+pub const BLEND_TENTHS: RangeInclusive<u32> = 0..=100;
+pub const FPS: RangeInclusive<u32> = 0..=120;
+pub const DELAY_MS: RangeInclusive<u32> = 0..=500;
+pub const FALL_SECONDS: RangeInclusive<u32> = 1..=60;
+
+impl Default for Visualizer {
+    fn default() -> Self {
+        Self {
+            on_open: OnOpen::Last,
+            landscape_full: true,
+            keep_on: true,
+            hide_bars: true,
+            second_screen: true,
+            screen_title: Show::Sometimes,
+            rest: 0,
+            touch: 100,
+            title: 100,
+            shade: 40,
+            timeout: 4,
+            first_touch_shows: true,
+            cover_in_full: false,
+            battery: Show::Sometimes,
+            bluetooth_battery: false,
+            seconds: 30,
+            blend: 25,
+            new_on_song: false,
+            hd: false,
+            fps: 0,
+            show_fps: false,
+            saver: false,
+            delay_ms: 0,
+            scope_view: ScopeView::Wave,
+            afterglow: Afterglow::Short,
+            grid: false,
+            bold: false,
+            scope_scheme: Scheme::Phosphor,
+            fall_seconds: 10,
+            fall_scheme: Scheme::Magma,
+            fall_labels: true,
+            scenes_in_all: true,
+            collection_updates: false,
+        }
+    }
+}
+
+impl Visualizer {
+    /// These settings with every value in its range.
+    pub fn fixed(self) -> Self {
+        Self {
+            rest: clamp(self.rest, PERCENT),
+            touch: clamp(self.touch, PERCENT),
+            title: clamp(self.title, PERCENT),
+            shade: clamp(self.shade, PERCENT),
+            timeout: clamp(self.timeout, TIMEOUT_SECS),
+            seconds: clamp(self.seconds, PRESET_SECONDS),
+            blend: clamp(self.blend, BLEND_TENTHS),
+            fps: clamp(self.fps, FPS),
+            delay_ms: clamp(self.delay_ms, DELAY_MS),
+            fall_seconds: clamp(self.fall_seconds, FALL_SECONDS),
             ..self
         }
     }
@@ -370,6 +598,10 @@ impl Default for Navigation {
 }
 
 impl Navigation {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
     /// Each section and list once, the missing ones shown at the end, at least one section shown.
     fn fixed(self) -> Self {
         let mut sections = complete(self.sections, &Section::ALL);
@@ -552,7 +784,9 @@ mod tests {
         let s: Settings = serde_json::from_str(
             r#"{"playback": {"volume": 250, "replay_gain_preamp": 99, "speed_music": 0.1,
                 "crossfade_secs": -3, "preload_songs": 1000, "format": "../../etc"},
-                "offline": {"cache_mb": 99999999999}}"#,
+                "offline": {"cache_mb": 99999999999},
+                "visualizer": {"shade": 200, "timeout": 0, "fps": 1000, "delay_ms": 9000,
+                    "scope_scheme": "fire", "on_open": "in_cover"}}"#,
         )
         .unwrap();
         let s = s.fixed();
@@ -563,6 +797,12 @@ mod tests {
         assert_eq!(s.playback.preload_songs, 10);
         assert_eq!(s.playback.format, "");
         assert_eq!(s.offline.cache_mb, *CACHE_MB.end());
+        assert_eq!(s.visualizer.shade, 100);
+        assert_eq!(s.visualizer.timeout, 1);
+        assert_eq!(s.visualizer.fps, 120);
+        assert_eq!(s.visualizer.delay_ms, 500);
+        assert_eq!(s.visualizer.scope_scheme, Scheme::Fire);
+        assert_eq!(s.visualizer.on_open, OnOpen::InCover);
         let p = Playback {
             speed_spoken: f32::NAN,
             ..Playback::default()
@@ -581,6 +821,15 @@ mod tests {
         .unwrap();
         assert_eq!(s.playback.volume, 50);
         assert_eq!(s.appearance.theme, Theme::Dark);
+        let t: Settings = serde_json::from_str(
+            r#"{"appearance": {"theme": "sepia"}, "playback": {"replay_gain": "smart"},
+                "visualizer": {"scope_scheme": "neon", "afterglow": "eternal"}}"#,
+        )
+        .unwrap();
+        assert_eq!(t.appearance.theme, Theme::System);
+        assert_eq!(t.playback.replay_gain, ReplayGainSetting::Off);
+        assert_eq!(t.visualizer.scope_scheme, Scheme::Gray);
+        assert_eq!(t.visualizer.afterglow, Afterglow::Short);
         let nav = &s.appearance.navigation;
         assert_eq!(nav.sections.len(), Section::ALL.len());
         assert_eq!(

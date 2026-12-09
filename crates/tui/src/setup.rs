@@ -64,6 +64,8 @@ pub fn import_stmps(arg: Option<&Path>, config_file: &Path) -> anyhow::Result<()
     }
     if !existed {
         config.playback = imported.playback;
+        config.offline = imported.offline;
+        config.appearance = imported.appearance;
         config.ui = imported.ui;
     }
     config.save(config_file)?;

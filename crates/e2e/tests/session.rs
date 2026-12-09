@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use infrasonic_core::config::PlaybackConfig;
+use infrasonic_core::settings::Playback;
 use infrasonic_core::{Session, SessionEvent};
 use infrasonic_e2e::{Server, capturing_output, library, servers};
 use infrasonic_engine::{Command, Event, PlayState};
@@ -49,9 +49,9 @@ async fn formats_album_songs(s: &Session) -> Vec<Child> {
 }
 
 async fn check(server: &Server) {
-    let playback = PlaybackConfig {
-        save_queue_on_exit: false,
-        ..PlaybackConfig::default()
+    let playback = Playback {
+        sync_queue: false,
+        ..Playback::default()
     };
     let (out, capture) = capturing_output(20.0);
     let (session, mut rx) = Session::connect(&server.name, &server.profile(), playback, out)
@@ -175,10 +175,10 @@ async fn check_cache(server: &Server) {
             64 << 20,
         ))
     };
-    let playback = PlaybackConfig {
-        save_queue_on_exit: false,
+    let playback = Playback {
+        sync_queue: false,
         scrobble: false,
-        ..PlaybackConfig::default()
+        ..Playback::default()
     };
     let (out, _) = capturing_output(20.0);
     let (session, mut rx) =
@@ -266,11 +266,11 @@ async fn check_prefetch(server: &Server) {
         &server_key(&server.url, "admin"),
         64 << 20,
     ));
-    let playback = PlaybackConfig {
-        save_queue_on_exit: false,
+    let playback = Playback {
+        sync_queue: false,
         scrobble: false,
         preload_songs: 2,
-        ..PlaybackConfig::default()
+        ..Playback::default()
     };
     let (out, _) = capturing_output(1.0);
     let (session, mut rx) = Session::connect(&server.name, &server.profile(), playback, out)
@@ -306,14 +306,10 @@ async fn check_prefetch(server: &Server) {
 async fn check_kept_scrobbles(server: &Server) {
     use infrasonic_core::scrobbles::ScrobbleStore;
     let (out, _capture) = capturing_output(1.0);
-    let (session, mut rx) = Session::connect(
-        &server.name,
-        &server.profile(),
-        PlaybackConfig::default(),
-        out,
-    )
-    .await
-    .expect("connect");
+    let (session, mut rx) =
+        Session::connect(&server.name, &server.profile(), Playback::default(), out)
+            .await
+            .expect("connect");
     let songs = formats_album_songs(&session).await;
     let dir = tempfile::tempdir().expect("tempdir");
     let store = ScrobbleStore::open(dir.path(), "server").expect("store");

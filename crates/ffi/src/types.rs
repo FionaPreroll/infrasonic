@@ -969,21 +969,20 @@ impl PlaybackSettings {
         (self.resume_after_minutes > 0).then(|| f64::from(self.resume_after_minutes) * 60.0)
     }
 
-    pub(crate) fn to_config(&self) -> infrasonic_core::config::PlaybackConfig {
-        infrasonic_core::config::PlaybackConfig {
+    pub(crate) fn to_config(&self) -> infrasonic_core::settings::Playback {
+        infrasonic_core::settings::Playback {
             volume: self.volume.min(100),
             scrobble: self.scrobble,
             max_bit_rate: self.quality.max_bit_rate,
-            format: self.quality.format.clone(),
+            format: self.quality.format.clone().unwrap_or_default(),
             // The app saves the queue itself when it goes to the background.
-            save_queue_on_exit: false,
+            sync_queue: false,
             replay_gain: self.replay_gain.into(),
             replay_gain_preamp: self.replay_gain_preamp,
             replay_gain_fallback: self.replay_gain_fallback,
             prevent_clipping: self.prevent_clipping,
-            cache_mb: self.cache_mb,
             preload_songs: self.preload_songs,
-            ..infrasonic_core::config::PlaybackConfig::default()
+            ..infrasonic_core::settings::Playback::default()
         }
     }
 }

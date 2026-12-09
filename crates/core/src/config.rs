@@ -78,78 +78,9 @@ pub enum BrowseMode {
     Tags,
 }
 
-pub use crate::settings::ReplayGainSetting;
+pub use crate::settings::{Appearance, Offline, Playback, ReplayGainSetting};
 
-/// Playback settings.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct PlaybackConfig {
-    /// 0–100.
-    pub volume: u8,
-    /// Submit plays to the server (last.fm / ListenBrainz via the server).
-    pub scrobble: bool,
-    /// Max bit rate in kbit/s, 0 = original quality.
-    pub max_bit_rate: u32,
-    /// Transcoding format when `max_bit_rate` is set, e.g. `opus` or `mp3`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub format: Option<String>,
-    /// Save the queue to the server when quitting.
-    pub save_queue_on_exit: bool,
-    /// Number of songs added by "random songs".
-    pub random_songs: u32,
-    /// Seconds for the seek keys.
-    pub seek_step: u32,
-    /// Output device name (default device if unset).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub device: Option<String>,
-    /// Loudness normalisation.
-    pub replay_gain: ReplayGainSetting,
-    /// Added to the ReplayGain value, in dB.
-    pub replay_gain_preamp: f32,
-    /// Gain for songs without ReplayGain values, in dB.
-    pub replay_gain_fallback: f32,
-    /// Lower the gain where it would make a song clip.
-    pub prevent_clipping: bool,
-    /// Size of the song cache in MiB; 0 turns caching off.
-    pub cache_mb: u64,
-    /// Songs after the next one that are downloaded into the cache in advance.
-    pub preload_songs: u32,
-}
-
-impl PlaybackConfig {
-    /// ReplayGain settings for the engine.
-    pub fn replay_gain_config(&self) -> infrasonic_engine::ReplayGainConfig {
-        infrasonic_engine::ReplayGainConfig {
-            mode: self.replay_gain.into(),
-            preamp_db: self.replay_gain_preamp,
-            fallback_db: self.replay_gain_fallback,
-            prevent_clipping: self.prevent_clipping,
-        }
-    }
-}
-
-impl Default for PlaybackConfig {
-    fn default() -> Self {
-        Self {
-            volume: 80,
-            scrobble: true,
-            max_bit_rate: 0,
-            format: None,
-            save_queue_on_exit: true,
-            random_songs: 50,
-            seek_step: 10,
-            device: None,
-            replay_gain: ReplayGainSetting::Off,
-            replay_gain_preamp: 0.0,
-            replay_gain_fallback: 0.0,
-            prevent_clipping: true,
-            cache_mb: 1024,
-            preload_songs: 2,
-        }
-    }
-}
-
-/// User interface settings.
+/// Settings only the terminal player has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UiConfig {
@@ -158,11 +89,10 @@ pub struct UiConfig {
     pub cover_art: bool,
     pub mouse: bool,
     pub browse_mode: BrowseMode,
-    /// `auto` (from the environment), `en` or `de`.
-    pub language: String,
     /// A built-in theme (`default`, `light`, `mono`) or the name of a file in the `themes`
-    /// directory next to the configuration file.
-    pub theme: String,
+    /// directory next to the configuration file; unset follows `appearance.theme`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
     /// Colour overrides on top of the theme, e.g. `accent = "#d08770"`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub colors: BTreeMap<String, String>,
@@ -175,8 +105,7 @@ impl Default for UiConfig {
             cover_art: true,
             mouse: true,
             browse_mode: BrowseMode::Folders,
-            language: "auto".into(),
-            theme: "default".into(),
+            theme: None,
             colors: BTreeMap::new(),
         }
     }
@@ -199,18 +128,47 @@ impl KeyList {
     }
 }
 
-/// The whole configuration file.
+/// The whole configuration file. `playback`, `offline` and `appearance` are the settings all
+/// players share (`crate::settings`), `ui` the ones only the terminal player has.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_profile: Option<String>,
     pub profiles: BTreeMap<String, Profile>,
-    pub playback: PlaybackConfig,
+    pub playback: Playback,
+    pub offline: Offline,
+    pub appearance: Appearance,
     pub ui: UiConfig,
     /// Key binding overrides: `"context.action" = ["key", …]`, e.g. `"queue.remove" = "x"`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub keys: BTreeMap<String, KeyList>,
+}
+
+/// Moves the keys that have moved since the settings became shared. Returns whether it moved
+/// any.
+fn migrate(table: &mut toml::Table) -> bool {
+    const MOVED: [(&str, &str, &str, &str); 3] = [
+        ("playback", "cache_mb", "offline", "cache_mb"),
+        ("playback", "save_queue_on_exit", "playback", "sync_queue"),
+        ("ui", "language", "appearance", "language"),
+    ];
+    let mut moved = false;
+    for (from, key, to, new_key) in MOVED {
+        let Some(value) = table
+            .get_mut(from)
+            .and_then(toml::Value::as_table_mut)
+            .and_then(|t| t.remove(key))
+        else {
+            continue;
+        };
+        moved = true;
+        if let toml::Value::Table(t) = table.entry(to).or_insert_with(|| toml::Table::new().into())
+        {
+            t.entry(new_key).or_insert(value);
+        }
+    }
+    moved
 }
 
 /// Locations of infrasonic's files.
@@ -264,12 +222,33 @@ impl Paths {
 }
 
 impl Config {
-    /// Parse TOML text.
+    /// Parse TOML text. Files from before the shared settings still load.
     pub fn parse(text: &str, origin: &Path) -> Result<Self, ConfigError> {
-        toml::from_str(text).map_err(|e| ConfigError::Parse {
+        let err = |e: toml::de::Error| ConfigError::Parse {
             path: origin.to_path_buf(),
             message: e.to_string(),
+        };
+        let mut table: toml::Table = toml::from_str(text).map_err(err)?;
+        // Parsing the text itself keeps the line numbers in error messages.
+        let config: Self = if migrate(&mut table) {
+            toml::Value::Table(table).try_into().map_err(err)?
+        } else {
+            toml::from_str(text).map_err(err)?
+        };
+        Ok(Self {
+            playback: config.playback.fixed(),
+            offline: config.offline.fixed(),
+            ..config
         })
+    }
+
+    /// The terminal theme: `ui.theme`, else the built-in one for `appearance.theme`.
+    pub fn theme(&self) -> &str {
+        match (&self.ui.theme, self.appearance.theme) {
+            (Some(t), _) => t,
+            (None, crate::settings::Theme::Light) => "light",
+            (None, _) => "default",
+        }
     }
 
     /// Load from a file. A missing file yields the default configuration.
@@ -509,6 +488,7 @@ pub fn resolve_auth(name: &str, p: &Profile) -> Result<Auth, ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::Language;
 
     #[test]
     fn default_config_roundtrips() {
@@ -533,10 +513,14 @@ mod tests {
 [playback]
 replay_gain = "album"
 replay_gain_preamp = -2.5
+
+[offline]
 cache_mb = 0
 
-[ui]
+[appearance]
 language = "de"
+
+[ui]
 theme = "nord"
 
 [ui.colors]
@@ -548,8 +532,9 @@ accent = "#88c0d0"
 "##;
         let c = Config::parse(text, Path::new("cfg")).expect("parse");
         assert_eq!(c.playback.replay_gain, ReplayGainSetting::Album);
-        assert_eq!(c.playback.cache_mb, 0);
-        assert_eq!(c.ui.language, "de");
+        assert_eq!(c.offline.cache_mb, 0);
+        assert_eq!(c.appearance.language, Language::De);
+        assert_eq!(c.theme(), "nord");
         assert_eq!(c.ui.colors["accent"], "#88c0d0");
         assert_eq!(c.keys["queue.remove"].keys(), ["x", "Del"]);
         assert_eq!(c.keys["global.toggle_pause"].keys(), ["Ctrl-t"]);
@@ -558,9 +543,25 @@ accent = "#88c0d0"
     }
 
     #[test]
+    fn files_from_before_the_shared_settings_load() {
+        let text = "[playback]\ncache_mb = 0\nsave_queue_on_exit = false\nvolume = 200\n\n\
+                    [ui]\nlanguage = \"de\"\n";
+        let c = Config::parse(text, Path::new("cfg")).expect("parse");
+        assert_eq!(c.offline.cache_mb, 0);
+        assert!(!c.playback.sync_queue);
+        assert_eq!(c.playback.volume, 100);
+        assert_eq!(c.appearance.language, Language::De);
+        assert_eq!(c.theme(), "default");
+        let c =
+            Config::parse("[appearance]\ntheme = \"light\"\n", Path::new("cfg")).expect("light");
+        assert_eq!(c.theme(), "light");
+    }
+
+    #[test]
     fn unknown_keys_are_rejected() {
-        let e = Config::parse("[playback]\nvolumee = 3\n", Path::new("cfg")).expect_err("typo");
-        assert!(e.to_string().contains("volumee"), "{e}");
+        let e = Config::parse("[ui]\nmousee = true\n", Path::new("cfg")).expect_err("typo");
+        assert!(e.to_string().contains("mousee"), "{e}");
+        assert!(e.to_string().contains("line 2"), "{e}");
     }
 
     #[test]
