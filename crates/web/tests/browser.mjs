@@ -630,6 +630,10 @@ for (const [name, server] of servers) {
     await page.waitForSelector(".eq .band");
     await page.click(".setting:has-text('Equalizer on') .switch");
     await page.waitForSelector(".eq", { state: "detached" });
+    // the player bar opens it straight away
+    await clickNav(page, "#/albums/alphabeticalByName");
+    await page.click(".player button[aria-label=Equalizer]");
+    await page.waitForSelector("#equalizer");
   });
 
   await step("German texts", async () => {

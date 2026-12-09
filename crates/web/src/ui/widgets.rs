@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Parts shared by the pages: player bar, song lists, album cards, menus, dialogs.
 
+use std::time::Duration;
+
+use infrasonic_core::settings::Group;
 use infrasonic_engine::{Command, PlayState, RepeatMode};
 use infrasonic_subsonic::{Album, Artist, Child, Client, PlaylistUpdate, StarTarget};
 use leptos::prelude::*;
@@ -303,6 +306,25 @@ pub fn PlayerBar() -> impl IntoView {
                     on:click=move |_| app.go(Route::Queue)
                 >
                     {icon(Icon::Queue)}
+                </button>
+                <button
+                    class="icon-btn"
+                    title=t("settings.equalizer")
+                    aria-label=t("settings.equalizer")
+                    on:click=move |_| {
+                        app.go(Route::Settings(Some(Group::Playback)));
+                        // once the page is there
+                        set_timeout(
+                            || {
+                                if let Some(el) = document().get_element_by_id("equalizer") {
+                                    el.scroll_into_view();
+                                }
+                            },
+                            Duration::ZERO,
+                        );
+                    }
+                >
+                    {icon(Icon::Equalizer)}
                 </button>
                 <div class="vol" on:wheel=move |ev: web_sys::WheelEvent| {
                     // Scrolling up is louder; one notch is 5 %.

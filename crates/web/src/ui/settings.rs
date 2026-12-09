@@ -527,7 +527,7 @@ fn equalizer() -> Entry {
     };
     block(t("settings.equalizer"), move || {
         view! {
-            <div class="setting">
+            <div class="setting" id="equalizer">
                 <div class="what">
                     <span class="name">{t("settings.equalizer_on")}</span>
                     <span class="hint">{t("settings.equalizer_hint")}</span>
