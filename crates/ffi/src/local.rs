@@ -1124,7 +1124,10 @@ mod tests {
     #[test]
     fn plays_local_songs_without_a_server() {
         let dir = tempfile::tempdir().unwrap();
-        let app = app(&dir);
+        // In real time: at the other tests' 50 times, the three one-second songs are over in
+        // 60 ms, which a slow runner can sleep through.
+        let path = |p: &str| dir.path().join(p).to_string_lossy().into_owned();
+        let app = Infrasonic::with_null_output(path("data"), path("cache"), 1.0).expect("app");
         block(app.local_scan(vec!["Loose".into()], entries("Loose"))).unwrap();
         app.connect_local().unwrap();
         assert!(app.is_local_only());
