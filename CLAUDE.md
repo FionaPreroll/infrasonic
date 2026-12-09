@@ -73,6 +73,15 @@ player (`crates/tui`), the web player (`crates/web`), the Android app (`android/
   `Cargo.lock` committed. Their licences must fit GPL-3.0-only (`deny.toml`). Prefer crates in
   pure Rust.
 
+## User interface
+
+- Every player follows `docs/features.md` (what there is, where it is, which player has it) and
+  `docs/design.md` (how it looks and feels). A change that adds, removes or moves a feature
+  updates the catalogue in the same pull request; a new feature gets its ID there first.
+- Before changing a screen, go through the smell check in `docs/design.md`. A pull request that
+  changes how something looks shows it in screenshots, dark and light.
+- New screens and larger reworks go to Fiona as mockups before they are built.
+
 ## What we don't need
 
 People read this code, so rather 20 lines less than one more case:
