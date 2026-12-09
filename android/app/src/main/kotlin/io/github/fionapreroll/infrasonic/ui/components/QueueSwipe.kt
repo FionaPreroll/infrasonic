@@ -82,10 +82,16 @@ fun QueueSwipe(songs: (suspend () -> List<Song>)?, content: @Composable () -> Un
                 )
             }
             .pointerInput(Unit) {
+                // How far the finger went, counted here: the row's offset follows in coroutines, which may not have
+                // run yet when the finger lets go.
+                var dragged = 0f
                 detectHorizontalDragGestures(
-                    onDragStart = { velocity.resetTracking() },
+                    onDragStart = {
+                        velocity.resetTracking()
+                        dragged = 0f
+                    },
                     onDragEnd = {
-                        val step = swipeStep(offset.value, width, velocity.calculateVelocity().x)
+                        val step = swipeStep(dragged, width, velocity.calculateVelocity().x)
                         if (step != 0) {
                             haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                             // swipeStep counts a swipe to the left as the next song.
@@ -96,8 +102,9 @@ fun QueueSwipe(songs: (suspend () -> List<Song>)?, content: @Composable () -> Un
                     onDragCancel = { scope.launch { offset.animateTo(0f) } },
                 ) { change, dx ->
                     change.consume()
+                    dragged += dx
                     velocity.addPosition(change.uptimeMillis, change.position)
-                    scope.launch { offset.snapTo(offset.value + dx) }
+                    scope.launch { offset.snapTo(dragged) }
                 }
             },
     ) {
