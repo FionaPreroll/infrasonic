@@ -8,9 +8,11 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use super::icons::{Icon, icon};
+use super::nav::{list_of, list_slug, list_title};
 use super::widgets::{
-    ListOpts, album_grid, artist_card, cover, fmt_time, fmt_total, load, loading, no_select,
-    on_row, share, song_actions, song_list, songs_n, star_button, stars,
+    ListOpts, album_grid, artist_card, cover, fmt_time, fmt_total, load, loading, menu_item,
+    more_menu, no_select, on_row, rating_entry, share, song_actions, song_list, songs_menu,
+    songs_n, star_button,
 };
 use super::{App, Route, app, apply_theme, playback_settings, replay_gain};
 use crate::i18n::{t, tf};
@@ -25,11 +27,12 @@ pub fn page(r: Route) -> AnyView {
         Route::Album(id) => album(id).into_any(),
         Route::Artists => artists().into_any(),
         Route::Artist(id) => artist(id).into_any(),
+        Route::Songs(favorites) => songs(favorites).into_any(),
+        Route::Genres => genres().into_any(),
         Route::Playlists => playlists().into_any(),
         Route::Playlist(id) => playlist(id).into_any(),
         Route::Search(q) => search(q).into_any(),
         Route::Queue => queue().into_any(),
-        Route::Favorites => favorites().into_any(),
         Route::Radio => radio().into_any(),
         Route::Shares => shares().into_any(),
         Route::Settings => settings().into_any(),
@@ -170,17 +173,6 @@ pub fn Login() -> impl IntoView {
 
 // --- albums ----------------------------------------------------------------------------
 
-const LISTS: [(&str, &str); 8] = [
-    ("newest", "albums.newest"),
-    ("recent", "albums.recent"),
-    ("frequent", "albums.frequent"),
-    ("highest", "albums.highest"),
-    ("starred", "albums.starred"),
-    ("random", "albums.random"),
-    ("alphabeticalByName", "albums.by_name"),
-    ("alphabeticalByArtist", "albums.by_artist"),
-];
-
 const PAGE: u32 = 60;
 
 fn list_type(name: &str) -> AlbumListType {
@@ -196,62 +188,94 @@ fn list_type(name: &str) -> AlbumListType {
     }
 }
 
-/// Tabs above the album grid; `active` is a list name, `genre:<g>` or `years`.
-fn album_tabs(active: String) -> impl IntoView {
+/// Play random songs, of `genre` if given (LIB-random).
+fn shuffle_all(genre: Option<String>) {
+    let app = app();
+    let Some(c) = app.client() else { return };
+    let n = infrasonic_core::settings::Playback::default().random_songs;
+    app.call(
+        async move { c.get_random_songs(n, genre.as_deref()).await },
+        move |songs: Vec<Child>| app.player.play_songs(&songs, 0),
+    );
+}
+
+fn shuffle_all_button(genre: Option<String>) -> impl IntoView {
+    view! {
+        <button on:click=move |_| shuffle_all(genre.clone())>
+            {icon(Icon::Shuffle)} {t("albums.shuffle_all")}
+        </button>
+    }
+}
+
+/// The decades the year filter offers, newest first.
+fn decades() -> Vec<i32> {
+    let now = js_sys::Date::new_0().get_full_year() as i32;
+    (1950..=now).rev().filter(|y| y % 10 == 0).collect()
+}
+
+/// Title and filters above an album grid: genre, decade, for All the order, and Shuffle all.
+/// `route` is the page it belongs to.
+fn album_head(route: Route) -> impl IntoView {
     let app = app();
     let genres = load(|c| async move { c.get_genres().await });
-    let from = RwSignal::new(String::new());
-    let to = RwSignal::new(String::new());
-    let active2 = active.clone();
+    let title = list_title(&route).unwrap_or_default();
+    let genre = match &route {
+        Route::Genre(g) => Some(g.clone()),
+        _ => None,
+    };
+    let decade = match route {
+        Route::Years(a, _) => Some(a),
+        _ => None,
+    };
+    let sort = match &route {
+        Route::Albums(l) if l.starts_with("alphabetical") => Some(l.clone()),
+        _ => None,
+    };
+    let first = move || Route::Albums(list_slug(super::nav::first_list(app)).into());
+    let cur_genre = genre.clone();
     view! {
-        <div class="tabs">
-            {LISTS
-                .iter()
-                .map(|(name, key)| {
-                    let on = *name == active;
-                    view! { <a class:active=on href=Route::Albums((*name).into()).hash()>{t(key)}</a> }
-                })
-                .collect_view()}
-        </div>
-        <div class="filters">
-            <select on:change=move |ev| {
-                let g = event_target_value(&ev);
-                if !g.is_empty() {
-                    app.go(Route::Genre(g));
-                }
-            }>
-                <option value="">{t("albums.genre")}</option>
-                {move || {
-                    let cur = active2.strip_prefix("genre:").map(str::to_string);
-                    genres.get().map(|mut gs| {
-                        gs.sort_by_key(|g| g.value.to_lowercase());
-                        gs.into_iter()
-                            .map(|g| {
-                                let sel = cur.as_deref() == Some(g.value.as_str());
-                                view! { <option value=g.value.clone() selected=sel>{g.value.clone()}</option> }
-                            })
-                            .collect_view()
-                    })
-                }}
-            </select>
-            <form class="years" on:submit=move |ev| {
-                ev.prevent_default();
-                let a = from.get_untracked().parse::<i32>();
-                let b = to.get_untracked().parse::<i32>();
-                match (a, b) {
-                    (Ok(a), Ok(b)) => app.go(Route::Years(a, b)),
-                    (Ok(a), Err(_)) => app.go(Route::Years(a, a)),
-                    _ => {}
-                }
-            }>
-                <input type="number" placeholder=t("albums.from_year") prop:value=move || from.get()
-                    on:input=move |ev| from.set(event_target_value(&ev))/>
-                "–"
-                <input type="number" placeholder=t("albums.to_year") prop:value=move || to.get()
-                    on:input=move |ev| to.set(event_target_value(&ev))/>
-                <button type="submit">{t("albums.show")}</button>
-            </form>
-        </div>
+        <header class="page-head">
+            <h1>{title}</h1>
+            <div class="tools">
+                <select aria-label=t("albums.genre") on:change=move |ev| {
+                    let g = event_target_value(&ev);
+                    app.go(if g.is_empty() { first() } else { Route::Genre(g) });
+                }>
+                    <option value="">{t("albums.genre_all")}</option>
+                    {move || {
+                        let cur = cur_genre.clone();
+                        genres.get().map(|mut gs| {
+                            gs.sort_by_key(|g| g.value.to_lowercase());
+                            gs.into_iter()
+                                .map(|g| {
+                                    let sel = cur.as_deref() == Some(g.value.as_str());
+                                    let label = tf("albums.genre_is", &[("g", &g.value)]);
+                                    view! { <option value=g.value.clone() selected=sel>{label}</option> }
+                                })
+                                .collect_view()
+                        })
+                    }}
+                </select>
+                <select aria-label=t("albums.years") on:change=move |ev| {
+                    match event_target_value(&ev).parse::<i32>() {
+                        Ok(y) => app.go(Route::Years(y, y + 9)),
+                        Err(_) => app.go(first()),
+                    }
+                }>
+                    <option value="">{t("albums.years_all")}</option>
+                    {decades().into_iter().map(|y| view! {
+                        <option value=y.to_string() selected=decade == Some(y)>{tf("albums.decade", &[("y", &y)])}</option>
+                    }).collect_view()}
+                </select>
+                {sort.map(|cur| view! {
+                    <select aria-label=t("albums.order") on:change=move |ev| app.go(Route::Albums(event_target_value(&ev)))>
+                        <option value="alphabeticalByName" selected=cur == "alphabeticalByName">{t("albums.by_name")}</option>
+                        <option value="alphabeticalByArtist" selected=cur == "alphabeticalByArtist">{t("albums.by_artist")}</option>
+                    </select>
+                })}
+                {shuffle_all_button(genre)}
+            </div>
+        </header>
     }
 }
 
@@ -279,7 +303,7 @@ where
     view! {
         {move || match albums.get() {
             None => loading(),
-            Some(a) if a.is_empty() => view! { <p class="muted">{t("common.empty")}</p> }.into_any(),
+            Some(a) if a.is_empty() => view! { <p class="empty">{t("common.empty")}</p> }.into_any(),
             Some(a) => album_grid(&a).into_any(),
         }}
         <Show when=move || more.get()>
@@ -292,10 +316,15 @@ where
 }
 
 fn albums(list: String) -> impl IntoView {
+    let app = app();
+    let list = if list_of(&list).is_some() {
+        list
+    } else {
+        list_slug(super::nav::first_list(app)).to_string()
+    };
     let ty = list_type(&list);
     view! {
-        <h1>{t("nav.albums")}</h1>
-        {album_tabs(list)}
+        {album_head(Route::Albums(list))}
         {paged_albums(move |c, off| async move { c.get_album_list2(ty, PAGE, off).await })}
     }
 }
@@ -303,8 +332,7 @@ fn albums(list: String) -> impl IntoView {
 fn genre(g: String) -> impl IntoView {
     let name = StoredValue::new(g.clone());
     view! {
-        <h1>{t("albums.genre")} ": " {g.clone()}</h1>
-        {album_tabs(format!("genre:{g}"))}
+        {album_head(Route::Genre(g))}
         {paged_albums(move |c, off| async move {
             c.get_albums_by_genre(&name.get_value(), PAGE, off).await
         })}
@@ -314,10 +342,20 @@ fn genre(g: String) -> impl IntoView {
 fn years(a: i32, b: i32) -> impl IntoView {
     let ty = AlbumListType::ByYear { from: a, to: b };
     view! {
-        <h1>{t("nav.albums")} " " {if a == b { a.to_string() } else { format!("{a}–{b}") }}</h1>
-        {album_tabs("years".into())}
+        {album_head(Route::Years(a, b))}
         {paged_albums(move |c, off| async move { c.get_album_list2(ty, PAGE, off).await })}
     }
+}
+
+/// Back to the list an album, artist or playlist was opened from.
+fn back_link() -> impl IntoView {
+    let app = app();
+    let to = app.list.get_untracked();
+    list_title(&to).map(|title| {
+        view! {
+            <a class="back" href=to.hash()>{icon(Icon::ChevronLeft)} {title}</a>
+        }
+    })
 }
 
 fn album(id: String) -> impl IntoView {
@@ -339,37 +377,53 @@ fn album(id: String) -> impl IntoView {
             .map(|s| u64::from(s.duration.unwrap_or(0)))
             .sum();
         let artist = a.artist_id.clone();
-        let (id, name) = (a.id.clone(), a.display_name().to_string());
+        let menu = {
+            let (id, name) = (a.id.clone(), a.display_name().to_string());
+            let (songs, artist) = (a.song.clone(), a.artist_id.clone());
+            let rating = a.user_rating.filter(|r| *r > 0);
+            move || {
+                let (id, name, artist) = (id.clone(), name.clone(), artist.clone());
+                view! {
+                    {songs_menu(songs.clone())}
+                    {menu_item(Icon::Share, t("action.share"), {
+                        let id = id.clone();
+                        move || share(app, id.clone(), name.clone())
+                    })}
+                    {artist.map(|a| menu_item(Icon::Artists, t("action.go_artist"), move || app.go(Route::Artist(a.clone()))))}
+                    {rating_entry(id, rating)}
+                }
+            }
+        };
+        let album_artist = a.artist.clone();
         view! {
+            {back_link()}
             <header class="head">
                 {cover(a.cover_art.clone(), 600, "big")}
                 <div>
-                    <p class="muted kind">{t("album.kind")}</p>
-                    <h1>{a.display_name().to_string()}</h1>
-                    <p>
-                        <a on:click=move |_| {
-                            if let Some(id) = artist.clone() {
-                                app.go(Route::Artist(id));
-                            }
-                        }>{a.artist.clone().unwrap_or_default()}</a>
-                    </p>
-                    <p class="muted">
+                    <h1 class="album-title">{a.display_name().to_string()}</h1>
+                    <a class="by" on:click=move |_| {
+                        if let Some(id) = artist.clone() {
+                            app.go(Route::Artist(id));
+                        }
+                    }>{a.artist.clone().unwrap_or_default()}</a>
+                    <p class="meta">
                         {a.year.map(|y| format!("{y} · ")).unwrap_or_default()}
                         {a.genre.clone().map(|g| format!("{g} · ")).unwrap_or_default()}
                         {songs_n(a.song.len())}
                         " · " {fmt_total(total)}
                     </p>
-                    <div class="row">
+                    {song_actions(a.song.clone(), view! {
                         {star_button(StarTarget::album(a.id.clone()), a.starred.is_some())}
-                        {stars(a.id.clone(), a.user_rating.filter(|r| *r > 0))}
-                        <button class="icon-btn" title=t("action.share") on:click=move |_| share(app, id.clone(), name.clone())>
-                            {icon(Icon::Share)}
-                        </button>
-                    </div>
-                    {song_actions(a.song.clone())}
+                        {more_menu(menu)}
+                    })}
                 </div>
             </header>
-            {song_list(a.song.clone(), ListOpts { show_track: true, ..ListOpts::default() })}
+            {song_list(a.song.clone(), ListOpts {
+                show_track: true,
+                header: true,
+                album_artist,
+                ..ListOpts::default()
+            })}
         }
         .into_any()
     }
@@ -490,18 +544,18 @@ fn artist(id: String) -> impl IntoView {
         let mut albums = a.album.clone();
         albums.sort_by_key(|x| std::cmp::Reverse(x.year.unwrap_or(0)));
         view! {
+            {back_link()}
             <header class="head">
                 {match image {
                     Some(src) => view! { <img class="big round" src=src alt=""/> }.into_any(),
                     None => cover(a.cover_art.clone(), 600, "big round"),
                 }}
                 <div>
-                    <p class="muted kind">{t("artist.kind")}</p>
-                    <h1>{a.name.clone()}</h1>
-                    <p class="muted">{tf("artist.albums_n", &[("n", &a.album.len())])}</p>
-                    <div class="row">
-                        {star_button(StarTarget::artist(a.id.clone()), a.starred.is_some())}
+                    <h1 class="album-title">{a.name.clone()}</h1>
+                    <p class="meta">{tf("artist.albums_n", &[("n", &a.album.len())])}</p>
+                    <div class="actions-row">
                         <button on:click=radio>{icon(Icon::Radio)} {t("artist.radio")}</button>
+                        {star_button(StarTarget::artist(a.id.clone()), a.starred.is_some())}
                     </div>
                     {move || info.get().and_then(|i| i.biography).map(|b| strip_tags(&b)).filter(|b| !b.is_empty()).map(|b| view! {
                         <details class="bio"><summary>{t("artist.bio")}</summary><p>{b}</p></details>
@@ -510,7 +564,10 @@ fn artist(id: String) -> impl IntoView {
             </header>
             {move || top.get().filter(|s| !s.is_empty()).map(|s| view! {
                 <h2>{t("artist.top")}</h2>
-                {song_actions(s.clone())}
+                {song_actions(s.clone(), more_menu({
+                    let s = s.clone();
+                    move || songs_menu(s.clone())
+                }))}
                 {song_list(s, ListOpts { show_album: true, ..ListOpts::default() })}
             })}
             <h2>{t("nav.albums")}</h2>
@@ -615,7 +672,7 @@ fn playlist(id: String) -> impl IntoView {
             move |()| app.reload(),
         );
     });
-    let delete = move |_| {
+    let delete = move || {
         let ok = web_sys::window()
             .and_then(|w| w.confirm_with_message(&t("playlist.confirm_delete")).ok())
             .unwrap_or(false);
@@ -639,25 +696,31 @@ fn playlist(id: String) -> impl IntoView {
             .iter()
             .map(|s| u64::from(s.duration.unwrap_or(0)))
             .sum();
-        let name = p.name.clone();
+        let menu = {
+            let (name, songs) = (p.name.clone(), p.entry.clone());
+            move || {
+                let name = name.clone();
+                view! {
+                    {songs_menu(songs.clone())}
+                    {menu_item(Icon::Share, t("action.share"), move || share(app, id.get_value(), name.clone()))}
+                    {menu_item(Icon::Delete, t("playlist.delete"), delete)}
+                }
+            }
+        };
         view! {
+            {back_link()}
             <header class="head">
                 {cover(p.cover_art.clone(), 600, "big")}
                 <div>
-                    <p class="muted kind">{t("playlist.kind")}</p>
-                    <h1>{p.name.clone()}</h1>
-                    <p class="muted">
+                    <h1 class="album-title">{p.name.clone()}</h1>
+                    <p class="meta">
                         {p.comment.clone().map(|c| format!("{c} · ")).unwrap_or_default()}
                         {songs_n(p.entry.len())} " · " {fmt_total(total)}
                     </p>
-                    <div class="row">
-                        <button class="icon-btn" title=t("action.share") on:click=move |_| share(app, id.get_value(), name.clone())>{icon(Icon::Share)}</button>
-                        <button class="icon-btn" title=t("playlist.delete") on:click=delete>{icon(Icon::Delete)}</button>
-                    </div>
-                    {song_actions(p.entry.clone())}
+                    {song_actions(p.entry.clone(), more_menu(menu))}
                 </div>
             </header>
-            <p class="hint muted">{t("playlist.drag_hint")}</p>
+            <p class="hint">{t("playlist.drag_hint")}</p>
             {song_list(p.entry.clone(), ListOpts {
                 show_album: true,
                 on_move: Some(on_move),
@@ -711,26 +774,99 @@ fn search(q: String) -> impl IntoView {
     }
 }
 
-fn favorites() -> impl IntoView {
-    let data = load(|c| async move { c.get_starred2().await });
+const SONG_PAGE: u32 = 100;
+
+/// Every song of the server page by page (LIB-songs, NAV-songs), or the favourites.
+fn songs(favorites: bool) -> impl IntoView {
+    let app = app();
+    let list = RwSignal::new(None::<Vec<Child>>);
+    let more = RwSignal::new(false);
+    let fetch_page = move |offset: u32| {
+        let Some(c) = app.client() else { return };
+        if favorites {
+            app.call(async move { c.get_starred2().await }, move |r| {
+                list.set(Some(r.song));
+            });
+            return;
+        }
+        app.call(
+            async move {
+                let opts = SearchOptions {
+                    artist_count: 0,
+                    album_count: 0,
+                    song_count: SONG_PAGE,
+                    song_offset: offset,
+                    ..SearchOptions::default()
+                };
+                c.search3("", opts).await
+            },
+            move |r| {
+                more.set(r.song.len() as u32 == SONG_PAGE);
+                list.update(|l| l.get_or_insert_with(Vec::new).extend(r.song));
+            },
+        );
+    };
+    Effect::new(move |_| {
+        app.version.track();
+        list.set(None);
+        fetch_page(0);
+    });
     view! {
-        <h1>{t("nav.favorites")}</h1>
+        <header class="page-head">
+            <h1>{t("nav.songs")}</h1>
+            <div class="tools">
+                <select aria-label=t("songs.which") on:change=move |ev| app.go(Route::Songs(event_target_value(&ev) == "favorites"))>
+                    <option value="" selected=!favorites>{t("songs.all")}</option>
+                    <option value="favorites" selected=favorites>{t("albums.starred")}</option>
+                </select>
+                {shuffle_all_button(None)}
+            </div>
+        </header>
+        {move || match list.get() {
+            None => loading(),
+            Some(l) if l.is_empty() => view! {
+                <p class="empty">{t(if favorites { "favorites.empty" } else { "common.empty" })}</p>
+            }.into_any(),
+            Some(l) => song_list(l, ListOpts { show_album: true, ..ListOpts::default() }).into_any(),
+        }}
+        <Show when=move || more.get()>
+            <button class="more" on:click=move |_| {
+                let n = list.with_untracked(|l| l.as_ref().map_or(0, Vec::len)) as u32;
+                fetch_page(n);
+            }>{t("common.more")}</button>
+        </Show>
+    }
+}
+
+/// The server's genres with their counts; each opens its albums.
+fn genres() -> impl IntoView {
+    let data = load(|c| async move { c.get_genres().await });
+    view! {
+        <header class="page-head"><h1>{t("nav.genres")}</h1></header>
         {move || {
-            let Some(r) = data.get() else { return loading() };
-            if r.artist.is_empty() && r.album.is_empty() && r.song.is_empty() {
-                return view! { <p class="muted">{t("favorites.empty")}</p> }.into_any();
+            let Some(mut list) = data.get() else { return loading() };
+            if list.is_empty() {
+                return view! { <p class="empty">{t("common.empty")}</p> }.into_any();
             }
+            list.sort_by_key(|g| g.value.to_lowercase());
             view! {
-                {(!r.song.is_empty()).then(|| view! {
-                    <h2>{t("search.songs")}</h2>
-                    {song_actions(r.song.clone())}
-                    {song_list(r.song.clone(), ListOpts { show_album: true, ..ListOpts::default() })}
-                })}
-                {(!r.album.is_empty()).then(|| view! { <h2>{t("nav.albums")}</h2> {album_grid(&r.album)} })}
-                {(!r.artist.is_empty()).then(|| view! {
-                    <h2>{t("nav.artists")}</h2>
-                    <div class="grid">{r.artist.iter().map(artist_card).collect_view()}</div>
-                })}
+                <ul class="rows">
+                    {list.into_iter().map(|g| {
+                        let counts = [
+                            g.album_count.map(|n| tf("artist.albums_n", &[("n", &n)])),
+                            g.song_count.map(|n| songs_n(n as usize)),
+                        ];
+                        let counts = counts.into_iter().flatten().collect::<Vec<_>>().join(" · ");
+                        view! {
+                            <li>
+                                <a href=Route::Genre(g.value.clone()).hash()>
+                                    <span class="name">{g.value.clone()}</span>
+                                    <span class="count">{counts}</span>
+                                </a>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
             }
             .into_any()
         }}

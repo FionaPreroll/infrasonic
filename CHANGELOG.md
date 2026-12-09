@@ -294,6 +294,14 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Web player: a new look in the colours of the other players. The sidebar shows the album
+  lists folded out below Albums (All, Random, Favorites, Top rated, Recently added, Recently
+  played, Most played) and the new sections Songs (every song on the server, or the favorites)
+  and Genres; queue and lyrics moved to the player bar, which also shuffles the queue. Album
+  pages lead back to the list they were opened from, song rows show their actions only on hover
+  and keep the rest (play next, playlist, rating) in a menu, and album lists filter by genre and
+  decade and play random songs with Shuffle all.
+
 - Terminal player: `config.toml` holds the settings all players share. The cache size moves to
   `cache_mb` under `[offline]`, the language to `language` under `[appearance]`, and
   `save_queue_on_exit` is now `sync_queue`; files written before still load. Where nothing is

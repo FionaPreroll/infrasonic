@@ -4,6 +4,7 @@
 //! check tokens) has to keep the password itself. The visualizer's settings and its preset
 //! library have keys of their own.
 
+use infrasonic_core::settings::Navigation;
 use infrasonic_subsonic::Auth;
 use infrasonic_visualizer::{
     Afterglow, OscilloscopeSettings, Scheme, ScopeView, WaterfallSettings,
@@ -154,6 +155,8 @@ pub struct Settings {
     /// Restore the queue saved on the server and save it while playing.
     pub sync_queue: bool,
     pub scrobble: bool,
+    /// The sections of the sidebar and the album lists under Albums (NAV-config).
+    pub navigation: Navigation,
 }
 
 impl Default for Settings {
@@ -168,6 +171,7 @@ impl Default for Settings {
             volume: 80,
             sync_queue: true,
             scrobble: true,
+            navigation: Navigation::default(),
         }
     }
 }

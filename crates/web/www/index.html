@@ -5,7 +5,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#7c4dff">
+  <meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F2F2F3" media="(prefers-color-scheme: light)">
   <meta name="description" content="Music player for Subsonic and OpenSubsonic servers">
   <!-- Only the player's own scripts run: no inline scripts, nothing from the music server
        (whose texts, links and covers the page shows). Covers, streams and API calls may come
@@ -15,6 +16,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
   <link rel="modulepreload" href="pkg/infrasonic-web.js">
   <link rel="preload" href="pkg/infrasonic-web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
