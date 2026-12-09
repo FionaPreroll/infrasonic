@@ -31,8 +31,9 @@ const UP_AFTER: f32 = 10.0;
 /// Presets remembered at most.
 const MAX_REMEMBERED: usize = 5000;
 /// The engine's way of drawing the levels in an [`AutoMemory`] were measured with. Raised when a change makes presets
-/// much faster or slower, so that Auto measures them again; 1: lines drawn by the GPU.
-pub const RENDERER: u32 = 1;
+/// much faster or slower, so that Auto measures them again; 1: lines drawn by the GPU; 2: GPU buffers reused across
+/// frames and per-vertex code run for many vertices at once.
+pub const RENDERER: u32 = 2;
 
 /// The starter presets the benchmark renders, light, middling and heavy on a Fire TV, for [`BENCHMARK_SECONDS`] each.
 pub(crate) const BENCHMARK: [&str; 3] = [
