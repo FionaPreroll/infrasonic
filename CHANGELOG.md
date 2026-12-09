@@ -10,6 +10,12 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Web player: crossfade, playback speed, a 10-band equalizer with preamp, ReplayGain preamp and
+  clipping prevention in Settings › Playback, heard at once (with the infrasonic engine).
+- Web player: Settings › Appearance chooses which sections and album lists the sidebar shows and
+  in which order (drag them, or ↑ ↓ on a handle), and offers the black theme.
+- Web player: Settings › About infrasonic shows the version, the commit and its date, the licence
+  and the source code.
 - Terminal player: the themes `infrasonic` and `infrasonic-light` in the colours of the other
   players, for terminals with true colour: `theme = "infrasonic"` under `[ui]`, or
   `:theme infrasonic`.
@@ -301,6 +307,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   pages lead back to the list they were opened from, song rows show their actions only on hover
   and keep the rest (play next, playlist, rating) in a menu, and album lists filter by genre and
   decade and play random songs with Shuffle all.
+- Web player: the settings are in groups beside the page, in the order of the other players
+  (Playback, Visualizer, Appearance, Servers, Troubleshooting, About infrasonic), and a search
+  field finds any setting by its name. Each setting is a row with its control on the right. The
+  settings are kept in the format the other players share; earlier ones are taken over.
 
 - Terminal player: `config.toml` holds the settings all players share. The cache size moves to
   `cache_mb` under `[offline]`, the language to `language` under `[appearance]`, and

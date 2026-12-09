@@ -18,7 +18,12 @@ PRESETS_VERSION=1
 PRESETS_SHA256=70363295b2bb2d50fa40f0e526bd3120c80718acd5d1d333520c447f476b0b22
 PRESETS_RELEASE=https://github.com/FionaPreroll/lactea/releases/download/presets-v$PRESETS_VERSION
 PRESETS_CACHE=${PRESETS_CACHE:-target/presets}
-# The page is built for size; the audio and visualizer workers for speed.
+# The page is built for size; the audio and visualizer workers for speed. "About infrasonic"
+# shows the commit and its date.
+if INFRASONIC_COMMIT=$(git rev-parse --short HEAD 2>/dev/null); then
+  INFRASONIC_DATE=$(git log -1 --format=%cs)
+  export INFRASONIC_COMMIT INFRASONIC_DATE
+fi
 cargo build -p infrasonic-web --target $T --profile web --bin infrasonic-web
 cargo build -p infrasonic-web --target $T --profile web-worker \
   --bin infrasonic-engine-worker --bin infrasonic-visualizer-worker

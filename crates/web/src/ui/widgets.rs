@@ -213,7 +213,7 @@ pub fn PlayerBar() -> impl IntoView {
     let set_volume = move |v: u8| {
         p.send(Command::SetVolume(v));
         app.settings.update(|s| {
-            s.volume = v;
+            s.shared.playback.volume = v;
             s.save();
         });
     };

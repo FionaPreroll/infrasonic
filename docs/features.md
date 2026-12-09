@@ -99,13 +99,13 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 |---|---|---|---|---|---|
 | PLAY-gapless | Gapless playback | ✓ | ~ (engine backend only) | ✓ | engine |
 | PLAY-rg | ReplayGain off, track, album, auto | ✓ | ~ (no auto) | ✓ | core, engine |
-| PLAY-rg-preamp | ReplayGain preamp | ✓ | – | ✓ | engine |
-| PLAY-rg-clip | Prevent clipping | ✓ | – | ✓ | engine |
+| PLAY-rg-preamp | ReplayGain preamp | ✓ | ✓ | ✓ | engine |
+| PLAY-rg-clip | Prevent clipping | ✓ | ✓ | ✓ | engine |
 | PLAY-rg-fallback | Level for songs without ReplayGain | – | – | ✓ | engine |
 | PLAY-bitrate | Bit rate and format | ✓ (Wi-Fi, mobile, download) | ✓ | ✓ | core |
-| PLAY-crossfade | Crossfade | ✓ | – | – | engine |
-| PLAY-eq | Equalizer, 10 bands, presets | ✓ (per output) | – | – | engine; presets in Kotlin → core |
-| PLAY-speed | Speed, separate for music and spoken word | ✓ | – | – | engine; spoken-word detection in Kotlin → core |
+| PLAY-crossfade | Crossfade | ✓ | ✓ (engine) | – | engine |
+| PLAY-eq | Equalizer, 10 bands, presets | ✓ (per output) | ~ (engine, no presets) | – | engine; presets in Kotlin → core |
+| PLAY-speed | Speed, separate for music and spoken word | ✓ | ~ (engine, music only) | – | engine; spoken-word detection in Kotlin → core |
 | PLAY-sleep | Sleep timer | ✓ | – | – | Kotlin → core |
 | PLAY-resume | Long tracks resume where they stopped | ✓ | – | – | ffi `resume.rs` → core |
 | PLAY-preload | Preload the next songs | ✓ | ~ (browser) | ✓ | core |
@@ -162,12 +162,12 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 | ID | Feature | Android | Web | Terminal | Code |
 |---|---|---|---|---|---|
 | UI-theme | Light, dark, system | ✓ | ✓ | ✓ (own themes) | each player |
-| UI-black | Black theme | ✓ | – | – | Kotlin |
+| UI-black | Black theme | ✓ | ✓ | – | Kotlin |
 | UI-dyncolor | Colours from the wallpaper | ✓ | ✗ (Android only) | ✗ (Android only) | Kotlin |
 | UI-language | English, German | ✓ | ✓ | ✓ | three text formats |
 | UI-keys | Configurable keys, command palette | ✗ (touch) | ~ (fixed shortcuts) | ✓ | tui |
 | UI-report | Error report | ✓ | ✓ | ✓ | `core::diagnostics` |
-| UI-about | Version, build, commit | ~ (version) | – | ~ (`--version`) | each player |
+| UI-about | Version, build, commit | ~ (version) | ✓ | ~ (`--version`) | each player |
 | UI-updates | Check for updates | ✓ (GitHub build) | ✗ (always current) | – | Kotlin |
 | UI-widget | Home screen widget | ✓ | ✗ (Android only) | ✗ (Android only) | Kotlin |
 | REM-tv | Phone as a remote for the TV | ✓ | – | – | remote, ffi `tv.rs` |

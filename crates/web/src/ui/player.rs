@@ -9,7 +9,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use infrasonic_engine::{
-    Command, Event, PlayState, Queue, QueueEntry, ReplayGainConfig, Snapshot, Track, volume_to_gain,
+    Command, Equalizer, Event, PlayState, Queue, QueueEntry, ReplayGainConfig, Snapshot, Track,
+    volume_to_gain,
 };
 use infrasonic_subsonic::{Child, Client, StreamOptions};
 use js_sys::{Array, Object, Reflect};
@@ -64,6 +65,22 @@ pub struct PlaybackSettings {
     pub max_bit_rate: u32,
     pub format: Option<String>,
     pub replay_gain: ReplayGainConfig,
+    /// What only the engine does; the audio element plays without it.
+    pub crossfade_secs: f32,
+    pub speed: f32,
+    pub equalizer: Option<Equalizer>,
+}
+
+impl PlaybackSettings {
+    /// The engine's commands for what the engine does of these settings.
+    fn engine_commands(&self) -> [Command; 4] {
+        [
+            Command::SetReplayGain(self.replay_gain),
+            Command::SetCrossfade(self.crossfade_secs),
+            Command::SetSpeed(self.speed),
+            Command::SetEqualizer(self.equalizer),
+        ]
+    }
 }
 
 /// The playback state shown by the page; cheap to copy into closures.
@@ -311,13 +328,20 @@ impl Player {
         }
     }
 
-    pub fn set_replay_gain(&self, rg: ReplayGainConfig) {
-        self.settings.update(|s| s.replay_gain = rg);
-        if self.active.get_untracked() == Some(BackendKind::Engine) {
-            self.engine_send(ToWorker::Command {
-                cmd: Command::SetReplayGain(rg),
-            });
+    /// Play with `new` from now on; the engine hears what changed at once.
+    pub fn apply(&self, new: PlaybackSettings) {
+        let old = self.settings.get_untracked();
+        if old == new {
+            return;
         }
+        if self.active.get_untracked() == Some(BackendKind::Engine) {
+            for (cmd, was) in new.engine_commands().into_iter().zip(old.engine_commands()) {
+                if cmd != was {
+                    self.engine_send(ToWorker::Command { cmd });
+                }
+            }
+        }
+        self.settings.set(new);
     }
 
     /// Make `kind` the active backend, stopping the other one.
@@ -404,6 +428,10 @@ impl Player {
             _on_message: on_message,
         }));
         let settings = self.settings.get_untracked();
+        // ReplayGain goes with the start; the rest waits until the worker is ready.
+        for cmd in settings.engine_commands().into_iter().skip(1) {
+            self.engine_send(ToWorker::Command { cmd });
+        }
         self.send_vis_port();
         wasm_bindgen_futures::spawn_local(async move {
             if let Err(e) = me.connect_worklet(ctx, volume, settings.replay_gain).await {

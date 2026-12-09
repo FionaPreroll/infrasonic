@@ -27,9 +27,6 @@ brackets are those of the catalogue.
 Each of these shows Fiona mockups first where it brings new screens, and screenshots dark and
 light in its pull request.
 
-- **web-settings**: settings in SET-order with search and About (version, build, commit), stored
-  as `core::settings::Settings` (also `VisPrefs`); expose crossfade, equalizer, speed, ReplayGain
-  preamp and clipping, which the engine already has. (SET-*, UI-about, PLAY-*)
 - **android-navigation**: the configurable bottom bar with More, Songs, ratings and years.
   (NAV-*, LIB-songs, LIB-rating, LIB-years)
 - **android-settings**: settings in SET-order (Visualizer second), one-line summaries, search;

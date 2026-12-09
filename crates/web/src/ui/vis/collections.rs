@@ -130,7 +130,6 @@ pub fn Collections() -> impl IntoView {
         }
     };
     view! {
-        <h3>{t("vis.collections")}</h3>
         <p class="muted">{move || tf("vis.presets_n", &[("n", &count())])}</p>
         {full}
         {progress}
