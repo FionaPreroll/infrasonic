@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Application logic shared by the infrasonic frontends: configuration and server profiles, the
-//! settings every player shares, streaming from Subsonic into the engine, scrobbling, lyrics and
-//! play queue synchronisation. For the web player (WebAssembly) only the settings, the lyrics,
+//! settings every player shares, streaming from Subsonic into the engine, the local library,
+//! scrobbling, lyrics and play queue synchronisation. For the web player (WebAssembly) only the settings, the lyrics,
 //! the scrobbling rules, the conversions between songs and tracks and the diagnostics; it streams
 //! and stores its settings in the browser.
 
@@ -12,6 +12,8 @@ pub mod config;
 pub mod diagnostics;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod http;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod local;
 pub mod lyrics;
 pub mod scrobble;
 #[cfg(not(target_arch = "wasm32"))]
@@ -31,7 +33,7 @@ pub use session::{Session, SessionEvent};
 use infrasonic_engine::Track;
 use infrasonic_subsonic::Child;
 
-/// Songs of the local library (`crates/library`) have ids with this prefix. They play from the
+/// Songs of the local library ([`local`], `crates/library`) have ids with this prefix. They play from the
 /// device ([`http::LocalFiles`]), are never scrobbled, cached or asked of the server.
 pub const LOCAL_PREFIX: &str = "local:";
 

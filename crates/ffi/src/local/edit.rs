@@ -8,7 +8,9 @@ use std::path::PathBuf;
 use infrasonic_library::{Edit, Fields, edit, pattern, tags};
 use serde::{Deserialize, Serialize};
 
-use super::{LocalLibrary, not_found, other};
+use infrasonic_core::local::{self, LocalLibrary};
+
+use super::other;
 use crate::app::{Infrasonic, read_json, write_json};
 use crate::types::*;
 
@@ -127,93 +129,90 @@ fn file_name(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_string()
 }
 
-impl LocalLibrary {
-    fn undo_dir(&self) -> PathBuf {
-        self.dir.join("undo")
-    }
+fn undo_dir(local: &LocalLibrary) -> PathBuf {
+    local.dir().join("undo")
+}
 
-    /// Write `changes` and keep how to undo them (unless this is the undo).
-    fn write_changes(
-        &self,
-        changes: Vec<(String, Edit)>,
-        keep_undo: bool,
-    ) -> Result<LocalWriteReport> {
-        let view = self.view();
-        let scratch = self.dir.join("scratch");
-        let undo_dir = self.undo_dir();
-        if keep_undo {
-            let _ = std::fs::remove_dir_all(&undo_dir);
-        }
-        let mut report = LocalWriteReport {
-            written: 0,
-            failed: Vec::new(),
-        };
-        let mut undo = Vec::new();
-        let mut written = Vec::new();
-        for (id, change) in changes {
-            if change.is_empty() {
-                continue;
-            }
-            let Some(song) = view.library.song(&id) else {
-                report.failed.push(LocalWriteFailure {
-                    id: id.clone(),
-                    name: String::new(),
-                    reason: "no longer in the library".into(),
-                });
-                continue;
-            };
-            let name = file_name(&song.path);
-            let result = (|| -> Result<(UndoStep, tags::Tags, u64)> {
-                let mut file = self.open_location_write(&song.location).map_err(other)?;
-                let mut step = UndoStep {
-                    id: id.clone(),
-                    edit: edit::fields(&mut file, &name).map_err(other)?.restore(),
-                    cover: None,
-                };
-                if change.cover.is_some() {
-                    file.rewind().map_err(other)?;
-                    let old = tags::picture(&mut file, &name).map_err(other)?;
-                    let path = undo_dir.join(format!("{}.cover", undo.len()));
-                    std::fs::create_dir_all(&undo_dir).map_err(other)?;
-                    std::fs::write(&path, old.map(|p| p.data).unwrap_or_default())
-                        .map_err(other)?;
-                    step.cover = Some(path.to_string_lossy().into_owned());
-                }
-                edit::write(&mut file, &name, &change, &scratch).map_err(other)?;
-                let tags = tags::read(&mut file, &name).map_err(other)?;
-                let size = file.metadata().map_err(other)?.len();
-                Ok((step, tags, size))
-            })();
-            match result {
-                Ok((step, tags, size)) => {
-                    report.written += 1;
-                    undo.push(step);
-                    written.push((id, tags, size));
-                }
-                Err(e) => {
-                    tracing::warn!("cannot write the tags of {}: {e}", song.location);
-                    report.failed.push(LocalWriteFailure {
-                        id,
-                        name,
-                        reason: match e {
-                            FfiError::Other { reason } => reason,
-                            e => e.to_string(),
-                        },
-                    });
-                }
-            }
-        }
-        if keep_undo {
-            write_json(&self.dir.join("undo.json"), &undo)?;
-        }
-        self.with_index(|index| {
-            for (id, tags, size) in written {
-                index.retag(&id, tags, size)?;
-            }
-            Ok(())
-        })?;
-        Ok(report)
+/// Write `changes` and keep how to undo them (unless this is the undo).
+fn write_changes(
+    local: &LocalLibrary,
+    changes: Vec<(String, Edit)>,
+    keep_undo: bool,
+) -> Result<LocalWriteReport> {
+    let view = local.view();
+    let scratch = local.dir().join("scratch");
+    let undo_dir = undo_dir(local);
+    if keep_undo {
+        let _ = std::fs::remove_dir_all(&undo_dir);
     }
+    let mut report = LocalWriteReport {
+        written: 0,
+        failed: Vec::new(),
+    };
+    let mut undo = Vec::new();
+    let mut written = Vec::new();
+    for (id, change) in changes {
+        if change.is_empty() {
+            continue;
+        }
+        let Some(song) = view.library.song(&id) else {
+            report.failed.push(LocalWriteFailure {
+                id: id.clone(),
+                name: String::new(),
+                reason: "no longer in the library".into(),
+            });
+            continue;
+        };
+        let name = file_name(&song.path);
+        let result = (|| -> Result<(UndoStep, tags::Tags, u64)> {
+            let mut file = local.open_write(&song.location).map_err(other)?;
+            let mut step = UndoStep {
+                id: id.clone(),
+                edit: edit::fields(&mut file, &name).map_err(other)?.restore(),
+                cover: None,
+            };
+            if change.cover.is_some() {
+                file.rewind().map_err(other)?;
+                let old = tags::picture(&mut file, &name).map_err(other)?;
+                let path = undo_dir.join(format!("{}.cover", undo.len()));
+                std::fs::create_dir_all(&undo_dir).map_err(other)?;
+                std::fs::write(&path, old.map(|p| p.data).unwrap_or_default()).map_err(other)?;
+                step.cover = Some(path.to_string_lossy().into_owned());
+            }
+            edit::write(&mut file, &name, &change, &scratch).map_err(other)?;
+            let tags = tags::read(&mut file, &name).map_err(other)?;
+            let size = file.metadata().map_err(other)?.len();
+            Ok((step, tags, size))
+        })();
+        match result {
+            Ok((step, tags, size)) => {
+                report.written += 1;
+                undo.push(step);
+                written.push((id, tags, size));
+            }
+            Err(e) => {
+                tracing::warn!("cannot write the tags of {}: {e}", song.location);
+                report.failed.push(LocalWriteFailure {
+                    id,
+                    name,
+                    reason: match e {
+                        FfiError::Other { reason } => reason,
+                        e => e.to_string(),
+                    },
+                });
+            }
+        }
+    }
+    if keep_undo {
+        write_json(&local.dir().join("undo.json"), &undo)?;
+    }
+    local.update(|index| {
+        for (id, tags, size) in written {
+            index.retag(&id, tags, size)?;
+        }
+        Ok(())
+    })?;
+    Ok(report)
 }
 
 #[uniffi::export]
@@ -225,9 +224,10 @@ impl Infrasonic {
             let view = local.view();
             ids.iter()
                 .map(|id| {
-                    let song = view.library.song(id).ok_or_else(|| not_found(id))?;
+                    let song = (view.library.song(id))
+                        .ok_or_else(|| local::Error::NotFound(id.clone()))?;
                     let name = file_name(&song.path);
-                    let file = local.open_location(&song.location).map_err(other)?;
+                    let file = local.open(&song.location).map_err(other)?;
                     let f: Fields = edit::fields(file, &name).map_err(other)?;
                     Ok(LocalTags {
                         id: id.clone(),
@@ -258,7 +258,7 @@ impl Infrasonic {
         let local = self.local.clone();
         self.blocking(move || {
             let changes = changes.into_iter().map(|c| (c.id, c.edit.into())).collect();
-            local.write_changes(changes, true)
+            write_changes(&local, changes, true)
         })
         .await
     }
@@ -275,14 +275,14 @@ impl Infrasonic {
 
     /// Whether there is a change to undo.
     pub fn local_can_undo(&self) -> bool {
-        self.local.dir.join("undo.json").is_file()
+        self.local.dir().join("undo.json").is_file()
     }
 
     /// Undo the last change of tags.
     pub async fn local_undo(&self) -> Result<LocalWriteReport> {
         let local = self.local.clone();
         self.blocking(move || {
-            let path = local.dir.join("undo.json");
+            let path = local.dir().join("undo.json");
             let steps: Vec<UndoStep> = read_json(&path).unwrap_or_default();
             let changes = steps
                 .into_iter()
@@ -291,9 +291,9 @@ impl Infrasonic {
                     (s.id, Edit { cover, ..s.edit })
                 })
                 .collect();
-            let report = local.write_changes(changes, false)?;
+            let report = write_changes(&local, changes, false)?;
             let _ = std::fs::remove_file(&path);
-            let _ = std::fs::remove_dir_all(local.undo_dir());
+            let _ = std::fs::remove_dir_all(undo_dir(&local));
             Ok(report)
         })
         .await

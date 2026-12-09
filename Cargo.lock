@@ -2528,6 +2528,7 @@ dependencies = [
  "etcetera",
  "futures",
  "infrasonic-engine",
+ "infrasonic-library",
  "infrasonic-subsonic",
  "keyring",
  "parking_lot",

@@ -434,6 +434,15 @@ pub struct ArtistGroup {
     pub artists: Vec<Artist>,
 }
 
+impl From<&ss::ArtistIndex> for ArtistGroup {
+    fn from(i: &ss::ArtistIndex) -> Self {
+        Self {
+            name: i.name.clone(),
+            artists: i.artist.iter().map(Artist::from).collect(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct ArtistInfo {
     pub biography: Option<String>,
@@ -450,6 +459,27 @@ pub struct Folder {
     pub parent: Option<String>,
     pub folders: Vec<FolderEntry>,
     pub songs: Vec<Song>,
+}
+
+impl From<&ss::Directory> for Folder {
+    fn from(d: &ss::Directory) -> Self {
+        Self {
+            id: d.id.clone(),
+            name: d.name.clone(),
+            parent: d.parent.clone(),
+            folders: d
+                .child
+                .iter()
+                .filter(|c| c.is_dir)
+                .map(|c| FolderEntry {
+                    id: c.id.clone(),
+                    name: c.title.clone(),
+                    cover_art: c.cover_art.clone(),
+                })
+                .collect(),
+            songs: songs(&d.child),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -496,6 +526,16 @@ pub struct SearchResult {
     pub artists: Vec<Artist>,
     pub albums: Vec<Album>,
     pub songs: Vec<Song>,
+}
+
+impl From<&ss::SearchResult3> for SearchResult {
+    fn from(r: &ss::SearchResult3) -> Self {
+        Self {
+            artists: r.artist.iter().map(Artist::from).collect(),
+            albums: r.album.iter().map(Album::from).collect(),
+            songs: songs(&r.song),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
