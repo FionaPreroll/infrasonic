@@ -8,8 +8,6 @@ brackets are those of the catalogue.
 
 ## Stage 1: the shared core
 
-- **catalogue-check**: a test that compares the settings schema with `docs/features.md`, so a
-  setting cannot exist on one player and silently miss on another.
 - **design-tokens**: the generator from `design/tokens.toml` to the Compose theme, CSS variables,
   Slint globals and the terminal theme; CI fails when a generated file is out of date.
 - **texts**: one source for the texts of every player, generating `crates/tui/locales/`,
