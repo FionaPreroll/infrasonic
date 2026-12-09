@@ -11,7 +11,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 ### Added
 
 - Web player: crossfade, playback speed, a 10-band equalizer with preamp, ReplayGain preamp and
-  clipping prevention in Settings › Playback, heard at once (with the infrasonic engine).
+  clipping prevention in Settings › Playback, heard at once (with the infrasonic engine). A
+  button in the player bar opens the equalizer.
 - Web player: Settings › Appearance chooses which sections and album lists the sidebar shows and
   in which order (drag them, or ↑ ↓ on a handle), and offers the black theme.
 - Web player: Settings › About infrasonic shows the version, the commit and its date, the licence
