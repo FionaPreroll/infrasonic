@@ -44,8 +44,8 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
   values in one line.
 - **SET-direct**: visualizer and equalizer settings also open straight from the visualizer and
   the equalizer.
-- **SET-shared**: one settings schema with defaults and limits in `core`; each platform only stores
-  it. → core
+- **SET-shared**: one settings schema with defaults and limits in `core::settings`; each platform
+  only stores it. → core
 
 ## Behaviour
 
