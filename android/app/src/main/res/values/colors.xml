@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="brand">#7C4DFF</color>
-    <color name="window_background">#FFFBFE</color>
-    <!-- The widget sits on the wallpaper without a background: light text with a shadow, buttons in lavender. -->
+    <!-- ground of design/tokens.toml, behind the app while it starts -->
+    <color name="window_background">#FAFAFA</color>
+    <!-- The widget sits on the wallpaper without a background: light text with a shadow, buttons in the dark theme's accent. -->
     <color name="widget_title">#FFFFFFFF</color>
     <color name="widget_subtitle">#E6FFFFFF</color>
     <color name="widget_shadow">#99000000</color>
     <color name="widget_pill">#40FFFFFF</color>
-    <color name="widget_button">#D0BCFF</color>
+    <color name="widget_button">#C8B6FF</color>
 </resources>

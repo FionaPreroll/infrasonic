@@ -41,7 +41,7 @@ class UiPrefs(context: Context) {
         "theme",
         { runCatching { ThemeMode.valueOf(sp.getString("theme", null) ?: "") }.getOrDefault(ThemeMode.System) },
     ) { v -> sp.edit { putString("theme", v.name) } }
-    val dynamicColor = boolPref("dynamic_color", true)
+    val dynamicColor = boolPref("dynamic_color", false)
 
     /** Fade between pages; off switches pages without animation. */
     val pageTransitions = boolPref("page_transitions", true)

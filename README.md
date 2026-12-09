@@ -372,4 +372,5 @@ rolling build `android-latest` is no release and gets no heading.
 ## License
 
 GPL-3.0-only, see [LICENSE](LICENSE). Dependencies are checked for compatible licences with
-`cargo deny`.
+`cargo deny`. The app bundles the font Figtree under the SIL Open Font License 1.1
+([design/fonts/Figtree-OFL.txt](design/fonts/Figtree-OFL.txt)).

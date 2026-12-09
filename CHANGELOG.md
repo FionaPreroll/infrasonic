@@ -294,6 +294,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Android: the colours and type of the other players: near-black or white grounds, grey text,
+  lavender only for what plays, what is chosen and the main button, and the font Figtree. Colours
+  from the wallpaper are now off unless switched on in Settings › Appearance.
 - Web player: a new look in the colours of the other players. The sidebar shows the album
   lists folded out below Albums (All, Random, Favorites, Top rated, Recently added, Recently
   played, Most played) and the new sections Songs (every song on the server, or the favorites)

@@ -45,6 +45,7 @@ import io.github.fionapreroll.infrasonic.core.PlayState
 import io.github.fionapreroll.infrasonic.core.PlayerCommand
 import io.github.fionapreroll.infrasonic.core.presetName
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.data.ThemeMode
 import io.github.fionapreroll.infrasonic.playback.FLAT
 import io.github.fionapreroll.infrasonic.ui.MainActivity
 import io.github.fionapreroll.infrasonic.visualizer.FAVORITES
@@ -122,6 +123,15 @@ class AppTest {
         TestStorage().openOutputFile("screenshots/$name.png").use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** Pull requests that change how the app looks show it in both themes. */
+    private fun screenshotsInBothThemes(name: String) {
+        Graph.prefs.theme.value = ThemeMode.Light
+        screenshot("$name-light")
+        Graph.prefs.theme.value = ThemeMode.Dark
+        screenshot("$name-dark")
+        Graph.prefs.theme.value = ThemeMode.System
+    }
+
     @Test
     fun setUpServerAndPlayAnAlbum() {
         assumeTrue("no server given", server != null)
@@ -142,7 +152,7 @@ class AppTest {
         compose.onNode(hasText("Newest") and hasClickAction()).tap()
         compose.waitUntilAtLeastOneExists(hasText("Sine Studies"), 30_000)
         Thread.sleep(1500) // covers
-        screenshot("2-albums")
+        screenshotsInBothThemes("2-albums")
         // A swipe to the right queues the album, then one to the left plays a song of it next.
         val queued = Graph.player.queue.value.size
         compose.onAllNodesWithText("Sine Studies")[0].performTouchInput { swipe(center, center + Offset(width * 2f, 0f), 200) }
@@ -268,7 +278,7 @@ class AppTest {
         compose.onAllNodesWithText("More")[0].performClick()
         compose.onNodeWithText("Settings").performScrollTo().tap()
         compose.waitUntilAtLeastOneExists(hasText("Theme"), 10_000)
-        screenshot("5-settings")
+        screenshotsInBothThemes("5-settings")
         // Settings › Visualizer, with the live preview at the top.
         compose.onNodeWithText("Visualizer").performScrollTo().tap()
         compose.waitUntilAtLeastOneExists(hasTestTag("visualizer-preview"), 10_000)
