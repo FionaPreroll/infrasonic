@@ -62,7 +62,7 @@ sed -i.bak "s/__VERSION__/$VERSION/" "$OUT/sw.js" && rm "$OUT/sw.js.bak"
 
 size() { gzip -9 -c "$1" | wc -c | awk '{printf "%.0f kB", $1 / 1000}'; }
 first=0
-for f in index.html style.css config.js pkg/infrasonic-web.js pkg/infrasonic-web_bg.wasm; do
+for f in index.html tokens.css style.css config.js pkg/infrasonic-web.js pkg/infrasonic-web_bg.wasm; do
   first=$((first + $(gzip -9 -c "$OUT/$f" | wc -c)))
 done
 echo "first start (gzip): $((first / 1000)) kB; audio worker on first play: $(size "$OUT/pkg/infrasonic-engine-worker_bg.wasm");" \

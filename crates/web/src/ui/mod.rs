@@ -4,6 +4,7 @@
 //! and the server queue sync.
 
 mod icons;
+mod nav;
 mod pages;
 pub mod player;
 mod report;
@@ -33,11 +34,13 @@ pub enum Route {
     Album(String),
     Artists,
     Artist(String),
+    /// All songs, or only the favourites.
+    Songs(bool),
+    Genres,
     Playlists,
     Playlist(String),
     Search(String),
     Queue,
-    Favorites,
     Radio,
     Shares,
     Settings,
@@ -74,12 +77,14 @@ impl Route {
             }
             "album" => Self::Album(rest),
             "artists" => Self::Artists,
+            "songs" => Self::Songs(rest == "favorites"),
+            "genres" => Self::Genres,
             "artist" => Self::Artist(rest),
             "playlists" => Self::Playlists,
             "playlist" => Self::Playlist(rest),
             "search" => Self::Search(rest),
             "queue" => Self::Queue,
-            "favorites" => Self::Favorites,
+            "favorites" => Self::Albums("starred".into()),
             "radio" => Self::Radio,
             "shares" => Self::Shares,
             "settings" => Self::Settings,
@@ -99,12 +104,14 @@ impl Route {
             Self::Years(a, b) => format!("#/years/{a}-{b}"),
             Self::Album(id) => format!("#/album/{}", encode(id)),
             Self::Artists => "#/artists".into(),
+            Self::Songs(false) => "#/songs".into(),
+            Self::Songs(true) => "#/songs/favorites".into(),
+            Self::Genres => "#/genres".into(),
             Self::Artist(id) => format!("#/artist/{}", encode(id)),
             Self::Playlists => "#/playlists".into(),
             Self::Playlist(id) => format!("#/playlist/{}", encode(id)),
             Self::Search(q) => format!("#/search/{}", encode(q)),
             Self::Queue => "#/queue".into(),
-            Self::Favorites => "#/favorites".into(),
             Self::Radio => "#/radio".into(),
             Self::Shares => "#/shares".into(),
             Self::Settings => "#/settings".into(),
@@ -123,6 +130,8 @@ pub struct App {
     pub profiles: RwSignal<Profiles>,
     pub settings: RwSignal<Settings>,
     pub route: RwSignal<Route>,
+    /// The last list the user was on, where the way back from an album or artist leads.
+    pub list: RwSignal<Route>,
     pub player: Player,
     /// Status line: text and whether it is an error.
     pub toast: RwSignal<Option<(String, bool)>>,
@@ -226,7 +235,7 @@ impl App {
                     me.info.set(Some(info));
                     me.toast.set(None);
                     if me.route.get_untracked() == Route::Login {
-                        me.go(Route::Albums("newest".into()));
+                        me.go(Route::Albums(nav::list_slug(nav::first_list(me)).into()));
                     }
                     if me.settings.get_untracked().sync_queue {
                         restore_queue(me, client).await;
@@ -371,6 +380,7 @@ fn Root() -> impl IntoView {
         profiles: RwSignal::new(Profiles::load()),
         settings: RwSignal::new(settings),
         route: RwSignal::new(Route::parse(&hash)),
+        list: RwSignal::new(Route::Albums("newest".into())),
         player,
         toast,
         picker: RwSignal::new(None),
@@ -402,6 +412,13 @@ fn Root() -> impl IntoView {
         Some(p) => app.login(p),
         None => app.route.set(Route::Login),
     }
+
+    Effect::new(move |_| {
+        let r = app.route.get();
+        if nav::list_title(&r).is_some() {
+            app.list.set(r);
+        }
+    });
 
     keyboard(app);
     media_session(app);
@@ -437,7 +454,7 @@ fn Root() -> impl IntoView {
             fallback=move || view! { <pages::Login/> }
         >
             <div class="layout">
-                <widgets::Sidebar/>
+                <nav::Sidebar/>
                 <main id="main">
                     {move || pages::page(app.route.get())}
                 </main>

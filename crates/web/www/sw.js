@@ -5,6 +5,7 @@ const CACHE = 'infrasonic-__VERSION__';
 const SHELL = [
   './',
   'index.html',
+  'tokens.css',
   'style.css',
   'config.js',
   'main.js',

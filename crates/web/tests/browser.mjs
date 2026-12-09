@@ -148,8 +148,13 @@ async function playAlbum(page) {
   await waitPlaying(page, 1);
 }
 
+// Queue and lyrics belong to the player bar, everything else to the sidebar.
+const inPlayer = { "#/queue": "Queue", "#/lyrics": "Lyrics" };
+
 async function clickNav(page, hash) {
-  if (mobile) {
+  if (inPlayer[hash]) {
+    await page.click(`.player button:has(svg[data-icon=${inPlayer[hash]}])`);
+  } else if (mobile) {
     await page.evaluate((h) => { location.hash = h; }, hash);
   } else {
     await page.click(`.sidebar a[href="${hash}"]`);
@@ -194,8 +199,10 @@ for (const [name, server] of servers) {
     }
   });
 
-  await step("album list tabs and genre", async () => {
-    await page.click('.tabs a[href="#/albums/alphabeticalByName"]');
+  await step("album lists in the sidebar", async () => {
+    await page.click('.sidebar a[href="#/albums/newest"]');
+    await page.waitForSelector('.sidebar a.active[href="#/albums/newest"]');
+    await page.click('.sidebar a[href="#/albums/alphabeticalByName"]');
     await page.waitForFunction(() => location.hash === "#/albums/alphabeticalByName");
     // The grid of the previous tab may still show for a moment.
     await page.waitForFunction(() => {
@@ -203,6 +210,16 @@ for (const [name, server] of servers) {
       const sorted = [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
       return names.length >= 3 && JSON.stringify(names) === JSON.stringify(sorted);
     }, null, { timeout: 10000 });
+  });
+
+  await step("songs and genres", async () => {
+    await clickNav(page, "#/songs");
+    await page.waitForFunction(() => document.querySelectorAll("table.songs tbody tr").length >= 9);
+    await clickNav(page, "#/genres");
+    await page.click(".rows li a >> nth=0");
+    await page.waitForFunction(() => location.hash.startsWith("#/genre/"));
+    await page.waitForSelector(".grid .card");
+    await page.evaluate(() => { location.hash = "#/albums/alphabeticalByName"; });
   });
 
   await step("album page plays through the engine", async () => {
@@ -458,8 +475,10 @@ for (const [name, server] of servers) {
   await step("star the playing song (l) and see it in favorites", async () => {
     await page.keyboard.press("l");
     await page.waitForSelector(".player .star.on");
-    await clickNav(page, "#/favorites");
-    await page.waitForSelector("table.songs tr");
+    await clickNav(page, "#/songs");
+    await page.selectOption(".page-head select", "favorites");
+    await page.waitForFunction(() => location.hash === "#/songs/favorites");
+    await page.waitForSelector("table.songs tbody tr");
     const t = await page.textContent("table.songs");
     if (!t.includes("Middle A")) throw new Error("starred song missing");
     await page.keyboard.press("l");
@@ -494,7 +513,8 @@ for (const [name, server] of servers) {
     await page.evaluate(() => { location.hash = "#/search/Song"; });
     await page.waitForSelector("table.songs tr");
     for (const n of [1, 2]) {
-      await page.click(`table.songs tr:nth-child(${n}) button:has(svg[data-icon=AddToPlaylist])`);
+      await page.click(`table.songs tbody tr:nth-child(${n}) .more-btn`);
+      await page.click(".menu button:has(svg[data-icon=AddToPlaylist])");
       await page.click(`.dialog .pick button:text("${pl}")`);
       await page.waitForSelector(".dialog", { state: "detached" });
     }
@@ -507,7 +527,8 @@ for (const [name, server] of servers) {
       await page.waitForFunction((first) =>
         document.querySelector("table.songs .title > a")?.textContent === first, before[1]);
     }
-    await page.click('button:has(svg[data-icon=Delete])');
+    await page.click(".head .more-btn");
+    await page.click(".menu button:has(svg[data-icon=Delete])");
     await page.waitForFunction(() => location.hash === "#/playlists");
   });
 
@@ -533,7 +554,8 @@ for (const [name, server] of servers) {
     await step("share an album", async () => {
       await page.evaluate(() => { location.hash = "#/albums/alphabeticalByName"; });
       await page.click('.grid .card .name:text("Sine Studies")');
-      await page.click('.head button:has(svg[data-icon=Share])');
+      await page.click(".head .more-btn");
+      await page.click(".menu button:has(svg[data-icon=Share])");
       await page.waitForSelector(".toast");
       await clickNav(page, "#/shares");
       const row = page.locator("table.songs tr", { hasText: "Sine Studies" });
