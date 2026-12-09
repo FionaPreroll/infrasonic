@@ -236,14 +236,31 @@ mod tests {
         let scope = Scope::new();
         let mut reader = scope.open(1 << 20);
         let follower = Follower::new(Arc::clone(&scope), provider(path));
+        let start = Instant::now();
         follower.follow(track.clone(), 1.0, true);
-        let (n, spec) = heard(&scope, &mut reader, Duration::from_millis(600));
-        let spec = spec.expect("the track's format");
-        let seconds = n as f64 / spec.channels as f64 / f64::from(spec.sample_rate);
-        // as much as was heard in that time, not the whole song at once
-        assert!((0.3..1.2).contains(&seconds), "{seconds} s in 0.6 s");
-        // paused: nothing more
-        follower.follow(track, 1.5, false);
+        // Until 0.3 s arrived, never more than was heard by then: not the whole song at once.
+        // Slow runners take a while to open the track, so only the end of the wait is bounded.
+        let mut samples = Vec::new();
+        let mut n = 0;
+        let seconds = loop {
+            samples.clear();
+            n += reader.read(&mut samples);
+            let elapsed = start.elapsed().as_secs_f64();
+            if let Some(spec) = scope.format() {
+                let seconds = n as f64 / spec.channels as f64 / f64::from(spec.sample_rate);
+                assert!(
+                    seconds <= elapsed + TICK.as_secs_f64(),
+                    "{seconds} s after {elapsed} s"
+                );
+                if seconds >= 0.3 {
+                    break seconds;
+                }
+            }
+            assert!(elapsed < 10.0, "{n} samples in 10 s");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        // paused where it got to: nothing more
+        follower.follow(track, 1.0 + seconds, false);
         std::thread::sleep(TICK * 3);
         reader.read(&mut Vec::new());
         let (n, _) = heard(&scope, &mut reader, Duration::from_millis(200));
