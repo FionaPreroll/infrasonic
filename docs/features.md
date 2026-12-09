@@ -45,7 +45,8 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 - **SET-direct**: visualizer and equalizer settings also open straight from the visualizer and
   the equalizer.
 - **SET-shared**: one settings schema with defaults and limits in `core::settings`; each platform
-  only stores it. The terminal player's `config.toml` already holds it (`[playback]`,
+  only stores it. Each of its settings belongs to a feature here (see
+  [Settings in the schema](#settings-in-the-schema)), which a test checks. The terminal player's `config.toml` already holds it (`[playback]`,
   `[offline]`, `[appearance]`), the web player and the app still have their own. → core
 
 ## Behaviour
@@ -79,6 +80,7 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 | LIB-genres | Albums and songs by genre | ✓ | ✓ | ✓ | each player |
 | LIB-years | Albums by year | – | ✓ | ✓ | each player |
 | LIB-artist | Artist page: biography, top songs, similar artists | ✓ | ✓ | ~ (similar songs) | each player |
+| LIB-random | Play random songs, as many as set | ~ (always 100) | – | ✓ | each player |
 | LIB-search | Search | ✓ | ✓ | ✓ | subsonic |
 | LIB-voice | Voice search | ✓ | ✗ (no assistant) | ✗ (terminal) | Kotlin |
 | LIB-star | Favourites | ✓ | ✓ | ✓ | subsonic |
@@ -114,6 +116,7 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 | PLAY-media | Media keys, lock screen | ✓ | ✓ | ✓ | each platform |
 | PLAY-duck | Pause while another app plays | ✓ | ✗ (browser) | ✗ (no audio focus) | Kotlin |
 | PLAY-device | Choose the output device | ✗ (system) | ✗ (browser) | ✓ | engine |
+| PLAY-seek | Seek step of the seek keys | ~ (fixed) | ~ (fixed) | ✓ | each player |
 
 ## Offline and storage
 
@@ -145,7 +148,10 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 | VIS-zip | Add preset ZIP files | – | ✓ | ✗ (no GPU) | web |
 | VIS-songpreset | Remember a preset per song | ✓ | – | ✗ (no GPU) | Kotlin → core |
 | VIS-scenes | Scenes | ✓ | – | ✗ (no GPU) | Kotlin → core |
-| VIS-fps | Frame rate limit, measured automatically | ✓ | ✓ | ✗ (no GPU) | visualizer |
+| VIS-full | Full screen and its controls: what opens first, how much the controls show, cover, title | ✓ | ✓ | ✗ (no GPU) | each player |
+| VIS-fps | Frame rate limit, measured automatically; full resolution | ✓ | ✓ | ✗ (no GPU) | visualizer |
+| VIS-delay | The picture waits for the sound | ✓ | ✓ | ✗ (no GPU) | visualizer |
+| VIS-battery | Battery of the device and the Bluetooth output in full screen | ✓ | – | ✗ (no GPU) | Kotlin |
 | VIS-power | Save power on low battery | ✓ | – | ✗ (no GPU) | Kotlin |
 | VIS-brightness | Brightness | ✓ | – | ✗ (no GPU) | Kotlin |
 | VIS-screen | Second screen, TV | ✓ | ✗ (no display API) | ✗ (no GPU) | Kotlin |
@@ -166,3 +172,45 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 | UI-widget | Home screen widget | ✓ | ✗ (Android only) | ✗ (Android only) | Kotlin |
 | REM-tv | Phone as a remote for the TV | ✓ | – | – | remote, ffi `tv.rs` |
 | REM-relay | Phone serves its local music to the TV | ✓ | ✗ (no folders) | – | remote |
+
+## Settings in the schema
+
+Each setting of `core::settings::Settings` and the feature it belongs to. A test in
+`crates/core/src/settings.rs` fails when a setting is missing here or a feature does not exist.
+
+| Settings | ID |
+|---|---|
+| `playback.volume` | PLAY-volume |
+| `playback.max_bit_rate`, `playback.mobile_bit_rate`, `playback.format` | PLAY-bitrate |
+| `playback.replay_gain` | PLAY-rg |
+| `playback.replay_gain_preamp` | PLAY-rg-preamp |
+| `playback.replay_gain_fallback` | PLAY-rg-fallback |
+| `playback.prevent_clipping` | PLAY-rg-clip |
+| `playback.crossfade_secs` | PLAY-crossfade |
+| `playback.speed_music`, `playback.speed_spoken` | PLAY-speed |
+| `playback.resume_after_minutes` | PLAY-resume |
+| `playback.scrobble` | PLAY-scrobble |
+| `playback.sync_queue` | PLAY-queue-sync |
+| `playback.preload_songs` | PLAY-preload |
+| `playback.pause_for_others` | PLAY-duck |
+| `playback.device` | PLAY-device |
+| `playback.seek_step` | PLAY-seek |
+| `playback.random_songs` | LIB-random |
+| `visualizer.on_open`, `visualizer.landscape_full`, `visualizer.keep_on`, `visualizer.hide_bars`, `visualizer.rest`, `visualizer.touch`, `visualizer.title`, `visualizer.shade`, `visualizer.timeout`, `visualizer.first_touch_shows`, `visualizer.cover_in_full` | VIS-full |
+| `visualizer.second_screen`, `visualizer.screen_title` | VIS-screen |
+| `visualizer.battery`, `visualizer.bluetooth_battery` | VIS-battery |
+| `visualizer.seconds`, `visualizer.blend`, `visualizer.new_on_song` | VIS-auto |
+| `visualizer.hd`, `visualizer.fps`, `visualizer.show_fps` | VIS-fps |
+| `visualizer.saver` | VIS-power |
+| `visualizer.delay_ms` | VIS-delay |
+| `visualizer.scope_view`, `visualizer.afterglow`, `visualizer.grid`, `visualizer.bold`, `visualizer.scope_scheme`, `visualizer.fall_seconds`, `visualizer.fall_scheme`, `visualizer.fall_labels`, `visualizer.scenes_in_all` | VIS-presets |
+| `visualizer.collection_updates` | VIS-collection |
+| `appearance.theme` | UI-theme |
+| `appearance.language` | UI-language |
+| `appearance.dynamic_color` | UI-dyncolor |
+| `appearance.navigation.sections`, `appearance.navigation.album_lists` | NAV-config |
+| `offline.offline_mode` | CON-offline |
+| `offline.auto_favorites` | OFF-autofav |
+| `offline.wifi_only` | OFF-wifionly |
+| `offline.download_bit_rate` | OFF-pin |
+| `offline.cache_mb` | OFF-cache |

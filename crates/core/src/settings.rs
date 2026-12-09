@@ -926,4 +926,61 @@ mod tests {
         );
         assert_eq!(nav.sections.len(), Section::ALL.len());
     }
+
+    /// The leaves of `value`, such as `playback.volume`.
+    fn keys(prefix: &str, value: &serde_json::Value, out: &mut Vec<String>) {
+        match value.as_object() {
+            Some(map) => {
+                for (k, v) in map {
+                    let path = if prefix.is_empty() {
+                        k.clone()
+                    } else {
+                        format!("{prefix}.{k}")
+                    };
+                    keys(&path, v, out);
+                }
+            }
+            None => out.push(prefix.to_string()),
+        }
+    }
+
+    #[test]
+    fn every_setting_is_in_the_catalogue() {
+        let catalogue = include_str!("../../../docs/features.md");
+        // Feature IDs, as `- **ID**:` and in the first column of the tables.
+        let ids: Vec<&str> = catalogue
+            .lines()
+            .filter_map(|l| {
+                let l = l.strip_prefix("- **").or_else(|| l.strip_prefix("| "))?;
+                l.split(['*', ' ']).next()
+            })
+            .collect();
+        let (_, table) = catalogue
+            .split_once("## Settings in the schema")
+            .expect("the catalogue lists the settings");
+        let mut listed = Vec::new();
+        for row in table.lines().filter(|l| l.starts_with("| `")) {
+            let cells: Vec<&str> = row.split('|').map(str::trim).collect();
+            let (settings, id) = (cells[1], cells[2]);
+            assert!(
+                ids.contains(&id),
+                "{id} is not a feature in docs/features.md"
+            );
+            listed.extend(settings.split('`').skip(1).step_by(2).map(str::to_string));
+        }
+
+        let mut s = Settings::default();
+        // The default navigation is left out of what is written.
+        s.appearance.navigation.set_shown(Section::Radio, false);
+        let mut schema = Vec::new();
+        keys("", &serde_json::to_value(&s).unwrap(), &mut schema);
+        schema.retain(|k| k != "version");
+
+        let missing: Vec<_> = schema.iter().filter(|k| !listed.contains(k)).collect();
+        let stale: Vec<_> = listed.iter().filter(|k| !schema.contains(k)).collect();
+        assert!(
+            missing.is_empty() && stale.is_empty(),
+            "docs/features.md, Settings in the schema: missing {missing:?}, not settings {stale:?}"
+        );
+    }
 }
