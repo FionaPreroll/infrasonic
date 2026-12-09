@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::index::{COVER_NAMES, Entry, Song, fnv1a};
 use crate::infer::from_path;
-use crate::text::{first_of_joined, key, means_various, natural_cmp, sort_key, split_featuring};
+use crate::text::{NaturalKey, first_of_joined, key, means_various, sort_key, split_featuring};
 
 /// The artist of songs and albums with no artist anywhere.
 pub const UNKNOWN_ARTIST_ID: &str = "local-artist:unknown";
@@ -522,11 +522,10 @@ fn assemble(mut songs: Vec<Resolved>, groups: Vec<Group>) -> Library {
 
     let mut albums = Vec::with_capacity(groups.len());
     for mut g in groups {
-        g.members.sort_by(|a, b| {
-            let (a, b) = (&songs[*a].song, &songs[*b].song);
-            (a.disc.unwrap_or(1), a.track.unwrap_or(u32::MAX))
-                .cmp(&(b.disc.unwrap_or(1), b.track.unwrap_or(u32::MAX)))
-                .then_with(|| natural_cmp(&a.path, &b.path))
+        g.members.sort_by_cached_key(|&i| {
+            let s = &songs[i].song;
+            let (disc, track) = (s.disc.unwrap_or(1), s.track.unwrap_or(u32::MAX));
+            (disc, track, NaturalKey::new(&s.path))
         });
         let first = &songs[g.members[0]];
         let artist_id = match (&g.artist, g.compilation) {
@@ -585,11 +584,10 @@ fn assemble(mut songs: Vec<Resolved>, groups: Vec<Group>) -> Library {
         }
         albums.push(album);
     }
-    albums.sort_by(|a, b| match (&a.name, &b.name) {
-        (Some(x), Some(y)) => natural_cmp(x, y).then_with(|| a.artist.cmp(&b.artist)),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => a.artist.cmp(&b.artist),
+    // named albums first
+    albums.sort_by_cached_key(|a| {
+        let name = a.name.as_deref().map(NaturalKey::new);
+        (name.is_none(), name, a.artist.clone())
     });
 
     let mut lib = Library::default();
@@ -663,11 +661,10 @@ fn assemble(mut songs: Vec<Resolved>, groups: Vec<Group>) -> Library {
             )
         });
     }
-    artists.sort_by(|a, b| match (&a.name, &b.name) {
-        (Some(x), Some(y)) => natural_cmp(x, y),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => a.id.cmp(&b.id),
+    // named artists first, the unnamed by id
+    artists.sort_by_cached_key(|a| match &a.name {
+        Some(name) => (false, Some(NaturalKey::new(name)), String::new()),
+        None => (true, None, a.id.clone()),
     });
 
     // Folders.
@@ -696,22 +693,14 @@ fn assemble(mut songs: Vec<Resolved>, groups: Vec<Group>) -> Library {
             .to_string()
     };
     for f in lib.folders.values_mut() {
-        f.folders.sort_by(|a, b| {
-            natural_cmp(
-                a.rsplit('/').next().unwrap_or(a),
-                b.rsplit('/').next().unwrap_or(b),
-            )
-        });
+        f.folders
+            .sort_by_cached_key(|d| NaturalKey::new(d.rsplit('/').next().unwrap_or(d)));
         f.songs
-            .sort_by(|a, b| natural_cmp(&file_name(a), &file_name(b)));
+            .sort_by_cached_key(|id| NaturalKey::new(&file_name(id)));
     }
 
     let mut songs: Vec<LocalSong> = songs.into_iter().map(|s| s.song).collect();
-    songs.sort_by(|a, b| {
-        sort_key(&a.title)
-            .cmp(&sort_key(&b.title))
-            .then_with(|| a.id.cmp(&b.id))
-    });
+    songs.sort_by_cached_key(|s| (sort_key(&s.title), s.id.clone()));
     lib.song_at = songs
         .iter()
         .enumerate()
