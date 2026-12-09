@@ -1,0 +1,167 @@
+# Feature catalogue
+
+What the players do, where it is, and which player has it. Every player follows this file; how it
+looks is in [design.md](design.md). A change that adds, removes or moves a feature updates this
+file in the same pull request. A new feature gets an ID here first.
+
+Status: ✓ there · – missing, to be done · ✗ does not fit the platform (reason in brackets) ·
+~ partly. **Code** says where the behaviour lives today; **→ core** marks what moves into the
+shared crates (`core`, `engine`, `library`, `visualizer`) so that no player builds it again. The
+desktop app (Slint) starts from this catalogue and gets a column when it exists.
+
+## Navigation
+
+- **NAV-structure**: album-centred. The sections are Albums (with the lists All, Random,
+  Favourites, Top rated, Recently added, Recently played, Most played), Artists, Songs, Genres,
+  Playlists, Folders, Local, Podcasts, Radio, Shares, Bookmarks and Offline.
+- **NAV-config**: in Settings › Appearance, each section and each album list can be switched off
+  and moved. Android shows the first four sections in the bottom bar and the rest under More; web
+  and desktop show all in the sidebar, the album lists folded out below Albums; the terminal player
+  numbers them `1`–`9` in this order. Sections the server does not offer are hidden.
+- **NAV-player**: queue, lyrics, visualizer and equalizer belong to the player, not to the
+  navigation.
+- **NAV-settings**: Settings can always be reached. The terminal player's log moves there
+  (Troubleshooting).
+- **NAV-search**: search is always at hand: a field on top of the sidebar or the album page, `/` in
+  the terminal.
+- **NAV-songs**: Songs lists every song via `search3` with an empty query, page by page (Navidrome
+  and gonic). The server decides the order.
+
+## Settings
+
+- **SET-order**: the same groups in the same order on every player, the ones used most on top:
+  1. Playback (quality, ReplayGain, crossfade, speed, equalizer)
+  2. Visualizer
+  3. Appearance (theme, language, navigation)
+  4. Offline and storage
+  5. Local music
+  6. Servers
+  7. Devices (TV, remote, relay; only where they exist)
+  8. Troubleshooting (log, error report)
+  9. About infrasonic (version, build, commit, date, licence, updates)
+- **SET-search**: a search field finds any setting by its name.
+- **SET-summary**: where the groups are a list of their own (phone, TV), each shows its current
+  values in one line.
+- **SET-direct**: visualizer and equalizer settings also open straight from the visualizer and
+  the equalizer.
+- **SET-shared**: one settings schema with defaults and limits in `core`; each platform only stores
+  it. → core
+
+## Behaviour
+
+- **UX-back**: going back restores a list as it was left: scroll position and every loaded item.
+- **UX-paging**: lists load more while scrolling; no "Load more" button.
+- **UX-focus**: opening a page with a remote or the keyboard moves the focus into its content, not
+  into the menu.
+- **UX-responsive**: every screen works at any window size and aspect ratio and keeps scroll
+  position, selection and focus while it changes (layouts in [design.md](design.md#layout)).
+
+## Connection and servers
+
+| ID | Feature | Android | Web | Terminal | Code |
+|---|---|---|---|---|---|
+| CON-profiles | Several server profiles | ✓ | ✓ | ✓ | Kotlin, `web/store.rs`, `core::config` → core |
+| CON-auth | Token, plain password, API key | ✓ | ✓ | ✓ | subsonic |
+| CON-selfsigned | Trust a self-signed certificate | ✓ | ✗ (browser decides) | – | ffi, Kotlin → core |
+| CON-offline | Offline mode | ✓ | – | ✓ | core cache, Kotlin |
+| CON-localonly | Without a server, local music only | ✓ | ✗ (no folders) | – | ffi → core |
+| CON-scan | Start a library scan on the server | ✓ | – | ✓ | subsonic |
+
+## Library
+
+| ID | Feature | Android | Web | Terminal | Code |
+|---|---|---|---|---|---|
+| LIB-browse | Artists, albums, songs | ✓ | ✓ | ✓ | each player |
+| LIB-songs | All songs as a section | – | – | – | subsonic |
+| LIB-folders | The server's folders | ✓ | – | ✓ | each player |
+| LIB-lists | Album lists (NAV-structure) | ✓ | ✓ | ✓ | each player |
+| LIB-genres | Albums and songs by genre | ✓ | ✓ | ✓ | each player |
+| LIB-years | Albums by year | – | ✓ | ✓ | each player |
+| LIB-artist | Artist page: biography, top songs, similar artists | ✓ | ✓ | ~ (similar songs) | each player |
+| LIB-search | Search | ✓ | ✓ | ✓ | subsonic |
+| LIB-voice | Voice search | ✓ | ✗ (no assistant) | ✗ (terminal) | Kotlin |
+| LIB-star | Favourites | ✓ | ✓ | ✓ | subsonic |
+| LIB-rating | Ratings, 0–5 stars | – | ✓ | ✓ | subsonic |
+| LIB-lyrics | Lyrics, synchronised where the server has them | ✓ | ✓ | ✓ | `core::lyrics` |
+| LIB-playlists | Playlists: view and edit | ✓ | ✓ | ✓ | each player |
+| LIB-podcasts | Podcasts | ✓ | – | – | ffi, Kotlin |
+| LIB-radio | Internet radio | – | ✓ | – | web |
+| LIB-shares | Shares | ✓ | ✓ | – | each player |
+| LIB-bookmarks | Bookmarks in songs | ✓ | – | ✓ | each player |
+| LIB-jukebox | The server's jukebox mode | ✓ | – | – | ffi |
+
+## Playback
+
+| ID | Feature | Android | Web | Terminal | Code |
+|---|---|---|---|---|---|
+| PLAY-gapless | Gapless playback | ✓ | ~ (engine backend only) | ✓ | engine |
+| PLAY-rg | ReplayGain off, track, album, auto | ✓ | ~ (no auto) | ✓ | core, engine |
+| PLAY-rg-preamp | ReplayGain preamp | ✓ | – | ✓ | engine |
+| PLAY-rg-clip | Prevent clipping | ✓ | – | ✓ | engine |
+| PLAY-rg-fallback | Level for songs without ReplayGain | – | – | ✓ | engine |
+| PLAY-bitrate | Bit rate and format | ✓ (Wi-Fi, mobile, download) | ✓ | ✓ | core |
+| PLAY-crossfade | Crossfade | ✓ | – | – | engine |
+| PLAY-eq | Equalizer, 10 bands, presets | ✓ (per output) | – | – | engine; presets in Kotlin → core |
+| PLAY-speed | Speed, separate for music and spoken word | ✓ | – | – | engine; spoken-word detection in Kotlin → core |
+| PLAY-sleep | Sleep timer | ✓ | – | – | Kotlin → core |
+| PLAY-resume | Long tracks resume where they stopped | ✓ | – | – | ffi `resume.rs` → core |
+| PLAY-preload | Preload the next songs | ✓ | ~ (browser) | ✓ | core |
+| PLAY-queue-sync | Queue saved on the server | ✓ | ✓ | ✓ | core |
+| PLAY-scrobble | Scrobbling, sent later when offline | ✓ | ~ (not later) | ✓ | `core::scrobbles` |
+| PLAY-volume | Volume in the player | ✗ (system) | ✓ | ✓ | engine |
+| PLAY-repeat | Repeat and shuffle | ✓ | ✓ | ✓ | engine |
+| PLAY-media | Media keys, lock screen | ✓ | ✓ | ✓ | each platform |
+| PLAY-duck | Pause while another app plays | ✓ | ✗ (browser) | ✗ (no audio focus) | Kotlin |
+| PLAY-device | Choose the output device | ✗ (system) | ✗ (browser) | ✓ | engine |
+
+## Offline and storage
+
+| ID | Feature | Android | Web | Terminal | Code |
+|---|---|---|---|---|---|
+| OFF-pin | Keep songs, albums, playlists offline | ✓ | – | ✓ | `core::cache`; ffi `downloads.rs`, Kotlin → core |
+| OFF-autofav | Keep favourites offline by themselves | ✓ | – | – | Kotlin → core |
+| OFF-cache | Song cache with a size limit | ✓ | – | ✓ | core |
+| OFF-covers | Cover cache | ✓ | ~ (browser) | – | Kotlin |
+| OFF-wifionly | Download over Wi-Fi only | ✓ | ✗ (browser) | ✗ (no network type) | Kotlin |
+
+## Local music
+
+| ID | Feature | Android | Web | Terminal | Code |
+|---|---|---|---|---|---|
+| LOC-folders | Choose, exclude and scan folders | ✓ | ✗ (no folders) | – | library; ffi `local.rs` → core |
+| LOC-browse | Local music by artist, album, folder | ✓ | ✗ (no folders) | – | `library::group` |
+| LOC-mixed | One queue of local and server songs | ✓ | ✗ (no folders) | – | core |
+| LOC-tags | Tag editor, several songs at once, file name patterns | ✓ | ✗ (no folders) | – | `library::edit`, ffi |
+| LOC-mb | Look albums up on MusicBrainz | ✓ | ✗ (no folders) | – | `library::musicbrainz` |
+
+## Visualizer
+
+| ID | Feature | Android | Web | Terminal | Code |
+|---|---|---|---|---|---|
+| VIS-presets | MilkDrop presets, oscilloscope, waterfall | ✓ | ✓ | ✗ (no GPU) | visualizer |
+| VIS-auto | Automatic change, favourites, skipped, preset lists | ✓ | ✓ | ✗ (no GPU) | visualizer |
+| VIS-collection | Download the large collection | ✓ | ✓ | ✗ (no GPU) | visualizer |
+| VIS-zip | Add preset ZIP files | – | ✓ | ✗ (no GPU) | web |
+| VIS-songpreset | Remember a preset per song | ✓ | – | ✗ (no GPU) | Kotlin → core |
+| VIS-scenes | Scenes | ✓ | – | ✗ (no GPU) | Kotlin → core |
+| VIS-fps | Frame rate limit, measured automatically | ✓ | ✓ | ✗ (no GPU) | visualizer |
+| VIS-power | Save power on low battery | ✓ | – | ✗ (no GPU) | Kotlin |
+| VIS-brightness | Brightness | ✓ | – | ✗ (no GPU) | Kotlin |
+| VIS-screen | Second screen, TV | ✓ | ✗ (no display API) | ✗ (no GPU) | Kotlin |
+| VIS-wallpaper | Live wallpaper | ✓ | ✗ (Android only) | ✗ (Android only) | Kotlin, ffi |
+
+## Appearance and other
+
+| ID | Feature | Android | Web | Terminal | Code |
+|---|---|---|---|---|---|
+| UI-theme | Light, dark, system | ✓ | ✓ | ✓ (own themes) | each player |
+| UI-black | Black theme | ✓ | – | – | Kotlin |
+| UI-dyncolor | Colours from the wallpaper | ✓ | ✗ (Android only) | ✗ (Android only) | Kotlin |
+| UI-language | English, German | ✓ | ✓ | ✓ | three text formats |
+| UI-keys | Configurable keys, command palette | ✗ (touch) | ~ (fixed shortcuts) | ✓ | tui |
+| UI-report | Error report | ✓ | ✓ | ✓ | `core::diagnostics` |
+| UI-about | Version, build, commit | ~ (version) | – | ~ (`--version`) | each player |
+| UI-updates | Check for updates | ✓ (GitHub build) | ✗ (always current) | – | Kotlin |
+| UI-widget | Home screen widget | ✓ | ✗ (Android only) | ✗ (Android only) | Kotlin |
+| REM-tv | Phone as a remote for the TV | ✓ | – | – | remote, ffi `tv.rs` |
+| REM-relay | Phone serves its local music to the TV | ✓ | ✗ (no folders) | – | remote |

@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The design tokens of every player (docs/design.md). A sample for now: nothing reads this file
+# yet. The generator that writes the Compose theme, the CSS variables, the Slint globals and the
+# terminal theme from it comes with the first player that adopts it (TODO.md, design-tokens).
+
+[color.dark]
+ground = "#111113"       # app background
+surface = "#161618"      # sidebar, player bar, bottom bar
+raised = "#1C1C1F"       # fields, mini player, menus
+hover = "#1F1F23"        # hovered and pressed rows
+line = "#24242A"         # dividers
+text = "#ECECEF"
+text-2 = "#A6A6AE"       # secondary text, at least 4.5:1 on ground and surface
+text-3 = "#8A8A93"       # counts, durations, placeholders, at least 4.5:1
+accent = "#C8B6FF"       # playing, current, focused, on, the one main action
+on-accent = "#1A1426"
+
+[color.light]
+ground = "#FAFAFA"
+surface = "#F2F2F3"
+raised = "#FFFFFF"
+hover = "#E9E9EC"
+line = "#E2E2E6"
+text = "#18181B"
+text-2 = "#52525B"
+text-3 = "#71717A"
+accent = "#5B3FD6"
+on-accent = "#FFFFFF"
+
+# Black (OLED) is dark with these grounds.
+[color.black]
+ground = "#000000"
+surface = "#0A0A0A"
+raised = "#141414"
+hover = "#1A1A1A"
+
+[font]
+family = "Figtree"       # bundled; the system sans-serif when it is missing
+weights = [400, 500, 600, 700]
+numbers = "tabular"      # times and counts
+
+# Text sizes in px (dp on Android). The TV multiplies them by tv-scale.
+[font.size]
+meta = 13
+body = 15
+group = 17
+page = 28
+album = 40
+player-phone = 24
+tv-scale = 1.4
+
+[space]
+unit = 4                 # every gap and padding is a multiple
+
+[radius]
+control = 6              # buttons, fields, covers
+sheet = 10               # sheets, menus, the mini player
+pill = 999               # chips, play buttons
+
+[target]
+pointer = 44             # smallest clickable size, desktop and web
+touch = 48               # Android
+tv-row = 64
+
+[icon]
+set = "Lucide"
+stroke = 1.75
+desktop = 18
+phone = 22
+
+[motion]
+fast = 120               # ms, hover and focus
+normal = 200             # ms, open, close, move
+
+# Widths in px at which the layout changes (docs/design.md, Layout).
+[layout]
+medium = 600
+expanded = 1024
+cover-min-desktop = 160
+cover-min-phone = 140
+window-min = [360, 480]

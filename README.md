@@ -307,6 +307,9 @@ scripts/e2e-servers.sh node crates/web/tests/browser.mjs http://127.0.0.1:8098/ 
                                                  # web player in a browser (chromium, firefox, webkit), needs Playwright
 ```
 
+What each player offers and where is listed in [`docs/features.md`](docs/features.md); how the
+players look is in [`docs/design.md`](docs/design.md).
+
 The test music in `testdata/music` is generated (see `testdata/README.md`). CI runs formatting,
 clippy, tests on Linux, macOS and Windows, the end-to-end tests with coverage for
 [Codecov](https://app.codecov.io/gh/FionaPreroll/infrasonic), the web player in Chromium, Firefox, WebKit and mobile Chromium, the Android
