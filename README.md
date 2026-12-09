@@ -94,7 +94,8 @@ theme = "system"          # system, light, dark or black; picks the terminal the
 cover_art = true
 mouse = true
 browse_mode = "folders"   # or "tags"
-# theme = "default"       # default, light, mono, or a file themes/NAME.toml next to this file
+# theme = "default"       # default, light, mono, infrasonic, infrasonic-light (the other
+                          # players' colours, for true-colour terminals) or a file themes/NAME.toml
 
 [ui.colors]               # single colours on top of the theme: names, "#rrggbb" or 0–255
 # accent = "#88c0d0"      # also dim, error, warn, playing, header, selected_fg, selected_bg

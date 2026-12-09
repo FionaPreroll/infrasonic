@@ -16,6 +16,7 @@ pub mod pages;
 pub mod palette;
 pub mod setup;
 pub mod theme;
+mod tokens;
 pub mod ui;
 
 pub use app::{App, Msg, Page};

@@ -62,11 +62,14 @@ impl Theme {
             "default" | "dark" | "" => Some(Self::DEFAULT),
             "light" => Some(Self::LIGHT),
             "mono" | "none" => Some(Self::MONO),
+            "infrasonic" => Some(crate::tokens::DARK),
+            "infrasonic-light" => Some(crate::tokens::LIGHT),
             _ => None,
         }
     }
 
-    pub const BUILTIN: [&'static str; 3] = ["default", "light", "mono"];
+    pub const BUILTIN: [&'static str; 5] =
+        ["default", "light", "mono", "infrasonic", "infrasonic-light"];
 
     /// Set one colour by name. Returns false for unknown names or colours.
     pub fn set(&mut self, key: &str, value: &str) -> bool {
@@ -211,5 +214,10 @@ mod tests {
         assert_eq!(t, Theme::DEFAULT);
         assert_eq!(w.len(), 1);
         assert_eq!(Theme::load("light", None, &BTreeMap::new()).0, Theme::LIGHT);
+        assert_eq!(
+            Theme::load("infrasonic", None, &BTreeMap::new()).0,
+            crate::tokens::DARK
+        );
+        assert!(Theme::BUILTIN.iter().all(|n| Theme::builtin(n).is_some()));
     }
 }

@@ -10,6 +10,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Terminal player: the themes `infrasonic` and `infrasonic-light` in the colours of the other
+  players, for terminals with true colour: `theme = "infrasonic"` under `[ui]`, or
+  `:theme infrasonic`.
 - Android: the error report can be shared with another app (Settings › Troubleshooting › Share
   error report), and where Flexwormhole is installed, sent with it in one step: it shows a code to
   receive the report on a computer with `wormhole receive`. Made for TVs, which often have neither

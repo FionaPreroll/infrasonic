@@ -8,8 +8,6 @@ brackets are those of the catalogue.
 
 ## Stage 1: the shared core
 
-- **design-tokens**: the generator from `design/tokens.toml` to the Compose theme, CSS variables,
-  Slint globals and the terminal theme; CI fails when a generated file is out of date.
 - **texts**: one source for the texts of every player, generating `crates/tui/locales/`,
   `crates/web/locales/` and the Android `strings.xml` (today three formats). (UI-language)
 - **core-offline**: the download queue from `crates/ffi/src/downloads.rs` and the terminal
@@ -33,15 +31,13 @@ light in its pull request.
   as `core::settings::Settings` (also `VisPrefs`); expose crossfade, equalizer, speed, ReplayGain
   preamp and clipping, which the engine already has. (SET-*, UI-about, PLAY-*)
 - **web-navigation**: the configurable sidebar with album lists, Songs and Genres; calm song rows
-  (actions on hover), no eyebrow labels, the generated tokens. **After** design-tokens.
-  (NAV-*, LIB-songs)
+  (actions on hover), no eyebrow labels, the generated `tokens.css`. (NAV-*, LIB-songs)
 - **android-navigation**: the configurable bottom bar with More, Songs, ratings and years.
   (NAV-*, LIB-songs, LIB-rating, LIB-years)
 - **android-settings**: settings in SET-order (Visualizer second), one-line summaries, search;
   the preferences, the visualizer's included, stored as `core::settings::Settings` through the
   FFI. (SET-*)
-- **android-tokens**: the generated theme instead of Material's default violet. **After**
-  design-tokens.
+- **android-tokens**: the generated `ui/Tokens.kt` instead of Material's default violet.
 - **tui-structure**: sections `1`–`9` from the navigation settings, queue and lyrics as views of
   the player, the log under settings, local folders. **After** core-local. (NAV-*, LOC-*)
 - **responsive**: compact, medium and expanded layouts on web and Android, phone landscape for the
@@ -50,8 +46,8 @@ light in its pull request.
 ## Stage 3: the desktop app
 
 - **desktop-spike**: Slint 1.19 with wgpu 30 shared with lactea: a window, the own component set
-  on the tokens, the visualizer as a texture in the UI, audio through cpal, a screenshot test.
-  **After** design-tokens.
+  on the tokens (`design/tokens.slint`), the visualizer as a texture in the UI, audio through cpal,
+  a screenshot test.
 - **desktop-app**: albums, album page, player bar, settings, local folders, on the shared crates;
   packages for Linux, macOS and Windows in CI. **After** desktop-spike, core-local.
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# The design tokens of every player (docs/design.md). A sample for now: nothing reads this file
-# yet. The generator that writes the Compose theme, the CSS variables, the Slint globals and the
-# terminal theme from it comes with the first player that adopts it (TODO.md, design-tokens).
+# The design tokens of every player (docs/design.md). After a change, run design/tokens.py: it
+# writes the Compose tokens, the CSS variables, the Slint global and the terminal themes, and
+# checks that the texts stay readable. CI fails while a written file is out of date.
 
 [color.dark]
 ground = "#111113"       # app background
@@ -14,6 +14,7 @@ text-2 = "#A6A6AE"       # secondary text, at least 4.5:1 on ground and surface
 text-3 = "#8A8A93"       # counts, durations, placeholders, at least 4.5:1
 accent = "#C8B6FF"       # playing, current, focused, on, the one main action
 on-accent = "#1A1426"
+danger = "#FF8A80"       # errors, a failed download; text and icons only
 
 [color.light]
 ground = "#FAFAFA"
@@ -23,9 +24,10 @@ hover = "#E9E9EC"
 line = "#E2E2E6"
 text = "#18181B"
 text-2 = "#52525B"
-text-3 = "#71717A"
+text-3 = "#6C6C75"
 accent = "#5B3FD6"
 on-accent = "#FFFFFF"
+danger = "#C62828"
 
 # Black (OLED) is dark with these grounds.
 [color.black]
