@@ -13,7 +13,7 @@
 
 use std::time::{Duration, Instant};
 
-use infrasonic_core::config::PlaybackConfig;
+use infrasonic_core::settings::Playback;
 use infrasonic_core::{Session, SessionEvent};
 use infrasonic_e2e::{Server, null_output, servers};
 use infrasonic_engine::{Command, Event, PlayState, RepeatMode};
@@ -101,10 +101,10 @@ fn random_command(rng: &mut Rng, songs: &[Child], queue_len: usize) -> Option<Co
 }
 
 async fn soak(server: &Server, secs: u64, seed: u64) {
-    let playback = PlaybackConfig {
-        save_queue_on_exit: false,
+    let playback = Playback {
+        sync_queue: false,
         scrobble: false,
-        ..PlaybackConfig::default()
+        ..Playback::default()
     };
     // Faster than real time so that many track changes, preloads and gapless transitions happen.
     let (session, mut rx) =

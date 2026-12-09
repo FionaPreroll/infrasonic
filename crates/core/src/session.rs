@@ -13,10 +13,11 @@ use infrasonic_subsonic::{Child, Client, ServerInfo, StarTarget, StreamOptions};
 use tokio::sync::mpsc;
 
 use crate::cache::AudioCache;
-use crate::config::{PlaybackConfig, Profile, resolve_auth};
+use crate::config::{Profile, resolve_auth};
 use crate::http::{Failure, HttpSourceProvider};
 use crate::scrobble::{ScrobbleAction, ScrobbleTracker};
 use crate::scrobbles::{self, ScrobbleStore};
+use crate::settings::Playback;
 use crate::{CoreError, track_from_child};
 
 /// Events for frontends.
@@ -43,7 +44,7 @@ pub struct Session {
     info: ServerInfo,
     engine: Engine,
     provider: HttpSourceProvider,
-    playback: PlaybackConfig,
+    playback: Playback,
     profile_name: String,
     events: mpsc::UnboundedSender<SessionEvent>,
     scrobbles: Arc<parking_lot::Mutex<Option<Arc<ScrobbleStore>>>>,
@@ -58,11 +59,11 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn stream_options(p: &PlaybackConfig) -> StreamOptions {
+fn stream_options(p: &Playback) -> StreamOptions {
     if p.max_bit_rate > 0 {
         StreamOptions {
             max_bit_rate: Some(p.max_bit_rate),
-            format: p.format.clone(),
+            format: (!p.format.is_empty()).then(|| p.format.clone()),
             ..StreamOptions::default()
         }
     } else {
@@ -79,7 +80,7 @@ impl Session {
     pub async fn connect(
         profile_name: &str,
         profile: &Profile,
-        playback: PlaybackConfig,
+        playback: Playback,
         output: Box<dyn OutputFactory>,
     ) -> Result<(Self, mpsc::UnboundedReceiver<SessionEvent>), CoreError> {
         let auth = resolve_auth(profile_name, profile)?;
@@ -101,7 +102,7 @@ impl Session {
     pub fn offline(
         profile_name: &str,
         profile: &Profile,
-        playback: PlaybackConfig,
+        playback: Playback,
         output: Box<dyn OutputFactory>,
     ) -> Result<(Self, mpsc::UnboundedReceiver<SessionEvent>), CoreError> {
         let auth = resolve_auth(profile_name, profile)?;
@@ -122,7 +123,7 @@ impl Session {
         client: Client,
         info: ServerInfo,
         profile_name: &str,
-        playback: PlaybackConfig,
+        playback: Playback,
         output: Box<dyn OutputFactory>,
     ) -> (Self, mpsc::UnboundedReceiver<SessionEvent>) {
         let handle = tokio::runtime::Handle::current();
@@ -183,7 +184,7 @@ impl Session {
     pub fn profile_name(&self) -> &str {
         &self.profile_name
     }
-    pub fn playback_config(&self) -> &PlaybackConfig {
+    pub fn playback_config(&self) -> &Playback {
         &self.playback
     }
     pub fn engine(&self) -> &Engine {
@@ -291,7 +292,7 @@ impl Session {
     pub fn set_max_bit_rate(&self, kbps: u32, format: Option<String>) {
         let mut p = self.playback.clone();
         p.max_bit_rate = kbps;
-        p.format = format;
+        p.format = format.unwrap_or_default();
         self.provider.set_options(stream_options(&p));
     }
 
@@ -300,7 +301,7 @@ impl Session {
         self.provider.set_pin_options(setting.map(|(kbps, format)| {
             let mut p = self.playback.clone();
             p.max_bit_rate = kbps;
-            p.format = format;
+            p.format = format.unwrap_or_default();
             stream_options(&p)
         }));
     }
@@ -469,7 +470,7 @@ impl Session {
     /// Save the queue if configured and stop playback. The engine keeps running until the
     /// session is dropped.
     pub async fn finish(&self) -> Result<(), CoreError> {
-        let result = if self.playback.save_queue_on_exit && !self.snapshot().queue.is_empty() {
+        let result = if self.playback.sync_queue && !self.snapshot().queue.is_empty() {
             self.save_play_queue().await
         } else {
             Ok(())

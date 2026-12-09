@@ -45,7 +45,8 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 - **SET-direct**: visualizer and equalizer settings also open straight from the visualizer and
   the equalizer.
 - **SET-shared**: one settings schema with defaults and limits in `core::settings`; each platform
-  only stores it. → core
+  only stores it. The terminal player's `config.toml` already holds it (`[playback]`,
+  `[offline]`, `[appearance]`), the web player and the app still have their own. → core
 
 ## Behaviour
 

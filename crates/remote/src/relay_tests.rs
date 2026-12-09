@@ -481,7 +481,7 @@ async fn the_tv_plays_the_phones_songs_through_the_relay_to_the_end() {
         tv(&relay, &token.0),
         ss::ServerInfo::default(),
         "relay",
-        infrasonic_core::config::PlaybackConfig::default(),
+        infrasonic_core::settings::Playback::default(),
         Box::new(NullOutputFactory::new(spec, 8.0)),
     );
     let children: Vec<ss::Child> = songs.iter().map(|s| s.song.clone()).collect();

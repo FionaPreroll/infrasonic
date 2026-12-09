@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, bail};
 use clap::Parser;
-use infrasonic_core::config::{PlaybackConfig, ReplayGainSetting};
+use infrasonic_core::config::{Playback, ReplayGainSetting};
 use infrasonic_core::{Profile, Session, SessionEvent, config};
 use infrasonic_engine::output::OutputFactory;
 use infrasonic_engine::{
@@ -120,14 +120,14 @@ fn replay_gain(arg: &str) -> anyhow::Result<ReplayGainSetting> {
 
 /// Play according to `args` on `output` and report.
 pub async fn run(args: &Args, output: Box<dyn OutputFactory>) -> anyhow::Result<Report> {
-    let mut playback = PlaybackConfig {
+    let playback = Playback {
         volume: args.volume.min(100),
         replay_gain: replay_gain(&args.replay_gain)?,
         max_bit_rate: args.bitrate,
-        format: args.format.clone(),
+        format: args.format.clone().unwrap_or_default(),
         scrobble: false,
-        save_queue_on_exit: false,
-        ..PlaybackConfig::default()
+        sync_queue: false,
+        ..Playback::default()
     };
     if !args.files.is_empty() {
         return play_files(args, &playback, output).await;
@@ -136,7 +136,6 @@ pub async fn run(args: &Args, output: Box<dyn OutputFactory>) -> anyhow::Result<
         bail!("give audio files or a server with --url");
     };
     let profile: Profile = config::profile_from_url(url)?;
-    playback.cache_mb = 0;
     let (session, mut events) = Session::connect("headless", &profile, playback, output)
         .await
         .with_context(|| format!("connecting to {}", profile.url))?;
@@ -194,7 +193,7 @@ async fn server_songs(session: &Session, args: &Args) -> anyhow::Result<Vec<Chil
 /// Local files go straight to the engine; no server and no async I/O involved.
 async fn play_files(
     args: &Args,
-    playback: &PlaybackConfig,
+    playback: &Playback,
     output: Box<dyn OutputFactory>,
 ) -> anyhow::Result<Report> {
     let mut tracks = Vec::new();

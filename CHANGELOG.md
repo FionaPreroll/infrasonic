@@ -291,6 +291,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Terminal player: `config.toml` holds the settings all players share. The cache size moves to
+  `cache_mb` under `[offline]`, the language to `language` under `[appearance]`, and
+  `save_queue_on_exit` is now `sync_queue`; files written before still load. Where nothing is
+  set, ReplayGain is now `auto` and the cache 2 GB, as in the other players, and
+  `theme = "light"` under `[appearance]` picks the light terminal theme.
 - All players: the visualizer needs less of the processor. It computes the per-vertex motion of a
   preset for many points of the mesh at once (about a third less time for it, with the same
   picture) and keeps its graphics buffers from frame to frame instead of making new ones. Auto

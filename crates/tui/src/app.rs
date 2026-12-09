@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{Event as TermEvent, KeyEvent, KeyEventKind, MouseButton, MouseEventKind};
 use futures::StreamExt;
-use infrasonic_core::config::{PlaybackConfig, UiConfig};
+use infrasonic_core::config::{Playback, UiConfig};
 use infrasonic_core::diagnostics::{self, format_time, now_ms};
 use infrasonic_core::engine::{Command, Event, PlayState, RepeatMode, Snapshot};
 use infrasonic_core::{Session, SessionEvent};
@@ -228,7 +228,7 @@ pub struct App {
     tx: UnboundedSender<Msg>,
     busy: Arc<AtomicUsize>,
     pub ui: UiConfig,
-    pub playback: PlaybackConfig,
+    pub playback: Playback,
     pub keys: Keymap,
     pub page: Page,
     pub browser: Browser,
@@ -247,6 +247,8 @@ pub struct App {
     pub profiles: Vec<String>,
     /// Directory with theme files, for `:theme`.
     pub themes_dir: Option<std::path::PathBuf>,
+    /// Size of the song cache in MiB, for the error report.
+    pub cache_mb: u64,
     pub redraw_all: bool,
     pub spinner_frame: usize,
     /// Screen areas of the last frame, for the mouse.
@@ -262,7 +264,7 @@ impl App {
     pub fn new(
         session: Arc<Session>,
         ui: UiConfig,
-        playback: PlaybackConfig,
+        playback: Playback,
         log: LogBuffer,
         cover: Cover,
         media: Option<Media>,
@@ -292,6 +294,7 @@ impl App {
             switch_to: None,
             profiles: Vec::new(),
             themes_dir: None,
+            cache_mb: 0,
             redraw_all: false,
             spinner_frame: 0,
             tab_areas: Vec::new(),
@@ -336,7 +339,7 @@ impl App {
         self.browser_load_root();
         self.playlists_load();
         self.library_load_sources();
-        if self.playback.save_queue_on_exit && self.snap.queue.is_empty() {
+        if self.playback.sync_queue && self.snap.queue.is_empty() {
             let s = self.session.clone();
             self.spawn(async move {
                 match s.load_play_queue().await {
@@ -637,7 +640,7 @@ impl App {
         let p = &self.playback;
         let streaming = match p.max_bit_rate {
             0 => "original files".into(),
-            k => format!("{k} kbit/s {}", p.format.as_deref().unwrap_or_default()),
+            k => format!("{k} kbit/s {}", p.format),
         };
         format!(
             "App: infrasonic {} (terminal player)\nSystem: {} {}\nTerminal: {}\nServer: {server}\n\
@@ -647,7 +650,7 @@ impl App {
             std::env::consts::ARCH,
             std::env::var("TERM").unwrap_or_default(),
             self.session.scrobbles_waiting(),
-            p.cache_mb,
+            self.cache_mb,
             p.preload_songs,
             p.device.as_deref().unwrap_or("default"),
         )

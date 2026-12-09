@@ -196,7 +196,7 @@ impl App {
                 let (theme, warnings) =
                     Theme::load(arg, self.themes_dir.as_deref(), &self.ui.colors);
                 crate::theme::apply(theme);
-                self.ui.theme = arg.to_string();
+                self.ui.theme = Some(arg.to_string());
                 match warnings.first() {
                     Some(w) => self.error(w.clone()),
                     None => self.info(t!("status.theme", name = arg)),

@@ -71,9 +71,9 @@ fn run(args: Args) -> anyhow::Result<()> {
     let log_file = args.log_file.clone().unwrap_or(paths.log_file.clone());
     let log = logging::init(Some(&log_file));
     tracing::info!("infrasonic {} starting", env!("CARGO_PKG_VERSION"));
-    i18n::set_language(i18n::Lang::from_setting(&config.ui.language));
+    i18n::set_language(i18n::Lang::from_setting(config.appearance.language.code()));
     let themes_dir = path.parent().map(|d| d.join("themes"));
-    let (theme, warnings) = Theme::load(&config.ui.theme, themes_dir.as_deref(), &config.ui.colors);
+    let (theme, warnings) = Theme::load(config.theme(), themes_dir.as_deref(), &config.ui.colors);
     theme::apply(theme);
     for w in warnings {
         tracing::warn!("{w}");
@@ -151,12 +151,12 @@ async fn play(ctx: &Context, name: &str, profile: &Profile) -> anyhow::Result<Op
         Ok(store) => session.set_scrobble_store(Some(store)),
         Err(e) => tracing::warn!("scrobbles are not kept while the server is away: {e}"),
     }
-    if ctx.config.playback.cache_mb > 0 {
+    if ctx.config.offline.cache_mb > 0 {
         let cache = AudioCache::new(
             &ctx.paths.cache_dir,
             &ctx.paths.data_dir,
             &server,
-            ctx.config.playback.cache_mb << 20,
+            ctx.config.offline.cache_mb << 20,
         );
         session.set_cache(Some(Arc::new(cache)));
     }
@@ -177,6 +177,7 @@ async fn play(ctx: &Context, name: &str, profile: &Profile) -> anyhow::Result<Op
     app.set_keymap(Keymap::with_overrides(&ctx.config.keys));
     app.profiles = ctx.config.profiles.keys().cloned().collect();
     app.themes_dir = ctx.themes_dir.clone();
+    app.cache_mb = ctx.config.offline.cache_mb;
     match Media::new(app.sender()) {
         Ok(m) => app.set_media(m),
         Err(e) => tracing::info!("media controls unavailable: {e}"),
@@ -186,7 +187,7 @@ async fn play(ctx: &Context, name: &str, profile: &Profile) -> anyhow::Result<Op
     let next = app.switch_to.take();
     drop(app);
 
-    if ctx.config.playback.save_queue_on_exit && session.is_online() {
+    if ctx.config.playback.sync_queue && session.is_online() {
         eprintln!("Saving the queue on the server…");
     }
     match tokio::time::timeout(Duration::from_secs(5), session.finish()).await {
