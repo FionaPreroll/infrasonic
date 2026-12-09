@@ -442,6 +442,10 @@ impl Scenes {
     }
 
     pub(crate) fn resize(&mut self, target: &Target<'_>) {
+        let size = (target.width.max(1), target.height.max(1));
+        if (self.glow[0].width(), self.glow[0].height()) == size {
+            return;
+        }
         self.glow = [
             glow_texture(target.device, target.width, target.height),
             glow_texture(target.device, target.width, target.height),
@@ -844,6 +848,18 @@ mod tests {
         w: u32,
         h: u32,
     ) -> Option<Vec<[u8; 4]>> {
+        render_made(scene, settings, pcm, w, h, false)
+    }
+
+    /// [`render`], with `ahead` the scenes made on another thread for another size first, as the app prepares them.
+    fn render_made(
+        scene: Scene,
+        settings: &Settings,
+        pcm: &[f32],
+        w: u32,
+        h: u32,
+        ahead: bool,
+    ) -> Option<Vec<[u8; 4]>> {
         let Some((device, queue)) = device() else {
             eprintln!("SKIP: no wgpu adapter");
             return None;
@@ -856,7 +872,24 @@ mod tests {
             height: h,
             format: wgpu::TextureFormat::Rgba8Unorm,
         };
-        let mut scenes = Scenes::new(&target);
+        let mut scenes = if ahead {
+            let (device, queue) = (device.clone(), queue.clone());
+            let mut scenes = std::thread::spawn(move || {
+                Scenes::new(&Target {
+                    device: &device,
+                    queue: &queue,
+                    width: 7,
+                    height: 5,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                })
+            })
+            .join()
+            .expect("made");
+            scenes.resize(&target);
+            scenes
+        } else {
+            Scenes::new(&target)
+        };
         // A second of rows is due for the waterfall.
         scenes.last = Instant::now() - Duration::from_secs(1);
         scenes.push(scene, &target, pcm, SPEC, settings);
@@ -874,6 +907,19 @@ mod tests {
 
     fn bright(px: [u8; 4]) -> bool {
         u32::from(px[0]) + u32::from(px[1]) + u32::from(px[2]) > 300
+    }
+
+    #[test]
+    fn scenes_made_ahead_on_another_thread_draw_the_same() {
+        let pcm = sine(440.0, 0.5, 4096, 0);
+        for scene in [Scene::Oscilloscope, Scene::Waterfall] {
+            let settings = Settings::default();
+            let Some(here) = render_made(scene, &settings, &pcm, 160, 90, false) else {
+                return;
+            };
+            let ahead = render_made(scene, &settings, &pcm, 160, 90, true);
+            assert!(ahead == Some(here), "{scene:?}");
+        }
     }
 
     #[test]

@@ -27,6 +27,10 @@ struct Args {
     /// Seconds of the blend from the preset before, as in the app; it runs before the measured frames.
     #[arg(long, default_value_t = 2.5)]
     transition: f64,
+    /// Prepare each preset before its load (prepare_ms), as the app does outside the browser while the preset before
+    /// plays; then load_ms and first_ms are what is left for the switch.
+    #[arg(long)]
+    ahead: bool,
     /// Only presets whose id contains this.
     #[arg(long)]
     filter: Option<String>,
@@ -77,6 +81,7 @@ fn main() -> Result<(), String> {
         warmup: ((args.transition + 0.5) * f64::from(args.fps)).ceil() as u32,
         frames: args.frames,
         fps: args.fps,
+        ahead: args.ahead,
     };
     let mut bench = Bench::new(backends, collections, options)?;
     eprintln!(
@@ -97,7 +102,7 @@ fn main() -> Result<(), String> {
         |out: &mut Box<dyn Write>, line: String| writeln!(out, "{line}").map_err(|e| e.to_string());
     w(
         &mut out,
-        "preset,fps,load_ms,first_ms,warmup_max_ms,cpu_ms,cpu_p95_ms,wall_ms,wall_p95_ms,gpu_ms,gpu_p95_ms,error".into(),
+        "preset,fps,prepare_ms,load_ms,first_ms,warmup_max_ms,cpu_ms,cpu_p95_ms,wall_ms,wall_p95_ms,gpu_ms,gpu_p95_ms,error".into(),
     )?;
     let mut done = Vec::new();
     for (i, id) in ids.iter().enumerate() {
@@ -112,7 +117,7 @@ fn main() -> Result<(), String> {
                 eprintln!("{}/{} failed: {id}: {e}", i + 1, ids.len());
                 w(
                     &mut out,
-                    format!("{quoted},,,,,,,,,,,\"{}\"", e.replace('"', "'")),
+                    format!("{quoted},,,,,,,,,,,,\"{}\"", e.replace('"', "'")),
                 )?;
             }
         }
@@ -136,8 +141,9 @@ fn row(t: &Timing) -> String {
     let stats =
         |s: Option<Stats>| s.map_or_else(|| ",".into(), |s| format!("{:.3},{:.3}", s.mean, s.p95));
     format!(
-        "{:.1},{},{},{},{},{},{},",
+        "{:.1},{},{},{},{},{},{},{},",
         fps(t),
+        t.prepare.map_or_else(String::new, ms),
         ms(t.load),
         ms(t.first),
         ms(t.warmup_max),

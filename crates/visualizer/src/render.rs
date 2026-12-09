@@ -506,14 +506,16 @@ struct Session {
 }
 
 /// The preparation of the preset that comes next, on a thread of its own while the one on screen plays
-/// ([`lactea::Preparer`]): its shaders are translated and their pipelines built when it is loaded, which is most of a
-/// load on a slow device. Not in the browser, whose worker has one thread: there it would only move the stall.
+/// ([`lactea::Preparer`]): its shaders are translated and their pipelines built, and those of the blend into it,
+/// before it is loaded; on a slow device or under Metal that is most of a switch. For a scene, the scenes' GPU state.
+/// Not in the browser, whose worker has one thread: there it would only move the stall.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Default)]
 struct Ahead {
     /// The preset on screen the last preparation was for.
     after: Option<String>,
     worker: Option<std::thread::JoinHandle<()>>,
+    scenes: Option<std::thread::JoinHandle<Scenes>>,
 }
 
 impl Session {
@@ -764,8 +766,27 @@ impl Session {
             return;
         }
         ahead.after = self.on_screen.clone();
-        if let Some(id) = current(shared, self.session).and_then(|mut s| s.sequence.upcoming()) {
-            ahead.worker = prepare(&self.engine, &self.collections, &id);
+        let Some(id) = current(shared, self.session).and_then(|mut s| s.sequence.upcoming()) else {
+            return;
+        };
+        if Scene::from_name(&id).is_none() {
+            let blends = self.settings.transition_seconds > 0.0;
+            ahead.worker = prepare(&self.engine, &self.collections, &id, blends);
+        } else if self.scenes.is_none() && ahead.scenes.is_none() {
+            ahead.scenes = prepare_scenes(&self.gpu);
+        }
+    }
+
+    /// The scenes' GPU state prepared ahead, once a scene is shown; waits for what is left of its preparation.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn take_prepared_scenes(&mut self) {
+        let Some(Ok(mut scenes)) = self.ahead.scenes.take().map(|w| w.join()) else {
+            return;
+        };
+        if self.scenes.is_none() {
+            // the window may have changed meanwhile
+            scenes.resize(&self.gpu.target());
+            self.scenes = Some(scenes);
         }
     }
 
@@ -1022,6 +1043,17 @@ impl Session {
     /// Show the preset the order stands at again (on a new engine), or the next one.
     fn resume(&mut self, shared: &Mutex<Shared>) {
         self.on_screen = None;
+        // a new engine: what was prepared was for the old one
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.ahead.after = None;
+        }
+        // The browser has no thread to build the blend's pipelines in while a preset plays; before the first picture
+        // they stall nothing that shows.
+        #[cfg(target_arch = "wasm32")]
+        if self.settings.transition_seconds > 0.0 {
+            self.engine.preparer().prepare_transitions();
+        }
         let standing = shared.lock().sequence.current().map(str::to_owned);
         self.switch(standing.map_or(Switch::Next, Switch::Show), true, shared);
     }
@@ -1081,6 +1113,10 @@ impl Session {
                         s.performance.loaded(&id, now - started);
                     }
                     self.fresh = self.scene.is_none();
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if !self.fresh {
+                        self.take_prepared_scenes();
+                    }
                     self.blend = (blends && self.fresh).then(|| Blend {
                         from: now,
                         until: now
@@ -1640,22 +1676,44 @@ fn load_item(
     Ok(())
 }
 
-/// Prepare the load of preset `id` on a thread of its own; nothing for a scene or a preset that cannot be read (its
-/// load reports that).
+/// Prepare the load of preset `id`, and with `blends` the blend into it, on a thread of its own; nothing for a preset
+/// that cannot be read (its load reports that).
 #[cfg(not(target_arch = "wasm32"))]
 fn prepare(
     engine: &Engine,
     collections: &Collections,
     id: &str,
+    blends: bool,
 ) -> Option<std::thread::JoinHandle<()>> {
-    if Scene::from_name(id).is_some() {
-        return None;
-    }
     let bytes = collections.read(id).ok()?;
     let preparer = engine.preparer();
     std::thread::Builder::new()
         .name("visualizer-prepare".into())
-        .spawn(move || preparer.prepare(&bytes))
+        .spawn(move || {
+            if blends {
+                preparer.prepare_transitions();
+            }
+            preparer.prepare(&bytes);
+        })
+        .ok()
+}
+
+/// Make the scenes' GPU state on a thread of its own.
+#[cfg(not(target_arch = "wasm32"))]
+fn prepare_scenes(gpu: &Gpu) -> Option<std::thread::JoinHandle<Scenes>> {
+    let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
+    let (width, height, format) = (gpu.config.width, gpu.config.height, gpu.config.format);
+    std::thread::Builder::new()
+        .name("visualizer-prepare".into())
+        .spawn(move || {
+            Scenes::new(&Target {
+                device: &device,
+                queue: &queue,
+                width,
+                height,
+                format,
+            })
+        })
         .ok()
 }
 
@@ -2127,13 +2185,13 @@ mod tests {
             &collections,
         )
         .expect("engine");
-        // prepared on a thread of its own, as the preset that comes next; scenes and unknown presets are not
-        prepare(&engine, &collections, "Test/glow.milk")
+        // prepared on a thread of its own, as the preset that comes next, with the blend into it; unknown presets
+        // are not
+        prepare(&engine, &collections, "Test/glow.milk", true)
             .expect("a worker")
             .join()
             .expect("prepared");
-        assert!(prepare(&engine, &collections, crate::builtin::WATERFALL).is_none());
-        assert!(prepare(&engine, &collections, "Test/gone.milk").is_none());
+        assert!(prepare(&engine, &collections, "Test/gone.milk", true).is_none());
         load(&mut engine, &collections, "Test/glow.milk", Transition::Cut).expect("load");
         // the GPU draws the lines, also for a preset loaded after the engine started
         assert_eq!(
