@@ -19,4 +19,4 @@ pub mod theme;
 mod tokens;
 pub mod ui;
 
-pub use app::{App, Msg, Page};
+pub use app::{App, Msg, View};

@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The terminal player without a server: the local music of `testdata/local`, the player's
+//! views and the settings. Runs everywhere, unlike `headless.rs`.
+
+mod common;
+
+use common::{Harness, local_folders};
+use crossterm::event::KeyCode;
+use infrasonic::app::View;
+use infrasonic::pages::settings::Item;
+use infrasonic_core::config::Playback;
+use infrasonic_core::settings::Section;
+use infrasonic_core::{Config, Profile, Session};
+
+#[tokio::test(flavor = "multi_thread")]
+async fn local_music_without_a_server() {
+    let playback = Playback {
+        sync_queue: false,
+        scrobble: false,
+        ..Playback::default()
+    };
+    let profile = Profile {
+        url: "http://127.0.0.1:9".into(),
+        username: "nobody".into(),
+        password: Some("x".into()),
+        ..Profile::default()
+    };
+    let session = Session::offline(
+        "none",
+        &profile,
+        playback.clone(),
+        infrasonic_e2e::null_output(1.0),
+    )
+    .expect("session");
+    let config = Config {
+        playback,
+        local: local_folders(),
+        ..Config::default()
+    };
+    let mut h = Harness::new("local", session, config);
+
+    // Without a server only Local is there, as section 1; it lists the albums of the folders.
+    assert_eq!(h.app.sections(), vec![Section::Local]);
+    assert_eq!(h.app.view, View::Section(Section::Local));
+    let s = h.wait_for("Waves").await;
+    assert!(s.contains("1 Local") && s.contains("Ada Sine"), "{s}");
+    assert!(s.contains("/ search") && s.contains("F9 settings"), "{s}");
+
+    // The album page, then play from its first song.
+    h.app
+        .browser(Section::Local)
+        .items
+        .select_where(|e| e.name() == "Waves");
+    h.key(KeyCode::Enter);
+    let s = h.wait_for("First Wave").await;
+    assert!(
+        s.contains("Second Wave") && s.contains("Waves  Ada Sine · 2021"),
+        "{s}"
+    );
+    h.key(KeyCode::Enter);
+    h.wait_for("▶ First Wave · Ada Sine").await;
+
+    // A favourite of the local library is kept on this computer.
+    h.key(KeyCode::Char('y'));
+    h.settle().await;
+    assert!(
+        h.app.browser(Section::Local).stack[0].list.items()[0].starred(),
+        "favourite"
+    );
+
+    // The other lists of the section: artists, folders.
+    h.key(KeyCode::Esc);
+    h.key(KeyCode::Char(']'));
+    h.wait_for("Unknown artist").await;
+    h.key(KeyCode::Char(']'));
+    let s = h.wait_for("testdata/local/").await;
+    assert!(s.contains("Folders"), "{s}");
+
+    // The queue and the lyrics are views of the player; the same key goes back.
+    h.key(KeyCode::Char('w'));
+    assert_eq!(h.app.view, View::Queue);
+    h.wait_for("Queue · 3 songs").await;
+    h.key(KeyCode::Char('w'));
+    assert_eq!(h.app.view, View::Section(Section::Local));
+    h.key(KeyCode::Char('L'));
+    assert_eq!(h.app.view, View::Lyrics);
+    h.key(KeyCode::Esc);
+    assert_eq!(h.app.view, View::Section(Section::Local));
+
+    // Settings: the groups of SET-order the terminal player has.
+    h.key(KeyCode::F(9));
+    let s = h.wait_for("Appearance").await;
+    for g in [
+        "Local music",
+        "Servers",
+        "Troubleshooting",
+        "About infrasonic",
+    ] {
+        assert!(s.contains(g), "{g}:\n{s}");
+    }
+    // Hide Offline in Appearance and move Local to the top; both are saved.
+    h.key(KeyCode::Enter);
+    h.wait_for("● Albums").await;
+    let offline = h
+        .app
+        .settings
+        .items
+        .items()
+        .iter()
+        .position(|i| *i == Item::Section(Section::Offline, true))
+        .expect("Offline");
+    h.app.settings.items.set_cursor(offline);
+    h.key(KeyCode::Enter);
+    h.wait_for("○ Offline").await;
+    h.app.settings.items.set_cursor(7);
+    for _ in 0..6 {
+        h.key(KeyCode::Char('K'));
+    }
+    let saved = Config::load(&h.dir.path().join("config.toml")).expect("saved");
+    let nav = &saved.appearance.navigation;
+    assert_eq!(nav.sections[0].id, Section::Local, "{nav:?}");
+    assert!(
+        !nav.sections
+            .iter()
+            .any(|s| s.id == Section::Offline && s.shown)
+    );
+
+    // Local music: the folder and its songs; Troubleshooting: the log and the error report.
+    h.key(KeyCode::Esc);
+    h.key(KeyCode::Char('j'));
+    h.wait_for("testdata/local").await;
+    h.settle().await;
+    let all = h.app.local.as_ref().expect("local").len();
+    h.wait_for(&format!("{all} songs")).await;
+    // Leave the loose files out.
+    let loose = local_folders().folders[0].join("Loose");
+    h.key(KeyCode::Enter);
+    h.key(KeyCode::Char('x'));
+    h.wait_for("Leave out a folder").await;
+    h.chars(&loose.to_string_lossy());
+    h.key(KeyCode::Enter);
+    h.wait_for("Left out").await;
+    h.settle().await;
+    let fewer = h.app.local.as_ref().expect("local").len();
+    assert_eq!(fewer, all - 3, "{all} songs before");
+    let saved = Config::load(&h.dir.path().join("config.toml")).expect("saved");
+    assert_eq!(saved.local.excluded, vec![loose]);
+    h.key(KeyCode::Esc);
+    h.key(KeyCode::Char('j'));
+    h.key(KeyCode::Char('j'));
+    h.wait_for("e saves an error report").await;
+    h.key(KeyCode::Char('e'));
+    h.wait_for("Error report saved to").await;
+    h.key(KeyCode::F(9));
+    assert_eq!(h.app.view, View::Section(Section::Local));
+
+    h.key(KeyCode::Char('q'));
+    assert!(h.app.quit);
+    h.app.session.finish().await.expect("finish");
+}

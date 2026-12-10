@@ -21,29 +21,43 @@ infrasonic                                   # first start asks for your server
 infrasonic https://user:password@music.example.org   # STMPS-style one-off connection
 ```
 
-| Page | What it does |
+The sections are those of the other players, numbered `1`–`9` in the order set in Settings ›
+Appearance, where each can be switched off and moved; sections the server lacks are left out.
+
+| Section | What it shows |
 |---|---|
-| 1 Browser | Artists on the left, folders or albums and songs on the right. `--tags` browses by ID3 tags instead of folders. |
-| 2 Queue | The play queue with details and cover art of the playing song. Reorder, remove, shuffle, save as playlist, load the queue saved on the server. |
-| 3 Playlists | Your playlists and their songs: play, queue, create, delete, remove songs. |
-| 4 Search | Server search with artists, albums and songs side by side. |
-| 5 Log | What happened, including errors from the server. `E` saves an error report for the developer next to the log file. |
-| 6 Library | Album lists (recently added, most played, top rated, A–Z, by year…), genres, starred songs, bookmarks and the songs pinned for offline use. |
-| 7 Lyrics | Lyrics of the playing song. Synchronised lyrics (OpenSubsonic) follow the music. |
+| Albums | An album list on the left (All, Random, Favorites, Top rated, Recently added, Recently played, Most played; `[` and `]` switch), the album page on the right. |
+| Artists | Artists by tags, their albums, an album's songs. |
+| Songs | Every song of the server, loaded while scrolling, or the favorites (`[` `]`). |
+| Genres | Genres and their albums. |
+| Playlists | Your playlists and their songs: play, queue, create, delete, remove songs. |
+| Folders | The server's folders. |
+| Local | The music in your own folders (Settings › Local music) by album, artist or folder. |
+| Bookmarks | Songs with a saved position; Enter plays from there, `d` deletes. |
+| Offline | The songs kept for offline use; `d` lets one go. |
+
+The player at the bottom shows the playing song, its progress, repeat and volume. `w` shows its
+queue (reorder, remove, shuffle, save as playlist, `R` loads the queue saved on the server) and
+`L` its lyrics; synchronised lyrics (OpenSubsonic, LRC) follow the music. The same key or `Esc`
+goes back. `/` searches the server, `F9` opens Settings: Appearance, Local music (`a` adds a
+folder, `x` leaves one inside it out, `d` removes, `R` reads them again), Servers,
+Troubleshooting (the log; `e` saves an error report for the developer next to the log file) and
+About infrasonic. Changes there are saved in the configuration file.
 
 Press `?` for every key. The defaults follow STMPS: `p` or Space play/pause, `<`/`>` previous and
-next track, `,`/`.` seek, `-`/`=` volume, `Enter` play, `a` add to queue, `i` play next, `y` star,
-`A` add to a playlist, `r` add random songs, `S` similar songs, `/` filter any list, `q` quit.
-Lists also take `j`/`k`, `g`/`G`, PgUp/PgDn and the mouse. In the queue, `K`/`J` move a song.
-New in infrasonic: `*` rates a song (0–5 stars), `O` keeps songs, albums or playlists for offline
-use, `b` bookmarks the position in the playing song, and `F2` switches between server profiles.
+next track, `,`/`.` seek, `-`/`=` volume, `Enter` play, `a` add to queue, `i` play next, `y`
+favorite, `A` add to a playlist, `r` add random songs, `S` similar songs, `f` filter any list,
+`q` quit. Lists also take `j`/`k`, `h`/`l`, `g`/`G`, PgUp/PgDn and the mouse. In the queue,
+`K`/`J` move a song. New in infrasonic: `*` rates a song (0–5 stars), `O` keeps songs, albums or
+playlists for offline use, `b` bookmarks the position in the playing song, and `F2` switches
+between server profiles.
 
 `:` opens the command palette. Type to filter every action of the current page, or enter a
 command: `volume 40`, `seek 1:30`, `replaygain album`, `bitrate 192 opus`, `theme light`,
 `language de`, `profile work`, `years 1990-1999`, `cache` (or `cache clear`).
 
-Without a connection to the server (or with `--offline`), infrasonic starts with the pinned songs
-and plays them from the local cache.
+Without a connection to the server (or with `--offline`), infrasonic starts with the songs kept
+offline and the local music.
 
 Also included: scrobbling (Last.fm rules; plays made while the server is away are sent later),
 gapless playback for every format (also across sample rate changes), ReplayGain from the server
@@ -93,21 +107,24 @@ theme = "system"          # system, light, dark or black; picks the terminal the
 [ui]                      # what only the terminal player has
 cover_art = true
 mouse = true
-browse_mode = "folders"   # or "tags"
 # theme = "default"       # default, light, mono, infrasonic, infrasonic-light (the other
                           # players' colours, for true-colour terminals) or a file themes/NAME.toml
 
 [ui.colors]               # single colours on top of the theme: names, "#rrggbb" or 0–255
 # accent = "#88c0d0"      # also dim, error, warn, playing, header, selected_fg, selected_bg
 
+[local]                   # the local music, also set in Settings › Local music
+folders = ["/home/me/Music"]
+excluded = ["/home/me/Music/Recordings"]
+
 [keys]                    # "context.action" = key or list; see the help (?) for the names
 # "queue.remove" = ["x", "Del"]
 # "global.toggle_pause" = "Ctrl-t"
 ```
 
-Contexts are `global`, `list`, `browser`, `queue`, `playlists`, `search` and `library`; action
-names are the ones the command palette accepts, such as `toggle_pause`, `star`, `pin` or
-`page_6`. Keys look like `x`, `X`, `Ctrl-x`, `Alt-x`, `Enter`, `Space`, `Tab`, `Del`, `PgUp` or
+Contexts are `global`, `list`, `browser` (every section but Playlists), `queue`, `playlists`,
+`search` and `settings`; action names are the ones the command palette accepts, such as
+`toggle_pause`, `star`, `pin`, `open_queue` or `page_6`. Keys look like `x`, `X`, `Ctrl-x`, `Alt-x`, `Enter`, `Space`, `Tab`, `Del`, `PgUp` or
 `F5`. Conflicting bindings are reported in the log.
 
 Other options: `--profile NAME`, `--list`, `--add-profile`, `--config FILE`, `--log-file FILE`,
