@@ -37,6 +37,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -173,9 +174,12 @@ fun SettingsPage(group: SettingsGroup) {
 
 @Composable
 private fun GroupContent(group: SettingsGroup) {
-    val preview = remember { Awake() }
-    if (group == SettingsGroup.Visualizer) VisualizerPreview(preview)
-    settingsOf(group, preview).forEach { it.row() }
+    // Keyed, so that a row never gets the state of the row that was at its place in another group or search.
+    key(group) {
+        val preview = remember { Awake() }
+        if (group == SettingsGroup.Visualizer) VisualizerPreview(preview)
+        settingsOf(group, preview).forEach { key(it.label) { it.row() } }
+    }
 }
 
 /** The settings whose names hold [query], under their group's name; groups by their own name too. */
@@ -191,7 +195,7 @@ private fun SearchHits(query: String) {
         if (hits.isNotEmpty()) {
             any = true
             SectionTitle(label)
-            hits.forEach { it.row() }
+            hits.forEach { key(g, it.label) { it.row() } }
         } else if (label.contains(query, ignoreCase = true)) {
             any = true
             GroupItem(g, selected = false, summary = true) { nav.navigate(g.route) }
