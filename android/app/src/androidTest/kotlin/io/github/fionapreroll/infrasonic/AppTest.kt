@@ -171,7 +171,10 @@ class AppTest {
         screenshotsInBothThemes("2-albums")
         // Songs, in the bottom bar, lists every song of the server; Albums leads back to the list as it was.
         compose.onNode(hasText("Songs") and hasClickAction()).tap()
-        compose.waitUntilAtLeastOneExists(hasText("Low A"), 30_000)
+        // The server decides their order (NAV-songs): any song of the test music.
+        val anySong = listOf("Infrasonic Test Ensemble", "Black Noise Collective", "The Codec Quartet")
+            .map { hasText(it, substring = true) }.reduce { a, b -> a or b }
+        compose.waitUntilAtLeastOneExists(anySong, 30_000)
         screenshot("2a-songs")
         compose.onNode(hasText("Albums") and hasClickAction()).tap()
         compose.waitUntilAtLeastOneExists(hasText("Sine Studies"), 30_000)
