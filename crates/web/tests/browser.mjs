@@ -232,12 +232,20 @@ for (const [name, server] of servers) {
       return main.scrollTop;
     });
     if (top < 20) throw new Error(`the list does not scroll (${top})`);
-    await page.click(".grid .card >> nth=-1");
+    // clicked in the page, so that nothing scrolls the card into view first
+    await page.evaluate(() => [...document.querySelectorAll(".grid .card a.name")].pop().click());
     await page.waitForSelector("table.songs tbody tr");
     // a new page starts at the top
-    await page.waitForFunction(() => document.querySelector("main").scrollTop === 0);
+    await page.waitForFunction(() => document.querySelector("main").scrollTop === 0, null, { timeout: 10000 })
+      .catch(async () => {
+        throw new Error(`album page scrolled to ${await page.evaluate(() => document.querySelector("main").scrollTop)}`);
+      });
     await page.click("a.back");
-    await page.waitForFunction((t) => Math.abs(document.querySelector("main").scrollTop - t) < 2, top);
+    await page.waitForFunction((t) => Math.abs(document.querySelector("main").scrollTop - t) < 2, top, { timeout: 10000 })
+      .catch(async () => {
+        const at = await page.evaluate(() => [location.hash, document.querySelector("main").scrollTop, document.querySelector("main").scrollHeight]);
+        throw new Error(`back at ${at.join(", ")} instead of scrolled to ${top}`);
+      });
     await page.setViewportSize(size);
   });
 
