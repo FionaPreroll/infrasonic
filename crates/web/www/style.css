@@ -202,7 +202,6 @@ main { grid-area: main; overflow-y: auto; padding: calc(var(--space) * 8) calc(v
 .card .art:hover .play-over, .play-over:focus-visible { opacity: 1; transform: none; }
 .play-over:hover:not(:disabled) { background: var(--accent); filter: brightness(1.06); }
 @media (hover: none) { .play-over { display: none; } }
-.more { display: block; margin: calc(var(--space) * 6) auto; }
 
 /* simple lists: genres */
 .rows { list-style: none; padding: 0; margin: 0; max-width: 48rem; }

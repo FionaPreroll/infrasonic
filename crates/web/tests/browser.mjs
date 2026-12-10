@@ -219,6 +219,28 @@ for (const [name, server] of servers) {
     }, null, { timeout: 10000 });
   });
 
+  await step("back to an album list where it was left", async () => {
+    const size = page.viewportSize();
+    // small enough that the test music's albums scroll
+    await page.setViewportSize({ width: size.width, height: 360 });
+    await page.evaluate(() => { location.hash = "#/albums/alphabeticalByName"; });
+    await page.waitForSelector(".grid .card");
+    const top = await page.evaluate(async () => {
+      const main = document.querySelector("main");
+      main.scrollTop = main.scrollHeight;
+      await new Promise((r) => main.addEventListener("scroll", r, { once: true }));
+      return main.scrollTop;
+    });
+    if (top < 20) throw new Error(`the list does not scroll (${top})`);
+    await page.click(".grid .card >> nth=-1");
+    await page.waitForSelector("table.songs tbody tr");
+    // a new page starts at the top
+    await page.waitForFunction(() => document.querySelector("main").scrollTop === 0);
+    await page.click("a.back");
+    await page.waitForFunction((t) => Math.abs(document.querySelector("main").scrollTop - t) < 2, top);
+    await page.setViewportSize(size);
+  });
+
   await step("songs and genres", async () => {
     await clickNav(page, "#/songs");
     await page.waitForFunction(() => document.querySelectorAll("table.songs tbody tr").length >= 9);
