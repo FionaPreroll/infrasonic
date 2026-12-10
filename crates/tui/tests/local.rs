@@ -73,8 +73,12 @@ async fn local_music_without_a_server() {
     h.key(KeyCode::Char(']'));
     h.wait_for("Unknown artist").await;
     h.key(KeyCode::Char(']'));
-    let s = h.wait_for("testdata/local/").await;
-    assert!(s.contains("Folders"), "{s}");
+    // The library folder, opened on the right whatever the length of its path.
+    let s = h.wait_for("Collection/").await;
+    assert!(
+        s.contains("Folders  ‹ [ ] ›  1") && s.contains("Loose/"),
+        "{s}"
+    );
 
     // The queue and the lyrics are views of the player; the same key goes back.
     h.key(KeyCode::Char('w'));
@@ -128,7 +132,8 @@ async fn local_music_without_a_server() {
     // Local music: the folder and its songs; Troubleshooting: the log and the error report.
     h.key(KeyCode::Esc);
     h.key(KeyCode::Char('j'));
-    h.wait_for("testdata/local").await;
+    let folder = local_folders().folders[0].display().to_string();
+    h.wait_for(&folder).await;
     h.settle().await;
     let all = h.app.local.as_ref().expect("local").len();
     h.wait_for(&format!("{all} songs")).await;
