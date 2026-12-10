@@ -24,9 +24,6 @@ brackets are those of the catalogue.
 Each of these shows Fiona mockups first where it brings new screens, and screenshots dark and
 light in its pull request.
 
-- **android-settings**: settings in SET-order (Visualizer second), one-line summaries, search;
-  the preferences, the visualizer's included, stored as `core::settings::Settings` through the
-  FFI. On the TV too, "Phone as remote" becomes the group Devices. (SET-*)
 - **android-player**: the player on the phone as a full sheet: cover or visualizer with the
   preset's name, title and artist with the favourite, progress, the controls with play/pause as the
   one main button, and queue, equalizer, Play on and lyrics in one row below. (NAV-player)

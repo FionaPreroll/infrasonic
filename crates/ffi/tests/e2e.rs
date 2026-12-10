@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use infrasonic_core::settings::ReplayGainSetting;
 use infrasonic_e2e::{library, servers};
 use infrasonic_ffi::*;
 use parking_lot::Mutex;
@@ -112,11 +113,10 @@ fn profiles_and_settings_are_saved() {
     a.save_profiles(vec![p.clone(), k.clone()], Some("k".into()))
         .expect("save");
     let mut st = a.settings();
-    st.replay_gain = ReplayGainMode::Album;
-    st.pin_quality = Some(Quality {
-        max_bit_rate: 192,
-        format: Some("opus".into()),
-    });
+    st.playback.replay_gain = ReplayGainSetting::Album;
+    st.playback.format = "opus".into();
+    st.offline.download_bit_rate = Some(192);
+    st.visualizer.seconds = 60;
     a.set_settings(st.clone());
     drop(a);
 
@@ -362,13 +362,10 @@ fn transcoded_downloads_are_complete() {
         let dir = tempfile::tempdir().expect("tmp");
         let a = app(&dir, 20.0);
         // A bit rate no other test asks for, so that the server transcodes while it sends.
-        a.set_settings(PlaybackSettings {
-            pin_quality: Some(Quality {
-                max_bit_rate: 72,
-                format: Some("opus".into()),
-            }),
-            ..a.settings()
-        });
+        let mut st = a.settings();
+        st.playback.format = "opus".into();
+        st.offline.download_bit_rate = Some(72);
+        a.set_settings(st);
         block(a.connect(profile(&s.url, token_auth("admin".into(), "admin".into()))))
             .expect("connect");
         let albums = block(a.album_list(AlbumListKind::ByName, 50, 0)).expect("albums");
@@ -402,11 +399,9 @@ fn converted_songs_stream_whole_and_seek() {
         // A bit rate no other test asks for, so that the server converts while it sends: the
         // stream comes without its length, which Ogg needs to seek.
         let mut st = a.settings();
-        st.quality = Quality {
-            max_bit_rate: 88,
-            format: Some("opus".into()),
-        };
-        st.cache_mb = 10;
+        st.playback.max_bit_rate = 88;
+        st.playback.format = "opus".into();
+        st.offline.cache_mb = 10;
         a.set_settings(st);
         let albums = block(a.album_list(AlbumListKind::ByName, 50, 0)).expect("albums");
         let formats = albums
@@ -463,13 +458,14 @@ fn podcasts_jukebox_and_settings() {
         // Jukebox needs an audio device on the server: an error is fine, a crash is not.
         let _ = block(a.jukebox(JukeboxCommand::Get));
 
+        // On mobile data the mobile bit rate streams.
+        a.set_metered(true);
         let mut st = a.settings();
-        st.quality = Quality {
-            max_bit_rate: 128,
-            format: Some("mp3".into()),
-        };
-        st.replay_gain = ReplayGainMode::Track;
-        st.cache_mb = 10;
+        st.playback.max_bit_rate = 0;
+        st.playback.mobile_bit_rate = Some(128);
+        st.playback.format = "mp3".into();
+        st.playback.replay_gain = ReplayGainSetting::Track;
+        st.offline.cache_mb = 10;
         a.set_settings(st.clone());
         assert_eq!(a.settings(), st);
 
@@ -517,17 +513,21 @@ fn speed_crossfade_and_resume_settings() {
         Err(FfiError::NotConnected),
         "needs a session"
     );
-    let st = a.settings();
-    assert_eq!((st.crossfade_secs, st.resume_after_minutes), (0.0, 15));
-    a.set_settings(PlaybackSettings {
-        crossfade_secs: 4.0,
-        resume_after_minutes: 0,
-        ..st
-    });
+    let mut st = a.settings();
+    assert_eq!(
+        (st.playback.crossfade_secs, st.playback.resume_after_minutes),
+        (0.0, 15)
+    );
+    st.playback.crossfade_secs = 4.0;
+    st.playback.resume_after_minutes = 0;
+    // Out of range: brought into it.
+    st.playback.speed_music = 9.0;
+    a.set_settings(st);
     drop(a);
     let b = app(&dir, 1.0);
-    assert_eq!(b.settings().crossfade_secs, 4.0);
-    assert_eq!(b.settings().resume_after_minutes, 0);
+    let p = b.settings().playback;
+    assert_eq!((p.crossfade_secs, p.resume_after_minutes), (4.0, 0));
+    assert_eq!(p.speed_music, 3.0);
     assert_eq!(b.resume_position("x".into()), None);
 }
 

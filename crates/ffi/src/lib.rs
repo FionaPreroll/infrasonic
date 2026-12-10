@@ -15,6 +15,7 @@ mod downloads;
 mod local;
 mod presets;
 mod resume;
+mod settings;
 mod tv;
 mod types;
 
@@ -22,6 +23,7 @@ pub use app::{Infrasonic, PlayerCommand, PlayerListener};
 pub use downloads::{DownloadQueue, DownloadRun};
 pub use local::*;
 pub use presets::*;
+pub use settings::*;
 pub use tv::*;
 pub use types::*;
 
