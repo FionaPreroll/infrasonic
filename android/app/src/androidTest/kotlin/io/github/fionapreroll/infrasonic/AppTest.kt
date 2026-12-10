@@ -299,14 +299,27 @@ class AppTest {
         back()
         compose.onAllNodesWithText("More")[0].performClick()
         compose.onNodeWithText("Settings").performScrollTo().tap()
-        compose.waitUntilAtLeastOneExists(hasText("Theme"), 10_000)
+        // The groups in their order, each with its values in one line.
+        compose.waitUntilAtLeastOneExists(hasText("Offline and storage"), 10_000)
+        compose.onNodeWithText("ReplayGain automatic", substring = true).assertExists()
         screenshotsInBothThemes("5-settings")
-        // Settings › Navigation: the sections and album lists to move and switch off.
+        // The search finds a setting in any group and shows it there to change.
+        compose.onNodeWithTag("settings-search").performTextReplacement("frame rate")
+        compose.waitUntilAtLeastOneExists(hasText("Frame rate"), 10_000)
+        compose.onNodeWithText("Appearance").assertDoesNotExist()
+        screenshot("5b-settings-search")
+        compose.onNodeWithTag("settings-search").performTextReplacement("")
+        // Settings › Appearance › Navigation: the sections and album lists to move and switch off.
+        compose.onNodeWithText("Appearance").performScrollTo().tap()
+        compose.waitUntilAtLeastOneExists(hasText("Theme"), 10_000)
+        screenshotsInBothThemes("5c-appearance")
         compose.onNodeWithText("Navigation").performScrollTo().tap()
         compose.waitUntilAtLeastOneExists(hasText("Sections"), 10_000)
-        screenshot("5a-navigation")
+        screenshot("5d-navigation")
         back()
         compose.waitUntilAtLeastOneExists(hasText("Theme"), 10_000)
+        back()
+        compose.waitUntilAtLeastOneExists(hasText("Offline and storage"), 10_000)
         // Settings › Visualizer, with the live preview at the top.
         compose.onNodeWithText("Visualizer").performScrollTo().tap()
         compose.waitUntilAtLeastOneExists(hasTestTag("visualizer-preview"), 10_000)

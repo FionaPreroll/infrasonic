@@ -9,6 +9,7 @@ use std::sync::Arc;
 use infrasonic_core::cache::AudioCache;
 use infrasonic_core::http::Failure;
 use infrasonic_core::scrobbles::ScrobbleStore;
+use infrasonic_core::settings::{Playback, Settings};
 use infrasonic_core::{Session, SessionEvent};
 use infrasonic_engine::output::{CpalOutputFactory, NullOutputFactory, OutputFactory, OutputSpec};
 use infrasonic_engine::scope::{Scope, ScopeReader, ScopedOutputFactory};
@@ -22,6 +23,7 @@ use tokio::sync::mpsc;
 use crate::downloads::{DownloadQueue, DownloadRun, Queue};
 use crate::local::{is_local_item, own};
 use crate::resume::ResumeStore;
+use crate::settings::{pin_quality, stream_quality};
 use crate::types::*;
 
 /// Receives playback events. Called on a background thread; keep it short.
@@ -148,7 +150,9 @@ pub struct Infrasonic {
     pub(crate) tv: TvReceiver,
     /// The relay for TVs while the app is a phone that passes its server on (crates/ffi/src/tv.rs).
     pub(crate) relay: RwLock<Option<Arc<infrasonic_remote::Relay>>>,
-    settings: Mutex<PlaybackSettings>,
+    settings: Mutex<Settings>,
+    /// The network costs: streams take the mobile bit rate.
+    metered: Mutex<bool>,
     /// The equalizer, if on. The app keeps presets and chooses one per output device.
     equalizer: Mutex<Option<EqualizerSettings>>,
     /// Playback speed; not saved, the app sets it.
@@ -322,7 +326,73 @@ pub(crate) fn write_json<T: serde::Serialize>(path: &std::path::Path, value: &T)
     std::fs::rename(&tmp, path).map_err(io)
 }
 
+/// The engine's resume setting.
+fn resume_min_duration(p: &Playback) -> Option<f64> {
+    (p.resume_after_minutes > 0).then(|| f64::from(p.resume_after_minutes) * 60.0)
+}
+
 impl Infrasonic {
+    /// A session's playback settings: the bit rate for the network, the system's volume (the app
+    /// has none of its own), and no queue on the server (the app saves it when it goes to the
+    /// background).
+    fn session_config(&self, settings: &Settings) -> Playback {
+        let (max_bit_rate, format) = stream_quality(&settings.playback, *self.metered.lock());
+        Playback {
+            max_bit_rate,
+            format: format.unwrap_or_default(),
+            volume: 100,
+            sync_queue: false,
+            ..settings.playback.clone()
+        }
+    }
+
+    /// Hands what changed from `old` to the session.
+    fn apply(&self, old: &Settings, new: &Settings) {
+        let Ok(session) = self.session() else {
+            return;
+        };
+        let (o, n) = (&old.playback, &new.playback);
+        if (o.max_bit_rate, o.mobile_bit_rate, &o.format)
+            != (n.max_bit_rate, n.mobile_bit_rate, &n.format)
+        {
+            let (kbps, format) = stream_quality(n, *self.metered.lock());
+            session.set_max_bit_rate(kbps, format);
+        }
+        if pin_quality(old) != pin_quality(new) {
+            session.set_pin_bit_rate(Some(pin_quality(new)));
+        }
+        if o.replay_gain_config() != n.replay_gain_config() {
+            session.send(Command::SetReplayGain(n.replay_gain_config()));
+        }
+        if o.crossfade_secs != n.crossfade_secs {
+            session.send(Command::SetCrossfade(n.crossfade_secs));
+        }
+        if o.resume_after_minutes != n.resume_after_minutes {
+            let points = self
+                .active
+                .read()
+                .as_ref()
+                .map(|a| a.resume.lock().points())
+                .unwrap_or_default();
+            session.send(Command::SetResume {
+                min_duration: resume_min_duration(n),
+                points,
+            });
+        }
+        if old.offline.cache_mb != new.offline.cache_mb
+            && let Some(active) = self.active.read().as_ref()
+        {
+            let cache = AudioCache::new(
+                &self.cache_dir,
+                &self.data_dir,
+                &active.profile.key(),
+                new.offline.cache_mb * MIB,
+            );
+            cache.evict();
+            active.session.set_cache(Some(Arc::new(cache)));
+        }
+    }
+
     fn build(data_dir: String, cache_dir: String, output: Output) -> Result<Arc<Self>> {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -333,7 +403,7 @@ impl Infrasonic {
                 reason: format!("cannot start runtime: {e}"),
             })?;
         let data_dir: PathBuf = data_dir.into();
-        let settings = read_json(&data_dir.join(SETTINGS_FILE)).unwrap_or_default();
+        let settings = crate::settings::load(&data_dir.join(SETTINGS_FILE));
         let presets = Mutex::new(crate::presets::load(&data_dir));
         let scope = Scope::new();
         let visualizer = Arc::new(Visualizer::new(Arc::clone(&scope)));
@@ -352,6 +422,7 @@ impl Infrasonic {
             tv: Arc::new(RwLock::new(None)),
             relay: RwLock::new(None),
             settings: Mutex::new(settings),
+            metered: Mutex::new(false),
             equalizer: Mutex::new(None),
             speed: Mutex::new(1.0),
             visualizer,
@@ -466,7 +537,7 @@ impl Infrasonic {
             client,
             info,
             &profile.name,
-            settings.to_config(),
+            self.session_config(&settings),
             self.output.factory(&self.scope),
         );
         session.set_local_files(Some(self.local.clone()));
@@ -474,18 +545,13 @@ impl Infrasonic {
             &self.cache_dir,
             &self.data_dir,
             &profile.key(),
-            settings.cache_mb * MIB,
+            settings.offline.cache_mb * MIB,
         ))));
         match ScrobbleStore::open(&self.data_dir, &profile.key()) {
             Ok(store) => session.set_scrobble_store(Some(store)),
             Err(e) => tracing::warn!("scrobbles are not kept while the server is away: {e}"),
         }
-        session.set_pin_bit_rate(
-            settings
-                .pin_quality
-                .as_ref()
-                .map(|q| (q.max_bit_rate, q.format.clone())),
-        );
+        session.set_pin_bit_rate(Some(pin_quality(&settings)));
         let eq = self
             .equalizer
             .lock()
@@ -498,8 +564,8 @@ impl Infrasonic {
         if speed != 1.0 {
             session.send(Command::SetSpeed(speed));
         }
-        if settings.crossfade_secs > 0.0 {
-            session.send(Command::SetCrossfade(settings.crossfade_secs));
+        if settings.playback.crossfade_secs > 0.0 {
+            session.send(Command::SetCrossfade(settings.playback.crossfade_secs));
         }
         let resume = ResumeStore::load(
             self.data_dir
@@ -507,7 +573,7 @@ impl Infrasonic {
                 .join(format!("{}.json", profile.key())),
         );
         session.send(Command::SetResume {
-            min_duration: settings.resume_min_duration(),
+            min_duration: resume_min_duration(&settings.playback),
             points: resume.points(),
         });
         let resume = Arc::new(Mutex::new(resume));
@@ -585,68 +651,31 @@ impl Infrasonic {
         *self.listener.write() = listener;
     }
 
-    pub fn settings(&self) -> PlaybackSettings {
+    /// The settings every player shares (`core::settings`).
+    pub fn settings(&self) -> Settings {
         self.settings.lock().clone()
     }
 
-    /// Change and save settings. Quality, ReplayGain and the cache size apply right away;
-    /// scrobbling and preloading from the next connection on.
-    pub fn set_settings(&self, settings: PlaybackSettings) {
+    /// Change and save the settings, each value brought into its range. Quality, ReplayGain,
+    /// crossfade, resuming and the cache size apply right away; scrobbling and preloading from
+    /// the next connection on.
+    pub fn set_settings(&self, settings: Settings) {
+        let settings = settings.fixed();
         let old = std::mem::replace(&mut *self.settings.lock(), settings.clone());
         if let Err(e) = write_json(&self.data_dir.join(SETTINGS_FILE), &settings) {
             tracing::warn!("{e}");
         }
-        let Ok(session) = self.session() else {
-            return;
-        };
-        if old.quality != settings.quality {
-            session.set_max_bit_rate(
-                settings.quality.max_bit_rate,
-                settings.quality.format.clone(),
-            );
-        }
-        if old.pin_quality != settings.pin_quality {
-            session.set_pin_bit_rate(
-                settings
-                    .pin_quality
-                    .as_ref()
-                    .map(|q| (q.max_bit_rate, q.format.clone())),
-            );
-        }
-        if old.replay_gain != settings.replay_gain
-            || old.replay_gain_preamp != settings.replay_gain_preamp
-            || old.replay_gain_fallback != settings.replay_gain_fallback
-            || old.prevent_clipping != settings.prevent_clipping
+        self.apply(&old, &settings);
+    }
+
+    /// Whether the network costs (mobile data): streams then take the mobile bit rate.
+    pub fn set_metered(&self, metered: bool) {
+        let old = std::mem::replace(&mut *self.metered.lock(), metered);
+        if old != metered
+            && let Ok(session) = self.session()
         {
-            let cfg = settings.to_config();
-            session.send(Command::SetReplayGain(cfg.replay_gain_config()));
-        }
-        if old.crossfade_secs != settings.crossfade_secs {
-            session.send(Command::SetCrossfade(settings.crossfade_secs));
-        }
-        if old.resume_after_minutes != settings.resume_after_minutes {
-            let points = self
-                .active
-                .read()
-                .as_ref()
-                .map(|a| a.resume.lock().points())
-                .unwrap_or_default();
-            session.send(Command::SetResume {
-                min_duration: settings.resume_min_duration(),
-                points,
-            });
-        }
-        if old.cache_mb != settings.cache_mb
-            && let Some(active) = self.active.read().as_ref()
-        {
-            let cache = AudioCache::new(
-                &self.cache_dir,
-                &self.data_dir,
-                &active.profile.key(),
-                settings.cache_mb * MIB,
-            );
-            cache.evict();
-            active.session.set_cache(Some(Arc::new(cache)));
+            let (kbps, format) = stream_quality(&self.settings.lock().playback, metered);
+            session.set_max_bit_rate(kbps, format);
         }
     }
 

@@ -221,6 +221,23 @@
     <string name="test_connection">Testen</string>
     <string name="test_ok">Klappt: %1$s</string>
     <string name="settings">Einstellungen</string>
+    <string name="settings_search">Einstellung suchen</string>
+    <string name="settings_no_match">Keine Einstellung heißt so.</string>
+    <string name="offline_storage">Offline und Speicher</string>
+    <string name="devices">Geräte</string>
+    <string name="summary_replay_gain_auto">ReplayGain automatisch</string>
+    <string name="summary_replay_gain_off">ReplayGain aus</string>
+    <string name="summary_replay_gain_track">ReplayGain pro Titel</string>
+    <string name="summary_replay_gain_album">ReplayGain pro Album</string>
+    <string name="summary_change_every">Wechsel alle %1$d s</string>
+    <string name="summary_change_by_hand">Wechsel von Hand</string>
+    <string name="summary_fps_auto">Bildrate automatisch</string>
+    <string name="summary_offline">%1$s offline</string>
+    <string name="summary_cache">Cache %1$s</string>
+    <string name="summary_no_tv">Kein TV gekoppelt</string>
+    <string name="summary_tv_paired">%1$s gekoppelt</string>
+    <string name="summary_no_phone">Kein Handy gekoppelt</string>
+    <string name="summary_version">Version %1$s</string>
     <string name="appearance">Darstellung</string>
     <string name="theme">Design</string>
     <string name="theme_system">System</string>
@@ -232,7 +249,6 @@
     <string name="page_transitions_hint">Seiten weich überblenden</string>
     <string name="language">Sprache</string>
     <string name="language_system">System</string>
-    <string name="quality">Qualität</string>
     <string name="bit_rate_wifi">Streaming über WLAN</string>
     <string name="bit_rate_mobile">Streaming über Mobilfunk</string>
     <string name="bit_rate_download">Downloads</string>
@@ -248,6 +264,7 @@
     <string name="replay_gain_off">Aus</string>
     <string name="replay_gain_track">Titel</string>
     <string name="replay_gain_album">Album</string>
+    <string name="replay_gain_preamp_title">ReplayGain-Vorverstärkung</string>
     <string name="replay_gain_preamp">Vorverstärkung: %1$s dB</string>
     <string name="prevent_clipping">Übersteuern verhindern</string>
     <string name="scrobble">Scrobbeln</string>
@@ -258,7 +275,6 @@
     <string name="download_wifi_only">Nur über WLAN herunterladen</string>
     <string name="preload">Vorladen</string>
     <string name="preload_hint">Titel der Warteschlange, die vorab geladen werden.</string>
-    <string name="storage">Speicher</string>
     <string name="song_cache">Titel-Cache</string>
     <string name="song_cache_hint">Gestreamte Titel, zum erneuten Abspielen. Belegt: %1$s.</string>
     <string name="cover_cache">Cover-Cache</string>
@@ -270,7 +286,7 @@
     <string name="clear_song_cache_confirm">Zwischengespeicherte Titel löschen? Downloads bleiben.</string>
     <string name="clear_covers">Cover und Seiten leeren</string>
     <string name="clear_covers_confirm">Zwischengespeicherte Cover und Seiten löschen? Sie laden beim Anzeigen neu.</string>
-    <string name="troubleshooting">Fehleranalyse</string>
+    <string name="troubleshooting">Fehlerbehebung</string>
     <string name="error_report">Fehlerbericht exportieren</string>
     <string name="error_report_hint">Eine Textdatei für die Entwicklerin: Gerät, Einstellungen, Download- und Streaming-Fehler, Abstürze und wie flüssig jedes Visualizer-Preset lief</string>
     <string name="error_report_saved">Fehlerbericht gespeichert</string>
@@ -285,7 +301,10 @@
     <string name="error_report_wormhole">Fehlerbericht mit Flexwormhole senden</string>
     <string name="error_report_wormhole_hint">Flexwormhole zeigt einen Code; empfange ihn am Computer mit wormhole receive</string>
     <string name="error_report_share_failed">Der Fehlerbericht konnte nicht geteilt werden</string>
-    <string name="about">Über</string>
+    <string name="about">Über infrasonic</string>
+    <string name="about_version">Version</string>
+    <string name="about_build">Build</string>
+    <string name="about_licence">Lizenz</string>
     <string name="about_text">Freie Software unter der GPL 3.0. Kern %1$s.</string>
     <string name="yes">Ja</string>
     <string name="no">Nein</string>
@@ -474,7 +493,6 @@
     <string name="visualizer_scenes_in_all">Eingebaute Presets in Alle</string>
     <string name="visualizer_scenes_in_all_hint">Oszilloskop und Wasserfall kommen auch unter allen Presets</string>
     <string name="battery_level">Akku %1$d %%</string>
-    <string name="visualizer_settings_hint">Darstellung, Bedienelemente, Wechsel, Sammlungen</string>
     <string name="visualizer_preview">Live-Vorschau: zum Berühren antippen</string>
     <string name="visualizer_display">Darstellung</string>
     <string name="visualizer_on_open">Beim Öffnen des Players</string>
@@ -537,6 +555,7 @@
     <string name="visualizer_show_fps">Bildrate anzeigen</string>
     <string name="visualizer_show_fps_hint">Im Vollbild und auf dem Fernseher neben dem Akku</string>
     <string name="visualizer_saver_hint">15 fps bei halber Auflösung. Das Blatt im Vollbild schaltet es ein und aus.</string>
+    <string name="visualizer_delay_name">Bildverzögerung</string>
     <string name="visualizer_delay">Bildverzögerung für %1$s</string>
     <string name="visualizer_delay_hint">Damit das Bild zum Ton passt; jede Ausgabe behält ihre eigene, Bluetooth beginnt mit 200 ms.</string>
     <string name="visualizer_collections">Sammlungen</string>
@@ -593,7 +612,6 @@
     <string name="remote_server_not_now">Nicht jetzt</string>
     <string name="tv_pair_phone">Handy koppeln</string>
     <string name="tv_pair_phone_hint">Ein gekoppeltes Handy bedient den TV und spielt seine Musik hier</string>
-    <string name="tv_phone_remote">Handy als Fernbedienung</string>
     <string name="tv_setup_with_phone">Mit dem Handy einrichten</string>
     <string name="tv_pair_steps">Am Handy: infrasonic öffnen, im Player „Wiedergabe auf …“ und diesen TV wählen und den Code eingeben. Oder den QR-Code mit der Kamera des Handys scannen.</string>
     <string name="tv_pair_address">Adresse %1$s, Port %2$d</string>
@@ -637,6 +655,26 @@
     <string name="wallpaper_crop_done">Übernehmen</string>
     <string name="wallpaper_parallax">Parallaxe</string>
     <string name="wallpaper_parallax_hint">Das Bild wandert beim Wischen zwischen den Startbildschirm-Seiten ein Stück mit</string>
+    <plurals name="summary_bar_sections">
+        <item quantity="one">%d Bereich in der Leiste</item>
+        <item quantity="other">%d Bereiche in der Leiste</item>
+    </plurals>
+    <plurals name="summary_sections">
+        <item quantity="one">%d Bereich</item>
+        <item quantity="other">%d Bereiche</item>
+    </plurals>
+    <plurals name="summary_folders">
+        <item quantity="one">%d Ordner</item>
+        <item quantity="other">%d Ordner</item>
+    </plurals>
+    <plurals name="summary_tvs">
+        <item quantity="one">%d TV gekoppelt</item>
+        <item quantity="other">%d TVs gekoppelt</item>
+    </plurals>
+    <plurals name="summary_phones">
+        <item quantity="one">%d Handy gekoppelt</item>
+        <item quantity="other">%d Handys gekoppelt</item>
+    </plurals>
     <plurals name="albums_count">
         <item quantity="one">%d Album</item>
         <item quantity="other">%d Alben</item>

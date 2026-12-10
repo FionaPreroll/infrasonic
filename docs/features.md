@@ -47,7 +47,8 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 - **SET-shared**: one settings schema with defaults and limits in `core::settings`; each platform
   only stores it. Each of its settings belongs to a feature here (see
   [Settings in the schema](#settings-in-the-schema)), which a test checks. The terminal player's `config.toml` already holds it (`[playback]`,
-  `[offline]`, `[appearance]`), the web player and the app still have their own. → core
+  `[offline]`, `[appearance]`), the web player in the browser's storage, the app through the FFI
+  (`settings.json`).
 
 ## Behaviour
 
@@ -167,7 +168,7 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 | UI-language | English, German | ✓ | ✓ | ✓ | three text formats |
 | UI-keys | Configurable keys, command palette | ✗ (touch) | ~ (fixed shortcuts) | ✓ | tui |
 | UI-report | Error report | ✓ | ✓ | ✓ | `core::diagnostics` |
-| UI-about | Version, build, commit | ~ (version) | ✓ | ~ (`--version`) | each player |
+| UI-about | Version, build, commit | ✓ | ✓ | ~ (`--version`) | each player |
 | UI-updates | Check for updates | ✓ (GitHub build) | ✗ (always current) | – | Kotlin |
 | UI-widget | Home screen widget | ✓ | ✗ (Android only) | ✗ (Android only) | Kotlin |
 | REM-tv | Phone as a remote for the TV | ✓ | – | – | remote, ffi `tv.rs` |

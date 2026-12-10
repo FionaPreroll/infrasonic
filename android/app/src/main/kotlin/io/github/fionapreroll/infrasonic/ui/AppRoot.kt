@@ -119,6 +119,7 @@ import io.github.fionapreroll.infrasonic.ui.screens.PresetBrowserScreen
 import io.github.fionapreroll.infrasonic.ui.screens.WallpaperCropScreen
 import io.github.fionapreroll.infrasonic.ui.screens.WallpaperSettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.PresetBundleDialog
+import io.github.fionapreroll.infrasonic.ui.screens.SettingsGroup
 import io.github.fionapreroll.infrasonic.ui.screens.VisualizerSettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.SharesScreen
 import io.github.fionapreroll.infrasonic.ui.screens.TvPlayerScreen
@@ -414,6 +415,10 @@ private fun Pages(nav: NavHostController, start: String, modifier: Modifier) {
         composable(Routes.DOWNLOADS) { DownloadsScreen(back = !inBar(Routes.DOWNLOADS)) }
         composable(Routes.JUKEBOX) { JukeboxScreen() }
         composable(Routes.SETTINGS) { SettingsScreen() }
+        // Settings › a group, from the search or a list of their own; the visualizer's has its own page below.
+        SettingsGroup.entries.filter { it.paged && it != SettingsGroup.Visualizer }.forEach { g ->
+            composable(g.route) { SettingsScreen(g) }
+        }
         composable(Routes.NAVIGATION_SETTINGS) { NavigationSettingsScreen() }
         composable(Routes.EQUALIZER) { EqualizerScreen() }
         composable(Routes.VISUALIZER_SETTINGS) { VisualizerSettingsScreen() }

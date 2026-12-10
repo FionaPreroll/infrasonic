@@ -91,7 +91,7 @@ object Graph {
             oldLibrary.renameTo(library)
         }
         core = Infrasonic(app.filesDir.resolve("core").path, app.cacheDir.resolve("core").path)
-        prefs = UiPrefs(app)
+        prefs = UiPrefs(app, core)
         player = PlayerController(core)
         core.setListener(player)
         val lowRam = app.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
@@ -116,7 +116,7 @@ object Graph {
         sleep = SleepTimer(
             scope,
             object : SleepPlayer {
-                override fun volume() = core.state()?.volume?.toInt() ?: core.settings().volume.toInt()
+                override fun volume() = core.state()?.volume?.toInt() ?: 100
                 override fun setVolume(volume: Int) = player.command(PlayerCommand.SetVolume(volume.coerceIn(0, 100).toUByte()))
                 override fun pause() = player.command(PlayerCommand.Pause)
                 override fun pauseAfterCurrent(on: Boolean) {
@@ -126,7 +126,7 @@ object Graph {
         )
         player.onTrack = { item ->
             val s = item?.song
-            val long = core.settings().resumeAfterMinutes.toInt()
+            val long = prefs.resumeAfterMinutes.value
             speed.onSong(s != null && isSpoken(s.mediaType, s.genre, s.duration?.toDouble(), long))
         }
         player.onPaused = { sleep.onPaused() }

@@ -265,6 +265,23 @@ S = {
     "test_ok": ("Works: %1$s", "Klappt: %1$s"),
     # settings
     "settings": ("Settings", "Einstellungen"),
+    "settings_search": ("Search settings", "Einstellung suchen"),
+    "settings_no_match": ("No setting has that name.", "Keine Einstellung heißt so."),
+    "offline_storage": ("Offline and storage", "Offline und Speicher"),
+    "devices": ("Devices", "Geräte"),
+    "summary_replay_gain_auto": ("ReplayGain automatic", "ReplayGain automatisch"),
+    "summary_replay_gain_off": ("ReplayGain off", "ReplayGain aus"),
+    "summary_replay_gain_track": ("ReplayGain per track", "ReplayGain pro Titel"),
+    "summary_replay_gain_album": ("ReplayGain per album", "ReplayGain pro Album"),
+    "summary_change_every": ("Change every %1$d s", "Wechsel alle %1$d s"),
+    "summary_change_by_hand": ("Change by hand", "Wechsel von Hand"),
+    "summary_fps_auto": ("Frame rate automatic", "Bildrate automatisch"),
+    "summary_offline": ("%1$s offline", "%1$s offline"),
+    "summary_cache": ("Cache %1$s", "Cache %1$s"),
+    "summary_no_tv": ("No TV paired", "Kein TV gekoppelt"),
+    "summary_tv_paired": ("%1$s paired", "%1$s gekoppelt"),
+    "summary_no_phone": ("No phone paired", "Kein Handy gekoppelt"),
+    "summary_version": ("Version %1$s", "Version %1$s"),
     "appearance": ("Appearance", "Darstellung"),
     "theme": ("Theme", "Design"),
     "theme_system": ("System", "System"),
@@ -276,7 +293,6 @@ S = {
     "page_transitions_hint": ("Fade between pages", "Seiten weich überblenden"),
     "language": ("Language", "Sprache"),
     "language_system": ("System", "System"),
-    "quality": ("Quality", "Qualität"),
     "bit_rate_wifi": ("Streaming over Wi-Fi", "Streaming über WLAN"),
     "bit_rate_mobile": ("Streaming over mobile data", "Streaming über Mobilfunk"),
     "bit_rate_download": ("Downloads", "Downloads"),
@@ -292,6 +308,7 @@ S = {
     "replay_gain_off": ("Off", "Aus"),
     "replay_gain_track": ("Track", "Titel"),
     "replay_gain_album": ("Album", "Album"),
+    "replay_gain_preamp_title": ("ReplayGain preamp", "ReplayGain-Vorverstärkung"),
     "replay_gain_preamp": ("Preamp: %1$s dB", "Vorverstärkung: %1$s dB"),
     "prevent_clipping": ("Prevent clipping", "Übersteuern verhindern"),
     "scrobble": ("Scrobble", "Scrobbeln"),
@@ -302,7 +319,6 @@ S = {
     "download_wifi_only": ("Download over Wi-Fi only", "Nur über WLAN herunterladen"),
     "preload": ("Load ahead", "Vorladen"),
     "preload_hint": ("Songs of the queue to load in advance.", "Titel der Warteschlange, die vorab geladen werden."),
-    "storage": ("Storage", "Speicher"),
     "song_cache": ("Song cache", "Titel-Cache"),
     "song_cache_hint": ("Streamed songs, kept for playing them again. %1$s used.", "Gestreamte Titel, zum erneuten Abspielen. Belegt: %1$s."),
     "cover_cache": ("Cover cache", "Cover-Cache"),
@@ -314,7 +330,7 @@ S = {
     "clear_song_cache_confirm": ("Delete cached songs? Downloads stay.", "Zwischengespeicherte Titel löschen? Downloads bleiben."),
     "clear_covers": ("Clear covers and pages", "Cover und Seiten leeren"),
     "clear_covers_confirm": ("Delete cached covers and pages? They load again when shown.", "Zwischengespeicherte Cover und Seiten löschen? Sie laden beim Anzeigen neu."),
-    "troubleshooting": ("Troubleshooting", "Fehleranalyse"),
+    "troubleshooting": ("Troubleshooting", "Fehlerbehebung"),
     "error_report": ("Export error report", "Fehlerbericht exportieren"),
     "error_report_hint": (
         "A text file for the developer: device, settings, download and streaming errors, crashes and how each visualizer preset ran",
@@ -341,7 +357,10 @@ S = {
         "Flexwormhole zeigt einen Code; empfange ihn am Computer mit wormhole receive",
     ),
     "error_report_share_failed": ("The error report could not be shared", "Der Fehlerbericht konnte nicht geteilt werden"),
-    "about": ("About", "Über"),
+    "about": ("About infrasonic", "Über infrasonic"),
+    "about_version": ("Version", "Version"),
+    "about_build": ("Build", "Build"),
+    "about_licence": ("Licence", "Lizenz"),
     "about_text": ("Free software under the GPL 3.0. Core %1$s.", "Freie Software unter der GPL 3.0. Kern %1$s."),
     # updates (GitHub build only)
     "yes": ("Yes", "Ja"),
@@ -554,7 +573,6 @@ S = {
     ),
     "battery_level": ("Battery %1$d %%", "Akku %1$d %%"),
     # settings › visualizer
-    "visualizer_settings_hint": ("Display, controls, changing presets, collections", "Darstellung, Bedienelemente, Wechsel, Sammlungen"),
     "visualizer_preview": ("Live preview: tap to touch it", "Live-Vorschau: zum Berühren antippen"),
     "visualizer_display": ("Display", "Darstellung"),
     "visualizer_on_open": ("When the player opens", "Beim Öffnen des Players"),
@@ -641,6 +659,7 @@ S = {
         "15 fps at half the resolution. The leaf in full screen switches it on and off.",
         "15 fps bei halber Auflösung. Das Blatt im Vollbild schaltet es ein und aus.",
     ),
+    "visualizer_delay_name": ("Picture delay", "Bildverzögerung"),
     "visualizer_delay": ("Picture delay for %1$s", "Bildverzögerung für %1$s"),
     "visualizer_delay_hint": (
         "So that the picture matches what you hear; each output keeps its own, Bluetooth starts at 200 ms.",
@@ -732,7 +751,6 @@ S = {
     # the TV's side of pairing
     "tv_pair_phone": ("Pair phone", "Handy koppeln"),
     "tv_pair_phone_hint": ("A paired phone works the TV and plays its music here", "Ein gekoppeltes Handy bedient den TV und spielt seine Musik hier"),
-    "tv_phone_remote": ("Phone as remote", "Handy als Fernbedienung"),
     "tv_setup_with_phone": ("Set up with your phone", "Mit dem Handy einrichten"),
     "tv_pair_steps": (
         "On the phone: open infrasonic, then in the player “Play on …” and this TV, and enter the code. Or scan the QR code with the phone's camera.",
@@ -807,6 +825,17 @@ S = {
 }
 
 P = {
+    "summary_bar_sections": (
+        {"one": "%d section in the bar", "other": "%d sections in the bar"},
+        {"one": "%d Bereich in der Leiste", "other": "%d Bereiche in der Leiste"},
+    ),
+    "summary_sections": ({"one": "%d section", "other": "%d sections"}, {"one": "%d Bereich", "other": "%d Bereiche"}),
+    "summary_folders": ({"one": "%d folder", "other": "%d folders"}, {"one": "%d Ordner", "other": "%d Ordner"}),
+    "summary_tvs": ({"one": "%d TV paired", "other": "%d TVs paired"}, {"one": "%d TV gekoppelt", "other": "%d TVs gekoppelt"}),
+    "summary_phones": (
+        {"one": "%d phone paired", "other": "%d phones paired"},
+        {"one": "%d Handy gekoppelt", "other": "%d Handys gekoppelt"},
+    ),
     "albums_count": ({"one": "%d album", "other": "%d albums"}, {"one": "%d Album", "other": "%d Alben"}),
     "stars": ({"one": "%d star", "other": "%d stars"}, {"one": "%d Stern", "other": "%d Sterne"}),
     "songs_count": ({"one": "%d song", "other": "%d songs"}, {"one": "%d Titel", "other": "%d Titel"}),

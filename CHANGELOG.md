@@ -305,6 +305,16 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Android: Settings in the groups and order of the other players: Playback, Visualizer,
+  Appearance, Offline and storage, Local music, Servers, Devices, Troubleshooting and About
+  infrasonic. Each group shows its current values in one line, and a search field finds any
+  setting by its name and changes it right there. Where there is room (a TV, a tablet, a phone on
+  its side) the groups stay at the left and the chosen one shows beside them. On the TV, "Phone as
+  remote" is now Devices. About infrasonic shows the commit and the day the GitHub build was made
+  from. Streaming over mobile data and downloads can follow the quality over Wi-Fi.
+- Android: the settings are kept in the format all players share; the ones set so far are taken
+  over at the first start.
+
 - Android: the bottom bar holds Albums, Artists, Songs, Genres and More, as in the other players;
   Local, Playlists, Folders, Podcasts, Shares, Bookmarks and Offline are under More. The albums page
   has the search field and Settings on top and its lists as chips (All, Random, Favorites, Top
