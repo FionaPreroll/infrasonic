@@ -10,6 +10,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Android: Songs, a section with every song of the server, loaded while scrolling. Songs can be
+  rated with one to five stars from their menu, and the albums can be shown by decade (Years).
+- Android: the sections and album lists can be moved and switched off in Settings › Appearance ›
+  Navigation; the first four sections are in the bottom bar, the others under More.
 - Terminal player: the themes `infrasonic` and `infrasonic-light` in the colours of the other
   players, for terminals with true colour: `theme = "infrasonic"` under `[ui]`, or
   `:theme infrasonic`.
@@ -294,6 +298,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Android: the bottom bar holds Albums, Artists, Songs, Genres and More, as in the other players;
+  Local, Playlists, Folders, Podcasts, Shares, Bookmarks and Offline are under More. The albums page
+  has the search field and Settings on top and its lists as chips (All, Random, Favorites, Top
+  rated, Recently added, Recently played, Most played) instead of rows; the mini player floats
+  above the bar.
 - Android: the colours and type of the other players: near-black or white grounds, grey text,
   lavender only for what plays, what is chosen and the main button, and the font Figtree. Colours
   from the wallpaper are now off unless switched on in Settings › Appearance.

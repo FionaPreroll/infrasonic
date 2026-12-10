@@ -1038,6 +1038,28 @@ impl Infrasonic {
         .await
     }
 
+    /// Every song of the library, a page at a time (`search3` with an empty query; LIB-songs). The server decides
+    /// the order.
+    pub async fn all_songs(&self, count: u32, offset: u32) -> Result<Vec<Song>> {
+        self.with_client(|c| async move {
+            let r = c
+                .search3(
+                    "",
+                    SearchOptions {
+                        artist_count: 0,
+                        artist_offset: 0,
+                        album_count: 0,
+                        album_offset: 0,
+                        song_count: count,
+                        song_offset: offset,
+                    },
+                )
+                .await?;
+            Ok(songs(&r.song))
+        })
+        .await
+    }
+
     pub async fn starred(&self) -> Result<SearchResult> {
         self.with_client(|c| async move {
             let r = c.get_starred2().await?;

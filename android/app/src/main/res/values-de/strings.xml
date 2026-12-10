@@ -58,13 +58,20 @@
     <string name="favorites">Favoriten</string>
     <string name="genres">Genres</string>
     <string name="folders">Ordner</string>
-    <string name="albums_newest">Neu</string>
-    <string name="albums_recent">Zuletzt gehört</string>
-    <string name="albums_frequent">Oft gehört</string>
+    <string name="albums_all">Alle</string>
+    <string name="albums_newest">Neu hinzugefügt</string>
+    <string name="albums_recent">Zuletzt gespielt</string>
+    <string name="albums_frequent">Meistgespielt</string>
     <string name="albums_random">Zufällig</string>
-    <string name="albums_highest">Am besten bewertet</string>
-    <string name="albums_by_name">A–Z</string>
-    <string name="albums_by_artist">Nach Künstler</string>
+    <string name="albums_highest">Bestbewertet</string>
+    <string name="albums_years">Jahre</string>
+    <string name="albums_decade">%1$der</string>
+    <string name="section_songs">Songs</string>
+    <string name="navigation">Navigation</string>
+    <string name="navigation_sections">Bereiche</string>
+    <string name="navigation_hint">Ziehen zum Sortieren. Die ersten vier Bereiche stehen in der Leiste unten, die anderen unter Mehr.</string>
+    <string name="rate">Bewerten</string>
+    <string name="rating_remove">Bewertung entfernen</string>
     <string name="top_songs">Beliebte Titel</string>
     <string name="biography">Biografie</string>
     <string name="no_albums">Keine Alben.</string>
@@ -355,8 +362,6 @@
     <string name="eq_classical">Klassik</string>
     <string name="eq_electronic">Elektronisch</string>
     <string name="eq_acoustic">Akustisch</string>
-    <string name="albums_overview">Start</string>
-    <string name="show_all">Alle</string>
     <string name="crossfade">Überblenden</string>
     <string name="crossfade_off">Aus (lückenlos)</string>
     <string name="crossfade_hint">Songs gehen ineinander über. Aufeinanderfolgende Songs eines Albums bleiben lückenlos.</string>
@@ -635,6 +640,10 @@
     <plurals name="albums_count">
         <item quantity="one">%d Album</item>
         <item quantity="other">%d Alben</item>
+    </plurals>
+    <plurals name="stars">
+        <item quantity="one">%d Stern</item>
+        <item quantity="other">%d Sterne</item>
     </plurals>
     <plurals name="songs_count">
         <item quantity="one">%d Titel</item>

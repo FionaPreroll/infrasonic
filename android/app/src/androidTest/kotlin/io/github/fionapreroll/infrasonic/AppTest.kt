@@ -163,12 +163,18 @@ class AppTest {
             compose.onNodeWithText("Save").tap()
         }
 
-        // The start page shows rows of albums; the list of new ones has them all.
-        compose.waitUntilAtLeastOneExists(hasText("Newest") and hasClickAction(), 30_000)
-        compose.onNode(hasText("Newest") and hasClickAction()).tap()
+        // The albums open on their first list; the recently added ones are the next chip.
+        compose.waitUntilAtLeastOneExists(hasText("Recently added") and hasClickAction(), 30_000)
+        compose.onNode(hasText("Recently added") and hasClickAction()).tap()
         compose.waitUntilAtLeastOneExists(hasText("Sine Studies"), 30_000)
         Thread.sleep(1500) // covers
         screenshotsInBothThemes("2-albums")
+        // Songs, in the bottom bar, lists every song of the server; Albums leads back to the list as it was.
+        compose.onNode(hasText("Songs") and hasClickAction()).tap()
+        compose.waitUntilAtLeastOneExists(hasText("Low A"), 30_000)
+        screenshot("2a-songs")
+        compose.onNode(hasText("Albums") and hasClickAction()).tap()
+        compose.waitUntilAtLeastOneExists(hasText("Sine Studies"), 30_000)
         // A swipe to the right queues the album, then one to the left plays a song of it next.
         val queued = Graph.player.queue.value.size
         compose.onAllNodesWithText("Sine Studies")[0].performTouchInput { swipe(center, center + Offset(width * 2f, 0f), 200) }
@@ -295,6 +301,12 @@ class AppTest {
         compose.onNodeWithText("Settings").performScrollTo().tap()
         compose.waitUntilAtLeastOneExists(hasText("Theme"), 10_000)
         screenshotsInBothThemes("5-settings")
+        // Settings › Navigation: the sections and album lists to move and switch off.
+        compose.onNodeWithText("Navigation").performScrollTo().tap()
+        compose.waitUntilAtLeastOneExists(hasText("Sections"), 10_000)
+        screenshot("5a-navigation")
+        back()
+        compose.waitUntilAtLeastOneExists(hasText("Theme"), 10_000)
         // Settings › Visualizer, with the live preview at the top.
         compose.onNodeWithText("Visualizer").performScrollTo().tap()
         compose.waitUntilAtLeastOneExists(hasTestTag("visualizer-preview"), 10_000)
