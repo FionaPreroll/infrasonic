@@ -161,9 +161,16 @@ async function clickNav(page, hash) {
   }
 }
 
+// A group of the settings, as its link beside the page opens it.
+async function settings(page, group) {
+  await clickNav(page, "#/settings");
+  await page.click(`.groups a[href="#/settings/${group}"]`);
+  await page.waitForSelector(`.groups a.active[href="#/settings/${group}"]`);
+}
+
 // The error report as Settings › Troubleshooting downloads it.
 async function errorReport(page) {
-  await clickNav(page, "#/settings");
+  await settings(page, "troubleshooting");
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.click("button:has-text('Export error report')"),
@@ -349,7 +356,7 @@ for (const [name, server] of servers) {
           const b = new Uint8Array(await (await fetch("visualizer/starter.zip")).arrayBuffer());
           return Array.from(b);
         });
-        await clickNav(page, "#/settings");
+        await settings(page, "visualizer");
         await page.setInputFiles("label.file input", { name: "mine.zip", mimeType: "application/zip", buffer: Buffer.from(zip) });
         await page.waitForSelector("text=24 presets added.", { timeout: 30000 });
         await page.locator(".pick li", { hasText: "mine.zip" }).locator("button").click();
@@ -376,7 +383,7 @@ for (const [name, server] of servers) {
           for (const k of Object.keys(localStorage).filter((k) => k.startsWith("fill-"))) localStorage.removeItem(k);
         });
         await star.click();
-        await clickNav(page, "#/settings");
+        await settings(page, "visualizer");
       });
 
       const offered = await page.evaluate(async () => (await fetch("visualizer/lactea-presets.json")).ok);
@@ -385,7 +392,7 @@ for (const [name, server] of servers) {
           await page.click("button:has-text('Download the full collection')");
           await page.waitForSelector("text=Full collection: version", { timeout: 300000 });
           await page.waitForFunction(() => /^[0-9]{4,} presets$/.test(
-            [...document.querySelectorAll(".settings p.muted")].map((p) => p.textContent).find((t) => / presets$/.test(t)) || ""),
+            [...document.querySelectorAll(".group p.muted")].map((p) => p.textContent).find((t) => / presets$/.test(t)) || ""),
           null, { timeout: 60000 });
           await page.click("button:has-text('Remove the full collection')");
           await page.waitForSelector("button:has-text('Download the full collection')");
@@ -589,12 +596,52 @@ for (const [name, server] of servers) {
     await page.selectOption("#backend", "auto");
   });
 
+  await step("settings: search, theme, equalizer and the sidebar's sections", async () => {
+    await clickNav(page, "#/settings");
+    // the search finds a setting in another group
+    await page.fill(".groups input", "crossf");
+    await page.waitForSelector(".group h2.found-in:has-text('Playback')");
+    await page.waitForSelector(".group .setting .name:text-is('Crossfade')");
+    await page.fill(".groups input", "");
+    await settings(page, "appearance");
+    await page.click(".segmented button:has-text('Black')");
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "black");
+    await page.click(".segmented button:has-text('System')");
+    // a section switched off leaves the sidebar; ↑ on its handle moves it up
+    const genres = page.locator(".nav-row", { hasText: "Genres" }).locator(".switch");
+    await genres.click();
+    await page.waitForSelector('.sidebar a[href="#/genres"]', { state: "detached" });
+    await genres.click();
+    await page.waitForSelector('.sidebar a[href="#/genres"]', { state: "attached" });
+    const order = () => page.$$eval(".nav-row .name", (n) => n.map((e) => e.textContent));
+    const before = await order();
+    await page.focus("#grip-Songs");
+    await page.keyboard.press("ArrowUp");
+    await page.waitForFunction((b) => document.querySelectorAll(".nav-row .name")[b.indexOf("Songs") - 1]?.textContent === "Songs", before);
+    // the handle keeps the focus, for the next key
+    await page.waitForFunction(() => document.activeElement?.id === "grip-Songs");
+    await page.keyboard.press("ArrowDown");
+    await page.waitForFunction((b) => [...document.querySelectorAll(".nav-row .name")].map((e) => e.textContent).join() === b.join(), before);
+    // the equalizer's bands show when it is on, and it stays on after a reload
+    await settings(page, "playback");
+    await page.click(".setting:has-text('Equalizer on') .switch");
+    if ((await page.$$(".eq .band")).length !== 11) throw new Error("no preamp and ten bands");
+    await page.reload();
+    await page.waitForSelector(".eq .band");
+    await page.click(".setting:has-text('Equalizer on') .switch");
+    await page.waitForSelector(".eq", { state: "detached" });
+    // the player bar opens it straight away
+    await clickNav(page, "#/albums/alphabeticalByName");
+    await page.click(".player button[aria-label=Equalizer]");
+    await page.waitForSelector("#equalizer");
+  });
+
   await step("German texts", async () => {
-    await page.evaluate(() => { location.hash = "#/settings"; });
+    await page.evaluate(() => { location.hash = "#/settings/appearance"; });
     await page.selectOption("#language", "de");
-    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Einstellungen", null, { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Darstellung", null, { timeout: 20000 });
     await page.selectOption("#language", "en");
-    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Settings", null, { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Appearance", null, { timeout: 20000 });
   });
 
   await step("reload keeps the login", async () => {
@@ -619,7 +666,7 @@ for (const [name, server] of servers) {
   });
 
   await step("log out forgets the server", async () => {
-    await page.evaluate(() => { location.hash = "#/settings"; });
+    await page.evaluate(() => { location.hash = "#/settings/servers"; });
     await page.click("text=Log out and forget this server");
     await page.waitForSelector("#login");
     const stored = await page.evaluate(() => localStorage.getItem("infrasonic.profiles"));

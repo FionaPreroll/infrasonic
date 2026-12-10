@@ -96,10 +96,19 @@ fn about(app: App) -> String {
         Some(BackendKind::Element) => "audio element",
         None => "none",
     };
-    let streaming = match s.max_bit_rate {
+    let p = &s.shared.playback;
+    let streaming = match p.max_bit_rate {
         0 => "original files".into(),
-        k => format!("{k} kbit/s {}", s.format),
+        k => format!("{k} kbit/s {}", p.format),
     };
+    let sound = format!(
+        "ReplayGain {:?} {:+} dB, crossfade {} s, speed {}, equalizer {}",
+        p.replay_gain,
+        p.replay_gain_preamp,
+        p.crossfade_secs,
+        p.speed_music,
+        if s.equalizer_on { "on" } else { "off" }
+    );
     let v = app.vis.prefs.get_untracked();
     let visualizer = if super::vis::supported() {
         let fps = match v.fps {
@@ -117,8 +126,9 @@ fn about(app: App) -> String {
     };
     format!(
         "App: infrasonic {} (web player)\nBrowser: {agent}\nWindow: {width}x{height}, pixel ratio {ratio}\n\
-         Server: {server}\nPlayer: {player} (setting: {})\nStreaming: {streaming}\nVisualizer: {visualizer}\n",
-        env!("CARGO_PKG_VERSION"),
+         Server: {server}\nPlayer: {player} (setting: {})\nStreaming: {streaming}\nSound: {sound}\n\
+         Visualizer: {visualizer}\n",
+        super::settings::BUILD.version,
         s.backend,
     )
 }

@@ -8,12 +8,14 @@ mod nav;
 mod pages;
 pub mod player;
 mod report;
+mod settings;
 mod vis;
 mod widgets;
 
 use infrasonic_core::diagnostics::Line;
 use infrasonic_core::scrobble::{ScrobbleAction, ScrobbleTracker};
-use infrasonic_engine::{Command, PlayState, ReplayGainConfig, ReplayGainMode, Snapshot};
+use infrasonic_core::settings::{Group, Theme};
+use infrasonic_engine::{Command, PlayState, Snapshot};
 use infrasonic_subsonic::{Client, ServerInfo, StarTarget};
 use leptos::prelude::*;
 use tracing::Level;
@@ -43,7 +45,8 @@ pub enum Route {
     Queue,
     Radio,
     Shares,
-    Settings,
+    /// Settings, at a group (the first without).
+    Settings(Option<Group>),
     Lyrics,
     Visualizer,
     Presets,
@@ -87,7 +90,7 @@ impl Route {
             "favorites" => Self::Albums("starred".into()),
             "radio" => Self::Radio,
             "shares" => Self::Shares,
-            "settings" => Self::Settings,
+            "settings" => Self::Settings(settings::group_of(&rest)),
             "lyrics" => Self::Lyrics,
             "visualizer" => Self::Visualizer,
             "presets" => Self::Presets,
@@ -114,7 +117,8 @@ impl Route {
             Self::Queue => "#/queue".into(),
             Self::Radio => "#/radio".into(),
             Self::Shares => "#/shares".into(),
-            Self::Settings => "#/settings".into(),
+            Self::Settings(None) => "#/settings".into(),
+            Self::Settings(Some(g)) => format!("#/settings/{}", settings::slug(*g)),
             Self::Lyrics => "#/lyrics".into(),
             Self::Visualizer => "#/visualizer".into(),
             Self::Presets => "#/presets".into(),
@@ -237,7 +241,7 @@ impl App {
                     if me.route.get_untracked() == Route::Login {
                         me.go(Route::Albums(nav::list_slug(nav::first_list(me)).into()));
                     }
-                    if me.settings.get_untracked().sync_queue {
+                    if me.settings.with_untracked(|s| s.shared.playback.sync_queue) {
                         restore_queue(me, client).await;
                     }
                 }
@@ -279,23 +283,15 @@ async fn restore_queue(app: App, client: Client) {
     }
 }
 
-pub fn replay_gain(s: &Settings) -> ReplayGainConfig {
-    ReplayGainConfig {
-        mode: match s.replay_gain.as_str() {
-            "off" => ReplayGainMode::Off,
-            "track" => ReplayGainMode::Track,
-            "album" => ReplayGainMode::Album,
-            _ => ReplayGainMode::Auto,
-        },
-        ..ReplayGainConfig::default()
-    }
-}
-
 pub fn playback_settings(s: &Settings) -> PlaybackSettings {
+    let p = &s.shared.playback;
     PlaybackSettings {
-        max_bit_rate: s.max_bit_rate,
-        format: (!s.format.is_empty()).then(|| s.format.clone()),
-        replay_gain: replay_gain(s),
+        max_bit_rate: p.max_bit_rate,
+        format: (!p.format.is_empty()).then(|| p.format.clone()),
+        replay_gain: p.replay_gain_config(),
+        crossfade_secs: p.crossfade_secs,
+        speed: p.speed_music,
+        equalizer: s.equalizer_on.then_some(s.equalizer),
     }
 }
 
@@ -319,13 +315,19 @@ fn browser_languages() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Apply `theme` (`auto`, `light`, `dark`) to the document.
-pub fn apply_theme(theme: &str) {
+/// Apply `theme` to the document (`tokens.css`).
+pub fn apply_theme(theme: Theme) {
     if let Some(el) = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.document_element())
     {
-        let _ = el.set_attribute("data-theme", theme);
+        let name = match theme {
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+            Theme::Black => "black",
+            Theme::System => "auto",
+        };
+        let _ = el.set_attribute("data-theme", name);
     }
 }
 
@@ -334,8 +336,9 @@ pub fn start() {
     console_error_panic_hook::set_once();
     report::start();
     let settings = Settings::load();
-    crate::i18n::set_language(&settings.language, &browser_languages());
-    apply_theme(&settings.theme);
+    let appearance = &settings.shared.appearance;
+    crate::i18n::set_language(appearance.language.code(), &browser_languages());
+    apply_theme(appearance.theme);
     if let Some(d) = web_sys::window().and_then(|w| w.document())
         && let Some(el) = d.document_element()
     {
@@ -369,7 +372,9 @@ fn register_service_worker() {
 fn Root() -> impl IntoView {
     let settings = Settings::load();
     let player = Player::new(backend_kind(&settings), playback_settings(&settings));
-    player.snapshot.update(|s| s.volume = settings.volume);
+    player
+        .snapshot
+        .update(|s| s.volume = settings.shared.playback.volume);
     let hash = web_sys::window()
         .and_then(|w| w.location().hash().ok())
         .unwrap_or_default();
@@ -418,6 +423,14 @@ fn Root() -> impl IntoView {
         if nav::list_title(&r).is_some() {
             app.list.set(r);
         }
+    });
+
+    // What the settings change takes effect at once.
+    Effect::new(move |_| {
+        let s = app.settings.get();
+        app.player.apply(playback_settings(&s));
+        app.player.preferred.set(backend_kind(&s));
+        apply_theme(s.shared.appearance.theme);
     });
 
     keyboard(app);
@@ -677,7 +690,7 @@ fn scrobbling(app: App) {
     let following = StoredValue::new(None::<u64>);
     Effect::new(move |_| {
         let snap = app.player.snapshot.get();
-        if !app.settings.with_untracked(|s| s.scrobble) {
+        if !app.settings.with_untracked(|s| s.shared.playback.scrobble) {
             return;
         }
         let Some(cur) = snap.current else {
@@ -726,7 +739,10 @@ fn scrobbling(app: App) {
 fn queue_sync(app: App) {
     let last = StoredValue::new(0.0f64);
     let save = move || {
-        if !app.settings.with_untracked(|s| s.sync_queue) {
+        if !app
+            .settings
+            .with_untracked(|s| s.shared.playback.sync_queue)
+        {
             return;
         }
         let Some(c) = app.client() else {

@@ -14,9 +14,9 @@ use super::widgets::{
     more_menu, no_select, on_row, rating_entry, share, song_actions, song_list, songs_menu,
     songs_n, star_button,
 };
-use super::{App, Route, app, apply_theme, playback_settings, replay_gain};
+use super::{Route, app};
 use crate::i18n::{t, tf};
-use crate::store::{Profile, Settings, web_link};
+use crate::store::{Profile, web_link};
 
 pub fn page(r: Route) -> AnyView {
     match r {
@@ -35,7 +35,7 @@ pub fn page(r: Route) -> AnyView {
         Route::Queue => queue().into_any(),
         Route::Radio => radio().into_any(),
         Route::Shares => shares().into_any(),
-        Route::Settings => settings().into_any(),
+        Route::Settings(g) => super::settings::page(g).into_any(),
         Route::Lyrics => lyrics().into_any(),
         Route::Visualizer => super::vis::page().into_any(),
         Route::Presets => super::vis::browser().into_any(),
@@ -1106,171 +1106,6 @@ fn shares() -> impl IntoView {
             }
             .into_any()
         }}
-    }
-}
-
-// --- settings --------------------------------------------------------------------------
-
-fn select(
-    label: &'static str,
-    id: &'static str,
-    options: Vec<(String, String)>,
-    current: impl Fn(&Settings) -> String + Copy + Send + Sync + 'static,
-    set: impl Fn(&mut Settings, String) + Copy + 'static,
-    after: impl Fn(App, &Settings) + Copy + 'static,
-) -> impl IntoView {
-    let app = app();
-    view! {
-        <label for=id>{t(label)}</label>
-        <select id=id on:change=move |ev| {
-            let v = event_target_value(&ev);
-            app.settings.update(|s| {
-                set(s, v);
-                s.save();
-            });
-            app.settings.with_untracked(|s| after(app, s));
-        }>
-            {options.into_iter().map(|(v, l)| {
-                let v2 = v.clone();
-                view! { <option value=v selected=move || app.settings.with(|s| current(s) == v2)>{l}</option> }
-            }).collect_view()}
-        </select>
-    }
-}
-
-fn opts(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
-    pairs
-        .iter()
-        .map(|(v, k)| ((*v).to_string(), t(k)))
-        .collect()
-}
-
-fn settings() -> impl IntoView {
-    let app = app();
-    let reload_page = |_: App, _: &Settings| {
-        if let Some(w) = web_sys::window() {
-            let _ = w.location().reload();
-        }
-    };
-    let playback = |app: App, s: &Settings| {
-        app.player.settings.set(playback_settings(s));
-        app.player.set_replay_gain(replay_gain(s));
-    };
-    let bitrates: Vec<(String, String)> =
-        std::iter::once(("0".to_string(), t("settings.original")))
-            .chain([96, 128, 160, 192, 256, 320].map(|b| (b.to_string(), format!("{b} kbit/s"))))
-            .collect();
-    let profiles = move || {
-        let current = app.profiles.with(|p| p.current().map(Profile::key));
-        app.profiles.get().list.into_iter().map(|p| {
-            let key = p.key();
-            let is_current = current.as_deref() == Some(key.as_str());
-            let p2 = p.clone();
-            view! {
-                <li class:current=is_current>
-                    <button class="link" disabled=is_current on:click=move |_| {
-                        app.player.send(Command::Clear);
-                        app.login(p2.clone());
-                    }>{format!("{} · {}", p.name, p.username)}</button>
-                    <span class="muted sub">{p.url.clone()}</span>
-                    <button class="icon-btn" title=t("action.remove") disabled=is_current on:click=move |_| {
-                        app.profiles.update(|ps| {
-                            ps.remove(&key);
-                            ps.save();
-                        });
-                    }>{icon(Icon::Remove)}</button>
-                </li>
-            }
-        }).collect_view()
-    };
-    let logout = move |_| {
-        app.profiles.update(|ps| {
-            if let Some(k) = ps.current().map(Profile::key) {
-                ps.remove(&k);
-            }
-            ps.save();
-        });
-        app.logout();
-    };
-    let server = move || {
-        app.info.get().map(|i| {
-            format!(
-                "{} {} · API {}{}",
-                i.server_type.unwrap_or_else(|| "Subsonic".into()),
-                i.server_version.unwrap_or_default(),
-                i.version,
-                if i.open_subsonic {
-                    " · OpenSubsonic"
-                } else {
-                    ""
-                }
-            )
-        })
-    };
-    let backend_now = move || match app.player.active.get() {
-        Some(super::player::BackendKind::Engine) => t("settings.backend_engine"),
-        Some(super::player::BackendKind::Element) => t("settings.backend_element"),
-        None => "–".into(),
-    };
-    view! {
-        <h1>{t("nav.settings")}</h1>
-        <section class="settings">
-            <h2>{t("settings.servers")}</h2>
-            <p class="muted">{server}</p>
-            <ul class="pick">{profiles}</ul>
-            <div class="row">
-                <button on:click=move |_| app.go(Route::Login)>{t("settings.add_server")}</button>
-                <button class="secondary" on:click=logout>{t("settings.logout")}</button>
-            </div>
-
-            <h2>{t("settings.look")}</h2>
-            {select("settings.theme", "theme", opts(&[("auto", "settings.auto"), ("light", "settings.light"), ("dark", "settings.dark")]),
-                |s| s.theme.clone(), |s, v| s.theme = v, |_, s| apply_theme(&s.theme))}
-            {select("settings.language", "language", vec![
-                    ("auto".into(), t("settings.auto")), ("en".into(), "English".into()), ("de".into(), "Deutsch".into())],
-                |s| s.language.clone(), |s, v| s.language = v, reload_page)}
-
-            <h2>{t("settings.playback")}</h2>
-            {select("settings.backend", "backend", opts(&[("auto", "settings.auto"), ("engine", "settings.backend_engine"), ("element", "settings.backend_element")]),
-                |s| s.backend.clone(), |s, v| s.backend = v,
-                |app, s| app.player.preferred.set(super::backend_kind(s)))}
-            <p class="hint muted">{t("settings.backend_hint")} " " {t("settings.backend_now")} " " {backend_now}</p>
-            {(!super::player::BackendKind::engine_available())
-                .then(|| view! { <p class="hint warn">{t("settings.engine_needs_https")}</p> })}
-            {select("settings.bitrate", "bitrate", bitrates,
-                |s| s.max_bit_rate.to_string(), |s, v| s.max_bit_rate = v.parse().unwrap_or(0), playback)}
-            {select("settings.format", "format", vec![
-                    (String::new(), t("settings.original")), ("opus".into(), "Opus".into()),
-                    ("mp3".into(), "MP3".into()), ("aac".into(), "AAC".into())],
-                |s| s.format.clone(), |s, v| s.format = v, playback)}
-            {select("settings.replay_gain", "replay-gain", opts(&[("auto", "settings.auto"), ("track", "settings.rg_track"), ("album", "settings.rg_album"), ("off", "settings.off")]),
-                |s| s.replay_gain.clone(), |s, v| s.replay_gain = v, playback)}
-            <label class="check">
-                <input type="checkbox" prop:checked=move || app.settings.with(|s| s.sync_queue)
-                    on:change=move |ev| app.settings.update(|s| { s.sync_queue = event_target_checked(&ev); s.save(); })/>
-                {t("settings.sync_queue")}
-            </label>
-            <label class="check">
-                <input type="checkbox" prop:checked=move || app.settings.with(|s| s.scrobble)
-                    on:change=move |ev| app.settings.update(|s| { s.scrobble = event_target_checked(&ev); s.save(); })/>
-                {t("settings.scrobble")}
-            </label>
-
-            {super::vis::settings()}
-
-            <h2>{t("settings.troubleshooting")}</h2>
-            <p class="hint muted">{t("settings.error_report_hint")}</p>
-            <div class="row">
-                <button on:click=move |_| super::report::export(app)>{t("settings.error_report")}</button>
-            </div>
-
-            <h2>{t("settings.about")}</h2>
-            <p class="muted">
-                {format!("infrasonic {} · GPL-3.0-only · ", env!("CARGO_PKG_VERSION"))}
-                <a href="https://github.com/FionaPreroll/infrasonic" target="_blank" rel="noopener">"GitHub"</a>
-                " · " <a on:click=move |_| app.help.set(true)>{t("help.title")}</a>
-            </p>
-        </section>
     }
 }
 

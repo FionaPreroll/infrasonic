@@ -2,12 +2,12 @@
 //! The sidebar (NAV-structure, NAV-config): the sections in the user's order, the album lists
 //! folded out below Albums, search on top and Settings at the bottom.
 
-use infrasonic_core::settings::{AlbumList, Section};
+use infrasonic_core::settings::{AlbumList, Navigation, Section, Shown};
 use leptos::prelude::*;
 
 use super::icons::{Icon, icon};
 use super::{App, Route, app};
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 
 /// The sections the web player has. Folders, local music, podcasts, bookmarks and offline
 /// are not there yet or cannot be in a browser (docs/features.md).
@@ -101,7 +101,7 @@ fn section_icon(s: Section) -> Icon {
 /// The album list the Albums section opens with: the first shown, else the first of all.
 pub fn first_list(app: App) -> AlbumList {
     app.settings.with_untracked(|s| {
-        let nav = &s.navigation;
+        let nav = &s.shared.appearance.navigation;
         nav.visible_album_lists()
             .first()
             .copied()
@@ -159,7 +159,7 @@ pub fn Sidebar() -> impl IntoView {
             _ => None,
         };
         app.settings
-            .with(|s| s.navigation.visible_album_lists())
+            .with(|s| s.shared.appearance.navigation.visible_album_lists())
             .into_iter()
             .map(|l| {
                 view! {
@@ -173,7 +173,7 @@ pub fn Sidebar() -> impl IntoView {
     let sections = move || {
         let current = section_of(&place());
         app.settings
-            .with(|s| s.navigation.visible(offered))
+            .with(|s| s.shared.appearance.navigation.visible(offered))
             .into_iter()
             .map(|s| {
                 let active = current == Some(s) && s != Section::Albums;
@@ -233,12 +233,149 @@ pub fn Sidebar() -> impl IntoView {
             {sections}
             <a
                 class="section settings-link"
-                class:active=move || app.route.get() == Route::Settings
-                href=Route::Settings.hash()
+                class:active=move || matches!(app.route.get(), Route::Settings(_))
+                href=Route::Settings(None).hash()
             >
                 {icon(Icon::Settings)}
                 <span class="label">{t("nav.settings")}</span>
             </a>
         </nav>
+    }
+}
+
+/// The position in the full list of the entry `target` stands at, to move another one there.
+fn index_of<T: PartialEq>(entries: &[Shown<T>], target: &T) -> usize {
+    entries
+        .iter()
+        .position(|e| e.id == *target)
+        .unwrap_or(entries.len())
+}
+
+/// Settings › Appearance › Navigation (NAV-config): the sections the web player has, each with
+/// a switch, moved by dragging or with ↑ ↓ on its handle; the album lists as chips below
+/// Albums, switched by a click and moved by dragging.
+pub fn editor() -> impl IntoView {
+    let app = app();
+    let change = move |f: &dyn Fn(&mut Navigation)| {
+        app.settings.update(|s| {
+            f(&mut s.shared.appearance.navigation);
+            s.save();
+        });
+    };
+    let dragged = StoredValue::new(None::<Section>);
+    let dragged_list = StoredValue::new(None::<AlbumList>);
+    let sections = move || {
+        app.settings
+            .with(|s| s.shared.appearance.navigation.sections.clone())
+            .into_iter()
+            .filter(|s| offered(s.id))
+            .collect::<Vec<_>>()
+    };
+    // Moves `s` one place up or down among the sections shown here.
+    let step = move |s: Section, down: bool| {
+        let list = sections();
+        let Some(i) = list.iter().position(|x| x.id == s) else {
+            return;
+        };
+        let j = if down { i + 1 } else { i.wrapping_sub(1) };
+        if let Some(target) = list.get(j).map(|x| x.id) {
+            change(&|n| n.move_section(s, index_of(&n.sections, &target)));
+            // The rows are drawn again; the handle keeps the focus.
+            let refocus = wasm_bindgen::closure::Closure::once_into_js(move || {
+                if let Some(el) = web_sys::window()
+                    .and_then(|w| w.document())
+                    .and_then(|d| d.get_element_by_id(&format!("grip-{s:?}")))
+                    .and_then(|e| wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(e).ok())
+                {
+                    let _ = el.focus();
+                }
+            });
+            if let Some(w) = web_sys::window() {
+                let _ = w.set_timeout_with_callback(wasm_bindgen::JsCast::unchecked_ref(&refocus));
+            }
+        }
+    };
+    let chips = move || {
+        app.settings
+            .with(|s| s.shared.appearance.navigation.album_lists.clone())
+            .into_iter()
+            .map(|l| {
+                let id = l.id;
+                view! {
+                    <button
+                        class="chip"
+                        class:off=!l.shown
+                        aria-pressed=l.shown.to_string()
+                        draggable="true"
+                        on:dragstart=move |_| dragged_list.set_value(Some(id))
+                        on:dragover=|ev| ev.prevent_default()
+                        on:drop=move |ev| {
+                            ev.prevent_default();
+                            if let Some(from) = dragged_list.get_value().filter(|f| *f != id) {
+                                change(&|n| n.move_album_list(from, index_of(&n.album_lists, &id)));
+                            }
+                            dragged_list.set_value(None);
+                        }
+                        on:click=move |_| change(&|n| n.set_album_list_shown(id, !l.shown))
+                    >
+                        {list_name(id)}
+                    </button>
+                }
+            })
+            .collect_view()
+    };
+    move || {
+        sections()
+            .into_iter()
+            .map(|s| {
+                let id = s.id;
+                let name = section_name(id);
+                view! {
+                    <div
+                        class="nav-row"
+                        class:off=!s.shown
+                        on:dragover=|ev| ev.prevent_default()
+                        on:drop=move |ev| {
+                            ev.prevent_default();
+                            if let Some(from) = dragged.get_value().filter(|f| *f != id) {
+                                change(&|n| n.move_section(from, index_of(&n.sections, &id)));
+                            }
+                            dragged.set_value(None);
+                        }
+                    >
+                        <div class="line">
+                            <button
+                                class="icon-btn grip"
+                                id=format!("grip-{id:?}")
+                                draggable="true"
+                                title=tf("settings.move", &[("name", &name)])
+                                aria-label=tf("settings.move", &[("name", &name)])
+                                on:dragstart=move |_| dragged.set_value(Some(id))
+                                on:keydown=move |ev: web_sys::KeyboardEvent| match ev.key().as_str() {
+                                    "ArrowUp" => {
+                                        ev.prevent_default();
+                                        step(id, false);
+                                    }
+                                    "ArrowDown" => {
+                                        ev.prevent_default();
+                                        step(id, true);
+                                    }
+                                    _ => {}
+                                }
+                            >
+                                {icon(Icon::Grip)}
+                            </button>
+                            <span class="name">{name.clone()}</span>
+                            {super::settings::switch(&name, move || s.shown, move |on| {
+                                change(&|n| {
+                                    n.set_shown(id, on);
+                                });
+                            })}
+                        </div>
+                        {(id == Section::Albums).then(|| view! { <div class="chips">{chips}</div> })}
+                    </div>
+                }
+            })
+            .collect_view()
     }
 }

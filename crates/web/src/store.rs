@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Server profiles and settings in the browser's `localStorage`. A profile keeps an API key or
 //! a salted token, not the password; only the legacy login (`plain`, for servers that cannot
-//! check tokens) has to keep the password itself. The visualizer's settings and its preset
-//! library have keys of their own.
+//! check tokens) has to keep the password itself. The settings are those every player shares
+//! (`core::settings`, SET-shared) and the few only the web player has; the visualizer's part of
+//! them is written by [`VisPrefs`], which also keeps what the visualizer needs in this browser.
+//! The preset library has a key of its own.
 
-use infrasonic_core::settings::Navigation;
+use infrasonic_core::settings::{
+    self as shared, Language, Navigation, OnOpen, ReplayGainSetting, Theme,
+};
+use infrasonic_engine::Equalizer;
 use infrasonic_subsonic::Auth;
 use infrasonic_visualizer::{
     Afterglow, OscilloscopeSettings, Scheme, ScopeView, WaterfallSettings,
@@ -136,43 +141,118 @@ impl Profiles {
     }
 }
 
-/// Settings of the player.
+/// Settings of the player: the shared schema, and what only the web player has. Its
+/// `shared.visualizer` is not used in memory: [`VisPrefs`] holds and writes it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// `auto`, `light` or `dark`.
-    pub theme: String,
-    /// `auto`, `en` or `de`.
-    pub language: String,
+    #[serde(flatten)]
+    pub shared: shared::Settings,
     /// `auto`, `engine` or `element`.
     pub backend: String,
-    pub max_bit_rate: u32,
-    /// Transcoding target, empty for the original files.
-    pub format: String,
-    /// `off`, `track`, `album` or `auto`.
-    pub replay_gain: String,
-    pub volume: u8,
-    /// Restore the queue saved on the server and save it while playing.
-    pub sync_queue: bool,
-    pub scrobble: bool,
-    /// The sections of the sidebar and the album lists under Albums (NAV-config).
-    pub navigation: Navigation,
+    /// The equalizer's bands, and whether it is on (PLAY-eq; its presets come with the shared
+    /// core).
+    pub equalizer: Equalizer,
+    pub equalizer_on: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            shared: shared::Settings::default().fixed(),
+            backend: "auto".into(),
+            equalizer: Equalizer::default(),
+            equalizer_on: false,
+        }
+    }
+}
+
+impl Settings {
+    /// Settings as the browser keeps them. Those of web players before the shared schema (flat:
+    /// `theme`, `volume`, …) are taken over; anything else unreadable gives the defaults.
+    pub fn from_json(text: &str) -> Self {
+        if text.len() > shared::MAX_BYTES {
+            return Self::default();
+        }
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+            return Self::default();
+        };
+        let mut s = if value.get("theme").is_some_and(serde_json::Value::is_string) {
+            serde_json::from_value::<Flat>(value).map_or_else(|_| Self::default(), Flat::into)
+        } else {
+            serde_json::from_value(value).unwrap_or_default()
+        };
+        s.shared = s.shared.fixed();
+        s.equalizer = Equalizer::new(s.equalizer.preamp_db, &s.equalizer.gains_db);
+        s
+    }
+}
+
+/// The web player's settings before the shared schema.
+#[derive(Deserialize)]
+#[serde(default)]
+struct Flat {
+    theme: String,
+    language: String,
+    backend: String,
+    max_bit_rate: u32,
+    format: String,
+    replay_gain: String,
+    volume: u8,
+    sync_queue: bool,
+    scrobble: bool,
+    navigation: Navigation,
+}
+
+impl Default for Flat {
+    fn default() -> Self {
+        let Settings { shared: d, .. } = Settings::default();
+        Self {
             theme: "auto".into(),
             language: "auto".into(),
             backend: "auto".into(),
-            max_bit_rate: 0,
+            max_bit_rate: d.playback.max_bit_rate,
             format: String::new(),
             replay_gain: "auto".into(),
-            volume: 80,
-            sync_queue: true,
-            scrobble: true,
+            volume: d.playback.volume,
+            sync_queue: d.playback.sync_queue,
+            scrobble: d.playback.scrobble,
             navigation: Navigation::default(),
         }
+    }
+}
+
+impl From<Flat> for Settings {
+    fn from(f: Flat) -> Self {
+        let mut s = Settings {
+            backend: f.backend,
+            ..Settings::default()
+        };
+        let p = &mut s.shared.playback;
+        p.max_bit_rate = f.max_bit_rate;
+        p.format = f.format;
+        p.volume = f.volume;
+        p.sync_queue = f.sync_queue;
+        p.scrobble = f.scrobble;
+        p.replay_gain = match f.replay_gain.as_str() {
+            "off" => ReplayGainSetting::Off,
+            "track" => ReplayGainSetting::Track,
+            "album" => ReplayGainSetting::Album,
+            _ => ReplayGainSetting::Auto,
+        };
+        let a = &mut s.shared.appearance;
+        a.theme = match f.theme.as_str() {
+            "light" => Theme::Light,
+            "dark" => Theme::Dark,
+            _ => Theme::System,
+        };
+        a.language = match f.language.as_str() {
+            "en" => Language::En,
+            "de" => Language::De,
+            _ => Language::Auto,
+        };
+        a.navigation = f.navigation;
+        s
     }
 }
 
@@ -220,6 +300,34 @@ impl SceneScheme {
                 dark,
                 bright,
             }),
+        }
+    }
+
+    fn from_shared(s: shared::Scheme) -> Self {
+        match s {
+            shared::Scheme::Phosphor => Self::Phosphor,
+            shared::Scheme::Amber => Self::Amber,
+            shared::Scheme::Ice => Self::Ice,
+            shared::Scheme::Fire => Self::Fire,
+            shared::Scheme::Magma => Self::Magma,
+            shared::Scheme::Viridis => Self::Viridis,
+            shared::Scheme::Rainbow => Self::Rainbow,
+            shared::Scheme::Cover => Self::Cover,
+            shared::Scheme::Gray => Self::Gray,
+        }
+    }
+
+    fn into_shared(self) -> shared::Scheme {
+        match self {
+            Self::Phosphor => shared::Scheme::Phosphor,
+            Self::Amber => shared::Scheme::Amber,
+            Self::Ice => shared::Scheme::Ice,
+            Self::Fire => shared::Scheme::Fire,
+            Self::Magma => shared::Scheme::Magma,
+            Self::Viridis => shared::Scheme::Viridis,
+            Self::Rainbow => shared::Scheme::Rainbow,
+            Self::Cover => shared::Scheme::Cover,
+            Self::Gray => shared::Scheme::Gray,
         }
     }
 
@@ -378,6 +486,94 @@ impl VisPrefs {
             _ => self.in_cover,
         }
     }
+
+    /// These settings with those of the shared schema from `v`.
+    pub fn with_shared(self, v: &shared::Visualizer) -> Self {
+        Self {
+            on_start: match v.on_open {
+                OnOpen::Cover => "cover",
+                OnOpen::InCover | OnOpen::Large | OnOpen::Full => "visualizer",
+                OnOpen::Last => "last",
+            }
+            .into(),
+            keep_on: v.keep_on,
+            rest: v.rest,
+            touch: v.touch,
+            title: v.title,
+            shade: v.shade,
+            timeout: v.timeout,
+            first_touch_shows: v.first_touch_shows,
+            cover_in_full: v.cover_in_full,
+            seconds: v.seconds,
+            blend: v.blend,
+            new_on_song: v.new_on_song,
+            hd: v.hd,
+            fps: v.fps,
+            delay_ms: v.delay_ms.min(MAX_PICTURE_DELAY_MS),
+            scope_view: match v.scope_view {
+                shared::ScopeView::Wave => ScopeView::Wave,
+                shared::ScopeView::Stereo => ScopeView::Stereo,
+                shared::ScopeView::Xy => ScopeView::Xy,
+            },
+            afterglow: match v.afterglow {
+                shared::Afterglow::Off => Afterglow::Off,
+                shared::Afterglow::Short => Afterglow::Short,
+                shared::Afterglow::Long => Afterglow::Long,
+            },
+            grid: v.grid,
+            bold: v.bold,
+            scope_scheme: SceneScheme::from_shared(v.scope_scheme),
+            fall_seconds: v.fall_seconds,
+            fall_scheme: SceneScheme::from_shared(v.fall_scheme),
+            fall_labels: v.fall_labels,
+            scenes_in_all: v.scenes_in_all,
+            ..self
+        }
+    }
+
+    /// `v` with what these settings have of the shared schema; the rest (the app's) stays.
+    pub fn into_shared(&self, v: shared::Visualizer) -> shared::Visualizer {
+        shared::Visualizer {
+            on_open: match self.on_start.as_str() {
+                "cover" => OnOpen::Cover,
+                "visualizer" => OnOpen::InCover,
+                _ => OnOpen::Last,
+            },
+            keep_on: self.keep_on,
+            rest: self.rest,
+            touch: self.touch,
+            title: self.title,
+            shade: self.shade,
+            timeout: self.timeout,
+            first_touch_shows: self.first_touch_shows,
+            cover_in_full: self.cover_in_full,
+            seconds: self.seconds,
+            blend: self.blend,
+            new_on_song: self.new_on_song,
+            hd: self.hd,
+            fps: self.fps,
+            delay_ms: self.delay_ms,
+            scope_view: match self.scope_view {
+                ScopeView::Wave => shared::ScopeView::Wave,
+                ScopeView::Stereo => shared::ScopeView::Stereo,
+                ScopeView::Xy => shared::ScopeView::Xy,
+            },
+            afterglow: match self.afterglow {
+                Afterglow::Off => shared::Afterglow::Off,
+                Afterglow::Short => shared::Afterglow::Short,
+                Afterglow::Long => shared::Afterglow::Long,
+            },
+            grid: self.grid,
+            bold: self.bold,
+            scope_scheme: self.scope_scheme.into_shared(),
+            fall_seconds: self.fall_seconds,
+            fall_scheme: self.fall_scheme.into_shared(),
+            fall_labels: self.fall_labels,
+            scenes_in_all: self.scenes_in_all,
+            ..v
+        }
+        .fixed()
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -425,23 +621,50 @@ impl Profiles {
     }
 }
 
+/// The settings as stored, with the visualizer's part that [`VisPrefs`] wrote.
+#[cfg(target_arch = "wasm32")]
+fn stored_settings() -> Settings {
+    storage()
+        .and_then(|s| s.get_item(SETTINGS).ok().flatten())
+        .map(|t| Settings::from_json(&t))
+        .unwrap_or_default()
+}
+
 #[cfg(target_arch = "wasm32")]
 impl Settings {
     pub fn load() -> Self {
-        load(SETTINGS)
+        stored_settings()
     }
+
+    /// Keeps these settings, apart from the visualizer's part, which [`VisPrefs::save`] writes.
     pub fn save(&self) -> bool {
-        save(SETTINGS, self)
+        let mut s = self.clone();
+        s.shared.visualizer = stored_settings().shared.visualizer;
+        save(SETTINGS, &s)
     }
 }
 
 #[cfg(target_arch = "wasm32")]
 impl VisPrefs {
+    /// What this browser keeps for the visualizer, with the shared settings once they hold the
+    /// visualizer's (before, they were only under its own key).
     pub fn load() -> Self {
-        load(VISUALIZER)
+        let own: Self = load(VISUALIZER);
+        let raw = storage().and_then(|s| s.get_item(SETTINGS).ok().flatten());
+        let has_shared = raw
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .is_some_and(|v| v.get("visualizer").is_some());
+        if has_shared {
+            own.with_shared(&stored_settings().shared.visualizer)
+        } else {
+            own
+        }
     }
+
     pub fn save(&self) -> bool {
-        save(VISUALIZER, self)
+        let mut s = stored_settings();
+        s.shared.visualizer = self.into_shared(s.shared.visualizer);
+        save(VISUALIZER, self) && save(SETTINGS, &s)
     }
 }
 
@@ -556,8 +779,83 @@ mod tests {
         assert_eq!(ps.current().map(|p| p.name.as_str()), Some("a"));
         ps.remove(&a.key());
         assert_eq!(ps.current(), Some(&b));
-        let s: Settings = serde_json::from_str("{\"theme\":\"dark\"}").expect("settings");
-        assert_eq!(s.theme, "dark");
-        assert_eq!(s.volume, 80);
+    }
+
+    #[test]
+    fn settings_of_earlier_versions_are_taken_over() {
+        let s = Settings::from_json(
+            r#"{"theme":"dark","language":"de","backend":"element","max_bit_rate":192,
+                "format":"opus","replay_gain":"track","volume":40,"sync_queue":false,
+                "scrobble":true,"navigation":{"sections":[{"id":"genres","shown":true}],
+                "album_lists":[]}}"#,
+        );
+        let (p, a) = (&s.shared.playback, &s.shared.appearance);
+        assert_eq!((a.theme, a.language), (Theme::Dark, Language::De));
+        assert_eq!((p.max_bit_rate, p.format.as_str()), (192, "opus"));
+        assert_eq!((p.replay_gain, p.volume), (ReplayGainSetting::Track, 40));
+        assert!(!p.sync_queue && p.scrobble);
+        assert_eq!(s.backend, "element");
+        assert_eq!(a.navigation.sections[0].id, shared::Section::Genres);
+        assert_eq!(
+            Settings::from_json("{\"theme\":\"light\"}")
+                .shared
+                .playback
+                .volume,
+            80
+        );
+    }
+
+    #[test]
+    fn settings_are_kept_in_the_shared_schema() {
+        let mut s = Settings::default();
+        s.shared.playback.crossfade_secs = 4.0;
+        s.shared.appearance.theme = Theme::Black;
+        s.equalizer_on = true;
+        s.equalizer.gains_db[0] = 6.0;
+        let json = serde_json::to_string(&s).expect("json");
+        let back = Settings::from_json(&json);
+        assert_eq!(back, s);
+        let shared: shared::Settings = serde_json::from_str(&json).expect("shared");
+        assert_eq!(shared.playback.crossfade_secs, 4.0);
+        // Out of range and too long.
+        let wild = json.replace("\"crossfade_secs\":4.0", "\"crossfade_secs\":99.0");
+        assert_eq!(
+            Settings::from_json(&wild).shared.playback.crossfade_secs,
+            12.0
+        );
+        assert_eq!(
+            Settings::from_json(&"x".repeat(shared::MAX_BYTES + 1)),
+            Settings::default()
+        );
+    }
+
+    #[test]
+    fn visualizer_settings_go_through_the_shared_schema() {
+        let mut p = VisPrefs {
+            on_start: "visualizer".into(),
+            fps: 30,
+            scope_view: ScopeView::Xy,
+            fall_scheme: SceneScheme::Cover,
+            in_cover: true,
+            ..VisPrefs::default()
+        };
+        p.bundle = 3;
+        let android = shared::Visualizer {
+            hide_bars: false,
+            ..shared::Visualizer::default()
+        };
+        let v = p.into_shared(android);
+        assert_eq!(
+            (v.on_open, v.fps, v.hide_bars),
+            (OnOpen::InCover, 30, false)
+        );
+        assert_eq!(v.fall_scheme, shared::Scheme::Cover);
+        let back = VisPrefs {
+            bundle: 3,
+            in_cover: true,
+            ..VisPrefs::default()
+        }
+        .with_shared(&v);
+        assert_eq!(back, p);
     }
 }
