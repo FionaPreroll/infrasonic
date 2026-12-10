@@ -503,11 +503,16 @@ private fun MiniPlayer(onOpen: () -> Unit) {
                 Modifier.fillMaxWidth().testTag("miniplayer")
                     .onSizeChanged { width = it.width.toFloat() }
                     .pointerInput(Unit) {
-                        // Swipe left for the next song, right for the previous one.
+                        // Swipe left for the next song, right for the previous one. The distance is counted here, as
+                        // in QueueSwipe: the offset follows in coroutines.
+                        var dragged = 0f
                         detectHorizontalDragGestures(
-                            onDragStart = { velocity.resetTracking() },
+                            onDragStart = {
+                                velocity.resetTracking()
+                                dragged = 0f
+                            },
                             onDragEnd = {
-                                val step = swipeStep(offset.value, width, velocity.calculateVelocity().x)
+                                val step = swipeStep(dragged, width, velocity.calculateVelocity().x)
                                 when (step) {
                                     1 -> Graph.player.next()
                                     -1 -> Graph.player.command(PlayerCommand.PlayIndex(((st?.index ?: 0u).toInt() - 1).coerceAtLeast(0).toUInt()))
@@ -516,8 +521,9 @@ private fun MiniPlayer(onOpen: () -> Unit) {
                             },
                             onDragCancel = { scope.launch { offset.animateTo(0f) } },
                         ) { change, dx ->
+                            dragged += dx
                             velocity.addPosition(change.uptimeMillis, change.position)
-                            scope.launch { offset.snapTo(offset.value + dx) }
+                            scope.launch { offset.snapTo(dragged) }
                         }
                     }
                     .graphicsLayer {

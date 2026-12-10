@@ -294,6 +294,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Android: the colours and type of the other players: near-black or white grounds, grey text,
+  lavender only for what plays, what is chosen and the main button, and the font Figtree. Colours
+  from the wallpaper are now off unless switched on in Settings › Appearance.
 - Web player: a new look in the colours of the other players. The sidebar shows the album
   lists folded out below Albums (All, Random, Favorites, Top rated, Recently added, Recently
   played, Most played) and the new sections Songs (every song on the server, or the favorites)
@@ -301,7 +304,6 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   pages lead back to the list they were opened from, song rows show their actions only on hover
   and keep the rest (play next, playlist, rating) in a menu, and album lists filter by genre and
   decade and play random songs with Shuffle all.
-
 - Terminal player: `config.toml` holds the settings all players share. The cache size moves to
   `cache_mb` under `[offline]`, the language to `language` under `[appearance]`, and
   `save_queue_on_exit` is now `sync_queue`; files written before still load. Where nothing is
@@ -357,6 +359,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android: switching the theme to or from "System" no longer takes the app back to the albums
+  and forgets the page it was on.
 - Android, Web player: the visualizer no longer freezes for a moment at the first blend from
   one preset into the next (up to a second on a Mac): the blend's shaders are built ahead, on
   Android in the background while the preset before plays, in the web player when the

@@ -122,7 +122,7 @@ fun SettingsScreen() {
                 },
             ) { prefs.theme.value = it }
             if (Build.VERSION.SDK_INT >= 31) {
-                Toggle(stringResource(R.string.dynamic_color), stringResource(R.string.dynamic_color_hint), dynamic) { prefs.dynamicColor.value = it }
+                Toggle(stringResource(R.string.dynamic_color), null, dynamic) { prefs.dynamicColor.value = it }
             }
             Toggle(stringResource(R.string.page_transitions), stringResource(R.string.page_transitions_hint), transitions) { prefs.pageTransitions.value = it }
             val languages = listOf("", "en", "de")
