@@ -7,34 +7,36 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.printToLog
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -45,11 +47,13 @@ import io.github.fionapreroll.infrasonic.core.PlayState
 import io.github.fionapreroll.infrasonic.core.PlayerCommand
 import io.github.fionapreroll.infrasonic.core.presetName
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.data.ThemeMode
 import io.github.fionapreroll.infrasonic.playback.FLAT
 import io.github.fionapreroll.infrasonic.ui.MainActivity
 import io.github.fionapreroll.infrasonic.visualizer.FAVORITES
 import io.github.fionapreroll.infrasonic.visualizer.Presets
 import io.github.fionapreroll.infrasonic.wallpaper.WallpaperImage
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -95,7 +99,7 @@ class AppTest {
     val onFailure = object : TestWatcher() {
         override fun failed(e: Throwable?, description: Description?) {
             runCatching { screenshot("failed") }
-            runCatching { compose.onAllNodes(isRoot()).printToLog("infrasonic", maxDepth = Int.MAX_VALUE) }
+            runCatching { compose.onAllNodes(isRoot()).printToLog("AppTest", maxDepth = Int.MAX_VALUE) }
         }
     }
 
@@ -122,6 +126,28 @@ class AppTest {
         TestStorage().openOutputFile("screenshots/$name.png").use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** The activity and the selected tabs and chips: what another theme must not change. */
+    private fun page(): String {
+        var activity = 0
+        compose.activityRule.scenario.onActivity { activity = System.identityHashCode(it) }
+        val selected = compose.onAllNodes(isSelected()).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.Text) }
+        return "activity $activity, selected $selected"
+    }
+
+    /** Pull requests that change how the app looks show it in both themes. */
+    private fun screenshotsInBothThemes(name: String) {
+        compose.waitForIdle()
+        val before = page()
+        Graph.prefs.theme.value = ThemeMode.Light
+        screenshot("$name-light")
+        Graph.prefs.theme.value = ThemeMode.Dark
+        screenshot("$name-dark")
+        Graph.prefs.theme.value = ThemeMode.System
+        compose.waitForIdle()
+        // Another theme changes the colours in place: the activity and the page stay.
+        assertEquals("after switching the theme", before, page())
+    }
+
     @Test
     fun setUpServerAndPlayAnAlbum() {
         assumeTrue("no server given", server != null)
@@ -137,12 +163,18 @@ class AppTest {
             compose.onNodeWithText("Save").tap()
         }
 
-        // The start page shows rows of albums; the list of new ones has them all.
-        compose.waitUntilAtLeastOneExists(hasText("Newest") and hasClickAction(), 30_000)
-        compose.onNode(hasText("Newest") and hasClickAction()).tap()
+        // The albums open on their first list; the recently added ones are the next chip.
+        compose.waitUntilAtLeastOneExists(hasText("Recently added") and hasClickAction(), 30_000)
+        compose.onNode(hasText("Recently added") and hasClickAction()).tap()
         compose.waitUntilAtLeastOneExists(hasText("Sine Studies"), 30_000)
         Thread.sleep(1500) // covers
-        screenshot("2-albums")
+        screenshotsInBothThemes("2-albums")
+        // Songs, in the bottom bar, lists every song of the server; Albums leads back to the list as it was.
+        compose.onNode(hasText("Songs") and hasClickAction()).tap()
+        compose.waitUntilAtLeastOneExists(hasText("Low A"), 30_000)
+        screenshot("2a-songs")
+        compose.onNode(hasText("Albums") and hasClickAction()).tap()
+        compose.waitUntilAtLeastOneExists(hasText("Sine Studies"), 30_000)
         // A swipe to the right queues the album, then one to the left plays a song of it next.
         val queued = Graph.player.queue.value.size
         compose.onAllNodesWithText("Sine Studies")[0].performTouchInput { swipe(center, center + Offset(width * 2f, 0f), 200) }
@@ -268,7 +300,13 @@ class AppTest {
         compose.onAllNodesWithText("More")[0].performClick()
         compose.onNodeWithText("Settings").performScrollTo().tap()
         compose.waitUntilAtLeastOneExists(hasText("Theme"), 10_000)
-        screenshot("5-settings")
+        screenshotsInBothThemes("5-settings")
+        // Settings › Navigation: the sections and album lists to move and switch off.
+        compose.onNodeWithText("Navigation").performScrollTo().tap()
+        compose.waitUntilAtLeastOneExists(hasText("Sections"), 10_000)
+        screenshot("5a-navigation")
+        back()
+        compose.waitUntilAtLeastOneExists(hasText("Theme"), 10_000)
         // Settings › Visualizer, with the live preview at the top.
         compose.onNodeWithText("Visualizer").performScrollTo().tap()
         compose.waitUntilAtLeastOneExists(hasTestTag("visualizer-preview"), 10_000)

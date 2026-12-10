@@ -16,9 +16,6 @@ brackets are those of the catalogue.
 - **core-comfort**: resume points (`crates/ffi/src/resume.rs`), the sleep timer, spoken-word
   detection and speeds (`Comfort.kt`) and the equalizer presets (`Equalizer.kt`) move into `core`.
   (PLAY-resume, PLAY-sleep, PLAY-speed, PLAY-eq)
-- **core-local**: what `crates/ffi/src/local.rs` adds to `crates/library` (roots, scan, browsing,
-  queue ids) moves into the shared crates, so that the terminal player and the desktop app use it.
-  (LOC-*)
 - **visualizer-memory**: presets per song and scenes move from Kotlin into `crates/visualizer`.
   (VIS-songpreset, VIS-scenes)
 
@@ -27,17 +24,14 @@ brackets are those of the catalogue.
 Each of these shows Fiona mockups first where it brings new screens, and screenshots dark and
 light in its pull request.
 
-- **android-navigation**: the configurable bottom bar with More, Songs, ratings and years.
-  (NAV-*, LIB-songs, LIB-rating, LIB-years)
 - **android-settings**: settings in SET-order (Visualizer second), one-line summaries, search;
   the preferences, the visualizer's included, stored as `core::settings::Settings` through the
   FFI. On the TV too, "Phone as remote" becomes the group Devices. (SET-*)
 - **android-player**: the player on the phone as a full sheet: cover or visualizer with the
   preset's name, title and artist with the favourite, progress, the controls with play/pause as the
   one main button, and queue, equalizer, Play on and lyrics in one row below. (NAV-player)
-- **android-tokens**: the generated `ui/Tokens.kt` instead of Material's default violet.
 - **tui-structure**: sections `1`–`9` from the navigation settings, queue and lyrics as views of
-  the player, the log under settings, local folders. **After** core-local. (NAV-*, LOC-*)
+  the player, the log under settings, local folders (`core::local`). (NAV-*, LOC-*)
 - **tui-equalizer**: the equalizer in the terminal player, opened from the player with `E`, with
   the presets from `core`. **After** core-comfort. (PLAY-eq)
 - **responsive**: compact, medium and expanded layouts on web and Android, phone landscape for the
@@ -49,7 +43,7 @@ light in its pull request.
   on the tokens (`design/tokens.slint`), the visualizer as a texture in the UI, audio through cpal,
   a screenshot test.
 - **desktop-app**: albums, album page, player bar, settings, local folders, on the shared crates;
-  packages for Linux, macOS and Windows in CI. **After** desktop-spike, core-local.
+  packages for Linux, macOS and Windows in CI. **After** desktop-spike.
 
 ## Fixes that need nothing else
 

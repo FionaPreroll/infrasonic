@@ -41,7 +41,18 @@ class UiPrefs(context: Context) {
         "theme",
         { runCatching { ThemeMode.valueOf(sp.getString("theme", null) ?: "") }.getOrDefault(ThemeMode.System) },
     ) { v -> sp.edit { putString("theme", v.name) } }
-    val dynamicColor = boolPref("dynamic_color", true)
+    val dynamicColor = boolPref("dynamic_color", false)
+
+    /** The sections and album lists, in the user's order (NAV-config). */
+    val navigation = pref(
+        "navigation",
+        { Navigation.decode(sp.getString("nav_sections", "") ?: "", sp.getString("nav_album_lists", "") ?: "") },
+    ) { v ->
+        sp.edit {
+            putString("nav_sections", v.encodeSections())
+            putString("nav_album_lists", v.encodeAlbumLists())
+        }
+    }
 
     /** Fade between pages; off switches pages without animation. */
     val pageTransitions = boolPref("page_transitions", true)

@@ -74,17 +74,17 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 | ID | Feature | Android | Web | Terminal | Code |
 |---|---|---|---|---|---|
 | LIB-browse | Artists, albums, songs | ✓ | ✓ | ✓ | each player |
-| LIB-songs | All songs as a section | – | ✓ | – | subsonic |
+| LIB-songs | All songs as a section | ✓ | ✓ | – | subsonic |
 | LIB-folders | The server's folders | ✓ | – | ✓ | each player |
 | LIB-lists | Album lists (NAV-structure) | ✓ | ✓ | ✓ | each player |
 | LIB-genres | Albums and songs by genre | ✓ | ✓ | ✓ | each player |
-| LIB-years | Albums by year | – | ✓ | ✓ | each player |
+| LIB-years | Albums by year | ✓ (by decade) | ✓ | ✓ | each player |
 | LIB-artist | Artist page: biography, top songs, similar artists | ✓ | ✓ | ~ (similar songs) | each player |
 | LIB-random | Play random songs, as many as set | ~ (always 100) | ~ (always 50) | ✓ | each player |
 | LIB-search | Search | ✓ | ✓ | ✓ | subsonic |
 | LIB-voice | Voice search | ✓ | ✗ (no assistant) | ✗ (terminal) | Kotlin |
 | LIB-star | Favourites | ✓ | ✓ | ✓ | subsonic |
-| LIB-rating | Ratings, 0–5 stars | – | ✓ | ✓ | subsonic |
+| LIB-rating | Ratings, 0–5 stars | ✓ | ✓ | ✓ | subsonic |
 | LIB-lyrics | Lyrics, synchronised where the server has them | ✓ | ✓ | ✓ | `core::lyrics` |
 | LIB-playlists | Playlists: view and edit | ✓ | ✓ | ✓ | each player |
 | LIB-podcasts | Podcasts | ✓ | – | – | ffi, Kotlin |
@@ -132,8 +132,8 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 
 | ID | Feature | Android | Web | Terminal | Code |
 |---|---|---|---|---|---|
-| LOC-folders | Choose, exclude and scan folders | ✓ | ✗ (no folders) | – | library; ffi `local.rs` → core |
-| LOC-browse | Local music by artist, album, folder | ✓ | ✗ (no folders) | – | `library::group` |
+| LOC-folders | Choose, exclude and scan folders | ✓ | ✗ (no folders) | – | `core::local`, library; choosing and excluding in Kotlin |
+| LOC-browse | Local music by artist, album, folder | ✓ | ✗ (no folders) | – | `core::local`, `library::group` |
 | LOC-mixed | One queue of local and server songs | ✓ | ✗ (no folders) | – | core |
 | LOC-tags | Tag editor, several songs at once, file name patterns | ✓ | ✗ (no folders) | – | `library::edit`, ffi |
 | LOC-mb | Look albums up on MusicBrainz | ✓ | ✗ (no folders) | – | `library::musicbrainz` |

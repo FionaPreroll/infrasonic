@@ -27,7 +27,7 @@ infrasonic-engine = { workspace = true, features = ["cpal-output"] }
 infrasonic-subsonic.workspace = true
 infrasonic-visualizer.workspace = true
 infrasonic-remote = { path = "../remote" }
-infrasonic-library = { path = "../library" }
+infrasonic-library.workspace = true
 uniffi = "0.33"
 # The QR code a TV shows for pairing.
 qrcode = { version = "0.15", default-features = false }

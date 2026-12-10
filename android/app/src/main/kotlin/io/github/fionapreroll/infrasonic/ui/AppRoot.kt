@@ -14,9 +14,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Podcasts
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ConnectedTv
@@ -73,6 +86,7 @@ import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.PlayState
 import io.github.fionapreroll.infrasonic.data.Connection
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.data.Section
 import io.github.fionapreroll.infrasonic.remote.PlayingOn
 import io.github.fionapreroll.infrasonic.ui.components.Cover
 import io.github.fionapreroll.infrasonic.ui.screens.AlbumScreen
@@ -98,6 +112,8 @@ import io.github.fionapreroll.infrasonic.ui.screens.SearchScreen
 import io.github.fionapreroll.infrasonic.ui.screens.ServerEditScreen
 import io.github.fionapreroll.infrasonic.ui.screens.ServersScreen
 import io.github.fionapreroll.infrasonic.ui.screens.SettingsScreen
+import io.github.fionapreroll.infrasonic.ui.screens.NavigationSettingsScreen
+import io.github.fionapreroll.infrasonic.ui.screens.SongsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.EqualizerScreen
 import io.github.fionapreroll.infrasonic.ui.screens.PresetBrowserScreen
 import io.github.fionapreroll.infrasonic.ui.screens.WallpaperCropScreen
@@ -138,6 +154,8 @@ val LocalNav = staticCompositionLocalOf<NavHostController> { error("no navigatio
 object Routes {
     const val HOME = "home"
     const val ARTISTS = "artists"
+    const val SONGS = "songs"
+    const val FOLDERS = "folders"
     const val PLAYLISTS = "playlists"
     const val LOCAL = "local"
     const val LOCAL_SETTINGS = "settings/local"
@@ -153,6 +171,7 @@ object Routes {
     const val DOWNLOADS = "downloads"
     const val JUKEBOX = "jukebox"
     const val SETTINGS = "settings"
+    const val NAVIGATION_SETTINGS = "settings/navigation"
     const val EQUALIZER = "equalizer"
     const val VISUALIZER_SETTINGS = "settings/visualizer"
     const val PRESET_BROWSER = "settings/visualizer/presets"
@@ -171,23 +190,55 @@ object Routes {
 
 private data class Tab(val route: String, val label: Int, val icon: ImageVector)
 
-private val serverTabs = listOf(
-    Tab(Routes.HOME, R.string.albums, Icons.Default.Album),
-    Tab(Routes.ARTISTS, R.string.artists, Icons.Default.Person),
-    Tab(Routes.LOCAL, R.string.local, Icons.Default.LibraryMusic),
-    Tab(Routes.SEARCH, R.string.search, Icons.Default.Search),
-    Tab(Routes.MORE, R.string.more, Icons.Default.MoreHoriz),
-)
+/** A section's name. */
+val Section.label: Int
+    get() = when (this) {
+        Section.Albums -> R.string.albums
+        Section.Artists -> R.string.artists
+        Section.Songs -> R.string.section_songs
+        Section.Genres -> R.string.genres
+        Section.Playlists -> R.string.playlists
+        Section.Folders -> R.string.folders
+        Section.Local -> R.string.local
+        Section.Podcasts -> R.string.podcasts
+        Section.Radio -> R.string.radio
+        Section.Shares -> R.string.shares
+        Section.Bookmarks -> R.string.bookmarks
+        Section.Offline -> R.string.offline
+    }
 
-/** Without a server the first page is the local library ([io.github.fionapreroll.infrasonic.ui.screens.HomeScreen]). */
-private val localTabs = listOf(
-    Tab(Routes.HOME, R.string.local, Icons.Default.LibraryMusic),
-    Tab(Routes.SEARCH, R.string.search, Icons.Default.Search),
-    Tab(Routes.MORE, R.string.more, Icons.Default.MoreHoriz),
-)
+/** A section's first page and icon; Android has no radio (LIB-radio). Without a server, Local is the first page. */
+private fun Section.tab(localOnly: Boolean): Tab? {
+    val (route, icon) = when (this) {
+        Section.Albums -> Routes.HOME to Icons.Default.Album
+        Section.Artists -> Routes.ARTISTS to Icons.Default.Person
+        Section.Songs -> Routes.SONGS to Icons.Default.MusicNote
+        Section.Genres -> Routes.GENRES to Icons.AutoMirrored.Filled.Label
+        Section.Playlists -> Routes.PLAYLISTS to Icons.AutoMirrored.Filled.QueueMusic
+        Section.Folders -> Routes.FOLDERS to Icons.Default.Folder
+        Section.Local -> (if (localOnly) Routes.HOME else Routes.LOCAL) to Icons.Default.LibraryMusic
+        Section.Podcasts -> Routes.PODCASTS to Icons.Default.Podcasts
+        Section.Radio -> return null
+        Section.Shares -> Routes.SHARES to Icons.Default.Share
+        Section.Bookmarks -> Routes.BOOKMARKS to Icons.Default.Bookmark
+        Section.Offline -> Routes.DOWNLOADS to Icons.Default.DownloadDone
+    }
+    return Tab(route, label, icon)
+}
 
-/** The first pages of the tabs, of both bars. */
-private val tabRoutes = serverTabs.map { it.route }
+/** How many sections the bottom bar shows before More (NAV-config). */
+const val BAR_SECTIONS = 4
+
+private val searchTab = Tab(Routes.SEARCH, R.string.search, Icons.Default.Search)
+private val moreTab = Tab(Routes.MORE, R.string.more, Icons.Default.MoreHoriz)
+
+/**
+ * The first pages of every tab. More comes last: a section opened from it stays in More's tab ([currentTab]).
+ */
+private val tabRoutes = listOf(
+    Routes.HOME, Routes.ARTISTS, Routes.SONGS, Routes.GENRES, Routes.PLAYLISTS, Routes.FOLDERS, Routes.LOCAL,
+    Routes.PODCASTS, Routes.SHARES, Routes.BOOKMARKS, Routes.DOWNLOADS, Routes.SEARCH, Routes.MORE,
+)
 
 /** Whether the app plays local music only, without a server; the bottom bar then has fewer tabs. */
 @Composable
@@ -197,8 +248,30 @@ fun rememberLocalOnly(): Boolean {
     return profiles.isEmpty() && localOnly
 }
 
+/** The sections the user shows, in order, of those there are: without a server only Local. */
 @Composable
-private fun tabs(): List<Tab> = if (rememberLocalOnly()) localTabs else serverTabs
+fun rememberSections(): List<Section> {
+    val navigation by Graph.prefs.navigation.flow.collectAsState()
+    val localOnly = rememberLocalOnly()
+    return navigation.visible { if (localOnly) it == Section.Local else it != Section.Radio }
+        .ifEmpty { listOf(if (localOnly) Section.Local else Section.Albums) }
+}
+
+/** The sections in the bottom bar and those under More. */
+@Composable
+private fun barAndMore(): Pair<List<Tab>, List<Tab>> {
+    val localOnly = rememberLocalOnly()
+    val tabs = rememberSections().mapNotNull { it.tab(localOnly) }
+    return tabs.take(BAR_SECTIONS) to tabs.drop(BAR_SECTIONS)
+}
+
+/** Whether the section with the first page [route] is in the bottom bar, where its page has no back arrow. */
+@Composable
+fun inBar(route: String): Boolean = barAndMore().first.any { it.route == route }
+
+/** The sections that do not fit into the bottom bar, for More: route, name and icon. */
+@Composable
+fun moreSections(): List<Triple<String, Int, ImageVector>> = barAndMore().second.map { Triple(it.route, it.label, it.icon) }
 
 /** A tab was tapped while its first page was open (by route): its list goes back to the top. */
 val reselect = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -281,7 +354,7 @@ fun AppRoot() {
                         Column {
                             MiniPlayer { nav.navigate(Routes.NOW) }
                             NavigationBar {
-                                tabs().forEach { t ->
+                                (barAndMore().first + moreTab).forEach { t ->
                                     NavigationBarItem(
                                         selected = t.route == tab,
                                         onClick = { nav.openTab(t.route) },
@@ -317,6 +390,8 @@ private fun Pages(nav: NavHostController, start: String, modifier: Modifier) {
     ) {
         composable(Routes.HOME) { HomeScreen() }
         composable(Routes.ARTISTS) { ArtistsScreen() }
+        composable(Routes.SONGS) { SongsScreen() }
+        composable(Routes.FOLDERS) { FolderScreen(null) }
         composable(Routes.PLAYLISTS) { PlaylistsScreen() }
         composable(Routes.LOCAL) { LocalScreen(Routes.LOCAL) }
         composable(Routes.LOCAL_SETTINGS) { LocalSettingsScreen() }
@@ -336,9 +411,10 @@ private fun Pages(nav: NavHostController, start: String, modifier: Modifier) {
         composable("podcast/{id}") { PodcastScreen(it.arg("id")) }
         composable(Routes.BOOKMARKS) { BookmarksScreen() }
         composable(Routes.SHARES) { SharesScreen() }
-        composable(Routes.DOWNLOADS) { DownloadsScreen() }
+        composable(Routes.DOWNLOADS) { DownloadsScreen(back = !inBar(Routes.DOWNLOADS)) }
         composable(Routes.JUKEBOX) { JukeboxScreen() }
         composable(Routes.SETTINGS) { SettingsScreen() }
+        composable(Routes.NAVIGATION_SETTINGS) { NavigationSettingsScreen() }
         composable(Routes.EQUALIZER) { EqualizerScreen() }
         composable(Routes.VISUALIZER_SETTINGS) { VisualizerSettingsScreen() }
         composable(Routes.PRESET_BROWSER) { PresetBrowserScreen() }
@@ -389,13 +465,17 @@ private fun TvRail(tab: String?) {
         },
         windowInsets = WindowInsets(0),
     ) {
-        tabs().forEach { t ->
-            NavigationRailItem(
-                selected = t.route == tab,
-                onClick = { nav.openTab(t.route) },
-                icon = { Icon(t.icon, null) },
-                label = { Text(stringResource(t.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            )
+        // Six items and the player are taller than a low screen (a phone on its side): the rail scrolls to the focus.
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Search is a field on the phone's album page; the remote reaches it here.
+            (barAndMore().first + searchTab + moreTab).forEach { t ->
+                NavigationRailItem(
+                    selected = t.route == tab,
+                    onClick = { nav.openTab(t.route) },
+                    icon = { Icon(t.icon, null) },
+                    label = { Text(stringResource(t.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
+            }
         }
     }
 }
@@ -489,12 +569,8 @@ private fun MiniPlayer(onOpen: () -> Unit) {
         if (on !is PlayingOn.Here) TvBar(on, onOpen)
         return
     }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    MiniPlayerSurface {
         Column {
-            val d = st?.duration ?: item.song.duration?.toDouble()
-            if (d != null && d > 0) {
-                LinearProgressIndicator(progress = { (position / d).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-            }
             val scope = rememberCoroutineScope()
             val offset = remember { Animatable(0f) }
             var width by remember { mutableFloatStateOf(1f) }
@@ -503,11 +579,16 @@ private fun MiniPlayer(onOpen: () -> Unit) {
                 Modifier.fillMaxWidth().testTag("miniplayer")
                     .onSizeChanged { width = it.width.toFloat() }
                     .pointerInput(Unit) {
-                        // Swipe left for the next song, right for the previous one.
+                        // Swipe left for the next song, right for the previous one. The distance is counted here, as
+                        // in QueueSwipe: the offset follows in coroutines.
+                        var dragged = 0f
                         detectHorizontalDragGestures(
-                            onDragStart = { velocity.resetTracking() },
+                            onDragStart = {
+                                velocity.resetTracking()
+                                dragged = 0f
+                            },
                             onDragEnd = {
-                                val step = swipeStep(offset.value, width, velocity.calculateVelocity().x)
+                                val step = swipeStep(dragged, width, velocity.calculateVelocity().x)
                                 when (step) {
                                     1 -> Graph.player.next()
                                     -1 -> Graph.player.command(PlayerCommand.PlayIndex(((st?.index ?: 0u).toInt() - 1).coerceAtLeast(0).toUInt()))
@@ -516,8 +597,9 @@ private fun MiniPlayer(onOpen: () -> Unit) {
                             },
                             onDragCancel = { scope.launch { offset.animateTo(0f) } },
                         ) { change, dx ->
+                            dragged += dx
                             velocity.addPosition(change.uptimeMillis, change.position)
-                            scope.launch { offset.snapTo(offset.value + dx) }
+                            scope.launch { offset.snapTo(dragged) }
                         }
                     }
                     .graphicsLayer {
@@ -538,8 +620,29 @@ private fun MiniPlayer(onOpen: () -> Unit) {
                 }
                 IconButton(onClick = { Graph.player.next() }) { Icon(Icons.Default.SkipNext, stringResource(R.string.next)) }
             }
+            val d = st?.duration ?: item.song.duration?.toDouble()
+            if (d != null && d > 0) {
+                LinearProgressIndicator(
+                    progress = { (position / d).toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                    trackColor = MaterialTheme.colorScheme.outlineVariant,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
+            }
         }
     }
+}
+
+/** The mini player's ground: raised above the page, with rounded corners and a margin (docs/design.md). */
+@Composable
+private fun MiniPlayerSurface(content: @Composable () -> Unit) {
+    Surface(
+        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(Tokens.Radius.sheet),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        content = content,
+    )
 }
 
 /**
@@ -554,7 +657,7 @@ private fun TvBar(on: PlayingOn, onOpen: () -> Unit) {
         (on as? PlayingOn.Tv)?.remote?.server() == null -> stringResource(R.string.remote_no_server)
         else -> stringResource(R.string.remote_nothing_plays)
     }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    MiniPlayerSurface {
         Row(
             Modifier.fillMaxWidth().testTag("miniplayer").clickable(onClick = onOpen).padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,

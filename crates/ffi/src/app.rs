@@ -167,7 +167,9 @@ pub struct Infrasonic {
     /// Held by the one run of the download queue, with the task of its song at hand.
     download_task: tokio::sync::Mutex<Option<tokio::task::JoinHandle<Result<(), Failure>>>>,
     /// The music files on the device.
-    pub(crate) local: Arc<crate::local::LocalLibrary>,
+    pub(crate) local: Arc<infrasonic_core::local::LocalLibrary>,
+    /// Where the tag editor looks albums up (others in tests).
+    pub(crate) musicbrainz: RwLock<Arc<crate::local::MusicBrainz>>,
 }
 
 /// A reader of the scope and the analysis of what it read.
@@ -337,7 +339,9 @@ impl Infrasonic {
         let visualizer = Arc::new(Visualizer::new(Arc::clone(&scope)));
         visualizer.keep_auto_memory(data_dir.join(AUTO_FILE));
         crate::android::set_visualizer(&visualizer);
-        let local = Arc::new(crate::local::LocalLibrary::new(&data_dir));
+        let local = Arc::new(infrasonic_core::local::LocalLibrary::new(
+            data_dir.join("library"),
+        ));
         Ok(Arc::new(Self {
             rt,
             data_dir,
@@ -357,6 +361,7 @@ impl Infrasonic {
             downloads: Mutex::new(HashMap::new()),
             download_task: tokio::sync::Mutex::new(None),
             local,
+            musicbrainz: RwLock::default(),
             presets,
         }))
     }
@@ -887,10 +892,7 @@ impl Infrasonic {
                 .await?
                 .index
                 .iter()
-                .map(|i| ArtistGroup {
-                    name: i.name.clone(),
-                    artists: i.artist.iter().map(Artist::from).collect(),
-                })
+                .map(ArtistGroup::from)
                 .collect())
         })
         .await
@@ -1031,11 +1033,29 @@ impl Infrasonic {
                     },
                 )
                 .await?;
-            Ok(SearchResult {
-                artists: r.artist.iter().map(Artist::from).collect(),
-                albums: r.album.iter().map(Album::from).collect(),
-                songs: songs(&r.song),
-            })
+            Ok(SearchResult::from(&r))
+        })
+        .await
+    }
+
+    /// Every song of the library, a page at a time (`search3` with an empty query; LIB-songs). The server decides
+    /// the order.
+    pub async fn all_songs(&self, count: u32, offset: u32) -> Result<Vec<Song>> {
+        self.with_client(|c| async move {
+            let r = c
+                .search3(
+                    "",
+                    SearchOptions {
+                        artist_count: 0,
+                        artist_offset: 0,
+                        album_count: 0,
+                        album_offset: 0,
+                        song_count: count,
+                        song_offset: offset,
+                    },
+                )
+                .await?;
+            Ok(songs(&r.song))
         })
         .await
     }
@@ -1108,25 +1128,7 @@ impl Infrasonic {
                         songs: songs(&i.child),
                     }
                 }
-                Some(id) => {
-                    let d = c.get_music_directory(&id).await?;
-                    Folder {
-                        id: d.id,
-                        name: d.name,
-                        parent: d.parent,
-                        folders: d
-                            .child
-                            .iter()
-                            .filter(|c| c.is_dir)
-                            .map(|c| FolderEntry {
-                                id: c.id.clone(),
-                                name: c.title.clone(),
-                                cover_art: c.cover_art.clone(),
-                            })
-                            .collect(),
-                        songs: songs(&d.child),
-                    }
-                }
+                Some(id) => Folder::from(&c.get_music_directory(&id).await?),
             })
         })
         .await

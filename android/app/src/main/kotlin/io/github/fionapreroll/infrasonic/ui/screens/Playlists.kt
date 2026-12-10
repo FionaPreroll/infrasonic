@@ -51,6 +51,7 @@ import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.LocalTv
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
+import io.github.fionapreroll.infrasonic.ui.inBar
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
 import io.github.fionapreroll.infrasonic.ui.components.Cover
 import io.github.fionapreroll.infrasonic.ui.components.Empty
@@ -75,7 +76,7 @@ fun PlaylistsScreen() {
     val scope = rememberCoroutineScope()
     var creating by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
-    Screen(stringResource(R.string.playlists), actions = {
+    Screen(stringResource(R.string.playlists), back = !inBar(Routes.PLAYLISTS), actions = {
         IconButton(onClick = { creating = true }) { Icon(Icons.Default.Add, stringResource(R.string.new_playlist)) }
     }) {
         val list = rememberLazyListState()

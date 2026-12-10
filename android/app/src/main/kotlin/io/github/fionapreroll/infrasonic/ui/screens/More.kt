@@ -22,27 +22,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Label
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -91,6 +85,8 @@ import io.github.fionapreroll.infrasonic.downloads.Downloads
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
+import io.github.fionapreroll.infrasonic.ui.inBar
+import io.github.fionapreroll.infrasonic.ui.moreSections
 import io.github.fionapreroll.infrasonic.ui.rememberLocalOnly
 import io.github.fionapreroll.infrasonic.ui.components.ConfirmDialog
 import io.github.fionapreroll.infrasonic.ui.components.Cover
@@ -126,18 +122,18 @@ fun MoreScreen() {
         )
     }
     val localOnly = rememberLocalOnly()
+    // Without a connection only what is on the device opens.
+    val offlineToo = setOf(Routes.PLAYLISTS, Routes.DOWNLOADS, Routes.LOCAL, Routes.HOME)
     Screen(stringResource(R.string.more), back = false) {
         // One item, so that the entries at the end are there for the tests to scroll to.
         LazyColumn {
             item {
+                // The sections that do not fit into the bottom bar (NAV-config).
+                moreSections().forEach { (route, label, icon) ->
+                    entry(icon, label, online || localOnly || route in offlineToo) { nav.navigate(route) }
+                }
+                entry(Icons.Default.Search, R.string.search) { nav.navigate(Routes.SEARCH) }
                 if (!localOnly) {
-                    entry(Icons.AutoMirrored.Filled.QueueMusic, R.string.playlists) { nav.navigate(Routes.PLAYLISTS) }
-                    entry(Icons.Default.DownloadDone, R.string.downloads) { nav.navigate(Routes.DOWNLOADS) }
-                    entry(Icons.AutoMirrored.Filled.Label, R.string.genres, online) { nav.navigate(Routes.GENRES) }
-                    entry(Icons.Default.Folder, R.string.folders, online) { nav.navigate(Routes.folder(null)) }
-                    entry(Icons.Default.Podcasts, R.string.podcasts, online) { nav.navigate(Routes.PODCASTS) }
-                    entry(Icons.Default.Bookmark, R.string.bookmarks, online) { nav.navigate(Routes.BOOKMARKS) }
-                    entry(Icons.Default.Share, R.string.shares, online) { nav.navigate(Routes.SHARES) }
                     entry(Icons.Default.Speaker, R.string.jukebox, online) { nav.navigate(Routes.JUKEBOX) }
                     entry(Icons.Default.Sync, R.string.start_scan, online) {
                         scope.launch {
@@ -145,9 +141,9 @@ fun MoreScreen() {
                                 .onSuccess { context.toast(R.string.scan_started) }
                                 .onFailure { context.toast(it) }
                         }
+                    }
                 }
                 HorizontalDivider()
-                }
                 entry(Icons.Default.LibraryMusic, R.string.local_music) { nav.navigate(Routes.LOCAL_SETTINGS) }
                 entry(Icons.Default.GraphicEq, R.string.equalizer) { nav.navigate(Routes.EQUALIZER) }
                 entry(Icons.Default.Dns, R.string.servers) { nav.navigate(Routes.SERVERS) }
@@ -166,7 +162,7 @@ fun PodcastsScreen() {
     val scope = rememberCoroutineScope()
     var tick by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
-    Screen(stringResource(R.string.podcasts), actions = {
+    Screen(stringResource(R.string.podcasts), back = !inBar(Routes.PODCASTS), actions = {
         IconButton(onClick = {
             scope.launch {
                 runCatching { Graph.core.refreshPodcasts() }.onFailure { context.toast(it) }
@@ -291,7 +287,7 @@ fun BookmarksScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tick by remember { mutableIntStateOf(0) }
-    Screen(stringResource(R.string.bookmarks)) {
+    Screen(stringResource(R.string.bookmarks), back = !inBar(Routes.BOOKMARKS)) {
         Loader(tick, cache = "bookmarks", load = { Graph.core.bookmarks() }) { list, _ ->
             if (list.isEmpty()) {
                 Empty(stringResource(R.string.no_bookmarks))
@@ -333,7 +329,7 @@ fun SharesScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tick by remember { mutableIntStateOf(0) }
-    Screen(stringResource(R.string.shares)) {
+    Screen(stringResource(R.string.shares), back = !inBar(Routes.SHARES)) {
         Loader(tick, cache = "shares", load = { Graph.core.shares() }) { list, _ ->
             if (list.isEmpty()) {
                 Empty(stringResource(R.string.no_shares))

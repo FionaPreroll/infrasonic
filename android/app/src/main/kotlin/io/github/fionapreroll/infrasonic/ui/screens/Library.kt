@@ -42,13 +42,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -56,16 +54,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.fionapreroll.infrasonic.R
-import io.github.fionapreroll.infrasonic.core.Album
 import io.github.fionapreroll.infrasonic.core.AlbumListKind
 import io.github.fionapreroll.infrasonic.core.ItemKind
 import io.github.fionapreroll.infrasonic.core.Song
+import io.github.fionapreroll.infrasonic.data.AlbumList
 import io.github.fionapreroll.infrasonic.data.Connection
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.downloads.Downloads
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.Screen
+import io.github.fionapreroll.infrasonic.ui.Tokens
+import io.github.fionapreroll.infrasonic.ui.inBar
+import io.github.fionapreroll.infrasonic.ui.openRoute
 import io.github.fionapreroll.infrasonic.ui.rememberLocalOnly
 import io.github.fionapreroll.infrasonic.ui.components.Cover
 import io.github.fionapreroll.infrasonic.ui.components.Empty
@@ -73,41 +74,64 @@ import io.github.fionapreroll.infrasonic.ui.components.FastScroll
 import io.github.fionapreroll.infrasonic.ui.components.initial
 import io.github.fionapreroll.infrasonic.ui.components.ErrorBox
 import io.github.fionapreroll.infrasonic.ui.components.Loader
-import io.github.fionapreroll.infrasonic.ui.components.rememberPage
 import io.github.fionapreroll.infrasonic.ui.components.SectionTitle
 import io.github.fionapreroll.infrasonic.ui.components.SongRow
+import io.github.fionapreroll.infrasonic.ui.components.rememberPaging
 import io.github.fionapreroll.infrasonic.ui.components.Tile
 import io.github.fionapreroll.infrasonic.ui.components.errorText
 import io.github.fionapreroll.infrasonic.ui.components.formatTime
 import io.github.fionapreroll.infrasonic.ui.components.share
 import io.github.fionapreroll.infrasonic.ui.toast
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.rememberLazyListState
 import io.github.fionapreroll.infrasonic.ui.ScrollToTopOnReselect
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 
-private enum class ListTab(val label: Int, val kind: AlbumListKind) {
-    /** Rows of recently and often played, new and random albums. */
-    Overview(R.string.albums_overview, AlbumListKind.Recent),
-    Newest(R.string.albums_newest, AlbumListKind.Newest),
-    Recent(R.string.albums_recent, AlbumListKind.Recent),
-    Frequent(R.string.albums_frequent, AlbumListKind.Frequent),
-    Random(R.string.albums_random, AlbumListKind.Random),
-    Starred(R.string.favorites, AlbumListKind.Starred),
-    Highest(R.string.albums_highest, AlbumListKind.Highest),
-    ByName(R.string.albums_by_name, AlbumListKind.ByName),
-    ByArtist(R.string.albums_by_artist, AlbumListKind.ByArtist),
+/** What the server calls each album list. */
+private val AlbumList.kind: AlbumListKind
+    get() = when (this) {
+        AlbumList.All -> AlbumListKind.ByName
+        AlbumList.Random -> AlbumListKind.Random
+        AlbumList.Favorites -> AlbumListKind.Starred
+        AlbumList.TopRated -> AlbumListKind.Highest
+        AlbumList.Newest -> AlbumListKind.Newest
+        AlbumList.Recent -> AlbumListKind.Recent
+        AlbumList.Frequent -> AlbumListKind.Frequent
+    }
+
+/** An album list's name. */
+internal val AlbumList.label: Int
+    get() = when (this) {
+        AlbumList.All -> R.string.albums_all
+        AlbumList.Random -> R.string.albums_random
+        AlbumList.Favorites -> R.string.favorites
+        AlbumList.TopRated -> R.string.albums_highest
+        AlbumList.Newest -> R.string.albums_newest
+        AlbumList.Recent -> R.string.albums_recent
+        AlbumList.Frequent -> R.string.albums_frequent
+    }
+
+/** The decades to choose albums by (LIB-years), from this one back; the first year of each. */
+private fun decades(): List<Int> {
+    val now = java.time.Year.now().value / 10 * 10
+    return (now downTo 1950 step 10).toList()
 }
 
 private const val PAGE = 60
 
-/** Album lists with paging; offline the downloaded songs instead. */
+/**
+ * The albums (docs/design.md, mockup "Alben"): the search field and Settings on top, the album lists as chips, the
+ * chosen list as a grid. Offline the downloaded songs instead; without a server the local library.
+ */
 @Composable
 fun HomeScreen() {
     val connection by Graph.servers.connection.collectAsState()
@@ -119,112 +143,111 @@ fun HomeScreen() {
         DownloadsScreen(back = false)
         return
     }
-    var tab by rememberSaveable { mutableStateOf(ListTab.Overview) }
+    val navigation by Graph.prefs.navigation.flow.collectAsState()
+    val lists = navigation.shownLists()
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    // A decade's first year, when the albums of a decade are shown.
+    var decade by rememberSaveable { mutableStateOf<Int?>(null) }
+    var decadesOpen by remember { mutableStateOf(false) }
+    val list = lists.firstOrNull { it.id == chosen } ?: lists.firstOrNull() ?: AlbumList.All
     val nav = LocalNav.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    Screen(stringResource(R.string.albums), back = false, actions = {
-        IconButton(onClick = {
-            scope.launch {
-                runCatching { Graph.core.randomSongs(100u, null) }.onSuccess { Graph.player.play(it) }.onFailure { context.toast(it) }
-            }
-        }) { Icon(Icons.Default.Shuffle, stringResource(R.string.shuffle_all)) }
-    }) {
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ListTab.entries.forEach { t ->
-                FilterChip(selected = t == tab, onClick = { tab = t }, label = { Text(stringResource(t.label)) })
-            }
-            FilterChip(selected = false, onClick = { nav.navigate(Routes.GENRES) }, label = { Text(stringResource(R.string.genres)) })
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SearchField(Modifier.weight(1f)) { openRoute.tryEmit(Routes.SEARCH) }
+            IconButton(onClick = { nav.navigate(Routes.SETTINGS) }) { Icon(Icons.Default.Tune, stringResource(R.string.settings)) }
         }
-        if (tab == ListTab.Overview) Overview { tab = it } else AlbumGrid(tab.kind, tab = tab)
-    }
-}
-
-/** The start page: a row of albums for each list, with a link to the whole list. */
-@Composable
-private fun Overview(open: (ListTab) -> Unit) {
-    val nav = LocalNav.current
-    val list = rememberLazyListState()
-    ScrollToTopOnReselect(Routes.HOME) { list.animateScrollToItem(0) }
-    val rows = listOf(ListTab.Recent, ListTab.Frequent, ListTab.Newest, ListTab.Random)
-    LazyColumn(state = list) {
-        items(rows, key = { it.name }) { t ->
-            val (albums, _) = rememberPage(t, cache = "row/${t.name}") { Graph.core.albumList(t.kind, 20u, 0u) }
-            val a = albums?.getOrDefault(emptyList())
-            if (a != null && a.isEmpty()) return@items
-            Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { SectionTitle(stringResource(t.label)) }
-                TextButton(onClick = { open(t) }) { Text(stringResource(R.string.show_all)) }
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.albums), Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            IconButton(onClick = {
+                scope.launch {
+                    runCatching { Graph.core.randomSongs(100u, null) }.onSuccess { Graph.player.play(it) }.onFailure { context.toast(it) }
+                }
+            }) { Icon(Icons.Default.Shuffle, stringResource(R.string.shuffle_all)) }
+        }
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            lists.forEach { l ->
+                ListChip(stringResource(l.label), selected = decade == null && l == list) {
+                    chosen = l.id
+                    decade = null
+                }
             }
-            LazyRow(Modifier.height(200.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-                items(a.orEmpty(), key = { it.id }) { al ->
-                    // No swipe to queue: the row scrolls sideways.
-                    Box(Modifier.width(140.dp)) { Tile(al.name, al.artist, al.coverArt) { nav.navigate(Routes.album(al.id)) } }
+            Box {
+                ListChip(decade?.let { stringResource(R.string.albums_decade, it) } ?: stringResource(R.string.albums_years), selected = decade != null) {
+                    decadesOpen = true
+                }
+                DropdownMenu(expanded = decadesOpen, onDismissRequest = { decadesOpen = false }) {
+                    decades().forEach { d ->
+                        DropdownMenuItem(text = { Text(stringResource(R.string.albums_decade, d)) }, onClick = {
+                            decade = d
+                            decadesOpen = false
+                        })
+                    }
                 }
             }
         }
+        val d = decade
+        if (d != null) AlbumGrid(AlbumListKind.ByYear(d, d + 9), tab = "years/$d") else AlbumGrid(list.kind, tab = list.id)
     }
 }
 
-/** What [AlbumGrid] keeps in [io.github.fionapreroll.infrasonic.data.PageCache]. */
-private class GridPages(val albums: List<Album>, val end: Boolean)
+/** The search field on top of the albums; it opens Search (NAV-search). */
+@Composable
+private fun SearchField(modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(Tokens.Target.touch),
+        shape = RoundedCornerShape(Tokens.Radius.pill),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Search, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.outline)
+            Text(stringResource(R.string.search), Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.outline)
+        }
+    }
+}
+
+/** An album list to choose: the chosen one filled with the accent, the others outlined (docs/design.md). */
+@Composable
+private fun ListChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        shape = RoundedCornerShape(Tokens.Radius.pill),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outlineVariant,
+        ),
+    )
+}
 
 @Composable
 private fun AlbumGrid(kind: AlbumListKind, tab: Any) {
-    val server by Graph.servers.activeId.collectAsState()
-    val offline = Graph.servers.connection.collectAsState().value is Connection.Offline
-    val key = tab to server
-    // The pages loaded so far stay in memory, so that coming back shows them at once.
-    val cacheKey = Graph.pages.key(server, offline, "grid/$tab")
-    val cached = remember(key) { Graph.pages.get(cacheKey) }
-    val albums = remember(key) { mutableStateListOf<Album>().apply { (cached?.value as? GridPages)?.let { addAll(it.albums) } } }
-    var end by remember(key) { mutableStateOf((cached?.value as? GridPages)?.end ?: false) }
-    var error by remember(key) { mutableStateOf<Throwable?>(null) }
-    var loading by remember(key) { mutableStateOf(false) }
     val state = rememberLazyGridState()
     ScrollToTopOnReselect(Routes.HOME) { state.animateScrollToItem(0) }
     val nav = LocalNav.current
-    suspend fun more() {
-        if (loading || end) return
-        loading = true
-        // Right after the start or a server change the session is still connecting.
-        Graph.servers.awaitUsable()
-        runCatching { Graph.core.albumList(kind, PAGE.toUInt(), albums.size.toUInt()) }
-            .onSuccess { page ->
-                albums += page
-                if (page.size < PAGE || kind == AlbumListKind.Random) end = true
-                Graph.pages.put(cacheKey, GridPages(albums.toList(), end))
-            }
-            .onFailure { error = it }
-        loading = false
-    }
-    LaunchedEffect(key) {
-        if (cached?.fresh == true) return@LaunchedEffect
-        // Stale: start again from the first page, keeping what is shown until it is there.
-        if (cached != null) {
-            loading = true
-            Graph.servers.awaitUsable()
-            runCatching { Graph.core.albumList(kind, PAGE.toUInt(), 0u) }.onSuccess { page ->
-                albums.clear()
-                albums += page
-                end = page.size < PAGE || kind == AlbumListKind.Random
-                Graph.pages.put(cacheKey, GridPages(albums.toList(), end))
-            }
-            loading = false
-        } else {
-            more()
-        }
-    }
-    LaunchedEffect(key, state) {
-        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
-            .distinctUntilChanged()
-            .collect { last -> if (last >= albums.size - 12) more() }
-    }
-    error?.let {
-        ErrorBox(errorText(it)) { error = null }
+    val paging = rememberPaging(
+        "grid/$tab",
+        PAGE,
+        lastVisible = { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 },
+        once = kind == AlbumListKind.Random,
+    ) { offset -> Graph.core.albumList(kind, PAGE.toUInt(), offset.toUInt()) }
+    val albums = paging.items
+    paging.error?.let {
+        ErrorBox(errorText(it)) { paging.error = null }
         return
     }
-    if (albums.isEmpty() && end) {
+    if (albums.isEmpty() && paging.end) {
         Empty(stringResource(R.string.no_albums))
         return
     }
@@ -235,11 +258,38 @@ private fun AlbumGrid(kind: AlbumListKind, tab: Any) {
         else -> null
     }
     FastScroll(state, label = label) {
-        LazyVerticalGrid(GridCells.Adaptive(150.dp), state = state, modifier = Modifier.padding(horizontal = 8.dp)) {
+        LazyVerticalGrid(GridCells.Adaptive(Tokens.Layout.coverMinPhone), state = state, modifier = Modifier.padding(horizontal = 8.dp)) {
             items(albums, key = { it.id }) { a ->
                 Tile(a.name, a.artist, a.coverArt, album = a.id) { nav.navigate(Routes.album(a.id)) }
             }
-            if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Text("…", Modifier.padding(16.dp)) }
+            if (paging.loading) item(span = { GridItemSpan(maxLineSpan) }) { Text("…", Modifier.padding(16.dp)) }
+        }
+    }
+}
+
+/** Every song of the server, page by page, in the server's order (LIB-songs). */
+@Composable
+fun SongsScreen() {
+    Screen(stringResource(R.string.section_songs), back = !inBar(Routes.SONGS)) {
+        val list = rememberLazyListState()
+        ScrollToTopOnReselect(Routes.SONGS) { list.animateScrollToItem(0) }
+        val paging = rememberPaging("songs", PAGE, lastVisible = { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }) { offset ->
+            Graph.core.allSongs(PAGE.toUInt(), offset.toUInt())
+        }
+        val songs = paging.items
+        paging.error?.let {
+            ErrorBox(errorText(it)) { paging.error = null }
+            return@Screen
+        }
+        if (songs.isEmpty() && paging.end) {
+            Empty(stringResource(R.string.nothing_here))
+            return@Screen
+        }
+        FastScroll(list) {
+            LazyColumn(state = list) {
+                itemsIndexed(songs, key = { i, s -> "$i/${s.id}" }) { i, s -> SongRow(s, { Graph.player.play(songs.toList(), i) }) }
+                if (paging.loading) item { Text("…", Modifier.padding(16.dp)) }
+            }
         }
     }
 }
@@ -247,7 +297,7 @@ private fun AlbumGrid(kind: AlbumListKind, tab: Any) {
 @Composable
 fun ArtistsScreen() {
     val nav = LocalNav.current
-    Screen(stringResource(R.string.artists), back = false, actions = {
+    Screen(stringResource(R.string.artists), back = !inBar(Routes.ARTISTS), actions = {
         IconButton(onClick = { nav.navigate(Routes.folder(null)) }) { Icon(Icons.Default.Folder, stringResource(R.string.folders)) }
     }) {
         val list = rememberLazyListState()
@@ -293,7 +343,7 @@ fun ArtistScreen(id: String) {
         }) {
             val grid = rememberLazyGridState()
             FastScroll(grid) {
-                LazyVerticalGrid(GridCells.Adaptive(150.dp), state = grid, modifier = Modifier.padding(horizontal = 8.dp)) {
+                LazyVerticalGrid(GridCells.Adaptive(Tokens.Layout.coverMinPhone), state = grid, modifier = Modifier.padding(horizontal = 8.dp)) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilledTonalButton(onClick = {
@@ -424,7 +474,7 @@ fun PlayButtons(songs: List<Song>) {
 @Composable
 fun GenresScreen() {
     val nav = LocalNav.current
-    Screen(stringResource(R.string.genres)) {
+    Screen(stringResource(R.string.genres), back = !inBar(Routes.GENRES)) {
         Loader(cache = "genres", load = { Graph.core.genres() }) { genres, _ ->
             if (genres.isEmpty()) Empty(stringResource(R.string.nothing_here))
             val list = rememberLazyListState()
@@ -458,7 +508,7 @@ fun GenreScreen(name: String) {
         Loader(name, cache = "genre/$name", load = { Graph.core.albumList(AlbumListKind.ByGenre(name), 200u, 0u) }) { albums, _ ->
             val grid = rememberLazyGridState()
             FastScroll(grid) {
-                LazyVerticalGrid(GridCells.Adaptive(150.dp), state = grid, modifier = Modifier.padding(horizontal = 8.dp)) {
+                LazyVerticalGrid(GridCells.Adaptive(Tokens.Layout.coverMinPhone), state = grid, modifier = Modifier.padding(horizontal = 8.dp)) {
                     items(albums, key = { it.id }) { a -> Tile(a.name, a.artist, a.coverArt, album = a.id) { nav.navigate(Routes.album(a.id)) } }
                 }
             }
@@ -476,7 +526,7 @@ fun FolderScreen(id: String?) {
         // A library folder itself has no name in the library, only the one the app gave it.
         val root = if (local(id) && folder.parent == null) roots.find { Graph.core.localFolderId(it.id) == id } else null
         val title = root?.let { rootName(it) } ?: folder.name.ifEmpty { stringResource(R.string.folders) }
-        Screen(title, actions = {
+        Screen(title, back = id != null || !inBar(Routes.FOLDERS), actions = {
             if (id != null) {
                 IconButton(onClick = {
                     scope.launch { runCatching { Graph.core.folderSongs(id) }.onSuccess { Graph.player.play(it) }.onFailure { context.toast(it) } }
