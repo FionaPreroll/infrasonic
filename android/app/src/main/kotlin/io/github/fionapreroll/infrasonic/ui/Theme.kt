@@ -126,8 +126,11 @@ private val TvRipple = RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0.28f, h
  */
 @Composable
 fun InfrasonicTheme(mode: ThemeMode, dynamic: Boolean, tv: Boolean, content: @Composable () -> Unit) {
+    // Called whatever the mode: a call only for System changed the composition's structure when the mode came to or
+    // left System, and the whole app below was built anew, back on its start page.
+    val systemDark = isSystemInDarkTheme()
     val dark = when (mode) {
-        ThemeMode.System -> tv || isSystemInDarkTheme()
+        ThemeMode.System -> tv || systemDark
         ThemeMode.Light -> false
         ThemeMode.Dark, ThemeMode.Black -> true
     }

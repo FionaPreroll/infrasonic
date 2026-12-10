@@ -7,34 +7,36 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.printToLog
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -51,6 +53,7 @@ import io.github.fionapreroll.infrasonic.ui.MainActivity
 import io.github.fionapreroll.infrasonic.visualizer.FAVORITES
 import io.github.fionapreroll.infrasonic.visualizer.Presets
 import io.github.fionapreroll.infrasonic.wallpaper.WallpaperImage
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -123,13 +126,26 @@ class AppTest {
         TestStorage().openOutputFile("screenshots/$name.png").use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** The activity and the selected tabs and chips: what another theme must not change. */
+    private fun page(): String {
+        var activity = 0
+        compose.activityRule.scenario.onActivity { activity = System.identityHashCode(it) }
+        val selected = compose.onAllNodes(isSelected()).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.Text) }
+        return "activity $activity, selected $selected"
+    }
+
     /** Pull requests that change how the app looks show it in both themes. */
     private fun screenshotsInBothThemes(name: String) {
+        compose.waitForIdle()
+        val before = page()
         Graph.prefs.theme.value = ThemeMode.Light
         screenshot("$name-light")
         Graph.prefs.theme.value = ThemeMode.Dark
         screenshot("$name-dark")
         Graph.prefs.theme.value = ThemeMode.System
+        compose.waitForIdle()
+        // Another theme changes the colours in place: the activity and the page stay.
+        assertEquals("after switching the theme", before, page())
     }
 
     @Test
