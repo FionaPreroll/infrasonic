@@ -20,8 +20,8 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
   numbers them `1`–`9` in this order. Sections the server does not offer are hidden.
 - **NAV-player**: queue, lyrics, visualizer and equalizer belong to the player, not to the
   navigation.
-- **NAV-settings**: Settings can always be reached. The terminal player's log moves there
-  (Troubleshooting).
+- **NAV-settings**: Settings can always be reached (`F9` in the terminal). The terminal player's
+  log is there (Troubleshooting).
 - **NAV-search**: search is always at hand: a field on top of the sidebar or the album page, `/` in
   the terminal.
 - **NAV-songs**: Songs lists every song via `search3` with an empty query, page by page (Navidrome
@@ -47,7 +47,8 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 - **SET-shared**: one settings schema with defaults and limits in `core::settings`; each platform
   only stores it. Each of its settings belongs to a feature here (see
   [Settings in the schema](#settings-in-the-schema)), which a test checks. The terminal player's `config.toml` already holds it (`[playback]`,
-  `[offline]`, `[appearance]`), the web player and the app still have their own. → core
+  `[offline]`, `[appearance]`), the web player in the browser's storage, the app through the FFI
+  (`settings.json`).
 
 ## Behaviour
 
@@ -74,7 +75,7 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 | ID | Feature | Android | Web | Terminal | Code |
 |---|---|---|---|---|---|
 | LIB-browse | Artists, albums, songs | ✓ | ✓ | ✓ | each player |
-| LIB-songs | All songs as a section | ✓ | ✓ | – | subsonic |
+| LIB-songs | All songs as a section | ✓ | ✓ | ✓ | subsonic |
 | LIB-folders | The server's folders | ✓ | – | ✓ | each player |
 | LIB-lists | Album lists (NAV-structure) | ✓ | ✓ | ✓ | each player |
 | LIB-genres | Albums and songs by genre | ✓ | ✓ | ✓ | each player |
@@ -132,9 +133,9 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 
 | ID | Feature | Android | Web | Terminal | Code |
 |---|---|---|---|---|---|
-| LOC-folders | Choose, exclude and scan folders | ✓ | ✗ (no folders) | – | `core::local`, library; choosing and excluding in Kotlin |
-| LOC-browse | Local music by artist, album, folder | ✓ | ✗ (no folders) | – | `core::local`, `library::group` |
-| LOC-mixed | One queue of local and server songs | ✓ | ✗ (no folders) | – | core |
+| LOC-folders | Choose, exclude and scan folders | ✓ | ✗ (no folders) | ✓ | `core::local`, library; choosing and excluding in Kotlin and tui |
+| LOC-browse | Local music by artist, album, folder | ✓ | ✗ (no folders) | ✓ | `core::local`, `library::group` |
+| LOC-mixed | One queue of local and server songs | ✓ | ✗ (no folders) | ✓ | core |
 | LOC-tags | Tag editor, several songs at once, file name patterns | ✓ | ✗ (no folders) | – | `library::edit`, ffi |
 | LOC-mb | Look albums up on MusicBrainz | ✓ | ✗ (no folders) | – | `library::musicbrainz` |
 
@@ -167,7 +168,7 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 | UI-language | English, German | ✓ | ✓ | ✓ | three text formats |
 | UI-keys | Configurable keys, command palette | ✗ (touch) | ~ (fixed shortcuts) | ✓ | tui |
 | UI-report | Error report | ✓ | ✓ | ✓ | `core::diagnostics` |
-| UI-about | Version, build, commit | ~ (version) | ✓ | ~ (`--version`) | each player |
+| UI-about | Version, build, commit | ✓ | ✓ | ~ (version) | each player |
 | UI-updates | Check for updates | ✓ (GitHub build) | ✗ (always current) | – | Kotlin |
 | UI-widget | Home screen widget | ✓ | ✗ (Android only) | ✗ (Android only) | Kotlin |
 | REM-tv | Phone as a remote for the TV | ✓ | – | – | remote, ffi `tv.rs` |

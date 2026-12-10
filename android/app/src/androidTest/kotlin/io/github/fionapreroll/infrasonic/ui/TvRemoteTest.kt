@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasContentDescription
 import androidx.navigation.compose.rememberNavController
 import io.github.fionapreroll.infrasonic.R
+import io.github.fionapreroll.infrasonic.ui.screens.SettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.VisualizerSettingsScreen
 import io.github.fionapreroll.infrasonic.visualizer.AUTO
 import androidx.compose.foundation.layout.Column
@@ -274,6 +275,22 @@ class TvRemoteTest {
         } finally {
             Graph.prefs.visualizerFps.value = fps
         }
+    }
+
+    /** Settings on a TV: the groups at the left, the chosen one beside them; ▼ and OK choose a group, ▶ goes into it. */
+    @Test
+    fun theSettingsShowAGroupBesideTheGroups() {
+        tv {
+            CompositionLocalProvider(LocalNav provides rememberNavController()) { KeepFocus { SettingsScreen() } }
+        }
+        compose.waitUntil("the focus", 10_000) { anyFocused() }
+        val context = instrumentation.targetContext
+        val inGroups = !hasAnyAncestor(hasTestTag("settings-group"))
+        pressUntil("the visualizer's group", 10, hasText(context.getString(R.string.visualizer)) and inGroups) { device.pressDPadDown() }
+        device.pressDPadCenter()
+        compose.waitUntilAtLeastOneExists(hasText(context.getString(R.string.visualizer_on_open)), 5_000)
+        pressUntil("a setting of the visualizer", 4, hasAnyAncestor(hasTestTag("settings-group"))) { device.pressDPadRight() }
+        screenshot("tv-4-settings")
     }
 
     /**

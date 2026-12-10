@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Library items shown in the browser, search and playlist pages.
+//! Library items shown in the sections, search and playlists: the server's and those of the
+//! local library (`core::local`), which come in the same shapes.
 
-use infrasonic_core::Session;
 use infrasonic_core::engine::QueueEntry;
+use infrasonic_core::local::{self, ArtistKind, LocalLibrary};
+use infrasonic_core::{Session, is_local_item};
 use infrasonic_subsonic::{Album, Artist, Child, Directory, IndexArtist, Playlist, StarTarget};
 
 use crate::list::Filterable;
@@ -29,7 +31,15 @@ pub enum Entry {
         name: String,
         artist: String,
         year: Option<i32>,
+        genre: Option<String>,
+        /// Seconds.
+        duration: Option<u32>,
         starred: bool,
+    },
+    /// A genre; its albums are its children.
+    Genre {
+        name: String,
+        albums: Option<u32>,
     },
     Song(Box<Child>),
 }
@@ -38,15 +48,17 @@ impl Entry {
     pub fn id(&self) -> &str {
         match self {
             Self::Artist { id, .. } | Self::Folder { id, .. } | Self::Album { id, .. } => id,
+            Self::Genre { name, .. } => name,
             Self::Song(c) => &c.id,
         }
     }
 
     pub fn name(&self) -> &str {
         match self {
-            Self::Artist { name, .. } | Self::Folder { name, .. } | Self::Album { name, .. } => {
-                name
-            }
+            Self::Artist { name, .. }
+            | Self::Folder { name, .. }
+            | Self::Album { name, .. }
+            | Self::Genre { name, .. } => name,
             Self::Song(c) => &c.title,
         }
     }
@@ -67,6 +79,7 @@ impl Entry {
             Self::Artist { starred, .. }
             | Self::Folder { starred, .. }
             | Self::Album { starred, .. } => *starred,
+            Self::Genre { .. } => false,
             Self::Song(c) => c.is_starred(),
         }
     }
@@ -76,6 +89,7 @@ impl Entry {
             Self::Artist { starred, .. }
             | Self::Folder { starred, .. }
             | Self::Album { starred, .. } => *starred = value,
+            Self::Genre { .. } => {}
             Self::Song(c) => c.starred = value.then(|| "1".to_string()),
         }
     }
@@ -98,10 +112,16 @@ impl Entry {
     }
 
     pub fn from_artist(a: Artist) -> Self {
+        // The local library leaves the names of the unknown artist and of compilations to us.
+        let name = match (a.name.is_empty(), local::artist_kind(&a.id)) {
+            (true, ArtistKind::Unknown) => crate::t!("local.unknown_artist").to_string(),
+            (true, ArtistKind::Various) => crate::t!("local.various_artists").to_string(),
+            _ => a.name,
+        };
         Self::Artist {
             starred: a.starred.is_some(),
             id: a.id,
-            name: a.name,
+            name,
             id3: true,
         }
     }
@@ -112,6 +132,8 @@ impl Entry {
             starred: a.starred.is_some(),
             artist: a.artist.unwrap_or_default(),
             year: a.year,
+            genre: a.genre,
+            duration: a.duration,
             id: a.id,
         }
     }
@@ -132,8 +154,15 @@ impl Entry {
         d.child.into_iter().map(Self::from_child).collect()
     }
 
-    /// Children of this entry (open it).
-    pub async fn children(&self, s: &Session) -> Result<Vec<Entry>, String> {
+    /// Children of this entry (open it). Items of the local library come from `local`.
+    pub async fn children(
+        &self,
+        s: &Session,
+        local: Option<&LocalLibrary>,
+    ) -> Result<Vec<Entry>, String> {
+        if let Some(l) = local.filter(|_| is_local_item(self.id())) {
+            return self.local_children(l).map_err(|e| e.to_string());
+        }
         let c = s.client();
         let r = match self {
             Self::Artist { id, id3: true, .. } => c
@@ -147,13 +176,50 @@ impl Entry {
                 .get_album(id)
                 .await
                 .map(|a| a.song.into_iter().map(Self::from_child).collect()),
+            Self::Genre { name, .. } => c
+                .get_albums_by_genre(name, GENRE_ALBUMS, 0)
+                .await
+                .map(|a| a.into_iter().map(Self::from_album).collect()),
             Self::Song(_) => Ok(Vec::new()),
         };
         r.map_err(|e| e.to_string())
     }
 
+    fn local_children(&self, l: &LocalLibrary) -> local::Result<Vec<Entry>> {
+        Ok(match self {
+            Self::Artist { id, .. } => l
+                .artist(id)?
+                .album
+                .into_iter()
+                .map(Self::from_album)
+                .collect(),
+            Self::Folder { id, .. } => Self::from_directory(l.folder(id)?),
+            Self::Album { id, .. } => l
+                .album(id)?
+                .song
+                .into_iter()
+                .map(Self::from_child)
+                .collect(),
+            Self::Genre { .. } | Self::Song(_) => Vec::new(),
+        })
+    }
+
     /// All songs below this entry.
-    pub async fn songs(&self, s: &Session) -> Result<Vec<Child>, String> {
+    pub async fn songs(
+        &self,
+        s: &Session,
+        local: Option<&LocalLibrary>,
+    ) -> Result<Vec<Child>, String> {
+        if let Some(l) = local.filter(|_| is_local_item(self.id())) {
+            let r = match self {
+                Self::Artist { id, .. } => l.artist_songs(id),
+                Self::Folder { id, .. } => l.folder_songs(id),
+                Self::Album { id, .. } => l.album(id).map(|a| a.song),
+                Self::Song(c) => Ok(vec![(**c).clone()]),
+                Self::Genre { .. } => Ok(Vec::new()),
+            };
+            return r.map_err(|e| e.to_string());
+        }
         let r = match self {
             Self::Artist { id, id3: true, .. } => s.artist_songs(id).await,
             Self::Artist { id, .. } | Self::Folder { id, .. } => s.directory_songs(id).await,
@@ -165,11 +231,22 @@ impl Entry {
                     .map(|a| a.song)
                     .map_err(|e| e.to_string());
             }
+            Self::Genre { name, .. } => {
+                return s
+                    .client()
+                    .get_songs_by_genre(name, GENRE_SONGS, 0)
+                    .await
+                    .map_err(|e| e.to_string());
+            }
             Self::Song(c) => return Ok(vec![(**c).clone()]),
         };
         r.map_err(|e| e.to_string())
     }
 }
+
+/// The most albums a genre shows, and songs it queues.
+const GENRE_ALBUMS: u32 = 500;
+const GENRE_SONGS: u32 = 500;
 
 impl Filterable for Entry {
     fn filter_text(&self) -> String {

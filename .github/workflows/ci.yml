@@ -291,7 +291,8 @@ jobs:
           if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
             echo "shallow clone: the build number would be wrong" >&2; exit 1
           fi
-          export INFRASONIC_BUILD=$(git rev-list --count HEAD) INFRASONIC_COMMIT=$GITHUB_SHA
+          export INFRASONIC_BUILD=$(git rev-list --count HEAD) INFRASONIC_COMMIT=$GITHUB_SHA \
+            INFRASONIC_COMMIT_DATE=$(git show -s --format=%cs HEAD)
           android/gradlew -p android :app:assembleGithubRelease --console=plain --no-build-cache
           mkdir -p out
           cp android/app/build/outputs/apk/github/release/app-github-release-unsigned.apk out/infrasonic-unsigned.apk

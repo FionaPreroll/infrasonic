@@ -1,15 +1,6 @@
 # English texts of the terminal player. Keys are `table.name`; `{x}` are placeholders.
 # A key ending in `_one` is used instead of the plain key when the count `{n}` is 1.
 
-[page]
-browser = "Browser"
-queue = "Queue"
-playlists = "Playlists"
-search = "Search"
-log = "Log"
-library = "Library"
-lyrics = "Lyrics"
-
 [context]
 global = "Global"
 list = "Lists"
@@ -17,15 +8,15 @@ browser = "Browser"
 queue = "Queue"
 playlists = "Playlists"
 search = "Search"
-library = "Library"
+settings = "Settings"
 
 [action]
-page = "Go to {page}"
+page = "Go to section {n}"
 quit = "Quit (saves the queue on the server)"
 help = "Show this help"
 palette = "Command palette"
-next_page = "Next page"
-prev_page = "Previous page"
+next_page = "Next section"
+prev_page = "Previous section"
 toggle_pause = "Play / pause"
 stop = "Stop"
 next = "Next track"
@@ -73,9 +64,18 @@ jump_to_playing = "Jump to the playing song"
 new_playlist = "New playlist"
 delete_playlist = "Delete playlist / remove song"
 edit_query = "Edit the search"
+open_search = "Search"
+open_queue = "Show the queue"
+open_lyrics = "Show the lyrics"
+open_settings = "Settings"
+next_list = "Next list"
+prev_list = "Previous list"
+exclude = "Leave a folder out"
 
 [action.browser]
 append = "Add to queue (directories recursively)"
+remove = "Delete bookmark / keep no longer offline"
+activate = "Open, or play from here"
 
 [action.queue]
 activate = "Play this song"
@@ -89,9 +89,6 @@ refresh = "Reload playlists"
 [action.search]
 activate = "Play"
 
-[action.library]
-remove = "Delete bookmark / unpin"
-
 [command]
 volume = "Set the volume (0–100)"
 seek = "Jump to a time, like 1:30"
@@ -104,7 +101,6 @@ years = "Albums from a year or a range, like 1990-1999"
 cache = "Show the cache usage; `cache clear` empties it"
 
 [status]
-hint = "? help · : commands · / filter · p play/pause · < > tracks · , . seek · - = volume · q quit"
 offline = "Offline: only pinned songs can be played"
 connected = "Connected"
 restored_queue = "Restored {n} songs from the server queue"
@@ -170,7 +166,6 @@ delete = "Deleting failed: {e}"
 cache = "Cache: {e}"
 load_songs = "Loading songs failed: {e}"
 scan = "Scan failed: {e}"
-load_artists = "Loading artists failed: {e}"
 load = "Loading failed: {e}"
 load_playlists = "Loading playlists failed: {e}"
 load_playlist = "Loading the playlist failed: {e}"
@@ -182,12 +177,18 @@ filter_move = "Clear the filter to move songs"
 queue_empty = "The queue is empty"
 unknown_command = "Unknown command: {cmd}"
 argument = "{cmd}: invalid argument “{arg}”"
+local = "Only for songs from the server"
+local_scan = "Local music: {e}"
+no_folder = "Not a folder: {path}"
+last_section = "One section stays"
 
 [prompt]
 new_playlist = "New playlist"
 save_queue = "Save queue as playlist"
 years = "Year or range (e.g. 1990-1999)"
 footer = "Enter ok · Esc cancel"
+add_folder = "Add a folder with music"
+exclude_folder = "Leave out a folder"
 
 [confirm]
 title = "Confirm"
@@ -209,31 +210,11 @@ volume = "vol {n}%"
 repeat_all = "repeat all"
 repeat_one = "repeat one"
 
-[library]
-lists = "Lists"
-songs = "Songs"
-newest = "Recently added"
-recent = "Recently played"
-frequent = "Most played"
-random = "Random albums"
-starred_albums = "Starred albums"
-highest = "Top rated"
-by_name = "Albums A–Z"
-by_artist = "Albums by artist"
-years = "By year…"
-starred_songs = "Starred songs"
-bookmarks = "Bookmarks"
-pinned = "Offline (pinned)"
-empty = "Nothing here"
-no_pins = "No pinned songs. Press O on a song, album or playlist to keep it offline."
-no_bookmarks = "No bookmarks. Press b while a song plays to save the position."
-
 [browser]
-artists = "Artists"
-artists_tags = "Artists (tags)"
-no_artists = "No artists"
 empty = "Empty"
-hint = "Select an artist and press Enter"
+hint = "Choose with Enter"
+no_bookmarks = "No bookmarks. b saves the position in the playing song."
+no_pins = "Nothing kept offline. O keeps a song, album or playlist."
 
 [playlists]
 none = "No playlists. Press n to create one."
@@ -252,7 +233,6 @@ albums = "Albums"
 songs = "Songs"
 
 [log]
-title = "Log (UTC)"
 empty = "Nothing logged yet"
 
 [queue]
@@ -282,3 +262,75 @@ text = "Press 1–5 for stars, 0 to remove the rating, any other key to cancel."
 
 [profile]
 title = "Server profile"
+
+[nav]
+albums = "Albums"
+artists = "Artists"
+songs = "Songs"
+genres = "Genres"
+playlists = "Playlists"
+folders = "Folders"
+local = "Local"
+podcasts = "Podcasts"
+radio = "Radio"
+shares = "Shares"
+bookmarks = "Bookmarks"
+offline = "Offline"
+
+[album_list]
+all = "All"
+random = "Random"
+favorites = "Favorites"
+top_rated = "Top rated"
+newest = "Recently added"
+recent = "Recently played"
+frequent = "Most played"
+
+[songs]
+all = "All songs"
+favorites = "Favorites"
+
+[album]
+minutes = "{n} min"
+
+[local]
+unknown_artist = "Unknown artist"
+various_artists = "Various artists"
+no_folders = "No folders yet. Add one in Settings › Local music (F9)."
+
+[hint]
+search = "search"
+commands = "commands"
+settings = "settings"
+queue = "queue"
+lyrics = "lyrics"
+help = "all keys"
+
+[settings]
+title = "Settings"
+playback = "Playback"
+visualizer = "Visualizer"
+appearance = "Appearance"
+offline = "Offline and storage"
+local = "Local music"
+servers = "Servers"
+devices = "Devices"
+troubleshooting = "Troubleshooting"
+about = "About infrasonic"
+sections = "Sections"
+album_lists = "Album lists"
+folders = "Folders"
+excluded = "Left out"
+scanning = "Reading the folders…"
+local_songs = "{n} songs"
+local_songs_one = "1 song"
+connected = "connected"
+version = "Version"
+licence = "Licence"
+source = "Source code"
+config = "Settings file"
+log = "Log file"
+appearance_keys = "{toggle} show or hide · {up} {down} move"
+local_keys = "{add} add · {exclude} leave out · {remove} remove · {scan} read again"
+servers_keys = "{switch} connect"
+log_keys = "{report} saves an error report · times in UTC"

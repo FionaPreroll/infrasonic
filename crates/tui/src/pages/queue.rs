@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Page 2: the play queue, with details and cover art of the playing song.
+//! The play queue, a view of the player (NAV-player), with details and cover art of the
+//! playing song.
 
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Wrap};
+use ratatui::widgets::{Cell, Paragraph, Row, Wrap};
 
 use crate::app::{App, ConfirmAction, Overlay, PromptAction};
 use crate::entry::fmt_time;
@@ -147,8 +148,15 @@ impl App {
 pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
     let wide = area.width >= 100;
     let (list_area, side) = if wide {
-        let [l, r] = Layout::horizontal([Constraint::Min(60), Constraint::Length(34)]).areas(area);
-        (l, Some(r))
+        let [l, rule, r] = Layout::horizontal([
+            Constraint::Min(60),
+            Constraint::Length(1),
+            Constraint::Length(36),
+        ])
+        .areas(area);
+        let line = vec![Line::from(Span::styled("│", theme::rule())); usize::from(rule.height)];
+        f.render_widget(Paragraph::new(line), rule);
+        (l, Some(r.inner(ratatui::layout::Margin::new(2, 0))))
     } else {
         (area, None)
     };
@@ -179,7 +187,7 @@ pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
         list_area,
         &mut app.queue.list,
         &ui::Column {
-            title,
+            title: Line::from(Span::styled(title, theme::header())),
             focused: true,
             loading: false,
             empty: t!("queue.empty"),
@@ -192,7 +200,7 @@ pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
             let mark = if playing {
                 "▶"
             } else if t.starred {
-                "★"
+                "♥"
             } else {
                 ""
             };
@@ -217,12 +225,16 @@ pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
 }
 
 fn draw_details(app: &mut App, f: &mut Frame, area: Rect) {
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(theme::border(false))
-        .title(format!(" {} ", t!("queue.now_playing")));
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    let [head, _, inner] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(area);
+    f.render_widget(
+        Paragraph::new(Span::styled(t!("queue.now_playing"), theme::header())),
+        head,
+    );
     let Some(cur) = app.snap.current.clone() else {
         f.render_widget(
             Paragraph::new(t!("player.nothing")).style(theme::dim()),
@@ -262,7 +274,7 @@ fn draw_details(app: &mut App, f: &mut Frame, area: Rect) {
     let mut marks = Vec::new();
     if t.starred {
         marks.push(Span::styled(
-            format!("★ {}", t!("queue.starred")),
+            format!("♥ {}", t!("queue.starred")),
             theme::accent(),
         ));
     }

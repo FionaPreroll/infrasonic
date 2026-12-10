@@ -17,6 +17,14 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   in which order (drag them, or ↑ ↓ on a handle), and offers the black theme.
 - Web player: Settings › About infrasonic shows the version, the commit and its date, the licence
   and the source code.
+- Terminal player: local music. Folders added in Settings › Local music (`F9`) are read at every
+  start and on `R`, folders inside them can be left out, and the section Local shows their albums,
+  artists or folders (`[` and `]` switch). Local songs play and mix with the server's in the queue
+  and can be favorites; they are not scrobbled. Without a server, Local is there too.
+- Terminal player: Settings (`F9`) with the groups of the other players: Appearance, where the
+  sections and album lists are switched off and moved with `Enter`, `K` and `J`; Local music;
+  Servers; Troubleshooting with the log, where `e` saves the error report; and About infrasonic.
+  Changes are saved in `config.toml`.
 - Android: Songs, a section with every song of the server, loaded while scrolling. Songs can be
   rated with one to five stars from their menu, and the albums can be shown by decade (Years).
 - Android: the sections and album lists can be moved and switched off in Settings › Appearance ›
@@ -144,7 +152,7 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   channel or page keys jump a letter in sorted lists. A controller's L1 and R1 skip songs, L2
   and R2 seek, Start plays and pauses; the search key, or the Search tab, opens search with
   the keyboard, since a Fire TV's voice key goes to Alexa.
-- Terminal player: `E` saves an error report for the developer next to the log file: system,
+- Terminal player: an error report for the developer, saved next to the log file: system,
   server, settings and the log, of earlier runs too. The log file is moved aside at 512 KiB.
 - Android: an error report for the developer in Settings › Troubleshooting: device, settings,
   download and streaming errors, crashes, and how each visualizer preset ran (frame rate against
@@ -305,6 +313,25 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Android: Settings in the groups and order of the other players: Playback, Visualizer,
+  Appearance, Offline and storage, Local music, Servers, Devices, Troubleshooting and About
+  infrasonic. Each group shows its current values in one line, and a search field finds any
+  setting by its name and changes it right there. Where there is room (a TV, a tablet, a phone on
+  its side) the groups stay at the left and the chosen one shows beside them. On the TV, "Phone as
+  remote" is now Devices. About infrasonic shows the commit and the day the GitHub build was made
+  from. Streaming over mobile data and downloads can follow the quality over Wi-Fi.
+- Android: the settings are kept in the format all players share; the ones set so far are taken
+  over at the first start.
+- Terminal player: the sections of the other players instead of the STMPS pages, numbered `1`–`9`
+  in the order of Settings › Appearance: Albums (an album list on the left, switched with `[` and
+  `]`, and the album page on the right), Artists, Songs (all, or the favorites), Genres,
+  Playlists, Folders, Local, Bookmarks and Offline. The queue (`w`) and the lyrics (`L`) belong to
+  the player at the bottom, which shows the playing song, the progress, repeat and volume; the
+  same key or `Esc` goes back. `/` searches, `f` filters a list, `R` loads the queue saved on the
+  server, and the log is in Settings › Troubleshooting. Lists have no frames any more, favorites
+  are marked with ♥. `--tags` and `browse_mode` are gone: Artists browses by tags, Folders by
+  folders; the key contexts are `global`, `list`, `browser`, `queue`, `playlists`, `search` and
+  `settings`.
 - Android: the bottom bar holds Albums, Artists, Songs, Genres and More, as in the other players;
   Local, Playlists, Folders, Podcasts, Shares, Bookmarks and Offline are under More. The albums page
   has the search field and Settings on top and its lists as chips (All, Random, Favorites, Top

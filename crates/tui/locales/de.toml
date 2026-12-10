@@ -1,15 +1,6 @@
 # Deutsche Texte des Terminal-Players. Schlüssel sind `tabelle.name`; `{x}` sind Platzhalter.
 # Ein Schlüssel mit `_one` am Ende ersetzt den normalen, wenn die Anzahl `{n}` 1 ist.
 
-[page]
-browser = "Browser"
-queue = "Warteschlange"
-playlists = "Playlists"
-search = "Suche"
-log = "Log"
-library = "Bibliothek"
-lyrics = "Liedtext"
-
 [context]
 global = "Überall"
 list = "Listen"
@@ -17,15 +8,15 @@ browser = "Browser"
 queue = "Warteschlange"
 playlists = "Playlists"
 search = "Suche"
-library = "Bibliothek"
+settings = "Einstellungen"
 
 [action]
-page = "Zu {page} wechseln"
+page = "Zu Abschnitt {n} wechseln"
 quit = "Beenden (speichert die Warteschlange auf dem Server)"
 help = "Diese Hilfe zeigen"
 palette = "Befehlspalette"
-next_page = "Nächste Seite"
-prev_page = "Vorige Seite"
+next_page = "Nächster Abschnitt"
+prev_page = "Voriger Abschnitt"
 toggle_pause = "Abspielen / Pause"
 stop = "Stopp"
 next = "Nächster Titel"
@@ -73,9 +64,18 @@ jump_to_playing = "Zum laufenden Titel springen"
 new_playlist = "Neue Playlist"
 delete_playlist = "Playlist löschen / Titel entfernen"
 edit_query = "Suche bearbeiten"
+open_search = "Suchen"
+open_queue = "Warteschlange zeigen"
+open_lyrics = "Songtext zeigen"
+open_settings = "Einstellungen"
+next_list = "Nächste Liste"
+prev_list = "Vorige Liste"
+exclude = "Einen Ordner auslassen"
 
 [action.browser]
 append = "An die Warteschlange anhängen (Ordner rekursiv)"
+remove = "Lesezeichen löschen / nicht mehr offline behalten"
+activate = "Öffnen oder ab hier abspielen"
 
 [action.queue]
 activate = "Diesen Titel spielen"
@@ -89,9 +89,6 @@ refresh = "Playlists neu laden"
 [action.search]
 activate = "Abspielen"
 
-[action.library]
-remove = "Lesezeichen löschen / nicht mehr offline behalten"
-
 [command]
 volume = "Lautstärke setzen (0–100)"
 seek = "Zu einer Zeit springen, etwa 1:30"
@@ -104,7 +101,6 @@ years = "Alben aus einem Jahr oder Zeitraum, etwa 1990-1999"
 cache = "Cache-Belegung zeigen; `cache clear` leert ihn"
 
 [status]
-hint = "? Hilfe · : Befehle · / Filter · p Play/Pause · < > Titel · , . Spulen · - = Lautstärke · q Ende"
 offline = "Offline: nur gepinnte Titel sind abspielbar"
 connected = "Verbunden"
 restored_queue = "{n} Titel aus der Server-Warteschlange wiederhergestellt"
@@ -170,7 +166,6 @@ delete = "Löschen fehlgeschlagen: {e}"
 cache = "Cache: {e}"
 load_songs = "Laden der Titel fehlgeschlagen: {e}"
 scan = "Einlesen fehlgeschlagen: {e}"
-load_artists = "Laden der Künstler fehlgeschlagen: {e}"
 load = "Laden fehlgeschlagen: {e}"
 load_playlists = "Laden der Playlists fehlgeschlagen: {e}"
 load_playlist = "Laden der Playlist fehlgeschlagen: {e}"
@@ -182,12 +177,18 @@ filter_move = "Zum Verschieben erst den Filter löschen"
 queue_empty = "Die Warteschlange ist leer"
 unknown_command = "Unbekannter Befehl: {cmd}"
 argument = "{cmd}: ungültiges Argument „{arg}“"
+local = "Nur für Songs vom Server"
+local_scan = "Lokale Musik: {e}"
+no_folder = "Kein Ordner: {path}"
+last_section = "Ein Abschnitt bleibt"
 
 [prompt]
 new_playlist = "Neue Playlist"
 save_queue = "Warteschlange als Playlist speichern"
 years = "Jahr oder Zeitraum (z. B. 1990-1999)"
 footer = "Enter ok · Esc abbrechen"
+add_folder = "Ordner mit Musik hinzufügen"
+exclude_folder = "Ordner auslassen"
 
 [confirm]
 title = "Bestätigen"
@@ -209,31 +210,11 @@ volume = "Lautst. {n}%"
 repeat_all = "alle wiederholen"
 repeat_one = "einen wiederholen"
 
-[library]
-lists = "Listen"
-songs = "Titel"
-newest = "Zuletzt hinzugefügt"
-recent = "Zuletzt gespielt"
-frequent = "Am meisten gespielt"
-random = "Zufällige Alben"
-starred_albums = "Markierte Alben"
-highest = "Am besten bewertet"
-by_name = "Alben A–Z"
-by_artist = "Alben nach Künstler"
-years = "Nach Jahr…"
-starred_songs = "Markierte Titel"
-bookmarks = "Lesezeichen"
-pinned = "Offline (gepinnt)"
-empty = "Hier ist nichts"
-no_pins = "Keine gepinnten Titel. O auf einem Titel, Album oder einer Playlist behält sie offline."
-no_bookmarks = "Keine Lesezeichen. b während der Wiedergabe speichert die Stelle."
-
 [browser]
-artists = "Künstler"
-artists_tags = "Künstler (Tags)"
-no_artists = "Keine Künstler"
 empty = "Leer"
-hint = "Künstler wählen und Enter drücken"
+hint = "Mit Enter auswählen"
+no_bookmarks = "Keine Lesezeichen. b merkt sich die Stelle im laufenden Song."
+no_pins = "Nichts offline. O behält einen Song, ein Album oder eine Playlist."
 
 [playlists]
 none = "Keine Playlists. n legt eine an."
@@ -252,7 +233,6 @@ albums = "Alben"
 songs = "Titel"
 
 [log]
-title = "Log (UTC)"
 empty = "Noch nichts geloggt"
 
 [queue]
@@ -282,3 +262,75 @@ text = "1–5 für Sterne, 0 entfernt die Bewertung, jede andere Taste bricht ab
 
 [profile]
 title = "Serverprofil"
+
+[nav]
+albums = "Alben"
+artists = "Künstler"
+songs = "Songs"
+genres = "Genres"
+playlists = "Playlists"
+folders = "Ordner"
+local = "Lokal"
+podcasts = "Podcasts"
+radio = "Radio"
+shares = "Freigaben"
+bookmarks = "Lesezeichen"
+offline = "Offline"
+
+[album_list]
+all = "Alle"
+random = "Zufällig"
+favorites = "Favoriten"
+top_rated = "Bestbewertet"
+newest = "Neu hinzugefügt"
+recent = "Zuletzt gespielt"
+frequent = "Meistgespielt"
+
+[songs]
+all = "Alle Songs"
+favorites = "Favoriten"
+
+[album]
+minutes = "{n} Min."
+
+[local]
+unknown_artist = "Unbekannter Künstler"
+various_artists = "Verschiedene Künstler"
+no_folders = "Noch keine Ordner. Einen hinzufügen unter Einstellungen › Lokale Musik (F9)."
+
+[hint]
+search = "suchen"
+commands = "befehle"
+settings = "einstellungen"
+queue = "warteschlange"
+lyrics = "songtext"
+help = "alle tasten"
+
+[settings]
+title = "Einstellungen"
+playback = "Wiedergabe"
+visualizer = "Visualizer"
+appearance = "Darstellung"
+offline = "Offline und Speicher"
+local = "Lokale Musik"
+servers = "Server"
+devices = "Geräte"
+troubleshooting = "Fehleranalyse"
+about = "Über infrasonic"
+sections = "Abschnitte"
+album_lists = "Albumlisten"
+folders = "Ordner"
+excluded = "Ausgelassen"
+scanning = "Lese die Ordner…"
+local_songs = "{n} Songs"
+local_songs_one = "1 Song"
+connected = "verbunden"
+version = "Version"
+licence = "Lizenz"
+source = "Quellcode"
+config = "Einstellungsdatei"
+log = "Logdatei"
+appearance_keys = "{toggle} zeigen oder ausblenden · {up} {down} verschieben"
+local_keys = "{add} hinzufügen · {exclude} auslassen · {remove} entfernen · {scan} neu einlesen"
+servers_keys = "{switch} verbinden"
+log_keys = "{report} speichert einen Fehlerbericht · Zeiten in UTC"

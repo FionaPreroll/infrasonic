@@ -222,6 +222,23 @@
     <string name="test_connection">Test</string>
     <string name="test_ok">Works: %1$s</string>
     <string name="settings">Settings</string>
+    <string name="settings_search">Search settings</string>
+    <string name="settings_no_match">No setting has that name.</string>
+    <string name="offline_storage">Offline and storage</string>
+    <string name="devices">Devices</string>
+    <string name="summary_replay_gain_auto">ReplayGain automatic</string>
+    <string name="summary_replay_gain_off">ReplayGain off</string>
+    <string name="summary_replay_gain_track">ReplayGain per track</string>
+    <string name="summary_replay_gain_album">ReplayGain per album</string>
+    <string name="summary_change_every">Change every %1$d s</string>
+    <string name="summary_change_by_hand">Change by hand</string>
+    <string name="summary_fps_auto">Frame rate automatic</string>
+    <string name="summary_offline">%1$s offline</string>
+    <string name="summary_cache">Cache %1$s</string>
+    <string name="summary_no_tv">No TV paired</string>
+    <string name="summary_tv_paired">%1$s paired</string>
+    <string name="summary_no_phone">No phone paired</string>
+    <string name="summary_version">Version %1$s</string>
     <string name="appearance">Appearance</string>
     <string name="theme">Theme</string>
     <string name="theme_system">System</string>
@@ -233,7 +250,6 @@
     <string name="page_transitions_hint">Fade between pages</string>
     <string name="language">Language</string>
     <string name="language_system">System</string>
-    <string name="quality">Quality</string>
     <string name="bit_rate_wifi">Streaming over Wi-Fi</string>
     <string name="bit_rate_mobile">Streaming over mobile data</string>
     <string name="bit_rate_download">Downloads</string>
@@ -249,6 +265,7 @@
     <string name="replay_gain_off">Off</string>
     <string name="replay_gain_track">Track</string>
     <string name="replay_gain_album">Album</string>
+    <string name="replay_gain_preamp_title">ReplayGain preamp</string>
     <string name="replay_gain_preamp">Preamp: %1$s dB</string>
     <string name="prevent_clipping">Prevent clipping</string>
     <string name="scrobble">Scrobble</string>
@@ -259,7 +276,6 @@
     <string name="download_wifi_only">Download over Wi-Fi only</string>
     <string name="preload">Load ahead</string>
     <string name="preload_hint">Songs of the queue to load in advance.</string>
-    <string name="storage">Storage</string>
     <string name="song_cache">Song cache</string>
     <string name="song_cache_hint">Streamed songs, kept for playing them again. %1$s used.</string>
     <string name="cover_cache">Cover cache</string>
@@ -286,7 +302,10 @@
     <string name="error_report_wormhole">Send error report with Flexwormhole</string>
     <string name="error_report_wormhole_hint">Flexwormhole shows a code; receive it on your computer with wormhole receive</string>
     <string name="error_report_share_failed">The error report could not be shared</string>
-    <string name="about">About</string>
+    <string name="about">About infrasonic</string>
+    <string name="about_version">Version</string>
+    <string name="about_build">Build</string>
+    <string name="about_licence">Licence</string>
     <string name="about_text">Free software under the GPL 3.0. Core %1$s.</string>
     <string name="yes">Yes</string>
     <string name="no">No</string>
@@ -475,7 +494,6 @@
     <string name="visualizer_scenes_in_all">Built-in presets in All</string>
     <string name="visualizer_scenes_in_all_hint">The oscilloscope and the waterfall come up among all presets</string>
     <string name="battery_level">Battery %1$d %%</string>
-    <string name="visualizer_settings_hint">Display, controls, changing presets, collections</string>
     <string name="visualizer_preview">Live preview: tap to touch it</string>
     <string name="visualizer_display">Display</string>
     <string name="visualizer_on_open">When the player opens</string>
@@ -538,6 +556,7 @@
     <string name="visualizer_show_fps">Show the frame rate</string>
     <string name="visualizer_show_fps_hint">In full screen and on the TV, beside the battery</string>
     <string name="visualizer_saver_hint">15 fps at half the resolution. The leaf in full screen switches it on and off.</string>
+    <string name="visualizer_delay_name">Picture delay</string>
     <string name="visualizer_delay">Picture delay for %1$s</string>
     <string name="visualizer_delay_hint">So that the picture matches what you hear; each output keeps its own, Bluetooth starts at 200 ms.</string>
     <string name="visualizer_collections">Collections</string>
@@ -594,7 +613,6 @@
     <string name="remote_server_not_now">Not now</string>
     <string name="tv_pair_phone">Pair phone</string>
     <string name="tv_pair_phone_hint">A paired phone works the TV and plays its music here</string>
-    <string name="tv_phone_remote">Phone as remote</string>
     <string name="tv_setup_with_phone">Set up with your phone</string>
     <string name="tv_pair_steps">On the phone: open infrasonic, then in the player “Play on …” and this TV, and enter the code. Or scan the QR code with the phone\'s camera.</string>
     <string name="tv_pair_address">Address %1$s, port %2$d</string>
@@ -638,6 +656,26 @@
     <string name="wallpaper_crop_done">Use</string>
     <string name="wallpaper_parallax">Parallax</string>
     <string name="wallpaper_parallax_hint">The image moves a little as you swipe between home screen pages</string>
+    <plurals name="summary_bar_sections">
+        <item quantity="one">%d section in the bar</item>
+        <item quantity="other">%d sections in the bar</item>
+    </plurals>
+    <plurals name="summary_sections">
+        <item quantity="one">%d section</item>
+        <item quantity="other">%d sections</item>
+    </plurals>
+    <plurals name="summary_folders">
+        <item quantity="one">%d folder</item>
+        <item quantity="other">%d folders</item>
+    </plurals>
+    <plurals name="summary_tvs">
+        <item quantity="one">%d TV paired</item>
+        <item quantity="other">%d TVs paired</item>
+    </plurals>
+    <plurals name="summary_phones">
+        <item quantity="one">%d phone paired</item>
+        <item quantity="other">%d phones paired</item>
+    </plurals>
     <plurals name="albums_count">
         <item quantity="one">%d album</item>
         <item quantity="other">%d albums</item>
