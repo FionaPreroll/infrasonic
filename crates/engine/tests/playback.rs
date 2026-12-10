@@ -637,11 +637,13 @@ fn repeat_one_and_queue_edits() {
             .is_some_and(|c| c.track.title.contains("High A")),
         "{s:?}"
     );
+    // Middle A may end the queue before the clear arrives and stop playback by itself, so the
+    // first stop is no sign of the clear: wait for the events until the queue is empty.
     e.send(Command::Clear);
-    wait_for(&e, Duration::from_secs(2), |ev| {
-        *ev == Event::StateChanged(PlayState::Stopped)
+    wait_for(&e, Duration::from_secs(2), |_| {
+        let s = e.snapshot();
+        s.queue.is_empty() && s.state == PlayState::Stopped
     });
-    assert!(e.snapshot().queue.is_empty());
 }
 
 #[test]
