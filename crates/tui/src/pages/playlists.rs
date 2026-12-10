@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Page 3: playlists on the left, songs of the selected one on the right.
+//! Playlists: the playlists on the left, the songs of the selected one on the right.
 
 use std::time::{Duration, Instant};
 
 use infrasonic_subsonic::{Child, Playlist, PlaylistUpdate};
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Constraint, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Row};
 
@@ -161,7 +161,7 @@ impl App {
     }
 
     pub fn playlists_tick(&mut self) {
-        if self.page != crate::app::Page::Playlists {
+        if self.view != crate::app::View::Section(infrasonic_core::settings::Section::Playlists) {
             return;
         }
         let Some(sel) = self.playlists.lists.selected() else {
@@ -314,24 +314,14 @@ impl App {
 
 pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
     let p = &mut app.playlists;
-    let (left, right) = if area.width < 80 {
-        if p.focus_right {
-            (Rect::default(), area)
-        } else {
-            (area, Rect::default())
-        }
-    } else {
-        let [l, r] = Layout::horizontal([Constraint::Percentage(35), Constraint::Percentage(65)])
-            .areas(area);
-        (l, r)
-    };
+    let (left, right) = ui::two_columns(f, area, 35, p.focus_right);
     let loading = p.loading && !p.loaded;
     ui::draw_list(
         f,
         left,
         &mut p.lists,
         &Column {
-            title: t!("page.playlists").into(),
+            title: Line::from(Span::styled(t!("nav.playlists"), theme::header())),
             focused: !p.focus_right,
             loading,
             empty: t!("playlists.none"),
@@ -357,18 +347,12 @@ pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
                     .unwrap_or_default()
             )
         })
-        .unwrap_or_else(|| t!("library.songs").into());
-    let header = Row::new([
-        t!("column.title"),
-        t!("column.artist"),
-        t!("column.album"),
-        t!("column.time"),
-    ])
-    .style(theme::header());
+        .unwrap_or_default();
     let widths = [
         Constraint::Fill(3),
         Constraint::Fill(2),
         Constraint::Fill(2),
+        Constraint::Length(1),
         Constraint::Length(7),
     ];
     let loading = p.loading_entries;
@@ -378,22 +362,32 @@ pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
         right,
         &mut p.entries,
         &Column {
-            title,
+            title: Line::from(Span::styled(title, theme::header())),
             focused,
             loading,
             empty: t!("playlists.empty"),
         },
-        header,
+        Row::default(),
         &widths,
         |e| match e.song() {
             Some(c) => Row::new(vec![
                 Cell::from(ui::song_title(c)),
-                Cell::from(c.artist_name().to_string()),
-                Cell::from(c.album.clone().unwrap_or_default()),
+                Cell::from(Span::styled(c.artist_name().to_string(), theme::dim())),
+                Cell::from(Span::styled(
+                    c.album.clone().unwrap_or_default(),
+                    theme::dim(),
+                )),
+                Cell::from(Span::styled(
+                    if c.is_starred() { "♥" } else { "" },
+                    theme::accent(),
+                )),
                 Cell::from(
-                    c.duration
-                        .map(|d| fmt_time(f64::from(d)))
-                        .unwrap_or_default(),
+                    Line::from(
+                        c.duration
+                            .map(|d| fmt_time(f64::from(d)))
+                            .unwrap_or_default(),
+                    )
+                    .right_aligned(),
                 ),
             ]),
             None => Row::new(vec![Cell::from(e.name().to_string())]),

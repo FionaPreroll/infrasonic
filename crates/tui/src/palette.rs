@@ -6,7 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 use infrasonic_core::config::ReplayGainSetting;
 use infrasonic_core::engine::Command;
 
-use crate::app::{App, ConfirmAction, Overlay, Page, PromptAction};
+use crate::app::{App, ConfirmAction, Overlay, PromptAction};
 use crate::keys::{Action, Context};
 use crate::list::{Filterable, ListView};
 use crate::t;
@@ -172,7 +172,7 @@ impl App {
                     }
                 };
                 self.session.set_replay_gain(s);
-                self.playback.replay_gain = s;
+                self.config.playback.replay_gain = s;
                 self.info(t!("status.replaygain", mode = arg));
             }
             "bitrate" => {
@@ -182,7 +182,7 @@ impl App {
                 match kbps {
                     Some(k) => {
                         self.session.set_max_bit_rate(k, format);
-                        self.playback.max_bit_rate = k;
+                        self.config.playback.max_bit_rate = k;
                         if k == 0 {
                             self.info(t!("status.bitrate_original"));
                         } else {
@@ -194,9 +194,9 @@ impl App {
             }
             "theme" => {
                 let (theme, warnings) =
-                    Theme::load(arg, self.themes_dir.as_deref(), &self.ui.colors);
+                    Theme::load(arg, self.themes_dir.as_deref(), &self.config.ui.colors);
                 crate::theme::apply(theme);
-                self.ui.theme = Some(arg.to_string());
+                self.config.ui.theme = Some(arg.to_string());
                 match warnings.first() {
                     Some(w) => self.error(w.clone()),
                     None => self.info(t!("status.theme", name = arg)),
@@ -221,11 +221,8 @@ impl App {
                         action: PromptAction::Years,
                     });
                 } else {
-                    match crate::pages::library::parse_years(arg) {
-                        Some((from, to)) => {
-                            self.goto(Page::Library);
-                            self.library_open_years(from, to);
-                        }
+                    match crate::pages::browser::parse_years(arg) {
+                        Some((from, to)) => self.open_years(from, to),
                         None => self.error(t!("error.years", input = arg)),
                     }
                 }

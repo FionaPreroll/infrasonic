@@ -1,22 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Layout and shared widgets.
 
-use infrasonic_core::engine::PlayState;
+use infrasonic_core::engine::{PlayState, RepeatMode};
+use infrasonic_core::settings::Section;
 use ratatui::Frame;
-use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
+use ratatui::layout::{Alignment, Constraint, Flex, Layout, Margin, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{
-    Block, Borders, Cell, Clear, LineGauge, Paragraph, Row, Scrollbar, ScrollbarOrientation,
-    ScrollbarState, Table, TableState, Wrap,
+    Block, Borders, Cell, Clear, HighlightSpacing, LineGauge, Paragraph, Row, Scrollbar,
+    ScrollbarOrientation, ScrollbarState, Table, TableState, Wrap,
 };
 use unicode_width::UnicodeWidthStr;
 
 use infrasonic_subsonic::Child;
 
-use crate::app::{App, Overlay, Page, PickerItem};
+use crate::app::{App, Overlay, PickerItem, View};
 use crate::entry::{Entry, fmt_time};
-use crate::keys::Context;
+use crate::keys::{Action, Context};
 use crate::list::ListView;
 use crate::pages;
 use crate::palette::ItemKind;
@@ -26,35 +27,28 @@ use crate::theme;
 /// Title and state of a list column.
 #[derive(Debug)]
 pub struct Column {
-    pub title: String,
+    pub title: Line<'static>,
     pub focused: bool,
     pub loading: bool,
     pub empty: &'static str,
 }
 
 impl Column {
-    fn block<T>(&self, list: &ListView<T>, spinner: &str) -> Block<'static> {
-        let mut title = vec![Span::raw(format!(" {} ", self.title))];
+    /// The title line: the title, the spinner while loading, and the filter.
+    fn header<T>(&self, list: &ListView<T>, spinner: &str) -> Line<'static> {
+        let mut line = self.title.clone();
         if self.loading {
-            title.push(Span::styled(format!("{spinner} "), theme::accent()));
+            line.spans
+                .push(Span::styled(format!("  {spinner}"), theme::accent()));
         }
         if list.filtering || !list.filter.is_empty() {
             let cursor = if list.filtering { "█" } else { "" };
-            title.push(Span::styled(
-                format!("/{}{cursor} ", list.filter),
+            line.spans.push(Span::styled(
+                format!("  /{}{cursor}", list.filter),
                 theme::warn(),
             ));
         }
-        let count = if !list.is_empty() {
-            format!(" {}/{} ", list.cursor() + 1, list.len())
-        } else {
-            String::new()
-        };
-        Block::default()
-            .borders(Borders::ALL)
-            .border_style(theme::border(self.focused))
-            .title(Line::from(title))
-            .title_bottom(Line::from(Span::styled(count, theme::dim())).right_aligned())
+        line
     }
 }
 
@@ -85,7 +79,8 @@ pub fn draw_list<T>(
     );
 }
 
-/// A table with optional header; scrolls so that the selection stays visible.
+/// A list under its title line and a blank line, with an optional header row; scrolls so that
+/// the selection stays visible. No frame: columns are apart by space or a line (design.md).
 pub fn draw_table<T>(
     f: &mut Frame,
     area: Rect,
@@ -95,19 +90,32 @@ pub fn draw_table<T>(
     widths: &[Constraint],
     row: impl Fn(&T) -> Row<'static>,
 ) {
-    let has_header = widths.len() > 1;
-    list.area = area;
+    let has_header = header != Row::default();
+    let [title, _, inner] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(area);
+    list.area = inner;
     list.header_rows = u16::from(has_header);
-    let block = col.block(list, &spinner());
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+    f.render_widget(
+        Paragraph::new(col.header(list, &spinner())),
+        title.inner(Margin {
+            horizontal: 2,
+            vertical: 0,
+        }),
+    );
     if list.is_empty() {
         if !col.loading && !col.empty.is_empty() {
             f.render_widget(
                 Paragraph::new(col.empty)
                     .style(theme::dim())
                     .wrap(Wrap { trim: true }),
-                inner,
+                inner.inner(Margin {
+                    horizontal: 2,
+                    vertical: 0,
+                }),
             );
         }
         return;
@@ -121,14 +129,23 @@ pub fn draw_table<T>(
         .take(body)
         .map(&row)
         .collect();
+    // The cursor shows in the focused column only.
+    let (cursor, mark) = if col.focused {
+        (theme::selected(true), "▸ ")
+    } else {
+        (Style::default(), "  ")
+    };
     let mut table = Table::new(rows, widths.to_vec())
-        .row_highlight_style(theme::selected(col.focused))
-        .column_spacing(1);
+        .row_highlight_style(cursor)
+        .highlight_symbol(Span::styled(mark, theme::accent()))
+        .highlight_spacing(HighlightSpacing::Always)
+        .column_spacing(2);
     if has_header {
         table = table.header(header);
     }
     let mut state = TableState::default().with_selected(Some(list.cursor() - list.offset));
-    f.render_stateful_widget(table, inner, &mut state);
+    let width = inner.width.saturating_sub(1);
+    f.render_stateful_widget(table, Rect { width, ..inner }, &mut state);
     if list.len() > body {
         let mut sb = ScrollbarState::new(list.len().saturating_sub(body)).position(list.offset);
         f.render_stateful_widget(
@@ -137,26 +154,47 @@ pub fn draw_table<T>(
                 .end_symbol(None)
                 .track_symbol(None)
                 .thumb_style(theme::dim()),
-            area.inner(ratatui::layout::Margin {
-                vertical: 1,
-                horizontal: 0,
-            }),
+            inner,
             &mut sb,
         );
     }
 }
 
-pub fn draw_placeholder(f: &mut Frame, area: Rect, title: &str, text: Line<'static>) {
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(theme::border(false))
-        .title(format!(" {title} "));
-    let inner = block.inner(area);
-    f.render_widget(block, area);
+/// Two columns apart by a line: the left one `percent` wide. Below 80 columns only the focused
+/// one is shown.
+pub fn two_columns(f: &mut Frame, area: Rect, percent: u16, focus_right: bool) -> (Rect, Rect) {
+    if area.width < 80 {
+        return if focus_right {
+            (Rect::default(), area)
+        } else {
+            (area, Rect::default())
+        };
+    }
+    let [left, line, right] = Layout::horizontal([
+        Constraint::Percentage(percent),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
+    let rule = vec![Line::from(Span::styled("│", theme::rule())); usize::from(line.height)];
+    f.render_widget(Paragraph::new(rule), line);
+    (
+        left,
+        Rect::new(
+            right.x + 1,
+            right.y,
+            right.width.saturating_sub(1),
+            right.height,
+        ),
+    )
+}
+
+/// A line in the middle of an empty area.
+pub fn draw_placeholder(f: &mut Frame, area: Rect, text: Line<'static>) {
     let [mid] = Layout::vertical([Constraint::Length(1)])
         .flex(Flex::Center)
-        .areas(inner);
-    f.render_widget(Paragraph::new(text).style(theme::dim()), mid);
+        .areas(area);
+    f.render_widget(Paragraph::new(text.centered()), mid);
 }
 
 /// `★★★☆☆` for a rating of 3.
@@ -165,43 +203,40 @@ pub fn rating_stars(r: u8) -> String {
     format!("{}{}", "★".repeat(r), "☆".repeat(5 - r))
 }
 
-/// Star and rating after a song title.
-fn song_marks(c: &Child) -> Vec<Span<'static>> {
-    let mut v = Vec::new();
-    if c.is_starred() {
-        v.push(Span::styled(" ★", theme::accent()));
+/// A name with the favourite mark.
+pub fn with_star(name: String, starred: bool) -> Line<'static> {
+    let mut v = vec![Span::raw(name)];
+    if starred {
+        v.push(Span::styled(" ♥", theme::accent()));
     }
-    if let Some(r) = c.user_rating.filter(|r| *r > 0) {
-        v.push(Span::styled(format!(" {r}/5"), theme::dim()));
-    }
-    v
-}
-
-/// A song title with its marks.
-pub fn song_title(c: &Child) -> Line<'static> {
-    let mut v = vec![Span::raw(c.title.clone())];
-    v.extend(song_marks(c));
     Line::from(v)
 }
 
-/// A library entry as one line. `detail` adds track numbers, years and durations.
+/// A song title with its rating; the favourite has a column of its own.
+pub fn song_title(c: &Child) -> Line<'static> {
+    let mut v = vec![Span::raw(c.title.clone())];
+    if let Some(r) = c.user_rating.filter(|r| *r > 0) {
+        v.push(Span::styled(format!(" {r}/5"), theme::dim()));
+    }
+    Line::from(v)
+}
+
+/// A library entry as one line. `detail` adds track numbers, years, artists and durations.
 pub fn entry_line(e: &Entry, detail: bool) -> Line<'static> {
-    let star = if e.starred() {
-        Span::styled(" ★", theme::accent())
-    } else {
-        Span::raw("")
-    };
-    match e {
-        Entry::Artist { name, .. } => Line::from(vec![Span::raw(name.clone()), star]),
-        Entry::Folder { name, .. } => Line::from(vec![
-            Span::styled("▸ ", theme::dim()),
+    let mut line = match e {
+        Entry::Artist { name, .. } => Line::from(name.clone()),
+        Entry::Folder { name, .. } => Line::from(format!("{name}/")),
+        Entry::Genre { name, albums } => Line::from(vec![
             Span::raw(name.clone()),
-            star,
+            Span::styled(
+                albums.map(|n| format!("  {n}")).unwrap_or_default(),
+                theme::dim(),
+            ),
         ]),
         Entry::Album {
             name, artist, year, ..
         } => {
-            let mut v = vec![Span::styled("◉ ", theme::dim()), Span::raw(name.clone())];
+            let mut v = vec![Span::raw(name.clone())];
             if detail {
                 let mut extra = String::new();
                 if let Some(y) = year {
@@ -212,7 +247,6 @@ pub fn entry_line(e: &Entry, detail: bool) -> Line<'static> {
                 }
                 v.push(Span::styled(extra, theme::dim()));
             }
-            v.push(star);
             Line::from(v)
         }
         Entry::Song(c) => {
@@ -220,7 +254,7 @@ pub fn entry_line(e: &Entry, detail: bool) -> Line<'static> {
             if detail && let Some(t) = c.track {
                 v.push(Span::styled(format!("{t:>2}. "), theme::dim()));
             }
-            v.push(Span::raw(c.title.clone()));
+            v.extend(song_title(c).spans);
             if detail {
                 let mut extra = String::new();
                 let artist = c.artist_name();
@@ -232,15 +266,18 @@ pub fn entry_line(e: &Entry, detail: bool) -> Line<'static> {
                 }
                 v.push(Span::styled(extra, theme::dim()));
             }
-            v.extend(song_marks(c));
             Line::from(v)
         }
+    };
+    if e.starred() {
+        line.spans.push(Span::styled(" ♥", theme::accent()));
     }
+    line
 }
 
-/// Draw the whole screen.
+/// Draw the whole screen: sections on top, the view, the player at the bottom (mockup p. 8).
 pub fn draw(app: &mut App, f: &mut Frame) {
-    let frames: Vec<char> = app.ui.spinner.chars().collect();
+    let frames: Vec<char> = app.config.ui.spinner.chars().collect();
     let spin = if frames.is_empty() {
         String::new()
     } else {
@@ -248,68 +285,137 @@ pub fn draw(app: &mut App, f: &mut Frame) {
     };
     SPINNER.with(|s| *s.borrow_mut() = spin.clone());
 
-    let [tabs, main, player, status] = Layout::vertical([
+    let [tabs, rule1, main, rule2, player] = Layout::vertical([
+        Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Min(3),
-        Constraint::Length(3),
         Constraint::Length(1),
+        Constraint::Length(2),
     ])
-    .areas(f.area());
+    .areas(f.area().inner(Margin {
+        horizontal: 1,
+        vertical: 0,
+    }));
     draw_tabs(app, f, tabs, &spin);
-    match app.page {
-        Page::Browser => pages::browser::draw(app, f, main),
-        Page::Queue => pages::queue::draw(app, f, main),
-        Page::Playlists => pages::playlists::draw(app, f, main),
-        Page::Search => pages::search::draw(app, f, main),
-        Page::Log => pages::logpage::draw(&mut app.log, f, main),
-        Page::Library => pages::library::draw(app, f, main),
-        Page::Lyrics => pages::lyrics::draw(app, f, main),
+    for r in [rule1, rule2] {
+        f.render_widget(
+            Paragraph::new(Span::styled(
+                "─".repeat(usize::from(r.width)),
+                theme::rule(),
+            )),
+            r,
+        );
+    }
+    let main = Rect {
+        height: main.height.saturating_sub(1),
+        y: main.y + 1,
+        ..main
+    };
+    match app.view {
+        View::Section(Section::Playlists) => pages::playlists::draw(app, f, main),
+        View::Section(s) => pages::browser::draw(app, f, main, s),
+        View::Queue => pages::queue::draw(app, f, main),
+        View::Search => pages::search::draw(app, f, main),
+        View::Lyrics => pages::lyrics::draw(app, f, main),
+        View::Settings => pages::settings::draw(app, f, main),
     }
     draw_player(app, f, player);
-    draw_status(app, f, status);
     if app.overlay.is_some() {
         draw_overlay(app, f);
     }
 }
 
+/// The sections, numbered, and on the right the keys for search, commands and settings.
 fn draw_tabs(app: &mut App, f: &mut Frame, area: Rect, spin: &str) {
     app.tab_areas.clear();
+    let sections = app.sections();
+    let current = match app.view {
+        View::Section(s) => Some(s),
+        _ => None,
+    };
+    let key = |a| app.keys.first_key(Context::Global, a);
+    let mut right: Vec<Span> = Vec::new();
+    if app.busy() > 0 || app.local_scanning {
+        right.push(Span::styled(format!("{spin}  "), theme::accent()));
+    }
+    if !app.session.is_online() {
+        right.push(Span::styled(
+            format!("{}  ", t!("player.offline")),
+            theme::warn(),
+        ));
+    }
+    for (a, label) in [
+        (Action::Search, t!("hint.search")),
+        (Action::Palette, t!("hint.commands")),
+        (Action::Settings, t!("hint.settings")),
+    ] {
+        let k = key(a);
+        if !k.is_empty() {
+            right.push(Span::styled(format!("{k} {label}  "), theme::dim()));
+        }
+    }
+    if let Some(last) = right.last_mut() {
+        last.content = last.content.trim_end().to_string().into();
+    }
+    let right = Line::from(right);
+    let right_w = right.width() as u16;
+    // Names while they fit, next to the keys if there is room; else numbers and the current
+    // name.
+    let label = |i: usize, s: Section, name: bool| {
+        let text = if name {
+            format!("{} {}", tab_key(i), crate::app::section_name(s))
+        } else {
+            tab_key(i)
+        };
+        if Some(s) == current {
+            format!(" {text} ")
+        } else {
+            text
+        }
+    };
+    let width = |name: bool| -> u16 {
+        sections
+            .iter()
+            .enumerate()
+            .map(|(i, s)| label(i, *s, name || Some(*s) == current).width() as u16 + 2)
+            .sum()
+    };
+    let names = width(true) <= area.width;
+    let room = width(names) + right_w < area.width;
     let mut spans = Vec::new();
     let mut x = area.x;
-    for (i, p) in Page::ALL.iter().enumerate() {
-        let label = format!(" {} {} ", i + 1, p.title());
-        let w = label.width() as u16;
-        let style = if *p == app.page {
+    for (i, s) in sections.iter().enumerate() {
+        let text = label(i, *s, names || Some(*s) == current);
+        let w = text.width() as u16;
+        let style = if Some(*s) == current {
             theme::selected(true).add_modifier(Modifier::BOLD)
         } else {
-            Style::default()
+            theme::dim()
         };
-        app.tab_areas.push((*p, Rect::new(x, area.y, w, 1)));
-        x += w + 1;
-        spans.push(Span::styled(label, style));
-        spans.push(Span::raw(" "));
+        app.tab_areas.push((*s, Rect::new(x, area.y, w, 1)));
+        x += w + 2;
+        spans.push(Span::styled(text, style));
+        spans.push(Span::raw("  "));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), area);
-    let info = app.session.server_info();
-    let mut right = if app.session.is_online() {
-        format!(
-            "{}@{} ",
-            app.session.profile_name(),
-            info.server_type.as_deref().unwrap_or("subsonic")
-        )
-    } else {
-        format!("{} · {} ", app.session.profile_name(), t!("player.offline"))
-    };
-    if app.busy() > 0 {
-        right = format!("{spin} {right}");
+    if room {
+        f.render_widget(Paragraph::new(right).alignment(Alignment::Right), area);
     }
-    f.render_widget(
-        Paragraph::new(Span::styled(right, theme::dim())).alignment(Alignment::Right),
-        area,
-    );
 }
 
+/// The key of the `i`-th section: `1`–`9`, nothing after.
+fn tab_key(i: usize) -> String {
+    if i < 9 {
+        (i + 1).to_string()
+    } else {
+        "·".into()
+    }
+}
+
+/// The playing song, its progress, repeat and volume; below, the player's views or a message.
 fn draw_player(app: &mut App, f: &mut Frame, area: Rect) {
+    let [line1, line2] =
+        Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(area);
     let snap = &app.snap;
     let icon = match snap.state {
         PlayState::Playing => "▶",
@@ -317,23 +423,6 @@ fn draw_player(app: &mut App, f: &mut Frame, area: Rect) {
         PlayState::Buffering => "…",
         PlayState::Stopped => "■",
     };
-    let mut flags = Vec::new();
-    let repeat = app.repeat_label();
-    if !repeat.is_empty() {
-        flags.push(repeat.to_string());
-    }
-    if let Some(db) = snap.replay_gain_db {
-        flags.push(format!("RG {db:+.1} dB"));
-    }
-    flags.push(t!("player.volume", n = snap.volume));
-    let block = Block::default()
-        .borders(Borders::TOP)
-        .border_style(theme::dim())
-        .title(Line::from(format!(" {} ", flags.join(" · "))).right_aligned());
-    let inner = block.inner(area);
-    f.render_widget(block, area);
-    let [line1, line2] =
-        Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(inner);
     let title = match &snap.current {
         Some(c) => {
             let t = &c.track;
@@ -345,13 +434,10 @@ fn draw_player(app: &mut App, f: &mut Frame, area: Rect) {
                 ),
             ];
             if !t.artist.is_empty() {
-                v.push(Span::raw(format!("  {}", t.artist)));
-            }
-            if !t.album.is_empty() {
-                v.push(Span::styled(format!("  {}", t.album), theme::dim()));
+                v.push(Span::styled(format!(" · {}", t.artist), theme::dim()));
             }
             if t.starred {
-                v.push(Span::styled(" ★", theme::accent()));
+                v.push(Span::styled(" ♥", theme::accent()));
             }
             Line::from(v)
         }
@@ -360,7 +446,6 @@ fn draw_player(app: &mut App, f: &mut Frame, area: Rect) {
             Span::styled(t!("player.nothing"), theme::dim()),
         ]),
     };
-    f.render_widget(Paragraph::new(title), line1);
     let (position, duration) = match snap.current {
         Some(_) => (snap.position, snap.duration),
         None => (0.0, None),
@@ -371,27 +456,51 @@ fn draw_player(app: &mut App, f: &mut Frame, area: Rect) {
     } else {
         0.0
     };
-    let label = format!(
+    let time = format!(
         "{} / {}",
         fmt_time(position),
         duration.map(fmt_time).unwrap_or_else(|| "–:––".into())
     );
-    let lw = label.width() as u16 + 1;
-    let [gauge, time] =
-        Layout::horizontal([Constraint::Min(1), Constraint::Length(lw)]).areas(line2);
+    let repeat = match snap.repeat {
+        RepeatMode::Off => Span::styled("↻ ", theme::dim()),
+        RepeatMode::All => Span::styled("↻ ", theme::accent()),
+        RepeatMode::One => Span::styled("↻1", theme::accent()),
+    };
+    let flags = Line::from(vec![
+        Span::raw(time),
+        Span::raw("   "),
+        repeat,
+        Span::styled(
+            format!("   {}", t!("player.volume", n = snap.volume)),
+            theme::dim(),
+        ),
+    ]);
+    let title_w = (title.width() as u16).min(area.width / 3);
+    let [t, gauge, flags_area] = Layout::horizontal([
+        Constraint::Length(title_w + 3),
+        Constraint::Min(4),
+        Constraint::Length(flags.width() as u16 + 3),
+    ])
+    .areas(line1);
+    f.render_widget(Paragraph::new(title), t);
     app.progress_area = gauge;
     f.render_widget(
         LineGauge::default()
             .ratio(ratio)
             .filled_style(theme::accent())
-            .unfilled_style(theme::dim())
+            .unfilled_style(theme::rule())
             .label(""),
         gauge,
     );
-    f.render_widget(Paragraph::new(label).alignment(Alignment::Right), time);
+    f.render_widget(
+        Paragraph::new(flags).alignment(Alignment::Right),
+        flags_area,
+    );
+    draw_hints(app, f, line2);
 }
 
-fn draw_status(app: &mut App, f: &mut Frame, area: Rect) {
+/// The views of the player and where the keys are, or the latest message.
+fn draw_hints(app: &mut App, f: &mut Frame, area: Rect) {
     let line = match &app.status {
         Some(s) => Line::from(Span::styled(
             s.text.clone(),
@@ -401,9 +510,33 @@ fn draw_status(app: &mut App, f: &mut Frame, area: Rect) {
                 Style::default()
             },
         )),
-        None => Line::from(Span::styled(t!("status.hint"), theme::dim())),
+        None => {
+            let mut v = Vec::new();
+            for (a, label) in [
+                (Action::Queue, t!("hint.queue")),
+                (Action::Lyrics, t!("hint.lyrics")),
+                (Action::Help, t!("hint.help")),
+            ] {
+                let k = app.keys.first_key(Context::Global, a);
+                if !k.is_empty() {
+                    v.push(Span::styled(format!("{k} {label}     "), theme::dim()));
+                }
+            }
+            Line::from(v)
+        }
     };
     f.render_widget(Paragraph::new(line), area);
+}
+
+/// A window above the page: cleared, framed; the area inside.
+fn framed(f: &mut Frame, area: Rect) -> Rect {
+    f.render_widget(Clear, area);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(theme::accent());
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    inner
 }
 
 fn centered(area: Rect, w: u16, h: u16) -> Rect {
@@ -493,15 +626,14 @@ fn draw_overlay(app: &mut App, f: &mut Frame) {
             );
         }
         Some(Overlay::PlaylistPicker { songs, list }) => {
-            let area = centered(screen, 50, 16);
-            f.render_widget(Clear, area);
+            let area = framed(f, centered(screen, 50, 18));
             let title = t!("picker.title", n = songs.len());
             draw_list(
                 f,
                 area,
                 list,
                 &Column {
-                    title,
+                    title: title.into(),
                     focused: true,
                     loading: false,
                     empty: "",
@@ -513,7 +645,7 @@ fn draw_overlay(app: &mut App, f: &mut Frame) {
             );
         }
         Some(Overlay::Palette { input, list }) => {
-            let h = (list.len() as u16 + 5).clamp(8, 22);
+            let h = (list.len() as u16 + 7).clamp(10, 24);
             let area = centered(screen, 76, h);
             f.render_widget(Clear, area);
             let [inp, rest] =
@@ -535,12 +667,13 @@ fn draw_overlay(app: &mut App, f: &mut Frame) {
                 ),
                 inp,
             );
+            let rest = framed(f, rest);
             draw_table(
                 f,
                 rest,
                 list,
                 &Column {
-                    title: crate::palette::title(&contexts),
+                    title: crate::palette::title(&contexts).into(),
                     focused: true,
                     loading: false,
                     empty: t!("palette.nothing"),
@@ -578,15 +711,14 @@ fn draw_overlay(app: &mut App, f: &mut Frame) {
             );
         }
         Some(Overlay::ProfilePicker { list }) => {
-            let h = (list.len() as u16 + 2).clamp(4, 16);
-            let area = centered(screen, 50, h);
-            f.render_widget(Clear, area);
+            let h = (list.len() as u16 + 4).clamp(6, 18);
+            let area = framed(f, centered(screen, 50, h));
             draw_list(
                 f,
                 area,
                 list,
                 &Column {
-                    title: t!("profile.title").to_string(),
+                    title: t!("profile.title").into(),
                     focused: true,
                     loading: false,
                     empty: "",

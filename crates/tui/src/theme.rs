@@ -179,6 +179,10 @@ pub fn playing() -> Style {
 pub fn header() -> Style {
     fg(current().header).add_modifier(Modifier::BOLD)
 }
+/// Lines between the parts of the screen.
+pub fn rule() -> Style {
+    dim()
+}
 pub fn border(focused: bool) -> Style {
     if focused { accent() } else { dim() }
 }

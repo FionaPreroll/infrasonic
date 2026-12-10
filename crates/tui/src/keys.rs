@@ -19,7 +19,7 @@ pub enum Context {
     Queue,
     Playlists,
     Search,
-    Library,
+    Settings,
 }
 
 impl Context {
@@ -30,7 +30,7 @@ impl Context {
         Self::Queue,
         Self::Playlists,
         Self::Search,
-        Self::Library,
+        Self::Settings,
     ];
 
     /// Name in the configuration file.
@@ -42,7 +42,7 @@ impl Context {
             Self::Queue => "queue",
             Self::Playlists => "playlists",
             Self::Search => "search",
-            Self::Library => "library",
+            Self::Settings => "settings",
         }
     }
 
@@ -60,7 +60,7 @@ macro_rules! actions {
         /// Everything a key can do.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum Action {
-            /// Switch to page `n` (0-based).
+            /// Switch to the `n`-th section (0-based).
             Page(u8),
             $($variant),+
         }
@@ -93,6 +93,10 @@ actions! {
     SwitchProfile => "switch_profile",
     Redraw => "redraw",
     ExportLog => "export_log",
+    Search => "open_search",
+    Queue => "open_queue",
+    Lyrics => "open_lyrics",
+    Settings => "open_settings",
 
     Up => "up",
     Down => "down",
@@ -115,6 +119,9 @@ actions! {
     AddToPlaylist => "add_to_playlist",
     Refresh => "refresh",
     Similar => "similar",
+    NextList => "next_list",
+    PrevList => "prev_list",
+    Exclude => "exclude",
 
     Remove => "remove",
     ClearQueue => "clear_queue",
@@ -131,8 +138,8 @@ actions! {
     EditQuery => "edit_query",
 }
 
-/// Number of pages reachable with `page_N`.
-pub const PAGES: u8 = 7;
+/// Number of sections reachable with `page_N`.
+pub const PAGES: u8 = 9;
 
 impl Action {
     /// Name in the configuration file and the command palette.
@@ -157,10 +164,7 @@ impl Action {
     /// Translated description, context dependent where the same action means different things.
     pub fn help(self, ctx: Context) -> String {
         if let Self::Page(n) = self {
-            return t!(
-                "action.page",
-                page = crate::app::Page::ALL[usize::from(n)].title()
-            );
+            return t!("action.page", n = n + 1);
         }
         let specific = format!("action.{}.{}", ctx.name(), self.name());
         let s = tr_dyn(&specific);
@@ -308,6 +312,12 @@ const DEFAULTS: &[(Context, Action, &str)] = &[
     (C::Global, A::Page(4), "5"),
     (C::Global, A::Page(5), "6"),
     (C::Global, A::Page(6), "7"),
+    (C::Global, A::Page(7), "8"),
+    (C::Global, A::Page(8), "9"),
+    (C::Global, A::Search, "/"),
+    (C::Global, A::Queue, "w"),
+    (C::Global, A::Lyrics, "L"),
+    (C::Global, A::Settings, "F9"),
     (C::Global, A::NextPage, "Ctrl-n"),
     (C::Global, A::PrevPage, "Ctrl-p"),
     (C::Global, A::TogglePause, "p Space"),
@@ -325,7 +335,6 @@ const DEFAULTS: &[(Context, Action, &str)] = &[
     (C::Global, A::Bookmark, "b"),
     (C::Global, A::SwitchProfile, "F2"),
     (C::Global, A::Redraw, "Ctrl-l"),
-    (C::Global, A::ExportLog, "E"),
     (C::List, A::Up, "k Up"),
     (C::List, A::Down, "j Down"),
     (C::List, A::PageUp, "PgUp Ctrl-u"),
@@ -335,7 +344,7 @@ const DEFAULTS: &[(Context, Action, &str)] = &[
     (C::List, A::Left, "h Left"),
     (C::List, A::Right, "l Right"),
     (C::List, A::FocusNext, "Tab"),
-    (C::List, A::Filter, "/"),
+    (C::List, A::Filter, "f"),
     (C::List, A::Back, "Backspace Esc"),
     (C::Browser, A::Activate, "Enter"),
     (C::Browser, A::Append, "a"),
@@ -346,6 +355,9 @@ const DEFAULTS: &[(Context, Action, &str)] = &[
     (C::Browser, A::AddToPlaylist, "A"),
     (C::Browser, A::Refresh, "R"),
     (C::Browser, A::Similar, "S"),
+    (C::Browser, A::Remove, "d Del"),
+    (C::Browser, A::NextList, "]"),
+    (C::Browser, A::PrevList, "["),
     (C::Queue, A::Activate, "Enter"),
     (C::Queue, A::Remove, "d Del"),
     (C::Queue, A::ClearQueue, "D"),
@@ -357,7 +369,7 @@ const DEFAULTS: &[(Context, Action, &str)] = &[
     (C::Queue, A::AddToPlaylist, "A"),
     (C::Queue, A::SaveQueue, "s"),
     (C::Queue, A::Shuffle, "S"),
-    (C::Queue, A::LoadServerQueue, "L"),
+    (C::Queue, A::LoadServerQueue, "R"),
     (C::Queue, A::JumpToPlaying, "o"),
     (C::Playlists, A::Activate, "Enter"),
     (C::Playlists, A::Append, "a"),
@@ -376,15 +388,14 @@ const DEFAULTS: &[(Context, Action, &str)] = &[
     (C::Search, A::Pin, "O"),
     (C::Search, A::AddToPlaylist, "A"),
     (C::Search, A::EditQuery, "e s"),
-    (C::Library, A::Activate, "Enter"),
-    (C::Library, A::Append, "a"),
-    (C::Library, A::PlayNext, "i"),
-    (C::Library, A::Star, "y"),
-    (C::Library, A::Rate, "*"),
-    (C::Library, A::Pin, "O"),
-    (C::Library, A::AddToPlaylist, "A"),
-    (C::Library, A::Remove, "d Del"),
-    (C::Library, A::Refresh, "R"),
+    (C::Settings, A::Activate, "Enter"),
+    (C::Settings, A::MoveUp, "K"),
+    (C::Settings, A::MoveDown, "J"),
+    (C::Settings, A::Append, "a"),
+    (C::Settings, A::Exclude, "x"),
+    (C::Settings, A::Remove, "d Del"),
+    (C::Settings, A::Refresh, "R"),
+    (C::Settings, A::ExportLog, "e"),
 ];
 
 /// One binding at run time.
@@ -547,6 +558,16 @@ impl Keymap {
             .flat_map(|b| b.keys.iter().map(Key::label))
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    /// The first key of an action, e.g. `"d"`; empty when it has none.
+    pub fn first_key(&self, ctx: Context, action: Action) -> String {
+        self.bindings
+            .iter()
+            .find(|b| b.context == ctx && b.action == action)
+            .and_then(|b| b.keys.first())
+            .map(Key::label)
+            .unwrap_or_default()
     }
 
     /// Help lines grouped by context: (context, keys, description).

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Page 4: server search with artists, albums and songs side by side.
+//! Search (NAV-search, `/`): the server's artists, albums and songs side by side.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use infrasonic_subsonic::{SearchOptions, SearchResult3};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::widgets::Paragraph;
 
 use crate::app::{App, Enqueue, Msg};
 use crate::entry::Entry;
@@ -118,7 +118,6 @@ impl App {
             Action::Left => s.focus = s.focus.saturating_sub(1),
             Action::Right => s.focus = (s.focus + 1).min(2),
             Action::FocusNext => s.focus = (s.focus + 1) % 3,
-            Action::Back => s.editing = true,
             Action::Activate => match sel {
                 Some(Entry::Song(c)) => {
                     let songs: Vec<_> = s.columns[2]
@@ -160,7 +159,10 @@ impl App {
             Action::AddToPlaylist => {
                 if let Some(e) = sel {
                     let s = self.session.clone();
-                    self.spawn(async move { Msg::PickPlaylist(e.songs(&s).await) });
+                    let local = self.local.clone();
+                    self.spawn(
+                        async move { Msg::PickPlaylist(e.songs(&s, local.as_deref()).await) },
+                    );
                 }
             }
             _ => {}
@@ -169,20 +171,26 @@ impl App {
 }
 
 pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
-    let [input, results] =
-        Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).areas(area);
+    let [input, _, results] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(area);
     let s = &mut app.search;
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(theme::border(s.editing))
-        .title(format!(" {} ", t!("page.search")));
-    let mut spans = vec![Span::raw(s.query.clone())];
+    let mut spans = vec![
+        Span::styled(format!("{}  ", t!("hint.search")), theme::header()),
+        Span::raw(s.query.clone()),
+    ];
     if s.editing {
         spans.push(Span::styled("█", theme::accent()));
     } else if s.query.is_empty() {
         spans.push(Span::styled(t!("search.hint"), theme::dim()));
     }
-    f.render_widget(Paragraph::new(Line::from(spans)).block(block), input);
+    f.render_widget(
+        Paragraph::new(Line::from(spans)),
+        input.inner(ratatui::layout::Margin::new(2, 0)),
+    );
     let cols = Layout::horizontal([
         Constraint::Percentage(25),
         Constraint::Percentage(30),
@@ -198,12 +206,14 @@ pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
             cols[i],
             list,
             &Column {
-                title: [
-                    t!("search.artists"),
-                    t!("search.albums"),
-                    t!("search.songs"),
-                ][i]
-                    .into(),
+                title: Line::from(Span::styled(
+                    [
+                        t!("search.artists"),
+                        t!("search.albums"),
+                        t!("search.songs"),
+                    ][i],
+                    theme::header(),
+                )),
                 focused: !editing && focus == i,
                 loading: searching,
                 empty: "",
