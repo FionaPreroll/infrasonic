@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The [`Infrasonic`] object: one connected server and the engine that plays from it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use infrasonic_core::cache::AudioCache;
-use infrasonic_core::http::Failure;
+use infrasonic_core::offline::Downloads;
 use infrasonic_core::scrobbles::ScrobbleStore;
 use infrasonic_core::settings::{Playback, Settings};
 use infrasonic_core::{Session, SessionEvent};
@@ -20,7 +20,6 @@ use infrasonic_visualizer::Visualizer;
 use parking_lot::{Mutex, RwLock};
 use tokio::sync::mpsc;
 
-use crate::downloads::{DownloadQueue, DownloadRun, Queue};
 use crate::local::{is_local_item, own};
 use crate::resume::ResumeStore;
 use crate::settings::{pin_quality, stream_quality};
@@ -167,9 +166,9 @@ pub struct Infrasonic {
     /// The spectrum behind the equalizer curve, while the app shows it.
     meter: Mutex<Option<Meter>>,
     /// The download queue of each server used since the start.
-    downloads: Mutex<HashMap<String, Arc<Mutex<Queue>>>>,
-    /// Held by the one run of the download queue, with the task of its song at hand.
-    download_task: tokio::sync::Mutex<Option<tokio::task::JoinHandle<Result<(), Failure>>>>,
+    downloads: Mutex<HashMap<String, Arc<Downloads>>>,
+    /// Held by the one run of the download queue, with its task.
+    download_task: tokio::sync::Mutex<Option<tokio::task::JoinHandle<DownloadRun>>>,
     /// The music files on the device.
     pub(crate) local: Arc<infrasonic_core::local::LocalLibrary>,
     /// Where the tag editor looks albums up (others in tests).
@@ -240,27 +239,6 @@ impl std::fmt::Debug for Infrasonic {
             .field("cache_dir", &self.cache_dir)
             .field("output", &self.output)
             .finish_non_exhaustive()
-    }
-}
-
-/// Marks the song downloading now in its queue, until dropped.
-struct Current<'a> {
-    app: &'a Infrasonic,
-    queue: Arc<Mutex<Queue>>,
-}
-
-impl<'a> Current<'a> {
-    fn new(app: &'a Infrasonic, queue: Arc<Mutex<Queue>>, id: &str) -> Self {
-        queue.lock().current = Some(id.to_string());
-        app.downloads_changed();
-        Self { app, queue }
-    }
-}
-
-impl Drop for Current<'_> {
-    fn drop(&mut self) {
-        self.queue.lock().current = None;
-        self.app.downloads_changed();
     }
 }
 
@@ -499,26 +477,22 @@ impl Infrasonic {
         self.active.read().as_ref().and_then(|a| a.session.cache())
     }
 
-    /// The download queue of the connected server, loaded once per server.
-    fn download_queue_of_server(&self) -> Result<Arc<Mutex<Queue>>> {
+    /// The download queue of the connected server, loaded once per server, and its song store.
+    fn downloads(&self) -> Result<(Arc<Downloads>, Arc<AudioCache>)> {
         let key = self
             .active
             .read()
             .as_ref()
             .map(|a| a.profile.key())
             .ok_or(FfiError::NotConnected)?;
-        let path = self.data_dir.join("downloads").join(format!("{key}.json"));
-        let mut queues = self.downloads.lock();
-        let queue = queues
+        let cache = self.cache().ok_or(FfiError::NotConnected)?;
+        let downloads = self
+            .downloads
+            .lock()
             .entry(key)
-            .or_insert_with(|| Arc::new(Mutex::new(Queue::load(path))));
-        Ok(queue.clone())
-    }
-
-    fn pinned_ids(&self) -> HashSet<String> {
-        self.cache()
-            .map(|c| c.pinned().into_iter().map(|s| s.id).collect())
-            .unwrap_or_default()
+            .or_insert_with_key(|key| Arc::new(Downloads::open(&self.data_dir, key)))
+            .clone();
+        Ok((downloads, cache))
     }
 
     fn downloads_changed(&self) {
@@ -1474,56 +1448,63 @@ impl Infrasonic {
     // --- Offline ---
 
     /// Queue songs for offline use, after the others asked for and before the favorites (see
-    /// [`Infrasonic::run_downloads`]). Songs downloaded or waiting already are left out.
-    /// Songs of the local library are left out: they are on the device already.
+    /// [`Infrasonic::run_downloads`]). Songs downloaded or waiting already are left out, as are
+    /// the songs of the local library: they are on the device already.
     pub fn queue_downloads(&self, songs: Vec<Song>) -> Result<()> {
-        let songs: Vec<Song> = songs
-            .into_iter()
-            .filter(|s| !is_local_item(&s.id))
-            .collect();
-        let pinned = self.pinned_ids();
-        self.download_queue_of_server()?
-            .lock()
-            .add(children(&songs), &pinned);
+        let (downloads, cache) = self.downloads()?;
+        downloads.add(children(&songs), &cache);
         self.downloads_changed();
         Ok(())
     }
 
-    /// The favorites to keep downloaded, queued after the songs asked for. Waiting favorites
-    /// that are not among `songs` leave the queue; none stops downloading favorites.
-    pub fn set_favorite_downloads(&self, songs: Vec<Song>) -> Result<()> {
-        let pinned = self.pinned_ids();
-        self.download_queue_of_server()?
-            .lock()
-            .set_favorites(children(&songs), &pinned);
+    /// Keep the starred songs downloaded, queued after the songs asked for; those this
+    /// downloaded and that are no longer starred are removed.
+    pub async fn keep_favorite_downloads(&self) -> Result<()> {
+        let starred = self.starred().await?.songs;
+        let (downloads, cache) = self.downloads()?;
+        downloads.keep_favorites(children(&starred), &cache);
         self.downloads_changed();
+        Ok(())
+    }
+
+    /// Stop keeping the favorites downloaded: the waiting ones leave the queue.
+    pub fn stop_favorite_downloads(&self) -> Result<()> {
+        let (downloads, cache) = self.downloads()?;
+        downloads.stop_favorites(&cache);
+        self.downloads_changed();
+        Ok(())
+    }
+
+    /// The songs the app downloaded as favorites before the core kept them.
+    pub fn adopt_favorite_downloads(&self, ids: Vec<String>) -> Result<()> {
+        self.downloads()?.0.adopt_favorites(ids);
         Ok(())
     }
 
     /// Take songs out of the download queue (one downloading now still finishes).
     pub fn remove_downloads(&self, ids: Vec<String>) -> Result<()> {
-        self.download_queue_of_server()?.lock().remove(&ids);
+        self.downloads()?.0.remove(&ids);
         self.downloads_changed();
         Ok(())
     }
 
     /// Empty the download queue. Cancelling [`Infrasonic::run_downloads`] stops the song at hand.
     pub fn clear_downloads(&self) -> Result<()> {
-        self.download_queue_of_server()?.lock().clear();
+        self.downloads()?.0.clear();
         self.downloads_changed();
         Ok(())
     }
 
     /// Queue the songs that could not be downloaded again.
     pub fn retry_downloads(&self) -> Result<()> {
-        self.download_queue_of_server()?.lock().retry();
+        self.downloads()?.0.retry();
         self.downloads_changed();
         Ok(())
     }
 
     /// The download queue of the connected server.
     pub fn download_queue(&self) -> Result<DownloadQueue> {
-        Ok(self.download_queue_of_server()?.lock().state())
+        Ok(self.downloads()?.0.state().into())
     }
 
     /// Download the queued songs one after the other until none waits; without `favorites`
@@ -1538,34 +1519,19 @@ impl Infrasonic {
         if let Some(t) = task.take() {
             let _ = t.await;
         }
-        loop {
-            let session = self.session()?;
-            let queue = self.download_queue_of_server()?;
-            let next = queue.lock().next(favorites);
-            let Some(song) = next else {
-                let empty = queue.lock().is_empty();
-                return Ok(if empty {
-                    DownloadRun::Done
-                } else {
-                    DownloadRun::WaitForWifi
-                });
+        let session = self.session()?;
+        let (downloads, _) = self.downloads()?;
+        let listener = self.listener.clone();
+        let run = task.insert(self.rt.spawn(async move {
+            let changed = || {
+                let listener = listener.read().clone();
+                if let Some(l) = listener {
+                    l.on_event(PlayerEvent::DownloadsChanged);
+                }
             };
-            let id = song.id.clone();
-            // Unmarked (and the change reported) at the end of this round.
-            let _current = Current::new(self, queue.clone(), &id);
-            let pin = task.insert(self.rt.spawn(async move { session.pin_song(song).await }));
-            match AbortOnDrop(pin).await.map_err(join_error)? {
-                Ok(()) => queue.lock().finish(&id, true),
-                Err(Failure::Final(e)) => {
-                    tracing::warn!("could not download {id}: {e}");
-                    queue.lock().finish(&id, false);
-                }
-                Err(Failure::Again(e)) => {
-                    tracing::info!("downloads wait for the server: {e}");
-                    return Ok(DownloadRun::Retry);
-                }
-            }
-        }
+            downloads.run(&session, favorites, &changed).await.into()
+        }));
+        AbortOnDrop(run).await.map_err(join_error)
     }
 
     pub fn unpin(&self, ids: Vec<String>) -> Result<()> {

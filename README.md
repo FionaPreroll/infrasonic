@@ -99,6 +99,7 @@ preload_songs = 2         # songs downloaded ahead of the playing one
 
 [offline]
 cache_mb = 2048           # audio cache; pinned songs do not count and are never evicted
+auto_favorites = false    # keep starred songs pinned, and unpin them when unstarred
 
 [appearance]
 language = "auto"         # en, de, or auto (from LANG)

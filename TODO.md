@@ -8,9 +8,6 @@ brackets are those of the catalogue.
 
 ## Stage 1: the shared core
 
-- **core-offline**: the download queue from `crates/ffi/src/downloads.rs` and the terminal
-  player's pins become one offline queue in `core`, with favourites kept offline by themselves.
-  (OFF-pin, OFF-autofav)
 - **core-comfort**: resume points (`crates/ffi/src/resume.rs`), the sleep timer, spoken-word
   detection and speeds (`Comfort.kt`) and the equalizer presets (`Equalizer.kt`) move into `core`.
   (PLAY-resume, PLAY-sleep, PLAY-speed, PLAY-eq)

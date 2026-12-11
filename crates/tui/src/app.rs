@@ -13,6 +13,7 @@ use futures::StreamExt;
 use infrasonic_core::diagnostics::{self, format_time, now_ms};
 use infrasonic_core::engine::{Command, Event, PlayState, RepeatMode, Snapshot};
 use infrasonic_core::local::LocalLibrary;
+use infrasonic_core::offline::{Downloads, Run};
 use infrasonic_core::settings::Section;
 use infrasonic_core::{Config, Session, SessionEvent, is_local, is_local_item};
 use infrasonic_subsonic::{Child, Playlist, PlaylistUpdate, StarTarget};
@@ -132,6 +133,10 @@ pub enum Msg {
     PickPlaylist(Result<Vec<Child>, String>),
     /// Songs to download for offline use.
     Pin(Result<Vec<Child>, String>),
+    /// The starred songs, to keep offline.
+    Favorites(Result<Vec<Child>, String>),
+    /// The downloads ran until none was left, or the server went away.
+    Downloaded(Run),
     Starred {
         target: StarTarget,
         starred: bool,
@@ -280,7 +285,9 @@ pub struct App {
     last_click: Option<(Instant, u16, u16)>,
     pub cover: Cover,
     media: Option<Media>,
-    pinning: usize,
+    /// The songs waiting to be kept offline; `None` without a cache.
+    pub downloads: Option<Arc<Downloads>>,
+    downloading: bool,
 }
 
 impl App {
@@ -328,7 +335,8 @@ impl App {
             last_click: None,
             cover,
             media: None,
-            pinning: 0,
+            downloads: None,
+            downloading: false,
         };
         (app, rx)
     }
@@ -373,6 +381,12 @@ impl App {
             self.goto(*s);
         }
         self.playlists_load();
+        // Songs that failed last time are tried again.
+        if let Some(d) = &self.downloads {
+            d.retry();
+        }
+        self.download();
+        self.keep_favorites();
         if self.config.playback.sync_queue && self.snap.queue.is_empty() {
             let s = self.session.clone();
             self.spawn(async move {
@@ -536,6 +550,7 @@ impl App {
         } else {
             t!("status.unstarred")
         });
+        self.keep_favorites();
     }
 
     fn for_each_entry(&mut self, mut f: impl FnMut(&mut Entry)) {
@@ -596,13 +611,63 @@ impl App {
             self.error(t!("error.local"));
             return;
         }
-        if self.session.cache().is_none() {
+        let (Some(d), Some(cache)) = (&self.downloads, self.session.cache()) else {
             self.error(t!("error.no_store"));
             return;
+        };
+        d.add(songs, &cache);
+        let n = d.state().songs.len();
+        self.info(t!("status.pinning", n = n));
+        self.download();
+    }
+
+    /// Work off the download queue, unless that runs already.
+    fn download(&mut self) {
+        let Some(d) = self.downloads.clone() else {
+            return;
+        };
+        if self.downloading || d.is_empty() {
+            return;
         }
-        self.pinning += songs.len();
-        self.info(t!("status.pinning", n = songs.len()));
-        self.session.pin(songs);
+        self.downloading = true;
+        let s = self.session.clone();
+        self.spawn(async move { Msg::Downloaded(d.run(&s, true, &|| {}).await) });
+    }
+
+    fn downloaded(&mut self, run: Run) {
+        self.downloading = false;
+        let Some(d) = &self.downloads else {
+            return;
+        };
+        let state = d.state();
+        if run == Run::Retry {
+            self.error(t!("error.wait_downloads", n = state.songs.len()));
+        } else if state.failed > 0 {
+            self.error(t!("error.downloads_failed", n = state.failed));
+        } else if state.done > 0 {
+            self.info(t!("status.pinned_all"));
+        }
+        // Songs queued meanwhile.
+        self.download();
+    }
+
+    /// With `offline.auto_favorites`, keep the starred songs offline.
+    fn keep_favorites(&mut self) {
+        if !self.config.offline.auto_favorites || self.downloads.is_none() {
+            return;
+        }
+        let s = self.session.clone();
+        self.spawn(async move {
+            let r = s.client().get_starred2().await;
+            Msg::Favorites(r.map(|r| r.song).map_err(|e| e.to_string()))
+        });
+    }
+
+    fn favorites_loaded(&mut self, songs: Vec<Child>) {
+        if let (Some(d), Some(cache)) = (&self.downloads, self.session.cache()) {
+            d.keep_favorites(songs, &cache);
+            self.download();
+        }
     }
 
     /// Pin what an entry stands for (an album, a folder, a song).
@@ -1296,11 +1361,9 @@ impl App {
             SessionEvent::Error(e) => self.error(e.clone()),
             SessionEvent::Scrobbled { id } => tracing::debug!("scrobbled {id}"),
             SessionEvent::Pinned { .. } => {
-                self.pinning = self.pinning.saturating_sub(1);
-                if self.pinning == 0 {
-                    self.info(t!("status.pinned_all"));
-                } else {
-                    self.info(t!("status.pinning_left", n = self.pinning));
+                let left = self.downloads.as_ref().map_or(0, |d| d.state().songs.len());
+                if left > 0 {
+                    self.info(t!("status.pinning_left", n = left));
                 }
                 if let Some(b) = self.browsers.get_mut(&Section::Offline) {
                     b.reset();
@@ -1372,6 +1435,11 @@ impl App {
                 Ok(songs) => self.pin_songs(songs),
                 Err(e) => self.error(t!("error.load_songs", e = e)),
             },
+            Msg::Favorites(r) => match r {
+                Ok(songs) => self.favorites_loaded(songs),
+                Err(e) => self.error(t!("error.load_songs", e = e)),
+            },
+            Msg::Downloaded(run) => self.downloaded(run),
             Msg::BrowserRoot {
                 section,
                 token,

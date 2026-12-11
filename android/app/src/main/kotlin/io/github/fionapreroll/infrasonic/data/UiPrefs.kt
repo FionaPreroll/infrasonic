@@ -151,8 +151,10 @@ class UiPrefs(context: Context, private val core: Infrasonic) {
     /** Kbit/s for downloads; [SAME] = as streaming over Wi-Fi. */
     val pinBitRate = offline({ it.downloadBitRate?.toInt() ?: SAME }) { copy(downloadBitRate = it.takeIf { it >= 0 }?.toUInt()) }
 
-    /** Download starred songs on Wi-Fi; [autoPinned] are the songs downloaded that way. */
+    /** Download starred songs on Wi-Fi. */
     val autoFavorites = offline({ it.autoFavorites }) { copy(autoFavorites = it) }
+
+    /** The songs downloaded as favorites before the core kept them; handed over once. */
     val autoPinned = Pref(sp.getStringSet("auto_pinned", emptySet())?.toSet().orEmpty()) { v -> sp.edit { putStringSet("auto_pinned", v) } }
 
     /** Limit of the song cache in MiB; songs kept offline do not count. */

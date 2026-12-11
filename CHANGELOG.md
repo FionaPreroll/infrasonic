@@ -10,6 +10,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Terminal player: songs pinned for offline use wait in a queue that survives a restart and
+  download one after the other; songs that fail are tried again at the next start. With
+  `auto_favorites = true` under `[offline]` in `config.toml`, starred songs are pinned by
+  themselves and unpinned again when unstarred, as in the Android app.
 - Web player: crossfade, playback speed, a 10-band equalizer with preamp, ReplayGain preamp and
   clipping prevention in Settings › Playback, heard at once (with the infrasonic engine). A
   button in the player bar opens the equalizer.
