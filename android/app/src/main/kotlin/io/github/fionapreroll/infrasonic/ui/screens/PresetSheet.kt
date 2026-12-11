@@ -103,7 +103,6 @@ import io.github.fionapreroll.infrasonic.visualizer.OSCILLOSCOPE
 import io.github.fionapreroll.infrasonic.visualizer.Presets
 import io.github.fionapreroll.infrasonic.visualizer.SceneScheme
 import io.github.fionapreroll.infrasonic.visualizer.coverColoursOf
-import io.github.fionapreroll.infrasonic.visualizer.SongPresets
 import io.github.fionapreroll.infrasonic.visualizer.WATERFALL
 import io.github.fionapreroll.infrasonic.visualizer.list
 import io.github.fionapreroll.infrasonic.visualizer.shuffled
@@ -147,7 +146,7 @@ class PresetActions(val snackbar: SnackbarHostState, private val scope: Coroutin
     /** Hold the preset on screen, or let it go. */
     fun hold(on: Boolean) {
         VisualizerControl.hold(on)
-        SongPresets.byHand()
+        Graph.core.visualizerHeldByHand()
     }
 
     /** A long press on the picture: the preset on screen is held or let go, and a lock says which. */
@@ -315,7 +314,7 @@ private fun SheetHead(id: String, library: PresetLibrary, held: Boolean, actions
                     own,
                     {
                         Graph.presetLibrary.change(PresetChange.ForSong(song, id.takeUnless { own }))
-                        SongPresets.playing(song, next = false)
+                        Graph.core.visualizerSongPlaying(song, next = false)
                     },
                     { Text(stringResource(R.string.visualizer_for_song)) },
                     leadingIcon = { Icon(Icons.Default.MusicNote, null) },

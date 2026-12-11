@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.fionapreroll.infrasonic.visualizer
 
-import io.github.fionapreroll.infrasonic.core.Afterglow
 import io.github.fionapreroll.infrasonic.core.CoverColours
 import io.github.fionapreroll.infrasonic.core.OscilloscopeSettings
-import io.github.fionapreroll.infrasonic.core.OscilloscopeView
 import io.github.fionapreroll.infrasonic.core.VisualizerScheme
 import io.github.fionapreroll.infrasonic.core.WaterfallSettings
 import io.github.fionapreroll.infrasonic.core.VisualizerSettings
 import io.github.fionapreroll.infrasonic.core.coverColours
+import io.github.fionapreroll.infrasonic.core.sceneSettings as coreScenes
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.data.UiPrefs
 import io.github.fionapreroll.infrasonic.playback.OutputDevice
@@ -29,8 +28,6 @@ fun SceneScheme.toCore(cover: CoverColours?): VisualizerScheme = when (this) {
     SceneScheme.Gray -> VisualizerScheme.Gray
     SceneScheme.Cover -> cover?.let { VisualizerScheme.Cover(it.dark, it.bright) } ?: VisualizerScheme.Gray
 }
-
-private fun scheme(index: Int) = SceneScheme.entries.getOrElse(index) { SceneScheme.Gray }
 
 /**
  * The visualizer's settings as [prefs] keep them, at [fps] with pictures at most [side] pixels long (null: the
@@ -59,10 +56,4 @@ suspend fun coverColoursOf(id: String): CoverColours? = Graph.covers.bitmap(id, 
 
 /** The scenes' settings as [prefs] keep them, with [cover]'s colours for the cover scheme. */
 fun sceneSettings(prefs: UiPrefs, cover: CoverColours?): Pair<OscilloscopeSettings, WaterfallSettings> =
-    OscilloscopeSettings(
-        OscilloscopeView.entries.getOrElse(prefs.visualizerScopeView.value) { OscilloscopeView.WAVE },
-        Afterglow.entries.getOrElse(prefs.visualizerAfterglow.value) { Afterglow.SHORT },
-        prefs.visualizerGrid.value,
-        prefs.visualizerBold.value,
-        scheme(prefs.visualizerScopeScheme.value).toCore(cover),
-    ) to WaterfallSettings(prefs.visualizerFallSeconds.value.toFloat(), scheme(prefs.visualizerFallScheme.value).toCore(cover))
+    coreScenes(prefs.shared.visualizer, cover).let { it.oscilloscope to it.waterfall }

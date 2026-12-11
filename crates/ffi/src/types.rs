@@ -1242,3 +1242,61 @@ impl From<offline::Run> for DownloadRun {
         }
     }
 }
+
+/// The settings of the scenes, the oscilloscope and the waterfall.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SceneSettings {
+    pub oscilloscope: OscilloscopeSettings,
+    pub waterfall: WaterfallSettings,
+}
+
+/// The scenes as Settings › Visualizer sets them, with `cover`'s colours for the cover scheme
+/// (see `infrasonic_visualizer::scenes`).
+#[uniffi::export]
+pub fn scene_settings(
+    visualizer: infrasonic_core::settings::Visualizer,
+    cover: Option<crate::CoverColours>,
+) -> SceneSettings {
+    let rgb = |c: u32| [(c >> 16) as u8, (c >> 8) as u8, c as u8];
+    let cover = cover.map(|c| (rgb(c.dark), rgb(c.bright)));
+    let (o, w) = infrasonic_visualizer::scenes(&visualizer, cover);
+    let scheme = |s: infrasonic_visualizer::Scheme| {
+        use infrasonic_visualizer::Scheme as S;
+        let packed = |c: [u8; 3]| u32::from_be_bytes([0, c[0], c[1], c[2]]);
+        match s {
+            S::Phosphor => VisualizerScheme::Phosphor,
+            S::Amber => VisualizerScheme::Amber,
+            S::Ice => VisualizerScheme::Ice,
+            S::Fire => VisualizerScheme::Fire,
+            S::Magma => VisualizerScheme::Magma,
+            S::Viridis => VisualizerScheme::Viridis,
+            S::Rainbow => VisualizerScheme::Rainbow,
+            S::Gray => VisualizerScheme::Gray,
+            S::Cover { dark, bright } => VisualizerScheme::Cover {
+                dark: packed(dark),
+                bright: packed(bright),
+            },
+        }
+    };
+    SceneSettings {
+        oscilloscope: OscilloscopeSettings {
+            view: match o.view {
+                infrasonic_visualizer::ScopeView::Wave => OscilloscopeView::Wave,
+                infrasonic_visualizer::ScopeView::Stereo => OscilloscopeView::Stereo,
+                infrasonic_visualizer::ScopeView::Xy => OscilloscopeView::Xy,
+            },
+            afterglow: match o.afterglow {
+                infrasonic_visualizer::Afterglow::Off => Afterglow::Off,
+                infrasonic_visualizer::Afterglow::Short => Afterglow::Short,
+                infrasonic_visualizer::Afterglow::Long => Afterglow::Long,
+            },
+            grid: o.grid,
+            bold: o.bold,
+            scheme: scheme(o.scheme),
+        },
+        waterfall: WaterfallSettings {
+            seconds: w.seconds,
+            scheme: scheme(w.scheme),
+        },
+    }
+}

@@ -28,6 +28,7 @@ mod order;
 pub mod performance;
 mod playlist;
 mod render;
+mod scenes;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -41,6 +42,7 @@ pub use order::Order;
 use parking_lot::Mutex;
 pub use performance::PresetPerformance;
 pub use playlist::{Collections, preset_name};
+pub use scenes::scenes;
 
 /// How the visualizer renders.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -306,6 +308,8 @@ pub struct Visualizer {
     scope: Arc<Scope>,
     shared: Arc<Mutex<Shared>>,
     running: Mutex<Option<Running>>,
+    /// The preset is held because the song playing has one ([`Self::song_playing`]).
+    held_for_song: Mutex<bool>,
     /// The file that keeps Auto's memory, and the memory as it was last read or written.
     #[cfg(not(target_arch = "wasm32"))]
     kept: Mutex<Option<(PathBuf, AutoMemory)>>,
@@ -366,6 +370,7 @@ impl Visualizer {
             scope,
             shared: Arc::default(),
             running: Mutex::new(None),
+            held_for_song: Mutex::new(false),
             #[cfg(not(target_arch = "wasm32"))]
             kept: Mutex::new(None),
         }
@@ -675,6 +680,34 @@ impl Visualizer {
 
     pub fn held(&self) -> bool {
         self.shared.lock().held
+    }
+
+    /// `song` plays, or the visualizer has just come up for it: the preset `library` gives it is
+    /// shown and held while it plays. Otherwise a preset held for the song before is let go,
+    /// and with `next` the next preset comes, unless one is held by hand.
+    pub fn song_playing(&self, song: Option<&str>, library: &library::PresetLibrary, next: bool) {
+        let mut for_song = self.held_for_song.lock();
+        let preset = song
+            .and_then(|s| library.songs.get(s))
+            .filter(|id| !library.skipped.contains(*id) && self.presets().contains(id));
+        if let Some(id) = preset {
+            // A preset held by hand stays held when the song ends.
+            *for_song = *for_song || !self.held();
+            self.show(id);
+            self.hold(true);
+            return;
+        }
+        if std::mem::take(&mut *for_song) {
+            self.hold(false);
+        }
+        if next && !self.held() {
+            self.next();
+        }
+    }
+
+    /// The user held the preset or let it go: that stays as it is when the song ends.
+    pub fn held_by_hand(&self) {
+        *self.held_for_song.lock() = false;
     }
 
     /// Id of the preset on screen (see [`Order`]).
@@ -1094,5 +1127,29 @@ mod tests {
         v.attach(window, 64, 64);
         wait_until("the error", || v.error().is_some());
         v.detach();
+    }
+
+    #[test]
+    fn a_song_holds_its_preset_while_it_plays() {
+        let v = Visualizer::new(Scope::new());
+        let mut library = library::PresetLibrary::default();
+        library.for_song("own", Some(OSCILLOSCOPE));
+        library.for_song("gone", Some("no such preset"));
+        v.song_playing(Some("own"), &library, true);
+        assert!(v.held());
+        v.song_playing(Some("other"), &library, false);
+        assert!(!v.held(), "let go when a song without one starts");
+        v.song_playing(Some("gone"), &library, false);
+        assert!(!v.held(), "a preset that is not there is not held");
+        // Held by hand before or while the song plays, it stays held after it.
+        v.hold(true);
+        v.song_playing(Some("own"), &library, false);
+        v.song_playing(Some("other"), &library, false);
+        assert!(v.held());
+        v.hold(false);
+        v.song_playing(Some("own"), &library, false);
+        v.held_by_hand();
+        v.song_playing(Some("other"), &library, false);
+        assert!(v.held());
     }
 }

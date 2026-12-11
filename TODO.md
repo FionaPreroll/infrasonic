@@ -8,8 +8,7 @@ brackets are those of the catalogue.
 
 ## Stage 1: the shared core
 
-- **visualizer-memory**: presets per song and scenes move from Kotlin into `crates/visualizer`.
-  (VIS-songpreset, VIS-scenes)
+Done.
 
 ## Stage 2: the players in the new structure
 
