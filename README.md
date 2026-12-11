@@ -39,10 +39,11 @@ Appearance, where each can be switched off and moved; sections the server lacks 
 The player at the bottom shows the playing song, its progress, repeat and volume. `w` shows its
 queue (reorder, remove, shuffle, save as playlist, `R` loads the queue saved on the server) and
 `L` its lyrics; synchronised lyrics (OpenSubsonic, LRC) follow the music. The same key or `Esc`
-goes back. `/` searches the server, `F9` opens Settings: Appearance, Local music (`a` adds a
-folder, `x` leaves one inside it out, `d` removes, `R` reads them again), Servers,
-Troubleshooting (the log; `e` saves an error report for the developer next to the log file) and
-About infrasonic. Changes there are saved in the configuration file.
+goes back. `/` searches the server, `F9` opens Settings: Playback and Offline and storage (`Enter` or `J`
+steps a setting to its next value, `K` back), Appearance, Local music (`a` adds a folder, `x`
+leaves one inside it out, `d` removes, `R` reads them again), Servers, Troubleshooting (the log;
+`e` saves an error report for the developer next to the log file) and About infrasonic. Changes
+there are saved in the configuration file.
 
 Press `?` for every key. The defaults follow STMPS: `p` or Space play/pause, `<`/`>` previous and
 next track, `,`/`.` seek, `-`/`=` volume, `Enter` play, `a` add to queue, `i` play next, `y`
@@ -53,8 +54,8 @@ playlists for offline use, `b` bookmarks the position in the playing song, and `
 between server profiles.
 
 `:` opens the command palette. Type to filter every action of the current page, or enter a
-command: `volume 40`, `seek 1:30`, `replaygain album`, `bitrate 192 opus`, `theme light`,
-`language de`, `profile work`, `years 1990-1999`, `cache` (or `cache clear`).
+command: `volume 40`, `seek 1:30`, `theme light`, `language de`, `profile work`,
+`years 1990-1999`.
 
 Without a connection to the server (or with `--offline`), infrasonic starts with the songs kept
 offline and the local music.
@@ -82,7 +83,7 @@ username = "me"
 password_command = "pass show music.example.org"
 # auth = "token" (default), "plain" (legacy servers) or "apikey" with api_key = "…"
 
-[playback]
+[playback]                # also in Settings › Playback, like [offline]
 volume = 80
 scrobble = true
 max_bit_rate = 0          # kbit/s; 0 streams the original file
@@ -95,12 +96,14 @@ replay_gain = "auto"      # off, track, album, or auto (album gain when the queu
 replay_gain_preamp = 0.0  # dB
 replay_gain_fallback = 0.0  # dB for songs without ReplayGain data
 prevent_clipping = true
+crossfade_secs = 0.0      # 0 plays gaplessly
 preload_songs = 2         # songs downloaded ahead of the playing one
 resume_after_minutes = 15 # tracks this long start where they were left; 0 turns it off
 
 [offline]
 cache_mb = 2048           # audio cache; pinned songs do not count and are never evicted
 auto_favorites = false    # keep starred songs pinned, and unpin them when unstarred
+# download_bit_rate = 192 # kbit/s of pinned songs; unset keeps them as they stream
 
 [appearance]
 language = "auto"         # en, de, or auto (from LANG)

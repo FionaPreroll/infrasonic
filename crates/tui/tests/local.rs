@@ -7,6 +7,7 @@ mod common;
 use common::{Harness, local_folders};
 use crossterm::event::KeyCode;
 use infrasonic::app::View;
+use infrasonic::pages::setting::Key;
 use infrasonic::pages::settings::Item;
 use infrasonic_core::config::Playback;
 use infrasonic_core::settings::Section;
@@ -93,8 +94,10 @@ async fn local_music_without_a_server() {
 
     // Settings: the groups of SET-order the terminal player has.
     h.key(KeyCode::F(9));
-    let s = h.wait_for("Appearance").await;
+    let s = h.wait_for("Playback").await;
     for g in [
+        "Appearance",
+        "Offline and storage",
         "Local music",
         "Servers",
         "Troubleshooting",
@@ -102,6 +105,34 @@ async fn local_music_without_a_server() {
     ] {
         assert!(s.contains(g), "{g}:\n{s}");
     }
+    // Playback: Enter and J step a value on, K back; each change is saved and played.
+    h.key(KeyCode::Enter);
+    h.wait_for("Original file").await;
+    h.key(KeyCode::Enter);
+    h.wait_for("320 kbit/s").await;
+    let crossfade = h
+        .app
+        .settings
+        .items
+        .items()
+        .iter()
+        .position(|i| matches!(i, Item::Setting(Key::Crossfade, _)))
+        .expect("Crossfade");
+    h.app.settings.items.set_cursor(crossfade);
+    h.key(KeyCode::Char('J'));
+    h.key(KeyCode::Char('J'));
+    h.key(KeyCode::Char('K'));
+    h.wait_for("Crossfade                 2 s").await;
+    let saved = Config::load(&h.dir.path().join("config.toml")).expect("saved");
+    assert_eq!(saved.playback.max_bit_rate, 320);
+    assert_eq!(saved.playback.crossfade_secs, 2.0);
+    // Offline and storage, two groups down.
+    h.key(KeyCode::Esc);
+    h.key(KeyCode::Char('j'));
+    h.key(KeyCode::Char('j'));
+    h.wait_for("Download favorites").await;
+    h.key(KeyCode::Char('k'));
+
     // Hide Offline in Appearance and move Local to the top; both are saved.
     h.key(KeyCode::Enter);
     h.wait_for("● Albums").await;
@@ -131,6 +162,7 @@ async fn local_music_without_a_server() {
 
     // Local music: the folder and its songs; Troubleshooting: the log and the error report.
     h.key(KeyCode::Esc);
+    h.key(KeyCode::Char('j'));
     h.key(KeyCode::Char('j'));
     let folder = local_folders().folders[0].display().to_string();
     h.wait_for(&folder).await;

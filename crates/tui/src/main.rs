@@ -193,6 +193,7 @@ async fn play(ctx: &mut Context, name: &str, profile: &Profile) -> anyhow::Resul
     app.set_keymap(Keymap::with_overrides(&ctx.config.keys));
     app.profiles = ctx.config.profiles.keys().cloned().collect();
     app.themes_dir = ctx.themes_dir.clone();
+    session.set_pin_bit_rate(infrasonic::pages::setting::pin_quality(&ctx.config));
     if session.cache().is_some() {
         app.downloads = Some(Arc::new(Downloads::open(&ctx.paths.data_dir, &server)));
     }

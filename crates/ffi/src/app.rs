@@ -521,9 +521,6 @@ impl Infrasonic {
         if speed != 1.0 {
             session.send(Command::SetSpeed(speed));
         }
-        if settings.playback.crossfade_secs > 0.0 {
-            session.send(Command::SetCrossfade(settings.playback.crossfade_secs));
-        }
         session.set_resume_store(
             ResumeStore::open(&self.data_dir, &profile.key()),
             settings.playback.resume_after_minutes,

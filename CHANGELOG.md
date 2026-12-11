@@ -10,6 +10,13 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Terminal player: Settings › Playback and Settings › Offline and storage (`F9`), in the order
+  of the other players: streaming quality and format, ReplayGain with preamp and the level of
+  songs without it, clipping prevention, crossfade, resuming long tracks, scrobbling, the queue
+  on the server, the seek step and how many random songs `r` adds; downloading favorites, the
+  quality of downloads, loading ahead and the size of the song cache, with what the cache and
+  the downloads take up and a way to clear the cache. `Enter` or `J` steps to the next value,
+  `K` back; most changes are heard at once, the rest at the next start.
 - Terminal player: songs pinned for offline use wait in a queue that survives a restart and
   download one after the other; songs that fail are tried again at the next start. With
   `auto_favorites = true` under `[offline]` in `config.toml`, starred songs are pinned by
@@ -319,6 +326,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Terminal player: the palette commands `replaygain`, `bitrate` and `cache` are gone; their
+  settings are in Settings › Playback and Settings › Offline and storage.
 - All players: the German texts say the same thing the same way in every player: Titel for
   songs (also the section), Zufällig, Zur Warteschlange, Als Nächstes, Zur Playlist, Erstellen,
   Zuletzt hinzugefügt, Fehlerbehebung, Farbschema and Bereiche.
@@ -416,6 +425,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Terminal player: `crossfade_secs` and `download_bit_rate` from `config.toml` are used; before,
+  songs played gaplessly and downloads came as they streamed.
 - Web player: going back from an album to the album list shows the list as it was left, with
   every album loaded and at the same place; other pages open at the top. Album lists and Songs
   load more while scrolling instead of with a "More" button.
