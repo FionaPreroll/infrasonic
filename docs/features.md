@@ -105,10 +105,10 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 | PLAY-rg-fallback | Level for songs without ReplayGain | – | – | ✓ | engine |
 | PLAY-bitrate | Bit rate and format | ✓ (Wi-Fi, mobile, download) | ✓ | ✓ | core |
 | PLAY-crossfade | Crossfade | ✓ | ✓ (engine) | – | engine |
-| PLAY-eq | Equalizer, 10 bands, presets | ✓ (per output) | ~ (engine, no presets) | – | engine; presets in Kotlin → core |
-| PLAY-speed | Speed, separate for music and spoken word | ✓ | ~ (engine, music only) | – | engine; spoken-word detection in Kotlin → core |
-| PLAY-sleep | Sleep timer | ✓ | – | – | Kotlin → core |
-| PLAY-resume | Long tracks resume where they stopped | ✓ | – | – | ffi `resume.rs` → core |
+| PLAY-eq | Equalizer, 10 bands, presets | ✓ (per output) | ~ (engine, no presets) | – | engine; presets in `core::comfort` |
+| PLAY-speed | Speed, separate for music and spoken word | ✓ | ~ (engine, music only) | – | engine; spoken-word detection and speeds in `core::comfort` |
+| PLAY-sleep | Sleep timer | ✓ | – | – | `core::comfort` (the player keeps the time) |
+| PLAY-resume | Long tracks resume where they stopped | ✓ | – | ✓ | `core::resume`, session |
 | PLAY-preload | Preload the next songs | ✓ | ~ (browser) | ✓ | core |
 | PLAY-queue-sync | Queue saved on the server | ✓ | ✓ | ✓ | core |
 | PLAY-scrobble | Scrobbling, sent later when offline | ✓ | ~ (not later) | ✓ | `core::scrobbles` |

@@ -14,6 +14,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   download one after the other; songs that fail are tried again at the next start. With
   `auto_favorites = true` under `[offline]` in `config.toml`, starred songs are pinned by
   themselves and unpinned again when unstarred, as in the Android app.
+- Terminal player: long tracks such as podcasts and audio books start where they were left,
+  as in the Android app (`resume_after_minutes` under `[playback]`, 15 by default).
 - Web player: crossfade, playback speed, a 10-band equalizer with preamp, ReplayGain preamp and
   clipping prevention in Settings › Playback, heard at once (with the infrasonic engine). A
   button in the player bar opens the equalizer.

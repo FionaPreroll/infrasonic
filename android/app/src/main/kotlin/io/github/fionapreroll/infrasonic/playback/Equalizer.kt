@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.fionapreroll.infrasonic.playback
 
+import io.github.fionapreroll.infrasonic.core.eqPresets
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,22 +50,8 @@ data class EqState(
 
 const val FLAT = "flat"
 
-/** Built-in presets; the app shows their names from its string resources by id. */
-val BUILT_IN_PRESETS: List<EqPreset> = listOf(
-    FLAT to floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
-    "bass" to floatArrayOf(6f, 5f, 4f, 2f, 0f, 0f, 0f, 0f, 0f, 0f),
-    "less_bass" to floatArrayOf(-6f, -5f, -3f, -1f, 0f, 0f, 0f, 0f, 0f, 0f),
-    "treble" to floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 1f, 3f, 5f, 6f),
-    "loudness" to floatArrayOf(5f, 4f, 2f, 0f, -1f, -1f, 0f, 1f, 3f, 4f),
-    "vocal" to floatArrayOf(-2f, -2f, -1f, 0f, 2f, 3f, 3f, 2f, 0f, -1f),
-    "speech" to floatArrayOf(-6f, -4f, -2f, 0f, 2f, 3f, 3f, 2f, 0f, -2f),
-    "rock" to floatArrayOf(4f, 3f, 2f, 0f, -1f, -1f, 0f, 2f, 3f, 4f),
-    "pop" to floatArrayOf(-1f, 0f, 2f, 3f, 3f, 1f, 0f, -1f, -1f, -1f),
-    "jazz" to floatArrayOf(3f, 2f, 1f, 2f, -1f, -1f, 0f, 1f, 2f, 3f),
-    "classical" to floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, -2f, -3f, -3f, -5f),
-    "electronic" to floatArrayOf(5f, 4f, 1f, 0f, -2f, 1f, 0f, 1f, 4f, 5f),
-    "acoustic" to floatArrayOf(3f, 3f, 2f, 1f, 1f, 1f, 2f, 2f, 2f, 1f),
-).map { (id, g) -> EqPreset(id, id, EqLevels(0f, g.toList()), builtIn = true) }
+/** The core's built-in presets; the app shows their names from its string resources by id. */
+val BUILT_IN_PRESETS: List<EqPreset> = eqPresets().map { EqPreset(it.id, it.id, EqLevels(0f, it.gains), builtIn = true) }
 
 /** What the equalizer's screens change: this device's equalizer, or a TV's while the phone plays there. */
 interface EqControl {

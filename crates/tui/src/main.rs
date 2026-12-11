@@ -23,6 +23,7 @@ use infrasonic::{app, i18n, logging, setup};
 use infrasonic_core::cache::{AudioCache, server_key};
 use infrasonic_core::local::LocalLibrary;
 use infrasonic_core::offline::Downloads;
+use infrasonic_core::resume::ResumeStore;
 use infrasonic_core::scrobbles::ScrobbleStore;
 use infrasonic_core::{Config, CoreError, Paths, Profile, Session, SessionEvent};
 use infrasonic_engine::output::{CpalOutputFactory, output_device_names};
@@ -162,6 +163,10 @@ async fn play(ctx: &mut Context, name: &str, profile: &Profile) -> anyhow::Resul
         Ok(store) => session.set_scrobble_store(Some(store)),
         Err(e) => tracing::warn!("scrobbles are not kept while the server is away: {e}"),
     }
+    session.set_resume_store(
+        ResumeStore::open(&ctx.paths.data_dir, &server),
+        ctx.config.playback.resume_after_minutes,
+    );
     if ctx.config.offline.cache_mb > 0 {
         let cache = AudioCache::new(
             &ctx.paths.cache_dir,

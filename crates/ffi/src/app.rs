@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use infrasonic_core::cache::AudioCache;
 use infrasonic_core::offline::Downloads;
+use infrasonic_core::resume::ResumeStore;
 use infrasonic_core::scrobbles::ScrobbleStore;
 use infrasonic_core::settings::{Playback, Settings};
 use infrasonic_core::{Session, SessionEvent};
@@ -21,7 +22,6 @@ use parking_lot::{Mutex, RwLock};
 use tokio::sync::mpsc;
 
 use crate::local::{is_local_item, own};
-use crate::resume::ResumeStore;
 use crate::settings::{pin_quality, stream_quality};
 use crate::types::*;
 
@@ -128,9 +128,6 @@ impl Output {
 struct Active {
     profile: ServerProfile,
     session: Arc<Session>,
-    /// Where long songs of this server were left. Its own, so that a session on its way out
-    /// still notes its last position for its server.
-    resume: Arc<Mutex<ResumeStore>>,
 }
 
 type Listener = Arc<RwLock<Option<Arc<dyn PlayerListener>>>>;
@@ -304,11 +301,6 @@ pub(crate) fn write_json<T: serde::Serialize>(path: &std::path::Path, value: &T)
     std::fs::rename(&tmp, path).map_err(io)
 }
 
-/// The engine's resume setting.
-fn resume_min_duration(p: &Playback) -> Option<f64> {
-    (p.resume_after_minutes > 0).then(|| f64::from(p.resume_after_minutes) * 60.0)
-}
-
 impl Infrasonic {
     /// A session's playback settings: the bit rate for the network, the system's volume (the app
     /// has none of its own), and no queue on the server (the app saves it when it goes to the
@@ -346,16 +338,7 @@ impl Infrasonic {
             session.send(Command::SetCrossfade(n.crossfade_secs));
         }
         if o.resume_after_minutes != n.resume_after_minutes {
-            let points = self
-                .active
-                .read()
-                .as_ref()
-                .map(|a| a.resume.lock().points())
-                .unwrap_or_default();
-            session.send(Command::SetResume {
-                min_duration: resume_min_duration(n),
-                points,
-            });
+            session.set_resume_after(n.resume_after_minutes);
         }
         if old.offline.cache_mb != new.offline.cache_mb
             && let Some(active) = self.active.read().as_ref()
@@ -541,26 +524,14 @@ impl Infrasonic {
         if settings.playback.crossfade_secs > 0.0 {
             session.send(Command::SetCrossfade(settings.playback.crossfade_secs));
         }
-        let resume = ResumeStore::load(
-            self.data_dir
-                .join("resume")
-                .join(format!("{}.json", profile.key())),
+        session.set_resume_store(
+            ResumeStore::open(&self.data_dir, &profile.key()),
+            settings.playback.resume_after_minutes,
         );
-        session.send(Command::SetResume {
-            min_duration: resume_min_duration(&settings.playback),
-            points: resume.points(),
-        });
-        let resume = Arc::new(Mutex::new(resume));
-        forward_events(
-            events,
-            self.listener.clone(),
-            self.tv.clone(),
-            resume.clone(),
-        );
+        forward_events(events, self.listener.clone(), self.tv.clone());
         let old = self.active.write().replace(Active {
             profile,
             session: Arc::new(session),
-            resume,
         });
         drop(old);
         self.tv_resync();
@@ -574,19 +545,11 @@ fn forward_events(
     mut events: mpsc::UnboundedReceiver<SessionEvent>,
     listener: Listener,
     tv: TvReceiver,
-    resume: Arc<Mutex<ResumeStore>>,
 ) {
     let _ = std::thread::Builder::new()
         .name("infrasonic-listener".into())
         .spawn(move || {
             while let Some(ev) = events.blocking_recv() {
-                if let SessionEvent::Engine(infrasonic_engine::Event::ResumePoint {
-                    id,
-                    position,
-                }) = &ev
-                {
-                    resume.lock().set(id, *position);
-                }
                 let receiver = tv.read().clone();
                 if let (SessionEvent::Engine(e), Some(tv)) = (&ev, receiver) {
                     tv.engine_event(e);
@@ -689,7 +652,7 @@ impl Infrasonic {
 
     /// Where a long song was left, if it starts there again (seconds).
     pub fn resume_position(&self, id: String) -> Option<f64> {
-        self.active.read().as_ref()?.resume.lock().get(&id)
+        self.active.read().as_ref()?.session.resume_position(&id)
     }
 
     /// The saved servers.

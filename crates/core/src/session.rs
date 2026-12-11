@@ -15,6 +15,7 @@ use tokio::sync::mpsc;
 use crate::cache::AudioCache;
 use crate::config::{Profile, resolve_auth};
 use crate::http::{Failure, HttpSourceProvider};
+use crate::resume::ResumeStore;
 use crate::scrobble::{ScrobbleAction, ScrobbleTracker};
 use crate::scrobbles::{self, ScrobbleStore};
 use crate::settings::Playback;
@@ -50,6 +51,7 @@ pub struct Session {
     scrobbles: Arc<parking_lot::Mutex<Option<Arc<ScrobbleStore>>>>,
     /// Asks the task that submits the kept plays to try now.
     submit: mpsc::UnboundedSender<()>,
+    resume: Arc<parking_lot::Mutex<Option<ResumeStore>>>,
 }
 
 fn now_ms() -> u64 {
@@ -140,6 +142,7 @@ impl Session {
         );
         let (tx, rx) = mpsc::unbounded_channel();
         let scrobbles = Arc::default();
+        let resume = Arc::default();
         let (submit, wake) = mpsc::unbounded_channel();
         handle.spawn(scrobbles::run(
             client.clone(),
@@ -158,6 +161,7 @@ impl Session {
             provider: provider.clone(),
             snapshot: engine.snapshot_reader(),
             preload: playback.preload_songs as usize,
+            resume: Arc::clone(&resume),
         });
         (
             Self {
@@ -170,6 +174,7 @@ impl Session {
                 events: tx,
                 scrobbles,
                 submit,
+                resume,
             },
             rx,
         )
@@ -220,6 +225,27 @@ impl Session {
     pub fn set_scrobble_store(&self, store: Option<Arc<ScrobbleStore>>) {
         *self.scrobbles.lock() = store;
         let _ = self.submit.send(());
+    }
+
+    /// Keep where long tracks were left in `store`, and start them there again: tracks of at
+    /// least `after_minutes` minutes (0: none, the store is only kept).
+    pub fn set_resume_store(&self, store: ResumeStore, after_minutes: u32) {
+        *self.resume.lock() = Some(store);
+        self.set_resume_after(after_minutes);
+    }
+
+    /// Which tracks start where they were left: those of at least `after_minutes` minutes.
+    pub fn set_resume_after(&self, after_minutes: u32) {
+        let points = self.resume.lock().as_ref().map(ResumeStore::points);
+        self.send(Command::SetResume {
+            min_duration: (after_minutes > 0).then(|| f64::from(after_minutes) * 60.0),
+            points: points.unwrap_or_default(),
+        });
+    }
+
+    /// Where the track `id` was left, in seconds.
+    pub fn resume_position(&self, id: &str) -> Option<f64> {
+        self.resume.lock().as_ref()?.get(id)
     }
 
     /// How many plays wait to be submitted, in words for the error report.
@@ -507,6 +533,7 @@ struct Pump {
     submit: mpsc::UnboundedSender<()>,
     provider: HttpSourceProvider,
     snapshot: SnapshotReader,
+    resume: Arc<parking_lot::Mutex<Option<ResumeStore>>>,
     preload: usize,
 }
 
@@ -576,6 +603,11 @@ fn spawn_event_pump(p: Pump) {
             while let Ok(ev) = events.recv() {
                 if let Event::TrackChanged(Some(e)) = &ev {
                     prefetch(&p, e);
+                }
+                if let Event::ResumePoint { id, position } = &ev
+                    && let Some(store) = p.resume.lock().as_mut()
+                {
+                    store.set(id, *position);
                 }
                 let action = match &ev {
                     Event::TrackChanged(entry) => tracker.track_changed(
