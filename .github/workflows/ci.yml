@@ -214,6 +214,13 @@ jobs:
         run: |
           scripts/e2e-servers.sh android/gradlew -p android :app:assembleGithubDebug :app:lintGithubDebug \
             :app:lintStoreDebug :app:testGithubDebugUnitTest -Pinfrasonic.abis=x86_64 --console=plain
+      # The build's Gradle and Kotlin daemons hold several GB. With them, the runner swapped when
+      # the device tests began, and the emulator stopped answering adb ("status -1", "device offline").
+      - name: Free the build's memory for the emulator
+        run: |
+          android/gradlew -p android --stop
+          pkill -f KotlinCompileDaemon || true
+          free -m
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

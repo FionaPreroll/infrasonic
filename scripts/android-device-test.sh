@@ -16,10 +16,11 @@ cd android
 # The visualizer logs a lot; a larger buffer keeps what a crash said until the end.
 adb logcat -G 16M || true
 adb logcat -c || true
-# How busy this machine was: the emulator dropped the connection now and then ("device offline",
-# "status -1") while the visualizer kept it busy.
+# What used this machine's memory, and how busy it was: the emulator dropped the connection
+# ("device offline", "status -1") when the machine swapped.
 mkdir -p app/build/reports
-vmstat -t 5 >app/build/reports/host-vmstat.txt 2>&1 &
+ps -eo rss,comm --sort=-rss | head -12 >app/build/reports/host-vmstat.txt || true
+vmstat -t 5 >>app/build/reports/host-vmstat.txt 2>&1 &
 vmstat=$!
 status=0
 ./gradlew :app:connectedGithubDebugAndroidTest --console=plain \
