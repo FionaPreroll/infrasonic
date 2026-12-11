@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The pages behind the routes.
 
+use std::cell::RefCell;
+use std::time::Duration;
+
 use infrasonic_core::lyrics::{self, Lyrics};
 use infrasonic_engine::{Command, PlayState};
 use infrasonic_subsonic::{Album, AlbumListType, Child, PlaylistUpdate, SearchOptions, StarTarget};
@@ -279,39 +282,111 @@ fn album_head(route: Route) -> impl IntoView {
     }
 }
 
-/// An album grid that loads pages of `PAGE` with a "more" button.
-fn paged_albums<F, Fut>(fetch: F) -> impl IntoView
+/// The album list left last, to show it again as it was (UX-back).
+struct Left {
+    key: String,
+    version: u32,
+    albums: Vec<Album>,
+    more: bool,
+    scroll: f64,
+}
+
+thread_local! {
+    static LEFT: RefCell<Option<Left>> = const { RefCell::new(None) };
+}
+
+/// Whether the page is scrolled close enough to its end to load more.
+fn near_end() -> bool {
+    super::main_element()
+        .is_some_and(|m| m.scroll_top() + m.client_height() >= m.scroll_height() - 800)
+}
+
+/// Loads the next page while the page is scrolled close to its end, or too short to scroll
+/// (UX-paging): `more` says whether there is one, `busy` whether one is on its way, `loaded`
+/// how many items are there (and is watched), `fetch_page` loads from an offset.
+fn load_while_scrolling(
+    more: RwSignal<bool>,
+    busy: StoredValue<bool>,
+    loaded: impl Fn() -> Option<usize> + Send + Sync + 'static,
+    fetch_page: impl Fn(u32) + Copy + Send + Sync + 'static,
+) {
+    let app = app();
+    Effect::new(move |_| {
+        app.scroll.track();
+        let Some(n) = loaded() else { return };
+        // once the page is drawn
+        set_timeout(
+            move || {
+                let idle = busy.try_get_value() == Some(false);
+                if more.try_get_untracked() == Some(true) && idle && near_end() {
+                    fetch_page(n as u32);
+                }
+            },
+            Duration::ZERO,
+        );
+    });
+}
+
+/// An album grid that loads pages of `PAGE` while it is scrolled (UX-paging). Left for an album
+/// and come back to, it shows what it had loaded, where it was left (UX-back). `key` is its page.
+fn paged_albums<F, Fut>(key: Route, fetch: F) -> impl IntoView
 where
     F: Fn(infrasonic_subsonic::Client, u32) -> Fut + Copy + Send + Sync + 'static,
     Fut: std::future::Future<Output = infrasonic_subsonic::Result<Vec<Album>>> + 'static,
 {
     let app = app();
+    let key = key.hash();
     let albums = RwSignal::new(None::<Vec<Album>>);
     let more = RwSignal::new(false);
+    let busy = StoredValue::new(false);
     let fetch_page = move |offset: u32| {
         let Some(c) = app.client() else { return };
+        busy.set_value(true);
         app.call(fetch(c, offset), move |page: Vec<Album>| {
+            busy.set_value(false);
             more.set(page.len() as u32 == PAGE);
             albums.update(|a| a.get_or_insert_with(Vec::new).extend(page));
         });
     };
-    Effect::new(move |_| {
+    let version = app.version.get_untracked();
+    let left = LEFT.with_borrow_mut(|l| l.take_if(|l| l.key == key && l.version == version));
+    let restored = left.is_some();
+    if let Some(l) = left {
+        albums.set(Some(l.albums));
+        more.set(l.more);
+        // once the grid is drawn
+        set_timeout(move || super::scroll_main_to(l.scroll), Duration::ZERO);
+    }
+    Effect::new(move |first: Option<()>| {
         app.version.track();
+        if first.is_none() && restored {
+            return;
+        }
         albums.set(None);
         fetch_page(0);
     });
-    view! {
-        {move || match albums.get() {
-            None => loading(),
-            Some(a) if a.is_empty() => view! { <p class="empty">{t("common.empty")}</p> }.into_any(),
-            Some(a) => album_grid(&a).into_any(),
-        }}
-        <Show when=move || more.get()>
-            <button class="more" on:click=move |_| {
-                let n = albums.with_untracked(|a| a.as_ref().map_or(0, Vec::len)) as u32;
-                fetch_page(n);
-            }>{t("common.more")}</button>
-        </Show>
+    load_while_scrolling(
+        more,
+        busy,
+        move || albums.with(|a| a.as_ref().map(Vec::len)),
+        fetch_page,
+    );
+    on_cleanup(move || {
+        if let Some(Some(albums)) = albums.try_get_untracked() {
+            let left = Left {
+                key,
+                version,
+                albums,
+                more: more.try_get_untracked().unwrap_or(false),
+                scroll: app.scroll.get_untracked(),
+            };
+            LEFT.with_borrow_mut(|l| *l = Some(left));
+        }
+    });
+    move || match albums.get() {
+        None => loading(),
+        Some(a) if a.is_empty() => view! { <p class="empty">{t("common.empty")}</p> }.into_any(),
+        Some(a) => album_grid(&a).into_any(),
     }
 }
 
@@ -324,16 +399,16 @@ fn albums(list: String) -> impl IntoView {
     };
     let ty = list_type(&list);
     view! {
-        {album_head(Route::Albums(list))}
-        {paged_albums(move |c, off| async move { c.get_album_list2(ty, PAGE, off).await })}
+        {album_head(Route::Albums(list.clone()))}
+        {paged_albums(Route::Albums(list), move |c, off| async move { c.get_album_list2(ty, PAGE, off).await })}
     }
 }
 
 fn genre(g: String) -> impl IntoView {
     let name = StoredValue::new(g.clone());
     view! {
-        {album_head(Route::Genre(g))}
-        {paged_albums(move |c, off| async move {
+        {album_head(Route::Genre(g.clone()))}
+        {paged_albums(Route::Genre(g), move |c, off| async move {
             c.get_albums_by_genre(&name.get_value(), PAGE, off).await
         })}
     }
@@ -343,7 +418,7 @@ fn years(a: i32, b: i32) -> impl IntoView {
     let ty = AlbumListType::ByYear { from: a, to: b };
     view! {
         {album_head(Route::Years(a, b))}
-        {paged_albums(move |c, off| async move { c.get_album_list2(ty, PAGE, off).await })}
+        {paged_albums(Route::Years(a, b), move |c, off| async move { c.get_album_list2(ty, PAGE, off).await })}
     }
 }
 
@@ -781,8 +856,10 @@ fn songs(favorites: bool) -> impl IntoView {
     let app = app();
     let list = RwSignal::new(None::<Vec<Child>>);
     let more = RwSignal::new(false);
+    let busy = StoredValue::new(false);
     let fetch_page = move |offset: u32| {
         let Some(c) = app.client() else { return };
+        busy.set_value(true);
         if favorites {
             app.call(async move { c.get_starred2().await }, move |r| {
                 list.set(Some(r.song));
@@ -801,6 +878,7 @@ fn songs(favorites: bool) -> impl IntoView {
                 c.search3("", opts).await
             },
             move |r| {
+                busy.set_value(false);
                 more.set(r.song.len() as u32 == SONG_PAGE);
                 list.update(|l| l.get_or_insert_with(Vec::new).extend(r.song));
             },
@@ -811,6 +889,12 @@ fn songs(favorites: bool) -> impl IntoView {
         list.set(None);
         fetch_page(0);
     });
+    load_while_scrolling(
+        more,
+        busy,
+        move || list.with(|l| l.as_ref().map(Vec::len)),
+        fetch_page,
+    );
     view! {
         <header class="page-head">
             <h1>{t("nav.songs")}</h1>
@@ -829,12 +913,6 @@ fn songs(favorites: bool) -> impl IntoView {
             }.into_any(),
             Some(l) => song_list(l, ListOpts { show_album: true, ..ListOpts::default() }).into_any(),
         }}
-        <Show when=move || more.get()>
-            <button class="more" on:click=move |_| {
-                let n = list.with_untracked(|l| l.as_ref().map_or(0, Vec::len)) as u32;
-                fetch_page(n);
-            }>{t("common.more")}</button>
-        </Show>
     }
 }
 

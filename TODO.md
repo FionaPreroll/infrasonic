@@ -44,7 +44,5 @@ light in its pull request.
 
 ## Fixes that need nothing else
 
-- **web-scroll**: going back to the album overview keeps the scroll position and the loaded
-  albums; albums load while scrolling. (UX-back, UX-paging)
 - **tv-settings-focus**: opening Settings on the TV moves the focus into the page, not the menu.
   (UX-focus)

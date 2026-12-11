@@ -407,6 +407,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Web player: going back from an album to the album list shows the list as it was left, with
+  every album loaded and at the same place; other pages open at the top. Album lists and Songs
+  load more while scrolling instead of with a "More" button.
 - Android: switching the theme to or from "System" no longer takes the app back to the albums
   and forgets the page it was on.
 - Android, Web player: the visualizer no longer freezes for a moment at the first blend from

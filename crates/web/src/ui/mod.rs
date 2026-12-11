@@ -144,11 +144,24 @@ pub struct App {
     pub help: RwSignal<bool>,
     /// Bumped after changes on the server so that lists load again.
     pub version: RwSignal<u32>,
+    /// How far the page is scrolled, as its last scroll event said.
+    pub scroll: RwSignal<f64>,
     pub vis: vis::Vis,
 }
 
 pub fn app() -> App {
     expect_context::<App>()
+}
+
+/// The element the pages scroll in.
+pub fn main_element() -> Option<web_sys::Element> {
+    web_sys::window()?.document()?.get_element_by_id("main")
+}
+
+pub fn scroll_main_to(top: f64) {
+    if let Some(m) = main_element() {
+        m.set_scroll_top(top as i32);
+    }
 }
 
 impl App {
@@ -391,6 +404,7 @@ fn Root() -> impl IntoView {
         picker: RwSignal::new(None),
         help: RwSignal::new(false),
         version: RwSignal::new(0),
+        scroll: RwSignal::new(0.0),
         vis: vis::Vis::new(toast),
     };
     provide_context(app);
@@ -468,8 +482,16 @@ fn Root() -> impl IntoView {
         >
             <div class="layout">
                 <nav::Sidebar/>
-                <main id="main">
-                    {move || pages::page(app.route.get())}
+                <main id="main" on:scroll=move |ev| {
+                    if let Some(el) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
+                        app.scroll.set(f64::from(el.scroll_top()));
+                    }
+                }>
+                    {move || {
+                        // a new page starts at the top; a list shown again goes back to where it was
+                        scroll_main_to(0.0);
+                        pages::page(app.route.get())
+                    }}
                 </main>
                 <widgets::PlayerBar/>
             </div>
