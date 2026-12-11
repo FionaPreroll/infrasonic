@@ -1,0 +1,474 @@
+# Texts of the web player, English and German. Keys are `table.name`; `{x}` are placeholders.
+# `texts/texts.py` writes `crates/web/locales/`.
+
+[about]
+commit = ["Commit", "Commit"]
+date = ["Built from the state of", "Stand vom"]
+licence = ["Licence", "Lizenz"]
+show_keys = ["Show", "Anzeigen"]
+source = ["Source code", "Quellcode"]
+version = ["Version", "Version"]
+
+[action]
+copy = ["Copy link", "Link kopieren"]
+down = ["Move down", "Nach unten"]
+enqueue = ["Add to queue", "Zur Warteschlange"]
+go_album = ["Go to album", "Zum Album"]
+go_artist = ["Go to artist", "Zum Künstler"]
+more = ["More", "Mehr"]
+mute = ["Mute", "Stumm schalten"]
+next = ["Next", "Weiter"]
+play = ["Play", "Abspielen"]
+play_next = ["Play next", "Als Nächstes"]
+play_pause = ["Play / pause (Space)", "Abspielen / Pause (Leertaste)"]
+previous = ["Previous", "Zurück"]
+rate = ["Rate", "Bewerten"]
+remove = ["Remove", "Entfernen"]
+seek = ["Position", "Position"]
+share = ["Share (copies a public link)", "Teilen (kopiert einen öffentlichen Link)"]
+shuffle = ["Shuffle", "Zufällig"]
+star = ["Favorite (l)", "Favorit (l)"]
+unmute = ["Unmute", "Ton an"]
+up = ["Move up", "Nach oben"]
+
+[album]
+songs_n = ["{n} songs", "{n} Titel"]
+songs_one = ["1 song", "1 Titel"]
+
+[albums]
+all = ["All", "Alle"]
+by_artist = ["A–Z by artist", "A–Z nach Künstler"]
+by_name = ["A–Z by name", "A–Z nach Name"]
+decade = ["{y}s", "{y}er"]
+frequent = ["Most played", "Meistgespielt"]
+genre = ["Genre", "Genre"]
+genre_all = ["Genre: all", "Genre: alle"]
+genre_is = ["Genre: {g}", "Genre: {g}"]
+highest = ["Top rated", "Bestbewertet"]
+newest = ["Recently added", "Zuletzt hinzugefügt"]
+order = ["Order", "Reihenfolge"]
+random = ["Random", "Zufällig"]
+recent = ["Recently played", "Zuletzt gespielt"]
+shuffle_all = ["Shuffle all", "Alles zufällig"]
+starred = ["Favorites", "Favoriten"]
+years = ["Years", "Jahre"]
+years_all = ["Years: all", "Jahre: alle"]
+
+[artist]
+albums_n = ["{n} albums", "{n} Alben"]
+bio = ["Biography", "Biografie"]
+no_similar = [
+    "The server knows no similar songs for this artist.",
+    "Der Server kennt keine ähnlichen Titel zu diesem Künstler.",
+]
+radio = ["Artist radio", "Künstler-Radio"]
+similar = ["Similar artists", "Ähnliche Künstler"]
+top = ["Top songs", "Beliebteste Titel"]
+
+[common]
+cancel = ["Cancel", "Abbrechen"]
+close = ["Close", "Schließen"]
+empty = ["Nothing here yet.", "Hier ist noch nichts."]
+loading = ["Loading…", "Lädt …"]
+more = ["Show more", "Mehr anzeigen"]
+
+[error]
+connect = ["Could not connect: {e}", "Verbindung fehlgeschlagen: {e}"]
+
+[favorites]
+empty = [
+    "No favorites yet. Use the heart on songs, albums and artists.",
+    "Noch keine Favoriten. Das Herz bei Titeln, Alben und Künstlern merkt sie vor.",
+]
+
+[help]
+close = ["Close dialogs, leave a text field", "Dialoge schließen, Textfeld verlassen"]
+full = ["Visualizer in full screen", "Visualizer im Vollbild"]
+help = ["This help", "Diese Hilfe"]
+hold = ["Hold the preset or let it go", "Preset festhalten oder loslassen"]
+lyrics = ["Lyrics", "Songtext"]
+play_pause = ["Play / pause", "Abspielen / Pause"]
+presets = [
+    "Previous / next preset (on the visualizer page)",
+    "Voriges / nächstes Preset (auf der Visualizer-Seite)",
+]
+queue = ["Queue", "Warteschlange"]
+repeat = ["Repeat: off, all, one", "Wiederholen: aus, alle, einen"]
+search = ["Search", "Suchen"]
+seek = ["Back / forward 10 seconds", "10 Sekunden zurück / vor"]
+skip = ["Previous / next song", "Voriger / nächster Titel"]
+star = ["Favorite the playing song", "Laufenden Titel als Favorit"]
+title = ["Keyboard shortcuts", "Tastenkürzel"]
+visualizer = ["Visualizer", "Visualizer"]
+volume = ["Volume up / down", "Lauter / leiser"]
+
+[login]
+api_key = ["API key", "API-Schlüssel"]
+api_key_hint = [
+    "Preferred when your server offers one (OpenSubsonic): no password is stored at all.",
+    "Bevorzugt, wenn der Server es anbietet (OpenSubsonic): dann wird gar kein Passwort gespeichert.",
+]
+connect = ["Connect", "Verbinden"]
+intro = [
+    "Music player for Navidrome, gonic and other Subsonic servers.",
+    "Musikplayer für Navidrome, gonic und andere Subsonic-Server.",
+]
+legacy = ["Old server: send the password in each request", "Alter Server: Passwort bei jeder Anfrage senden"]
+more = ["More options", "Weitere Optionen"]
+password = ["Password", "Passwort"]
+privacy = [
+    "Your login stays in this browser. infrasonic only talks to your server.",
+    "Die Anmeldung bleibt in diesem Browser. infrasonic spricht nur mit deinem Server.",
+]
+saved = ["Saved servers", "Gespeicherte Server"]
+server = ["Server address", "Server-Adresse"]
+username = ["User name", "Benutzername"]
+
+[lyrics]
+none = ["No lyrics for this song.", "Kein Songtext für diesen Titel."]
+nothing_playing = ["Nothing is playing.", "Es läuft nichts."]
+
+[nav]
+albums = ["Albums", "Alben"]
+artists = ["Artists", "Künstler"]
+bookmarks = ["Bookmarks", "Lesezeichen"]
+folders = ["Folders", "Ordner"]
+genres = ["Genres", "Genres"]
+local = ["Local", "Lokal"]
+lyrics = ["Lyrics", "Songtext"]
+offline = ["Offline", "Offline"]
+playlists = ["Playlists", "Playlists"]
+podcasts = ["Podcasts", "Podcasts"]
+queue = ["Queue", "Warteschlange"]
+radio = ["Radio", "Radio"]
+search = ["Search", "Suchen"]
+settings = ["Settings", "Einstellungen"]
+shares = ["Shares", "Freigaben"]
+songs = ["Songs", "Titel"]
+
+[playlist]
+add_to = ["Add to playlist", "Zur Playlist"]
+confirm_delete = ["Delete this playlist?", "Diese Playlist löschen?"]
+create = ["Create", "Erstellen"]
+delete = ["Delete playlist", "Playlist löschen"]
+drag_hint = ["Drag songs to change the order.", "Titel ziehen, um die Reihenfolge zu ändern."]
+new_name = ["New playlist", "Neue Playlist"]
+
+[queue]
+cache = ["{n} songs loaded, {m} loading", "{n} Titel geladen, {m} laden"]
+clear = ["Clear", "Leeren"]
+empty = ["The queue is empty.", "Die Warteschlange ist leer."]
+save = ["Save as playlist", "Als Playlist speichern"]
+
+[radio]
+add = ["Add station", "Sender hinzufügen"]
+empty = ["No radio stations yet.", "Noch keine Radiosender."]
+hint = [
+    "Adding and removing stations needs an admin account on most servers.",
+    "Sender hinzufügen und entfernen braucht bei den meisten Servern ein Admin-Konto.",
+]
+home = ["Home page", "Webseite"]
+name = ["Name", "Name"]
+stream = ["Stream URL", "Stream-URL"]
+
+[repeat]
+all = ["Repeat all (r)", "Alle wiederholen (r)"]
+off = ["Repeat off (r)", "Wiederholen aus (r)"]
+one = ["Repeat one (r)", "Einen wiederholen (r)"]
+
+[search]
+nothing = ["Nothing found.", "Nichts gefunden."]
+songs = ["Songs", "Titel"]
+title = ["Search: {q}", "Suche: {q}"]
+
+[settings]
+about = ["About infrasonic", "Über infrasonic"]
+add_server = ["Add server", "Server hinzufügen"]
+as_system = ["As the system", "Wie das System"]
+auto = ["Automatic", "Automatisch"]
+backend = ["Play with", "Wiedergabe über"]
+backend_element = ["Browser (audio element)", "Browser (Audio-Element)"]
+backend_engine = ["infrasonic engine (gapless)", "infrasonic-Engine (lückenlos)"]
+backend_hint = [
+    "The engine plays gapless with exact ReplayGain. The browser player works everywhere, also on iPhone in the background. Applies from the next song list.",
+    "Die Engine spielt lückenlos mit genauem ReplayGain. Der Browser-Player läuft überall, auch auf dem iPhone im Hintergrund. Gilt ab der nächsten Titelliste.",
+]
+backend_now = ["Now:", "Gerade:"]
+bitrate = ["Maximum bit rate", "Maximale Bitrate"]
+black = ["Black", "Schwarz"]
+crossfade = ["Crossfade", "Überblenden"]
+crossfade_hint = [
+    "Songs that follow each other on an album stay gapless.",
+    "Songs, die auf einem Album aufeinander folgen, bleiben lückenlos.",
+]
+dark = ["Dark", "Dunkel"]
+devices = ["Devices", "Geräte"]
+engine_needs_https = [
+    "The engine needs HTTPS (or localhost). Over plain HTTP the browser player is used, without gapless playback and offline start.",
+    "Die Engine braucht HTTPS (oder localhost). Über einfaches HTTP spielt der Browser-Player, ohne lückenlose Wiedergabe und Offline-Start.",
+]
+engine_only = [
+    "Only with the infrasonic engine, not with the browser's audio element.",
+    "Nur mit der infrasonic-Engine, nicht mit dem Audio-Element des Browsers.",
+]
+equalizer = ["Equalizer", "Equalizer"]
+equalizer_flat = ["Reset", "Zurücksetzen"]
+equalizer_hint = ["Each band from −12 to +12 dB.", "Jedes Band von −12 bis +12 dB."]
+equalizer_on = ["Equalizer on", "Equalizer an"]
+error_report = ["Export error report", "Fehlerbericht exportieren"]
+error_report_hint = [
+    "A text file for the developer: browser, settings, streaming errors, problems of the visualizer and how each of its presets ran. The log stays in this browser.",
+    "Eine Textdatei für die Entwicklerin: Browser, Einstellungen, Streaming-Fehler, Probleme des Visualizers und wie flüssig jedes seiner Presets lief. Das Log bleibt in diesem Browser.",
+]
+error_report_title = ["Error report", "Fehlerbericht"]
+format = ["Format", "Format"]
+format_hint = [
+    "What the server converts to when a bit rate is set.",
+    "Wohin der Server umwandelt, wenn eine Bitrate gesetzt ist.",
+]
+language = ["Language", "Sprache"]
+light = ["Light", "Hell"]
+local = ["Local music", "Lokale Musik"]
+logout = ["Log out and forget this server", "Abmelden und Server vergessen"]
+look = ["Appearance", "Darstellung"]
+move = ["Move {name}", "{name} verschieben"]
+navigation = ["Navigation", "Navigation"]
+navigation_hint = ["Drag to sort, or use ↑ ↓ on a handle.", "Ziehen zum Sortieren, oder ↑ ↓ auf einem Griff."]
+nothing_found = ["No setting has that name.", "Keine Einstellung heißt so."]
+off = ["Off", "Aus"]
+offline = ["Offline and storage", "Offline und Speicher"]
+original = ["Original", "Original"]
+playback = ["Playback", "Wiedergabe"]
+preamp = ["Preamp", "Vorverstärkung"]
+replay_gain = ["ReplayGain", "ReplayGain"]
+rg_album = ["Album", "Album"]
+rg_clip = ["Prevent clipping", "Übersteuern verhindern"]
+rg_clip_hint = [
+    "Lowers a boost where the song's peak would distort.",
+    "Senkt die Anhebung, wo die Spitze des Songs verzerren würde.",
+]
+rg_hint = [
+    "Auto takes the album's value while an album plays in order.",
+    "Automatisch nimmt den Wert des Albums, solange ein Album der Reihe nach läuft.",
+]
+rg_preamp = ["ReplayGain preamp", "ReplayGain-Vorverstärkung"]
+rg_preamp_hint = ["Added to every song's ReplayGain value.", "Kommt zum ReplayGain-Wert jedes Songs hinzu."]
+rg_track = ["Track", "Titel"]
+scrobble = ["Report played songs (scrobbling)", "Gehörte Titel melden (Scrobbling)"]
+search = ["Search settings", "Einstellung suchen"]
+servers = ["Servers", "Server"]
+speed = ["Speed", "Geschwindigkeit"]
+sync_queue = ["Sync the queue with the server", "Warteschlange mit dem Server abgleichen"]
+system = ["System", "System"]
+theme = ["Theme", "Farbschema"]
+troubleshooting = ["Troubleshooting", "Fehlerbehebung"]
+volume = ["Volume", "Lautstärke"]
+
+[shares]
+empty = ["No shares yet.", "Noch keine Freigaben."]
+expires = ["expires", "läuft ab"]
+hint = [
+    "Public links to albums and playlists. Create them with the link button on an album or playlist.",
+    "Öffentliche Links auf Alben und Playlists. Anlegen mit dem Link-Knopf bei einem Album oder einer Playlist.",
+]
+visits = ["{n} visits", "{n} Aufrufe"]
+
+[songs]
+all = ["All songs", "Alle Songs"]
+length = ["Length", "Dauer"]
+title = ["Title", "Titel"]
+which = ["Which songs", "Welche Songs"]
+
+[status]
+added_to_playlist = ["Added {n} songs to the playlist.", "{n} Titel zur Playlist hinzugefügt."]
+copied = ["Link copied: {url}", "Link kopiert: {url}"]
+link = ["Link: {url}", "Link: {url}"]
+playlist_created = ["Playlist created.", "Playlist angelegt."]
+restored = ["Queue from the server restored ({n} songs).", "Warteschlange vom Server übernommen ({n} Titel)."]
+starred = ["Added to favorites.", "Zu Favoriten hinzugefügt."]
+unstarred = ["Removed from favorites.", "Aus Favoriten entfernt."]
+
+[vis]
+add_to_list = ["Add to list", "Zur Liste"]
+add_zip = ["Add a ZIP file of presets", "ZIP-Datei mit Presets hinzufügen"]
+add_zip_hint = [
+    "MilkDrop presets (.milk) and their textures, laid out like the collection (presets/, textures/) or just the presets.",
+    "MilkDrop-Presets (.milk) und ihre Texturen, aufgebaut wie die Sammlung (presets/, textures/) oder nur die Presets.",
+]
+added = ["Added {n} to the list", "{n} zur Liste hinzugefügt"]
+afterglow = ["Afterglow", "Nachleuchten"]
+all = ["All", "Alle"]
+all_categories = ["All categories", "Alle Kategorien"]
+back = ["Back", "Zurück"]
+blend = ["Blend", "Überblendung"]
+bold = ["Bold line", "Kräftige Linie"]
+builtin = ["Built-in", "Eingebaut"]
+by_hand = ["By hand", "Von Hand"]
+change = ["Change preset", "Preset wechseln"]
+checking = ["Checking…", "Wird geprüft …"]
+clear_selection = ["Clear selection", "Auswahl aufheben"]
+close = ["Close the visualizer", "Visualizer schließen"]
+collections = ["Collections", "Sammlungen"]
+colours = ["Colors", "Farben"]
+count = ["{n} presets", "{n} Presets"]
+cover_in_full = ["Small cover beside the title in full screen", "Kleines Cover neben dem Titel im Vollbild"]
+crashed = [
+    "The visualizer stopped. Reload the page to start it again.",
+    "Der Visualizer ist ausgestiegen. Lade die Seite neu, um ihn wieder zu starten.",
+]
+create = ["Create", "Erstellen"]
+delay = ["Picture delay", "Bildverzögerung"]
+delay_hint = [
+    "The player waits for the delay the browser reports by itself; this is for outputs heard later still, such as some Bluetooth headphones.",
+    "Die Verzögerung, die der Browser meldet, wartet der Player von selbst ab; diese hier ist für Ausgaben, die noch später zu hören sind, etwa manche Bluetooth-Kopfhörer.",
+]
+delete_list = ["Delete the list {name}?", "Die Liste {name} löschen?"]
+download = ["Download the full collection ({mb} MB)", "Volle Sammlung laden ({mb} MB)"]
+download_hint = [
+    "About {n} MilkDrop presets of the Cream of the Crop collection, from this player's site, kept in the browser for use offline.",
+    "Rund {n} MilkDrop-Presets der Sammlung Cream of the Crop, von der Seite dieses Players, im Browser gespeichert für den Gebrauch ohne Netz.",
+]
+every = ["Every {n} s", "Alle {n} s"]
+fast = ["Fast", "Schnell"]
+favorite = ["Favorite", "Favorit"]
+favorites = ["Favorites", "Favoriten"]
+first_touch = [
+    "A click on invisible controls only shows them",
+    "Ein Klick auf unsichtbare Bedienelemente blendet sie nur ein",
+]
+fps = ["Frame rate", "Bildrate"]
+fps_15 = ["15 fps", "15 fps"]
+fps_20 = ["20 fps", "20 fps"]
+fps_30 = ["30 fps", "30 fps"]
+fps_60 = ["60 fps", "60 fps"]
+fps_auto = ["Auto", "Auto"]
+fps_auto_hint = [
+    "Each preset runs at the best frame rate and resolution this device holds with it; a heavy one stutters at most the first time, and one too heavy for this device is passed over.",
+    "Jedes Preset läuft mit der besten Bildrate und Auflösung, die dieses Gerät damit schafft; ein schweres ruckelt höchstens beim ersten Mal, und eines, das zu schwer für dieses Gerät ist, wird übersprungen.",
+]
+full = ["Full screen (f)", "Vollbild (f)"]
+full_exit = ["Leave full screen (f)", "Vollbild verlassen (f)"]
+full_installed = ["Full collection: version {v}", "Volle Sammlung: Version {v}"]
+grid = ["Grid", "Raster"]
+hd = ["HD", "HD"]
+hd_hint = [
+    "Full screen resolution instead of at most 1280 pixels; needs a faster graphics card.",
+    "Volle Bildschirmauflösung statt höchstens 1280 Pixel; braucht eine schnellere Grafikkarte.",
+]
+held = ["Preset held", "Preset festgehalten"]
+hold_chip = ["Hold", "Festhalten"]
+keep_on = [
+    "Keep the screen on while the visualizer shows",
+    "Bildschirm anlassen, solange der Visualizer zu sehen ist",
+]
+labels = ["Frequency labels", "Frequenzen beschriften"]
+larger = ["Larger", "Größer"]
+list_empty = [
+    "Add presets with \"Select\" in the Presets tab, or from the preset sheet.",
+    "Füge Presets mit „Auswählen“ unter Presets hinzu, oder im Preset-Fenster.",
+]
+list_name = ["Name of the list", "Name der Liste"]
+lists = ["Lists", "Listen"]
+long = ["Long", "Lang"]
+manage = ["Manage presets and lists", "Presets und Listen verwalten"]
+manage_title = ["Presets and lists", "Presets und Listen"]
+measuring = ["Measuring this device …", "Misst dieses Gerät …"]
+medium = ["Medium", "Mittel"]
+needs_engine = [
+    "The visualizer shows what the player's own engine plays. Internet radio and the browser's audio element give it nothing.",
+    "Der Visualizer zeigt, was die eigene Engine des Players spielt. Internetradio und das Audio-Element des Browsers liefern ihm nichts.",
+]
+new_list = ["New list", "Neue Liste"]
+new_on_song = ["New preset with every song", "Neues Preset bei neuem Song"]
+next = ["Next preset (.)", "Nächstes Preset (.)"]
+no_lists = ["No lists of your own yet.", "Noch keine eigenen Listen."]
+no_worker = ["The visualizer could not start.", "Der Visualizer konnte nicht starten."]
+none_found = ["No presets found", "Keine Presets gefunden"]
+not_offered = [
+    "This site does not offer the full collection; you can add its ZIP file below.",
+    "Diese Seite bietet die volle Sammlung nicht an; du kannst ihre ZIP-Datei unten hinzufügen.",
+]
+not_saved = [
+    "Could not keep the change: the browser's storage is full.",
+    "Die Änderung konnte nicht gespeichert werden: Der Speicher des Browsers ist voll.",
+]
+off = ["Off", "Aus"]
+on_start = ["When the player starts", "Beim Start des Players"]
+open = ["Visualizer (v)", "Visualizer (v)"]
+open_cover = ["Cover", "Cover"]
+open_in_cover = ["Visualizer in the cover", "Visualizer im Cover"]
+open_last = ["Last used", "Zuletzt benutzt"]
+oscilloscope = ["Oscilloscope", "Oszilloskop"]
+play_list = ["Play this list", "Diese Liste spielen"]
+plays_from = ["Plays from", "Spielt aus"]
+presets = ["Presets", "Presets"]
+presets_n = ["{n} presets", "{n} Presets"]
+presets_open = ["Show presets", "Presets zeigen"]
+previous = ["Previous preset (,)", "Voriges Preset (,)"]
+problem_damaged = [
+    "the file is damaged or not a collection of presets.",
+    "Die Datei ist beschädigt oder keine Sammlung von Presets.",
+]
+problem_no_presets = [
+    "there are no presets (.milk files) in the file.",
+    "In der Datei sind keine Presets (.milk-Dateien).",
+]
+problem_storage = [
+    "the browser's storage is full or not available.",
+    "Der Speicher des Browsers ist voll oder nicht verfügbar.",
+]
+problem_too_large = ["the file is too large.", "Die Datei ist zu groß."]
+problem_unreachable = ["the site did not deliver them.", "Die Seite hat sie nicht geliefert."]
+released = ["Preset let go", "Preset losgelassen"]
+remeasure = ["Measure this device again", "Gerät neu messen"]
+remove_full = ["Remove the full collection", "Volle Sammlung entfernen"]
+rename = ["Rename", "Umbenennen"]
+rest = ["Controls at rest", "Bedienelemente in Ruhe"]
+scenes_in_all = [
+    "Built-in presets in All: the oscilloscope and the waterfall come up among all presets",
+    "Eingebaute Presets in Alle: Oszilloskop und Wasserfall kommen zwischen allen Presets",
+]
+scheme_amber = ["Amber", "Bernstein"]
+scheme_cover = ["Cover", "Cover"]
+scheme_fire = ["Fire", "Feuer"]
+scheme_gray = ["Gray", "Grau"]
+scheme_ice = ["Ice", "Eis"]
+scheme_magma = ["Magma", "Magma"]
+scheme_phosphor = ["Phosphor", "Phosphor"]
+scheme_rainbow = ["Rainbow", "Regenbogen"]
+scheme_viridis = ["Viridis", "Viridis"]
+search = ["Search presets", "Presets suchen"]
+select = ["Select", "Auswählen"]
+selected = ["{n} selected", "{n} ausgewählt"]
+shade = ["Shade behind them", "Abdunkeln dahinter"]
+short = ["Short", "Kurz"]
+shuffled = ["Shuffled", "Zufällig"]
+skip = ["Skip", "Überspringen"]
+skipped = ["Preset skipped", "Preset übersprungen"]
+skipped_filter = ["Skipped", "Übersprungen"]
+slow = ["Slow", "Langsam"]
+smaller = ["Smaller: in the cover", "Kleiner: im Cover"]
+speed = ["Speed", "Tempo"]
+store_failed = ["Could not add the presets: {e}", "Die Presets konnten nicht hinzugefügt werden: {e}"]
+stored = ["{n} presets added.", "{n} Presets hinzugefügt."]
+timeout = ["Controls stay after a touch", "Bedienelemente bleiben nach Berührung"]
+title = ["Visualizer", "Visualizer"]
+title_bar = ["Title and bar", "Titel und Leiste"]
+touch = ["Controls when touched", "Bedienelemente bei Berührung"]
+unavailable = [
+    "The visualizer cannot run: the browser's graphics (WebGPU) failed. Reload the page to try again.",
+    "Der Visualizer kann nicht laufen: Die Grafik des Browsers (WebGPU) hat versagt. Lade die Seite neu, um es noch einmal zu versuchen.",
+]
+undo = ["Undo", "Rückgängig"]
+unreadable = ["Could not read: {names}", "Nicht lesbar: {names}"]
+unskip = ["Skip no more", "Nicht mehr überspringen"]
+unsupported = [
+    "This browser cannot run the visualizer: it needs WebGPU over HTTPS.",
+    "Dieser Browser kann den Visualizer nicht ausführen: Er braucht WebGPU über HTTPS.",
+]
+update_to = ["Update to version {v}", "Auf Version {v} aktualisieren"]
+view = ["View", "Ansicht"]
+view_stereo = ["Stereo", "Stereo"]
+view_wave = ["Wave", "Welle"]
+view_xy = ["X-Y", "X-Y"]
+waterfall = ["Spectrum waterfall", "Spektrum-Wasserfall"]
