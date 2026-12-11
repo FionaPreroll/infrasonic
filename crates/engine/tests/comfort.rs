@@ -298,23 +298,26 @@ fn speed_changes_tempo_but_not_pitch() {
 #[test]
 fn speed_can_change_while_playing() {
     let dir = tempfile::tempdir().unwrap();
-    let t = track(&sine_wav(dir.path(), "t.wav", 330.0, 4.0, 0), "A", 1, 4.0);
+    // Each speed plays 2 s of the song, so even the fast stretch lasts 1 s heard: with 1 s of the
+    // song it lasted under 0.4 s, and one hitch of a loaded runner in it was enough for a fitted
+    // speed off by more than a tenth (2.23 instead of 2 on macOS).
+    let t = track(&sine_wav(dir.path(), "t.wav", 330.0, 8.0, 0), "A", 1, 8.0);
     // In real time: faster, the stretcher in an unoptimised build can fall behind, and the
     // output's catching up then skips over whole stretches between two looks at the position.
     let r = rig(1.0, EngineConfig::default());
     r.play(vec![t]);
     let speeds = [1.0, 2.0, 0.75, 1.0];
-    // Where in the song each speed was asked for: about 1 s, 2 s and 3 s, later on a slow runner.
+    // Where in the song each speed was asked for: about 2 s, 4 s and 6 s, later on a slow runner.
     let mut starts = vec![0.0];
     // Position in the song against seconds heard, as the song plays.
     let mut seen: Vec<(f64, f64)> = Vec::new();
-    r.until(Duration::from_secs(20), "the end", |ev| {
+    r.until(Duration::from_secs(30), "the end", |ev| {
         let position = r.engine.snapshot().position;
         seen.push((position, f64::from(r.heard_secs())));
         let want = match position {
-            p if p > 3.0 => 1.0,
-            p if p > 2.0 => 0.75,
-            p if p > 1.0 => 2.0,
+            p if p > 6.0 => 1.0,
+            p if p > 4.0 => 0.75,
+            p if p > 2.0 => 2.0,
             _ => 1.0,
         };
         if want != speeds[starts.len() - 1] {
@@ -329,7 +332,7 @@ fn speed_can_change_while_playing() {
     // each stretch is measured from 0.15 s after its start to where the next speed was asked
     // for, not from the total length heard. Position and output both move in steps,
     // so the speed is the slope of a line fitted through all the points, not just the ends.
-    starts.push(3.95);
+    starts.push(7.95);
     for (i, &speed) in speeds.iter().enumerate() {
         let speed = f64::from(speed);
         let (from, to) = (starts[i] + 0.15, starts[i + 1]);
@@ -353,7 +356,13 @@ fn speed_can_change_while_playing() {
             / inside.iter().map(|s| (s.1 - mean_h).powi(2)).sum::<f64>();
         assert!(
             (measured / speed - 1.0).abs() < 0.1,
-            "stretch {i} played at {measured:.3}, not {speed} (switched at {starts:?})"
+            "stretch {i} played at {measured:.3}, not {speed} (switched at {starts:?}); \
+             position against heard: {:?}",
+            inside
+                .iter()
+                .step_by(inside.len().div_ceil(30))
+                .map(|(p, h)| format!("{p:.3}@{h:.3}"))
+                .collect::<Vec<_>>()
         );
     }
     assert_smooth(&r.left(), 330.0, 6.0, 1.0, 0, "speed changes");

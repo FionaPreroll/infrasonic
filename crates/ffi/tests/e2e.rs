@@ -310,13 +310,13 @@ fn pinned_songs_play_offline() {
         a.queue_downloads(songs.clone()).expect("queue");
         assert_eq!(a.download_queue().expect("queue").songs.len(), songs.len());
         poll_once(a.run_downloads(true));
+        // The run goes on in the app's runtime until the abort reaches it, which lets go of its
+        // song a moment after the call returned.
+        until("the cancelled run to let go of its song", || {
+            a.download_queue().expect("queue").current.is_none()
+        });
         let q = a.download_queue().expect("queue");
-        assert_eq!(
-            (q.songs.len(), q.current),
-            (songs.len(), None),
-            "{}",
-            s.name
-        );
+        assert_eq!(q.songs.len(), songs.len(), "{}", s.name);
         assert_eq!(
             block(a.run_downloads(true)),
             Ok(DownloadRun::Done),
