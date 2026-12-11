@@ -33,7 +33,7 @@ use std::sync::{Arc, OnceLock};
 
 use infrasonic_core::diagnostics::{self, Journal};
 use infrasonic_visualizer::performance;
-use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
@@ -49,13 +49,12 @@ pub fn init_logging(level: String, log_dir: String) {
         let journal = Arc::new(Journal::with_file(
             std::path::Path::new(&log_dir).join("infrasonic.log"),
         ));
-        let filter: LevelFilter = level.parse().unwrap_or(LevelFilter::INFO);
         let sink = Arc::clone(&journal);
         let registry =
             tracing_subscriber::registry().with(diagnostics::layer(move |l| sink.push(l)));
         #[cfg(target_os = "android")]
         let registry = registry.with(tracing_android::layer("infrasonic").ok());
-        let _ = registry.with(filter).try_init();
+        let _ = registry.with(log_filter(&level)).try_init();
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             tracing::error!("panic: {info}");
@@ -63,6 +62,17 @@ pub fn init_logging(level: String, log_dir: String) {
         }));
         journal
     });
+}
+
+/// `level` for infrasonic and the app, at most `info` for the libraries: at `debug`, naga writes
+/// hundreds of lines for each shader the visualizer compiles, which buried the app's own lines in
+/// logcat and in the journal and slowed down the emulator in CI.
+fn log_filter(level: &str) -> Targets {
+    let level: LevelFilter = level.parse().unwrap_or(LevelFilter::INFO);
+    Targets::new()
+        .with_default(level.min(LevelFilter::INFO))
+        .with_target("infrasonic", level)
+        .with_target("app", level)
 }
 
 /// Log a message of the app at `level`: `error`, `warn`, or anything else for `info`.
@@ -113,6 +123,20 @@ pub fn core_version() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_libraries_log_at_most_info() {
+        use tracing::Level;
+        let debug = log_filter("debug");
+        assert!(debug.would_enable("infrasonic_visualizer::player", &Level::DEBUG));
+        assert!(debug.would_enable("app", &Level::DEBUG));
+        assert!(!debug.would_enable("naga::front", &Level::DEBUG));
+        assert!(debug.would_enable("naga::front", &Level::INFO));
+        let warn = log_filter("warn");
+        assert!(!warn.would_enable("infrasonic_core", &Level::INFO));
+        assert!(!warn.would_enable("wgpu_core", &Level::INFO));
+        assert!(log_filter("nonsense").would_enable("infrasonic_core", &Level::INFO));
+    }
 
     #[test]
     fn the_error_report_holds_what_was_logged_and_the_presets() {
