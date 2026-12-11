@@ -96,6 +96,7 @@ replay_gain_preamp = 0.0  # dB
 replay_gain_fallback = 0.0  # dB for songs without ReplayGain data
 prevent_clipping = true
 preload_songs = 2         # songs downloaded ahead of the playing one
+resume_after_minutes = 15 # tracks this long start where they were left; 0 turns it off
 
 [offline]
 cache_mb = 2048           # audio cache; pinned songs do not count and are never evicted

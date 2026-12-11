@@ -8,9 +8,6 @@ brackets are those of the catalogue.
 
 ## Stage 1: the shared core
 
-- **core-comfort**: resume points (`crates/ffi/src/resume.rs`), the sleep timer, spoken-word
-  detection and speeds (`Comfort.kt`) and the equalizer presets (`Equalizer.kt`) move into `core`.
-  (PLAY-resume, PLAY-sleep, PLAY-speed, PLAY-eq)
 - **visualizer-memory**: presets per song and scenes move from Kotlin into `crates/visualizer`.
   (VIS-songpreset, VIS-scenes)
 

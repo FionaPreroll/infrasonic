@@ -118,6 +118,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.fionapreroll.infrasonic.downloads.FavoriteDownloads
 import io.github.fionapreroll.infrasonic.R
+import io.github.fionapreroll.infrasonic.core.SleepMode
+import io.github.fionapreroll.infrasonic.core.speedLabel
+import io.github.fionapreroll.infrasonic.core.speeds
 import io.github.fionapreroll.infrasonic.core.ItemKind
 import io.github.fionapreroll.infrasonic.core.Lyrics
 import io.github.fionapreroll.infrasonic.core.PlayState
@@ -144,9 +147,6 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.mutableFloatStateOf
-import io.github.fionapreroll.infrasonic.playback.SPEEDS
-import io.github.fionapreroll.infrasonic.playback.SleepMode
-import io.github.fionapreroll.infrasonic.playback.speedLabel
 import io.github.fionapreroll.infrasonic.ui.currentLyricsLine
 import io.github.fionapreroll.infrasonic.visualizer.WATERFALL
 import kotlinx.coroutines.delay
@@ -757,7 +757,7 @@ private fun SpeedButton() {
             title = { Text(stringResource(if (spoken) R.string.speed_spoken else R.string.speed_music)) },
             text = {
                 Column {
-                    SPEEDS.forEach { s ->
+                    speeds().forEach { s ->
                         Row(
                             Modifier.fillMaxWidth().clickable {
                                 Graph.speed.set(s)

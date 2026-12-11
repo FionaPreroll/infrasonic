@@ -7,6 +7,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cache;
+pub mod comfort;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod config;
 pub mod diagnostics;
@@ -17,6 +18,8 @@ pub mod local;
 pub mod lyrics;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod offline;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod resume;
 pub mod scrobble;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod scrobbles;
