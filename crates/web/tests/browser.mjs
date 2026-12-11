@@ -655,8 +655,10 @@ for (const [name, server] of servers) {
     // the equalizer's bands show when it is on, and it stays on after a reload
     await settings(page, "playback");
     await page.click(".setting:has-text('Equalizer on') .switch");
-    if ((await page.$$(".eq .band")).length !== 11) throw new Error("no preamp and ten bands");
-    await page.reload();
+    // the preamp and ten bands
+    await page.waitForFunction(() => document.querySelectorAll(".eq .band").length === 11);
+    // Firefox may hold the load event for the audio element of the step before
+    await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForSelector(".eq .band");
     await page.click(".setting:has-text('Equalizer on') .switch");
     await page.waitForSelector(".eq", { state: "detached" });
