@@ -11,9 +11,7 @@ use infrasonic_core::settings::{
 };
 use infrasonic_engine::Equalizer;
 use infrasonic_subsonic::Auth;
-use infrasonic_visualizer::{
-    Afterglow, OscilloscopeSettings, Scheme, ScopeView, WaterfallSettings,
-};
+use infrasonic_visualizer::{Afterglow, Scheme, ScopeView};
 use serde::{Deserialize, Serialize};
 
 #[cfg(target_arch = "wasm32")]
@@ -451,6 +449,8 @@ impl Default for VisPrefs {
 impl VisPrefs {
     /// The visualizer's settings, with `cover`'s colours for the cover scheme.
     pub fn settings(&self, cover: Option<([u8; 3], [u8; 3])>) -> infrasonic_visualizer::Settings {
+        let (oscilloscope, waterfall) =
+            infrasonic_visualizer::scenes(&self.into_shared(shared::Visualizer::default()), cover);
         infrasonic_visualizer::Settings {
             // 0: Auto
             fps: self.fps.min(120),
@@ -458,17 +458,8 @@ impl VisPrefs {
             preset_seconds: self.seconds as f32,
             transition_seconds: self.blend as f32 / 10.0,
             delay_ms: self.delay_ms.min(MAX_PICTURE_DELAY_MS),
-            oscilloscope: OscilloscopeSettings {
-                view: self.scope_view,
-                afterglow: self.afterglow,
-                grid: self.grid,
-                bold: self.bold,
-                scheme: self.scope_scheme.scheme(cover),
-            },
-            waterfall: WaterfallSettings {
-                seconds: self.fall_seconds.clamp(1, 60) as f32,
-                scheme: self.fall_scheme.scheme(cover),
-            },
+            oscilloscope,
+            waterfall,
             max_side: 0,
         }
     }

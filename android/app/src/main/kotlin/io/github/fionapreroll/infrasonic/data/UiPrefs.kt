@@ -33,7 +33,9 @@ class UiPrefs(context: Context, private val core: Infrasonic) {
     private val sp = context.getSharedPreferences("ui", Context.MODE_PRIVATE)
 
     /** The shared settings as last written; changed by one [Pref] at a time. */
-    private var shared: Settings = takeOver(context)
+    /** The settings every player shares, as the core keeps them. */
+    var shared: Settings = takeOver(context)
+        private set
 
     inner class Pref<T>(initial: T, private val write: (T) -> Unit) {
         private val state = MutableStateFlow(initial)

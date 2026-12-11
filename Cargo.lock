@@ -2706,6 +2706,7 @@ dependencies = [
  "clap",
  "crc32fast",
  "crossbeam-channel",
+ "infrasonic-core",
  "infrasonic-engine",
  "lactea",
  "lactea-host",

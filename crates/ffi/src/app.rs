@@ -1693,6 +1693,19 @@ impl Infrasonic {
         self.visualizer.held()
     }
 
+    /// `song` plays, or the visualizer has just come up for it: the preset the library gives
+    /// it, held while it plays; otherwise with `next` the next one, unless one is held.
+    pub fn visualizer_song_playing(&self, song: Option<String>, next: bool) {
+        let library = self.presets.lock();
+        self.visualizer
+            .song_playing(song.as_deref(), &library, next);
+    }
+
+    /// The user held the preset or let it go: that stays when the song ends.
+    pub fn visualizer_held_by_hand(&self) {
+        self.visualizer.held_by_hand();
+    }
+
     /// Id of the preset on screen.
     pub fn visualizer_preset(&self) -> Option<String> {
         self.visualizer.current_preset()

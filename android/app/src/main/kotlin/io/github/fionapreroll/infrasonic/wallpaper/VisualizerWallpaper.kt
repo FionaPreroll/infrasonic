@@ -14,7 +14,6 @@ import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.remote.PlayingOn
 import io.github.fionapreroll.infrasonic.visualizer.Presets
 import io.github.fionapreroll.infrasonic.visualizer.SceneScheme
-import io.github.fionapreroll.infrasonic.visualizer.SongPresets
 import io.github.fionapreroll.infrasonic.visualizer.VisualizerSurface
 import io.github.fionapreroll.infrasonic.visualizer.coverColoursOf
 import io.github.fionapreroll.infrasonic.visualizer.rendering
@@ -237,7 +236,7 @@ class VisualizerWallpaper : WallpaperService() {
             val changed = last != null && last != item?.uid
             last = item?.uid
             // On a TV the TV chooses, and the preset here follows it.
-            if (Graph.tv.remote == null) SongPresets.playing(item?.song?.id, next = changed && Graph.prefs.visualizerNewOnSong.value)
+            if (Graph.tv.remote == null) Graph.core.visualizerSongPlaying(item?.song?.id, next = changed && Graph.prefs.visualizerNewOnSong.value)
         }
     }
 
