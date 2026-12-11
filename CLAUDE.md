@@ -60,8 +60,10 @@ player (`crates/tui`), the web player (`crates/web`), the Android app (`android/
   generated music in `testdata/` and the Navidrome and gonic containers, never a real server,
   a real account or a secret. Timing in tests waits for a condition instead of sleeping a fixed
   time; CI runners are slow.
-- Every text users see is in English and German: `crates/tui/locales/`, `crates/web/locales/`,
-  and for the app only `android/tools/strings.py`, which writes both `strings.xml` files.
+- Every text users see is in English and German, in `texts/` (one file per player). After
+  changing one, run `texts/texts.py`: it writes the locales of the terminal and web players and
+  Android's `strings.xml`, and refuses an English text that reads differently in German
+  elsewhere, unless its `CONTEXT` says why.
 - Android dependencies are checked against `android/gradle/verification-metadata.xml`. After
   changing one, run `scripts/gradle-verification.sh` and commit the file with the change. The
   signing key never meets Gradle or a build script: only the signing jobs in the environment

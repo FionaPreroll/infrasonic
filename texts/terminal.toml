@@ -1,0 +1,400 @@
+# Texts of the terminal player, English and German. Keys are `table.name`; `{x}` are
+# placeholders. A key ending in `_one` is used instead of the plain key when the count `{n}`
+# is 1. `texts/texts.py` writes `crates/tui/locales/`.
+
+[context]
+global = ["Global", "Überall"]
+list = ["Lists", "Listen"]
+browser = ["Browser", "Browser"]
+queue = ["Queue", "Warteschlange"]
+playlists = ["Playlists", "Playlists"]
+search = ["Search", "Suche"]
+settings = ["Settings", "Einstellungen"]
+
+[action]
+page = ["Go to section {n}", "Zu Abschnitt {n} wechseln"]
+quit = ["Quit (saves the queue on the server)", "Beenden (speichert die Warteschlange auf dem Server)"]
+help = ["Show this help", "Diese Hilfe zeigen"]
+palette = ["Command palette", "Befehlspalette"]
+next_page = ["Next section", "Nächster Abschnitt"]
+prev_page = ["Previous section", "Voriger Abschnitt"]
+toggle_pause = ["Play / pause", "Abspielen / Pause"]
+stop = ["Stop", "Stopp"]
+next = ["Next track", "Nächster Titel"]
+previous = ["Previous track (restarts after 3 s)", "Voriger Titel (nach 3 s: Titel neu starten)"]
+seek_forward = ["Seek forward", "Vorspulen"]
+seek_back = ["Seek back", "Zurückspulen"]
+volume_up = ["Volume up", "Lauter"]
+volume_down = ["Volume down", "Leiser"]
+cycle_repeat = ["Repeat: off, all, one", "Wiederholen: aus, alle, einen"]
+add_random = ["Add random songs to the queue", "Zufällige Titel anhängen"]
+scan = ["Start a library scan on the server", "Bibliothek auf dem Server neu einlesen"]
+star_playing = ["Star / unstar the playing song", "Laufenden Titel markieren / Markierung entfernen"]
+bookmark = ["Bookmark the position in the playing song", "Lesezeichen an der Stelle im laufenden Titel"]
+switch_profile = ["Switch server profile", "Serverprofil wechseln"]
+redraw = ["Redraw the screen", "Bildschirm neu zeichnen"]
+export_log = [
+    "Save an error report for the developer (system, server, log)",
+    "Fehlerbericht für die Entwicklerin speichern (System, Server, Log)",
+]
+up = ["Up", "Hoch"]
+down = ["Down", "Runter"]
+page_up = ["Page up", "Seite hoch"]
+page_down = ["Page down", "Seite runter"]
+top = ["First entry", "Erster Eintrag"]
+bottom = ["Last entry", "Letzter Eintrag"]
+left = ["Left column / parent directory", "Linke Spalte / übergeordneter Ordner"]
+right = ["Right column / open", "Rechte Spalte / öffnen"]
+focus_next = ["Next column", "Nächste Spalte"]
+filter = ["Filter the list (fuzzy)", "Liste filtern (unscharf)"]
+back = ["Clear filter / go back", "Filter löschen / zurück"]
+activate = ["Open, or play from here", "Öffnen oder ab hier abspielen"]
+append = ["Add to queue", "Zur Warteschlange"]
+play_next = ["Play next", "Als Nächstes"]
+star = ["Star / unstar", "Markieren / Markierung entfernen"]
+rate = ["Rate (0–5 stars)", "Bewerten (0–5 Sterne)"]
+pin = ["Keep for offline use", "Für offline behalten"]
+add_to_playlist = ["Add to playlist", "Zur Playlist"]
+refresh = ["Reload from the server", "Neu vom Server laden"]
+similar = ["Queue similar songs", "Ähnliche Titel einreihen"]
+remove = ["Remove", "Entfernen"]
+clear_queue = ["Clear the queue", "Warteschlange leeren"]
+move_up = ["Move song up", "Titel nach oben"]
+move_down = ["Move song down", "Titel nach unten"]
+save_queue = ["Save queue as playlist", "Warteschlange als Playlist speichern"]
+shuffle = ["Shuffle", "Zufällig"]
+load_server_queue = ["Load the queue saved on the server", "Auf dem Server gespeicherte Warteschlange laden"]
+jump_to_playing = ["Jump to the playing song", "Zum laufenden Titel springen"]
+new_playlist = ["New playlist", "Neue Playlist"]
+delete_playlist = ["Delete playlist / remove song", "Playlist löschen / Titel entfernen"]
+edit_query = ["Edit the search", "Suche bearbeiten"]
+open_search = ["Search", "Suchen"]
+open_queue = ["Show the queue", "Warteschlange zeigen"]
+open_lyrics = ["Show the lyrics", "Songtext zeigen"]
+open_settings = ["Settings", "Einstellungen"]
+next_list = ["Next list", "Nächste Liste"]
+prev_list = ["Previous list", "Vorige Liste"]
+exclude = ["Leave a folder out", "Einen Ordner auslassen"]
+
+[action.browser]
+append = ["Add to queue (directories recursively)", "An die Warteschlange anhängen (Ordner rekursiv)"]
+remove = ["Delete bookmark / keep no longer offline", "Lesezeichen löschen / nicht mehr offline behalten"]
+activate = ["Open, or play from here", "Öffnen oder ab hier abspielen"]
+
+[action.queue]
+activate = ["Play this song", "Diesen Titel spielen"]
+remove = ["Remove from queue", "Aus der Warteschlange entfernen"]
+add_to_playlist = ["Add song to playlist", "Titel zu Playlist hinzufügen"]
+
+[action.playlists]
+star = ["Star / unstar song", "Titel markieren / Markierung entfernen"]
+refresh = ["Reload playlists", "Playlists neu laden"]
+
+[action.search]
+activate = ["Play", "Abspielen"]
+
+[command]
+volume = ["Set the volume (0–100)", "Lautstärke setzen (0–100)"]
+seek = ["Jump to a time, like 1:30", "Zu einer Zeit springen, etwa 1:30"]
+replaygain = ["ReplayGain: off, track, album or auto", "ReplayGain: off, track, album oder auto"]
+bitrate = [
+    "Bitrate limit in kbit/s (0 = original), optionally a format",
+    "Bitrate-Grenze in kbit/s (0 = Original), optional mit Format",
+]
+theme = ["Switch the colour theme", "Farbschema wechseln"]
+language = ["Language: en, de or auto", "Sprache: en, de oder auto"]
+profile = ["Switch to another server profile", "Zu einem anderen Serverprofil wechseln"]
+years = [
+    "Albums from a year or a range, like 1990-1999",
+    "Alben aus einem Jahr oder Zeitraum, etwa 1990-1999",
+]
+cache = ["Show the cache usage; `cache clear` empties it", "Cache-Belegung zeigen; `cache clear` leert ihn"]
+
+[status]
+offline = ["Offline: only pinned songs can be played", "Offline: nur gepinnte Titel sind abspielbar"]
+connected = ["Connected", "Verbunden"]
+restored_queue = [
+    "Restored {n} songs from the server queue",
+    "{n} Titel aus der Server-Warteschlange wiederhergestellt",
+]
+restored_queue_one = [
+    "Restored 1 song from the server queue",
+    "1 Titel aus der Server-Warteschlange wiederhergestellt",
+]
+playing_n = ["Playing {n} songs", "Spiele {n} Titel"]
+playing_n_one = ["Playing 1 song", "Spiele 1 Titel"]
+resuming = ["Resuming at {time}", "Weiter bei {time}"]
+added_n = ["Added {n} songs to the queue", "{n} Titel angehängt"]
+added_n_one = ["Added 1 song to the queue", "1 Titel angehängt"]
+next_n = ["{n} songs play next", "{n} Titel kommen als Nächstes"]
+next_n_one = ["1 song plays next", "1 Titel kommt als Nächstes"]
+loading = ["Loading {name}…", "Lade {name}…"]
+starred = ["Starred", "Markiert"]
+unstarred = ["Unstarred", "Markierung entfernt"]
+rating_removed = ["Rating removed", "Bewertung entfernt"]
+rated = ["Rated {n} stars", "Mit {n} Sternen bewertet"]
+rated_one = ["Rated 1 star", "Mit 1 Stern bewertet"]
+pinning = ["Downloading {n} songs for offline use…", "Lade {n} Titel für offline herunter…"]
+pinning_one = ["Downloading 1 song for offline use…", "Lade 1 Titel für offline herunter…"]
+pinned_all = ["All pinned songs are available offline", "Alle gepinnten Titel sind offline verfügbar"]
+pinning_left = ["{n} songs left to download", "Noch {n} Titel herunterzuladen"]
+pinning_left_one = ["1 song left to download", "Noch 1 Titel herunterzuladen"]
+unpinned = ["{name} is no longer kept offline", "{name} wird nicht mehr offline behalten"]
+added_to_playlist = ["Added {n} songs to {name}", "{n} Titel zu {name} hinzugefügt"]
+added_to_playlist_one = ["Added 1 song to {name}", "1 Titel zu {name} hinzugefügt"]
+bookmarked = ["Bookmark saved at {time}", "Lesezeichen bei {time} gespeichert"]
+bookmark_deleted = ["Bookmark deleted", "Lesezeichen gelöscht"]
+log_exported = ["Error report saved to {path}", "Fehlerbericht gespeichert unter {path}"]
+scan_started = ["Library scan started", "Einlesen der Bibliothek gestartet"]
+playlist_created = ["Created playlist {name}", "Playlist {name} angelegt"]
+queue_saved = ["Saved the queue as {name}", "Warteschlange als {name} gespeichert"]
+playlist_deleted = ["Playlist deleted", "Playlist gelöscht"]
+removed_from_playlist = ["Removed from the playlist", "Aus der Playlist entfernt"]
+server_queue_empty = ["The server queue is empty", "Die Server-Warteschlange ist leer"]
+loaded_queue = ["Loaded {n} songs from the server queue", "{n} Titel aus der Server-Warteschlange geladen"]
+loaded_queue_one = ["Loaded 1 song from the server queue", "1 Titel aus der Server-Warteschlange geladen"]
+cache_cleared = ["Cache cleared", "Cache geleert"]
+cache_usage = [
+    "Cache: {n} files, {mb} MB, {pinned} pinned songs",
+    "Cache: {n} Dateien, {mb} MB, {pinned} gepinnte Titel",
+]
+queue_ended = ["End of the queue", "Ende der Warteschlange"]
+similar = ["Looking for songs similar to {name}…", "Suche Titel ähnlich wie {name}…"]
+replaygain = ["ReplayGain: {mode}", "ReplayGain: {mode}"]
+bitrate_original = ["Streaming the original files", "Streame die Originaldateien"]
+bitrate = ["Streaming at most {n} kbit/s", "Streame höchstens {n} kbit/s"]
+theme = ["Theme: {name}", "Farbschema: {name}"]
+language = ["Language changed", "Sprache gewechselt"]
+
+[error]
+load_server_queue = [
+    "Loading the server queue failed: {e}",
+    "Laden der Server-Warteschlange fehlgeschlagen: {e}",
+]
+nothing_to_play = ["Nothing to play", "Nichts zum Abspielen"]
+nothing_playing = ["Nothing is playing", "Es läuft nichts"]
+star = ["Starring failed: {e}", "Markieren fehlgeschlagen: {e}"]
+rate = ["Rating failed: {e}", "Bewerten fehlgeschlagen: {e}"]
+no_store = [
+    "There is no local cache (offline.cache_mb is 0)",
+    "Es gibt keinen lokalen Cache (offline.cache_mb ist 0)",
+]
+update_playlist = ["Updating {name} failed: {e}", "Ändern von {name} fehlgeschlagen: {e}"]
+bookmark = ["Bookmark failed: {e}", "Lesezeichen fehlgeschlagen: {e}"]
+export_log = ["Saving the error report failed: {e}", "Fehlerbericht konnte nicht gespeichert werden: {e}"]
+one_profile = ["There is only one server profile", "Es gibt nur ein Serverprofil"]
+unknown_profile = ["Unknown profile {name}", "Unbekanntes Profil {name}"]
+create_playlist = ["Creating {name} failed: {e}", "Anlegen von {name} fehlgeschlagen: {e}"]
+years = ["Not a year or range: {input}", "Kein Jahr und kein Zeitraum: {input}"]
+save_playlist = ["Saving {name} failed: {e}", "Speichern von {name} fehlgeschlagen: {e}"]
+delete = ["Deleting failed: {e}", "Löschen fehlgeschlagen: {e}"]
+cache = ["Cache: {e}", "Cache: {e}"]
+load_songs = ["Loading songs failed: {e}", "Laden der Titel fehlgeschlagen: {e}"]
+scan = ["Scan failed: {e}", "Einlesen fehlgeschlagen: {e}"]
+load = ["Loading failed: {e}", "Laden fehlgeschlagen: {e}"]
+load_playlists = ["Loading playlists failed: {e}", "Laden der Playlists fehlgeschlagen: {e}"]
+load_playlist = ["Loading the playlist failed: {e}", "Laden der Playlist fehlgeschlagen: {e}"]
+load_list = ["Loading the list failed: {e}", "Laden der Liste fehlgeschlagen: {e}"]
+remove = ["Removing failed: {e}", "Entfernen fehlgeschlagen: {e}"]
+remove_here = [
+    "Only bookmarks and pinned songs can be removed here",
+    "Hier lassen sich nur Lesezeichen und gepinnte Titel entfernen",
+]
+search = ["Search failed: {e}", "Suche fehlgeschlagen: {e}"]
+filter_move = ["Clear the filter to move songs", "Zum Verschieben erst den Filter löschen"]
+queue_empty = ["The queue is empty", "Die Warteschlange ist leer"]
+unknown_command = ["Unknown command: {cmd}", "Unbekannter Befehl: {cmd}"]
+argument = ["{cmd}: invalid argument “{arg}”", "{cmd}: ungültiges Argument „{arg}“"]
+local = ["Only for songs from the server", "Nur für Songs vom Server"]
+local_scan = ["Local music: {e}", "Lokale Musik: {e}"]
+no_folder = ["Not a folder: {path}", "Kein Ordner: {path}"]
+last_section = ["One section stays", "Ein Abschnitt bleibt"]
+
+[prompt]
+new_playlist = ["New playlist", "Neue Playlist"]
+save_queue = ["Save queue as playlist", "Warteschlange als Playlist speichern"]
+years = ["Year or range (e.g. 1990-1999)", "Jahr oder Zeitraum (z. B. 1990-1999)"]
+footer = ["Enter ok · Esc cancel", "Enter ok · Esc abbrechen"]
+add_folder = ["Add a folder with music", "Ordner mit Musik hinzufügen"]
+exclude_folder = ["Leave out a folder", "Ordner auslassen"]
+
+[confirm]
+title = ["Confirm", "Bestätigen"]
+footer = ["y yes · any other key no", "y ja · jede andere Taste nein"]
+overwrite_playlist = [
+    "Replace the songs of playlist “{name}” with the queue?",
+    "Die Titel der Playlist „{name}“ durch die Warteschlange ersetzen?",
+]
+delete_playlist = ["Delete playlist “{name}”?", "Playlist „{name}“ löschen?"]
+load_server_queue = [
+    "Replace the queue with the one saved on the server?",
+    "Die Warteschlange durch die auf dem Server gespeicherte ersetzen?",
+]
+clear_cache = [
+    "Delete all cached songs? Pinned songs stay.",
+    "Alle zwischengespeicherten Titel löschen? Gepinnte bleiben.",
+]
+
+[picker]
+title = ["Add {n} songs to", "{n} Titel hinzufügen zu"]
+title_one = ["Add 1 song to", "1 Titel hinzufügen zu"]
+new = ["+ New playlist…", "+ Neue Playlist…"]
+
+[player]
+nothing = ["Nothing playing", "Es läuft nichts"]
+offline = ["offline", "offline"]
+volume = ["vol {n}%", "Lautst. {n}%"]
+repeat_all = ["repeat all", "alle wiederholen"]
+repeat_one = ["repeat one", "einen wiederholen"]
+
+[browser]
+empty = ["Empty", "Leer"]
+hint = ["Choose with Enter", "Mit Enter auswählen"]
+no_bookmarks = [
+    "No bookmarks. b saves the position in the playing song.",
+    "Keine Lesezeichen. b merkt sich die Stelle im laufenden Song.",
+]
+no_pins = [
+    "Nothing kept offline. O keeps a song, album or playlist.",
+    "Nichts offline. O behält einen Song, ein Album oder eine Playlist.",
+]
+
+[playlists]
+none = ["No playlists. Press n to create one.", "Keine Playlists. n legt eine an."]
+empty = ["Empty playlist", "Leere Playlist"]
+
+[column]
+title = ["Title", "Titel"]
+artist = ["Artist", "Künstler"]
+album = ["Album", "Album"]
+time = ["Time", "Dauer"]
+
+[search]
+hint = ["Press e to search", "e zum Suchen"]
+artists = ["Artists", "Künstler"]
+albums = ["Albums", "Alben"]
+songs = ["Songs", "Titel"]
+
+[log]
+empty = ["Nothing logged yet", "Noch nichts geloggt"]
+
+[queue]
+title = ["Queue · {n} songs · {time}", "Warteschlange · {n} Titel · {time}"]
+title_one = ["Queue · 1 song · {time}", "Warteschlange · 1 Titel · {time}"]
+empty = [
+    "The queue is empty. Add songs with a or Enter in the browser, or r for random songs.",
+    "Die Warteschlange ist leer. Titel mit a oder Enter im Browser anhängen, oder r für Zufallstitel.",
+]
+now_playing = ["Now playing", "Läuft gerade"]
+starred = ["starred", "markiert"]
+
+[lyrics]
+synced = ["synced", "synchron"]
+nothing_playing = ["Nothing is playing", "Es läuft nichts"]
+none = ["No lyrics for this song", "Kein Liedtext für diesen Titel"]
+
+[help]
+title = ["Keys", "Tasten"]
+footer = ["j/k scroll · any other key closes", "j/k blättern · jede andere Taste schließt"]
+
+[palette]
+title = ["Command", "Befehl"]
+footer = ["Enter run · Tab complete · Esc close", "Enter ausführen · Tab ergänzen · Esc schließen"]
+nothing = [
+    "No matching action. Enter runs the input as a command.",
+    "Keine passende Aktion. Enter führt die Eingabe als Befehl aus.",
+]
+
+[rate]
+title = ["Rate {name}", "{name} bewerten"]
+text = [
+    "Press 1–5 for stars, 0 to remove the rating, any other key to cancel.",
+    "1–5 für Sterne, 0 entfernt die Bewertung, jede andere Taste bricht ab.",
+]
+
+[profile]
+title = ["Server profile", "Serverprofil"]
+
+[nav]
+albums = ["Albums", "Alben"]
+artists = ["Artists", "Künstler"]
+songs = ["Songs", "Titel"]
+genres = ["Genres", "Genres"]
+playlists = ["Playlists", "Playlists"]
+folders = ["Folders", "Ordner"]
+local = ["Local", "Lokal"]
+podcasts = ["Podcasts", "Podcasts"]
+radio = ["Radio", "Radio"]
+shares = ["Shares", "Freigaben"]
+bookmarks = ["Bookmarks", "Lesezeichen"]
+offline = ["Offline", "Offline"]
+
+[album_list]
+all = ["All", "Alle"]
+random = ["Random", "Zufällig"]
+favorites = ["Favorites", "Favoriten"]
+top_rated = ["Top rated", "Bestbewertet"]
+newest = ["Recently added", "Zuletzt hinzugefügt"]
+recent = ["Recently played", "Zuletzt gespielt"]
+frequent = ["Most played", "Meistgespielt"]
+
+[songs]
+all = ["All songs", "Alle Songs"]
+favorites = ["Favorites", "Favoriten"]
+
+[album]
+minutes = ["{n} min", "{n} Min."]
+
+[local]
+unknown_artist = ["Unknown artist", "Unbekannter Künstler"]
+various_artists = ["Various artists", "Verschiedene Künstler"]
+no_folders = [
+    "No folders yet. Add one in Settings › Local music (F9).",
+    "Noch keine Ordner. Einen hinzufügen unter Einstellungen › Lokale Musik (F9).",
+]
+
+[hint]
+search = ["search", "suchen"]
+commands = ["commands", "befehle"]
+settings = ["settings", "einstellungen"]
+queue = ["queue", "warteschlange"]
+lyrics = ["lyrics", "songtext"]
+help = ["all keys", "alle tasten"]
+
+[settings]
+title = ["Settings", "Einstellungen"]
+playback = ["Playback", "Wiedergabe"]
+visualizer = ["Visualizer", "Visualizer"]
+appearance = ["Appearance", "Darstellung"]
+offline = ["Offline and storage", "Offline und Speicher"]
+local = ["Local music", "Lokale Musik"]
+servers = ["Servers", "Server"]
+devices = ["Devices", "Geräte"]
+troubleshooting = ["Troubleshooting", "Fehlerbehebung"]
+about = ["About infrasonic", "Über infrasonic"]
+sections = ["Sections", "Bereiche"]
+album_lists = ["Album lists", "Albumlisten"]
+folders = ["Folders", "Ordner"]
+excluded = ["Left out", "Ausgelassen"]
+scanning = ["Reading the folders…", "Lese die Ordner…"]
+local_songs = ["{n} songs", "{n} Titel"]
+local_songs_one = ["1 song", "1 Titel"]
+connected = ["connected", "verbunden"]
+version = ["Version", "Version"]
+licence = ["Licence", "Lizenz"]
+source = ["Source code", "Quellcode"]
+config = ["Settings file", "Einstellungsdatei"]
+log = ["Log file", "Logdatei"]
+appearance_keys = [
+    "{toggle} show or hide · {up} {down} move",
+    "{toggle} zeigen oder ausblenden · {up} {down} verschieben",
+]
+local_keys = [
+    "{add} add · {exclude} leave out · {remove} remove · {scan} read again",
+    "{add} hinzufügen · {exclude} auslassen · {remove} entfernen · {scan} neu einlesen",
+]
+servers_keys = ["{switch} connect", "{switch} verbinden"]
+log_keys = [
+    "{report} saves an error report · times in UTC",
+    "{report} speichert einen Fehlerbericht · Zeiten in UTC",
+]

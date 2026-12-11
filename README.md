@@ -277,7 +277,7 @@ scripts/android-device-test.sh                 # UI test on a running emulator, 
 ```
 
 `scripts/android-sdk.sh` installs the SDK packages, the pinned NDK, the Rust targets and
-cargo-ndk. Texts live in `android/tools/strings.py`, which writes both `strings.xml` files.
+cargo-ndk. Texts live in `texts/android.toml`; `texts/texts.py` writes both `strings.xml` files.
 Gradle checks every dependency and plugin against the SHA-256 sums in
 `android/gradle/verification-metadata.xml`. After changing a dependency, run
 `scripts/gradle-verification.sh` and commit the updated file together with the change.

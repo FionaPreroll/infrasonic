@@ -8,8 +8,6 @@ brackets are those of the catalogue.
 
 ## Stage 1: the shared core
 
-- **texts**: one source for the texts of every player, generating `crates/tui/locales/`,
-  `crates/web/locales/` and the Android `strings.xml` (today three formats). (UI-language)
 - **core-offline**: the download queue from `crates/ffi/src/downloads.rs` and the terminal
   player's pins become one offline queue in `core`, with favourites kept offline by themselves.
   (OFF-pin, OFF-autofav)

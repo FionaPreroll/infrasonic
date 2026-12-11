@@ -313,6 +313,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- All players: the German texts say the same thing the same way in every player: Titel for
+  songs (also the section), Zufällig, Zur Warteschlange, Als Nächstes, Zur Playlist, Erstellen,
+  Zuletzt hinzugefügt, Fehlerbehebung, Farbschema and Bereiche.
 - Android: Settings in the groups and order of the other players: Playback, Visualizer,
   Appearance, Offline and storage, Local music, Servers, Devices, Troubleshooting and About
   infrasonic. Each group shows its current values in one line, and a search field finds any

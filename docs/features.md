@@ -165,7 +165,7 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 | UI-theme | Light, dark, system | ✓ | ✓ | ✓ (own themes) | each player |
 | UI-black | Black theme | ✓ | ✓ | – | Kotlin |
 | UI-dyncolor | Colours from the wallpaper | ✓ | ✗ (Android only) | ✗ (Android only) | Kotlin |
-| UI-language | English, German | ✓ | ✓ | ✓ | three text formats |
+| UI-language | English, German | ✓ | ✓ | ✓ | `texts/` → each player's format |
 | UI-keys | Configurable keys, command palette | ✗ (touch) | ~ (fixed shortcuts) | ✓ | tui |
 | UI-report | Error report | ✓ | ✓ | ✓ | `core::diagnostics` |
 | UI-about | Version, build, commit | ✓ | ✓ | ~ (version) | each player |
