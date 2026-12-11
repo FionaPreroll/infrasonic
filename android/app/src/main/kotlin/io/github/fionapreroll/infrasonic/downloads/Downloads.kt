@@ -71,12 +71,6 @@ object Downloads {
         Graph.scope.launch { runCatching { load() }.onSuccess { songs(context, it) }.onFailure { context.toast(it) } }
     }
 
-    /** The favorites to keep downloaded (see [FavoriteDownloads]); none stops downloading them. */
-    fun favorites(context: Context, songs: List<Song>) {
-        runCatching { Graph.core.setFavoriteDownloads(songs) }
-        if (songs.isNotEmpty()) start(context, wifi = true)
-    }
-
     /** Work off the queue once the network fits, unless paused. */
     fun start(context: Context, wifi: Boolean) {
         if (Graph.prefs.downloadsPaused.value) return

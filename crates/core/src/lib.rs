@@ -15,6 +15,8 @@ pub mod http;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod local;
 pub mod lyrics;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod offline;
 pub mod scrobble;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod scrobbles;

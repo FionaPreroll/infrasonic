@@ -22,6 +22,7 @@ use infrasonic::theme::{self, Theme};
 use infrasonic::{app, i18n, logging, setup};
 use infrasonic_core::cache::{AudioCache, server_key};
 use infrasonic_core::local::LocalLibrary;
+use infrasonic_core::offline::Downloads;
 use infrasonic_core::scrobbles::ScrobbleStore;
 use infrasonic_core::{Config, CoreError, Paths, Profile, Session, SessionEvent};
 use infrasonic_engine::output::{CpalOutputFactory, output_device_names};
@@ -187,6 +188,9 @@ async fn play(ctx: &mut Context, name: &str, profile: &Profile) -> anyhow::Resul
     app.set_keymap(Keymap::with_overrides(&ctx.config.keys));
     app.profiles = ctx.config.profiles.keys().cloned().collect();
     app.themes_dir = ctx.themes_dir.clone();
+    if session.cache().is_some() {
+        app.downloads = Some(Arc::new(Downloads::open(&ctx.paths.data_dir, &server)));
+    }
     match Media::new(app.sender()) {
         Ok(m) => app.set_media(m),
         Err(e) => tracing::info!("media controls unavailable: {e}"),

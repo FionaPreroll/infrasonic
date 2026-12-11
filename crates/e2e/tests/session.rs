@@ -3,6 +3,7 @@
 
 use std::time::{Duration, Instant};
 
+use infrasonic_core::offline::{Downloads, Run};
 use infrasonic_core::settings::Playback;
 use infrasonic_core::{Session, SessionEvent};
 use infrasonic_e2e::{Server, capturing_output, library, servers};
@@ -208,16 +209,12 @@ async fn check_cache(server: &Server) {
         );
     }
 
-    // Pin two songs.
-    session.pin(songs[..2].to_vec());
-    let mut pinned = 0;
-    wait_for(&mut rx, Duration::from_secs(20), |e| {
-        if matches!(e, SessionEvent::Pinned { .. }) {
-            pinned += 1;
-        }
-        pinned == 2
-    })
-    .await;
+    // Pin two songs, through the download queue.
+    let downloads = Downloads::open(&dir.path().join("data"), "server");
+    downloads.add(songs[..2].to_vec(), &cache);
+    let run = downloads.run(&session, true, &|| {}).await;
+    assert_eq!(run, Run::Done, "{}", server.name);
+    assert!(downloads.is_empty() && downloads.state().done == 2);
     assert_eq!(cache.pinned().len(), 2);
     session.shutdown().await.expect("shutdown");
 

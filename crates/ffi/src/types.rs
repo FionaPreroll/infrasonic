@@ -2,6 +2,7 @@
 //! Records and enums that cross the language boundary, and their conversions.
 
 use infrasonic_core::CoreError;
+use infrasonic_core::offline;
 use infrasonic_engine as engine;
 use infrasonic_subsonic as ss;
 use serde::{Deserialize, Serialize};
@@ -1190,6 +1191,54 @@ impl From<VisualizerOrder> for infrasonic_visualizer::Order {
             shuffle: o.shuffle,
             skipped: o.skipped,
             scenes_in_all: o.scenes_in_all,
+        }
+    }
+}
+
+/// The songs waiting to be downloaded (see [`crate::Infrasonic::queue_downloads`]).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DownloadQueue {
+    /// In order: the songs asked for, then the favorites.
+    pub songs: Vec<Song>,
+    /// The song downloading now.
+    pub current: Option<String>,
+    /// Downloaded and failed since the queue was last empty.
+    pub done: u32,
+    pub failed: u32,
+    /// The songs that could not be downloaded, until they are tried again
+    /// ([`crate::Infrasonic::retry_downloads`]).
+    pub failed_songs: Vec<Song>,
+}
+
+impl From<offline::State> for DownloadQueue {
+    fn from(s: offline::State) -> Self {
+        Self {
+            songs: songs(&s.songs),
+            current: s.current,
+            done: s.done,
+            failed: s.failed,
+            failed_songs: songs(&s.failed_songs),
+        }
+    }
+}
+
+/// How [`crate::Infrasonic::run_downloads`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum DownloadRun {
+    /// No song is left.
+    Done,
+    /// Only favorites are left, and they wait for a network that is not metered.
+    WaitForWifi,
+    /// The server could not be reached; the song at hand stays queued.
+    Retry,
+}
+
+impl From<offline::Run> for DownloadRun {
+    fn from(r: offline::Run) -> Self {
+        match r {
+            offline::Run::Done => Self::Done,
+            offline::Run::WaitForWifi => Self::WaitForWifi,
+            offline::Run::Retry => Self::Retry,
         }
     }
 }

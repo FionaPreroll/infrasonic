@@ -151,17 +151,3 @@ class SleepTimer(
     /** Milliseconds left, for the display. */
     fun remaining(): Long? = (_mode.value as? SleepMode.At)?.let { (it.endsAt - now()).coerceAtLeast(0) }
 }
-
-/** Which favorites to download and which automatic downloads to remove. */
-data class FavoritePlan(val pin: Set<String>, val unpin: Set<String>, val auto: Set<String>)
-
-/**
- * Downloads for "download favorites": starred songs that are not downloaded yet get
- * downloaded; songs this downloaded before and that are no longer starred are removed.
- * Songs downloaded by hand are never removed. [auto] are the songs downloaded automatically.
- */
-fun planFavorites(starred: Set<String>, pinned: Set<String>, auto: Set<String>): FavoritePlan {
-    val pin = starred - pinned
-    val unpin = (auto - starred) intersect pinned
-    return FavoritePlan(pin, unpin, (auto intersect starred intersect pinned) + pin)
-}

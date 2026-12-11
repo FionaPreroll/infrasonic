@@ -123,8 +123,8 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 
 | ID | Feature | Android | Web | Terminal | Code |
 |---|---|---|---|---|---|
-| OFF-pin | Keep songs, albums, playlists offline | ✓ | – | ✓ | `core::cache`; ffi `downloads.rs`, Kotlin → core |
-| OFF-autofav | Keep favourites offline by themselves | ✓ | – | – | Kotlin → core |
+| OFF-pin | Keep songs, albums, playlists offline | ✓ | – | ✓ | `core::cache`, `core::offline` |
+| OFF-autofav | Keep favourites offline by themselves | ✓ | – | ~ (only in `config.toml`) | `core::offline` |
 | OFF-cache | Song cache with a size limit | ✓ | – | ✓ | core |
 | OFF-covers | Cover cache | ✓ | ~ (browser) | – | Kotlin |
 | OFF-wifionly | Download over Wi-Fi only | ✓ | ✗ (browser) | ✗ (no network type) | Kotlin |

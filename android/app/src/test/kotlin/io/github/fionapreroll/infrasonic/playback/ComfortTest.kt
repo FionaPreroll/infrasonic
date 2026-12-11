@@ -131,20 +131,6 @@ class ComfortTest {
     }
 
     @Test
-    fun favoritesPlan() {
-        val p = planFavorites(
-            starred = setOf("a", "b", "c"),
-            pinned = setOf("a", "x", "y"),
-            auto = setOf("a", "y", "z"),
-        )
-        assertEquals(setOf("b", "c"), p.pin)
-        assertEquals("by hand stays, automatic and no longer starred goes", setOf("y"), p.unpin)
-        assertEquals(setOf("a", "b", "c"), p.auto)
-        val again = planFavorites(setOf("a", "b", "c"), setOf("a", "b", "c", "x"), p.auto)
-        assertTrue(again.pin.isEmpty() && again.unpin.isEmpty())
-    }
-
-    @Test
     fun gestures() {
         assertEquals(0, swipeStep(20f, 1000f, 100f))
         assertEquals(1, swipeStep(-400f, 1000f, 0f))

@@ -244,25 +244,8 @@ impl Session {
         !self.info.version.is_empty()
     }
 
-    /// Download songs for offline use, one after the other, in the background. Each
-    /// finished song is reported as [`SessionEvent::Pinned`].
-    pub fn pin(&self, songs: Vec<Child>) {
-        let provider = self.provider.clone();
-        let tx = self.events.clone();
-        tokio::runtime::Handle::current().spawn(async move {
-            for song in songs.into_iter().filter(|s| !s.is_dir) {
-                let title = song.title.clone();
-                if let Err(e) = pin_song(&provider, &tx, song).await {
-                    let _ = tx.send(SessionEvent::Error(format!(
-                        "could not download {title}: {e}"
-                    )));
-                }
-            }
-        });
-    }
-
-    /// Download one song for offline use, reported as with [`Session::pin`]. Dropping the
-    /// future stops the download.
+    /// Download one song for offline use, reported as [`SessionEvent::Pinned`]. Dropping the
+    /// future stops the download. [`crate::offline::Downloads`] queues them.
     pub async fn pin_song(&self, song: Child) -> Result<(), Failure> {
         pin_song(&self.provider, &self.events, song).await
     }
