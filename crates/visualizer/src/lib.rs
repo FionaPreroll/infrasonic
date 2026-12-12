@@ -487,7 +487,24 @@ impl Visualizer {
             + Sync
             + 'static,
     {
-        self.start(window, width, height, false);
+        self.start(false, move || render::Gpu::window(window, width, height));
+    }
+
+    /// Start rendering into textures of `width` x `height` pixels on `device` and `queue`, a host's that draws them
+    /// in its own window (a UI toolkit on wgpu): `show` gets each frame once drawn, on the render thread. Textures
+    /// attached before, or a window, are detached first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn attach_textures(
+        &self,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        width: u32,
+        height: u32,
+        show: impl FnMut(wgpu::Texture) + Send + 'static,
+    ) {
+        self.start(false, move || {
+            render::Gpu::textures(device, queue, width, height, Box::new(show))
+        });
     }
 
     /// Draw only the backdrop into `window`, as a still picture: without presets and audio, and without a frame
@@ -502,19 +519,15 @@ impl Visualizer {
             + Sync
             + 'static,
     {
-        self.start(window, width, height, true);
+        self.start(true, move || render::Gpu::window(window, width, height));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn start<W>(&self, window: W, width: u32, height: u32, still: bool)
-    where
-        W: wgpu::rwh::HasWindowHandle
-            + wgpu::rwh::HasDisplayHandle
-            + std::fmt::Debug
-            + Send
-            + Sync
-            + 'static,
-    {
+    fn start(
+        &self,
+        still: bool,
+        open: impl FnOnce() -> Result<render::Gpu, String> + Send + 'static,
+    ) {
         self.detach();
         let (tx, rx) = crossbeam_channel::unbounded();
         let (done_tx, done) = crossbeam_channel::bounded::<()>(0);
@@ -535,9 +548,9 @@ impl Visualizer {
                 // thread that is silently gone.
                 let run = std::panic::AssertUnwindSafe(|| {
                     if still {
-                        render::run_still(window, width, height, shared, rx)
+                        render::run_still(open, shared, rx)
                     } else {
-                        render::run(window, width, height, scope, shared, session, rx)
+                        render::run(open, scope, shared, session, rx)
                     }
                 });
                 if let Err(panic) = std::panic::catch_unwind(run) {
@@ -1071,6 +1084,40 @@ mod tests {
         ));
         again.remeasure();
         assert_eq!(again.auto_memory(), AutoMemory::default());
+    }
+
+    /// A host's device (a UI toolkit's) gets the frames as textures of the size asked for, a few in turn, and new
+    /// ones after a resize.
+    #[test]
+    fn frames_go_to_the_host_as_textures_on_its_device() {
+        let Some((device, queue)) = crate::testing::device() else {
+            eprintln!("SKIP: no wgpu adapter");
+            return;
+        };
+        let v = Visualizer::new(Scope::new());
+        let (tx, frames) = crossbeam_channel::unbounded();
+        v.attach_textures(device, queue, 64, 48, move |t| {
+            let _ = tx.send(t);
+        });
+        let next = || frames.recv_timeout(Duration::from_secs(30)).expect("a frame");
+        let first: Vec<wgpu::Texture> = (0..4).map(|_| next()).collect();
+        assert!(first.iter().all(|t| (t.width(), t.height()) == (64, 48)));
+        assert!(first.iter().all(|t| t.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING)));
+        // drawn in turn: not one texture for all frames, and the fourth is the first again
+        assert_ne!(first[0], first[1]);
+        assert_eq!(first[0], first[3]);
+        v.resize(32, 24);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let t = next();
+            if t.width() == 32 {
+                assert_eq!(t.height(), 24);
+                break;
+            }
+            assert!(Instant::now() < deadline, "no frame at the new size");
+        }
+        assert_eq!(v.error(), None);
+        v.detach();
     }
 
     #[test]
