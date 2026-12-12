@@ -77,6 +77,9 @@ pub enum Command {
     },
     /// Change ReplayGain settings (applies from the next decoded audio on).
     SetReplayGain(ReplayGainConfig),
+    /// Open the output again from the factory, such as after another device was chosen, and
+    /// play on there from where playback is.
+    ReopenOutput,
     /// Update the metadata of all entries with this track id (e.g. after starring).
     UpdateTrack(Track),
     Shutdown,
@@ -803,6 +806,13 @@ impl Worker {
                 self.volume = v.min(100);
                 self.shared.set_gain(volume_to_gain(self.volume));
                 self.emit(Event::VolumeChanged(self.volume));
+            }
+            Command::ReopenOutput => {
+                self.stop_output();
+                if self.state != PlayState::Stopped {
+                    self.reopen_at = Some(Instant::now());
+                    self.set_state(self.opening_state());
+                }
             }
             Command::SetReplayGain(rg) => {
                 self.config.replay_gain = rg;
