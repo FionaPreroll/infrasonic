@@ -28,6 +28,11 @@ anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 
+# Fontconfig (how Slint's font library finds the system's fonts on Linux) loaded when the player starts instead of
+# linked: the build needs no fontconfig headers.
+[target.'cfg(all(target_os = "linux", not(target_os = "android")))'.dependencies]
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+
 [build-dependencies]
 slint-build = "~1.19"
 
