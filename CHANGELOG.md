@@ -425,6 +425,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Android: on a TV, Settings opens with the focus on the chosen group's first setting instead of
+  the list of groups; ◀ still leads to the groups.
 - Terminal player: `crossfade_secs` and `download_bit_rate` from `config.toml` are used; before,
   songs played gaplessly and downloads came as they streamed.
 - Web player: going back from an album to the album list shows the list as it was left, with

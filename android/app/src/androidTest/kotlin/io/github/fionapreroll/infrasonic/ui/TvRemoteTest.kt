@@ -277,19 +277,24 @@ class TvRemoteTest {
         }
     }
 
-    /** Settings on a TV: the groups at the left, the chosen one beside them; ▼ and OK choose a group, ▶ goes into it. */
+    /**
+     * Settings on a TV: the groups at the left, the chosen one beside them. The focus starts in the chosen group's settings,
+     * ◀ leads to the groups, ▼ and OK choose a group, ▶ goes into it.
+     */
     @Test
     fun theSettingsShowAGroupBesideTheGroups() {
         tv {
             CompositionLocalProvider(LocalNav provides rememberNavController()) { KeepFocus { SettingsScreen() } }
         }
-        compose.waitUntil("the focus", 10_000) { anyFocused() }
+        val inGroup = hasAnyAncestor(hasTestTag("settings-group"))
+        waitFocused("a setting of the first group", 10_000, inGroup)
         val context = instrumentation.targetContext
-        val inGroups = !hasAnyAncestor(hasTestTag("settings-group"))
+        val inGroups = !inGroup
+        pressUntil("the groups", 4, inGroups) { device.pressDPadLeft() }
         pressUntil("the visualizer's group", 10, hasText(context.getString(R.string.visualizer)) and inGroups) { device.pressDPadDown() }
         device.pressDPadCenter()
         compose.waitUntilAtLeastOneExists(hasText(context.getString(R.string.visualizer_on_open)), 5_000)
-        pressUntil("a setting of the visualizer", 4, hasAnyAncestor(hasTestTag("settings-group"))) { device.pressDPadRight() }
+        pressUntil("a setting of the visualizer", 4, inGroup) { device.pressDPadRight() }
         screenshot("tv-4-settings")
     }
 

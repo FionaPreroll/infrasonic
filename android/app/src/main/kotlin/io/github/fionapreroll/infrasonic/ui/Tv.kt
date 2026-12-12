@@ -239,6 +239,22 @@ fun KeepFocus(modifier: Modifier = Modifier, target: FocusRequester? = null, con
 }
 
 /**
+ * On a TV, moves the remote's focus to the first element of [target] when this opens, as soon as there is one, rather
+ * than where [KeepFocus] puts it, the first element of the page: a page that starts with a menu of its own (Settings'
+ * groups) opens with the focus in its content (UX-focus).
+ */
+@Composable
+fun FocusWhenOpened(target: FocusRequester) {
+    if (!LocalTv.current) return
+    LaunchedEffect(Unit) {
+        repeat(KEEP_FOCUS_TRIES) {
+            if (target.requestFocus()) return@LaunchedEffect
+            delay(KEEP_FOCUS_MS)
+        }
+    }
+}
+
+/**
  * The remote's menu key (☰) on this, or on what has the focus in it, does what a long press does on a touchscreen:
  * [action] when the key is let go.
  */

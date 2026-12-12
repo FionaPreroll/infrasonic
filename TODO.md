@@ -30,8 +30,3 @@ light in its pull request.
   a screenshot test.
 - **desktop-app**: albums, album page, player bar, settings, local folders, on the shared crates;
   packages for Linux, macOS and Windows in CI. **After** desktop-spike.
-
-## Fixes that need nothing else
-
-- **tv-settings-focus**: opening Settings on the TV moves the focus into the page, not the menu.
-  (UX-focus)
