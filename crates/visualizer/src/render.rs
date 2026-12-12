@@ -39,27 +39,18 @@ const SETTLING: Duration = Duration::from_secs(1);
 #[cfg(not(target_arch = "wasm32"))]
 const GPU_WAIT: Duration = Duration::from_secs(1);
 
-/// Run the visualizer on the attached `window` until it is stopped: on the render thread.
+/// Run the visualizer on what `open` opens (a window, or textures a host shows) until it is stopped: on the render
+/// thread.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn run<W>(
-    window: W,
-    width: u32,
-    height: u32,
+pub(crate) fn run(
+    open: impl FnOnce() -> Result<Gpu, String>,
     scope: Arc<Scope>,
     shared: Arc<Mutex<Shared>>,
     session: u64,
     requests: Receiver<Request>,
-) where
-    W: wgpu::rwh::HasWindowHandle
-        + wgpu::rwh::HasDisplayHandle
-        + std::fmt::Debug
-        + Send
-        + Sync
-        + 'static,
-{
+) {
     starting(&shared, session);
-    let result = Gpu::new(Arc::new(window), width, height)
-        .and_then(|gpu| Runner::new(gpu, &scope, &shared, session, requests));
+    let result = open().and_then(|gpu| Runner::new(gpu, &scope, &shared, session, requests));
     let outcome = result.and_then(|mut r| {
         while r.turn(&shared)? {
             let now = Instant::now();
@@ -72,27 +63,18 @@ pub(crate) fn run<W>(
     stopped(&shared, session, outcome);
 }
 
-/// Draw only the backdrop into the attached `window` until it is stopped, a frame whenever the backdrop or the size
+/// Draw only the backdrop into what `open` opens until it is stopped, a frame whenever the backdrop or the size
 /// changes: on the render thread, which sleeps in between.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn run_still<W>(
-    window: W,
-    width: u32,
-    height: u32,
+pub(crate) fn run_still(
+    open: impl FnOnce() -> Result<Gpu, String>,
     shared: Arc<Mutex<Shared>>,
     requests: Receiver<Request>,
-) where
-    W: wgpu::rwh::HasWindowHandle
-        + wgpu::rwh::HasDisplayHandle
-        + std::fmt::Debug
-        + Send
-        + Sync
-        + 'static,
-{
+) {
     use crossbeam_channel::RecvTimeoutError;
     /// How soon a frame the surface did not give is asked for again.
     const RETRY: Duration = Duration::from_millis(100);
-    let outcome = Gpu::new(Arc::new(window), width, height).and_then(|mut gpu| {
+    let outcome = open().and_then(|mut gpu| {
         let mut shown = None;
         loop {
             if let Some(why) = gpu.lost.lock().clone() {
@@ -113,7 +95,7 @@ pub(crate) fn run_still<W>(
             }
             let drawn = match (gpu.acquire(), &shown) {
                 (Some(frame), Some((layers, still))) => {
-                    let view = frame.texture.create_view(&Default::default());
+                    let view = frame.texture().create_view(&Default::default());
                     let mut enc = gpu.device.create_command_encoder(&Default::default());
                     let window = (gpu.config.width, gpu.config.height);
                     still.draw(
@@ -123,7 +105,7 @@ pub(crate) fn run_still<W>(
                         layers.look(0.0, scroll, window),
                     );
                     gpu.queue.submit(Some(enc.finish()));
-                    gpu.queue.present(frame);
+                    gpu.present(frame);
                     true
                 }
                 _ => false,
@@ -182,7 +164,8 @@ fn current(shared: &Mutex<Shared>, session: u64) -> Option<parking_lot::MutexGua
 pub(crate) struct Gpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    surface: wgpu::Surface<'static>,
+    output: Output,
+    /// The size and format of the frames (for textures, only those of the configuration count).
     config: wgpu::SurfaceConfiguration,
     /// Why the device was lost, once it is.
     lost: Arc<Mutex<Option<String>>>,
@@ -190,6 +173,41 @@ pub(crate) struct Gpu {
     configured: bool,
     /// The graphics adapter and its backend, for Auto's memory.
     adapter: String,
+}
+
+/// Where the frames go.
+enum Output {
+    /// A window's (or, in the browser, a canvas's) surface.
+    Surface(wgpu::Surface<'static>),
+    /// Textures on a host's device (a UI toolkit's, which draws them in its window): drawn in turn, each handed to
+    /// `show` once its commands are submitted. A few, so that the one shown is not the one drawn into.
+    #[cfg(not(target_arch = "wasm32"))]
+    Textures {
+        ring: Vec<wgpu::Texture>,
+        next: usize,
+        show: Box<dyn FnMut(wgpu::Texture) + Send>,
+    },
+}
+
+/// Textures in the ring of [`Output::Textures`].
+#[cfg(not(target_arch = "wasm32"))]
+const TEXTURES: usize = 3;
+
+/// A frame to draw into.
+pub(crate) enum Frame {
+    Surface(wgpu::SurfaceTexture),
+    #[cfg(not(target_arch = "wasm32"))]
+    Texture(wgpu::Texture),
+}
+
+impl Frame {
+    pub(crate) fn texture(&self) -> &wgpu::Texture {
+        match self {
+            Self::Surface(f) => &f.texture,
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Texture(t) => t,
+        }
+    }
 }
 
 /// The display handle of the window, for the instance (GLES needs it to present).
@@ -206,7 +224,7 @@ impl<W: wgpu::rwh::HasDisplayHandle> wgpu::rwh::HasDisplayHandle for DisplayOf<W
 
 impl Gpu {
     #[cfg(not(target_arch = "wasm32"))]
-    fn new<W>(window: Arc<W>, width: u32, height: u32) -> Result<Self, String>
+    pub(crate) fn window<W>(window: W, width: u32, height: u32) -> Result<Self, String>
     where
         W: wgpu::rwh::HasWindowHandle
             + wgpu::rwh::HasDisplayHandle
@@ -215,6 +233,7 @@ impl Gpu {
             + Sync
             + 'static,
     {
+        let window = Arc::new(window);
         // One backend at a time: a Vulkan surface takes the window for itself on Android, and EGL
         // then cannot draw into it (`BadAlloc`, on a Fire TV whose Vulkan wgpu does not use).
         let mut failed = String::new();
@@ -256,6 +275,53 @@ impl Gpu {
             .create_surface(window)
             .map_err(|e| format!("cannot create the surface: {e}"))?;
         pollster::block_on(Self::open(instance, surface, width, height))
+    }
+
+    /// Textures of `width` x `height` on a host's `device` and `queue`, each handed to `show` once drawn
+    /// ([`Output::Textures`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn textures(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        width: u32,
+        height: u32,
+        show: Box<dyn FnMut(wgpu::Texture) + Send>,
+    ) -> Result<Self, String> {
+        // Not the device lost callback: the device is the host's, which has its own.
+        device.on_uncaptured_error(Arc::new(|e| tracing::error!("wgpu: {e}")));
+        let info = device.adapter_info();
+        tracing::info!(
+            "visualizer: {} ({:?}), textures {width}x{height}",
+            info.name,
+            info.backend
+        );
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            // The engine writes its gamma-free image as is, as into a window's surface.
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            width: width.max(1),
+            height: height.max(1),
+            present_mode: wgpu::PresentMode::Fifo,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+            view_formats: Vec::new(),
+            color_space: wgpu::SurfaceColorSpace::default(),
+        };
+        let mut gpu = Self {
+            device,
+            queue,
+            output: Output::Textures {
+                ring: Vec::new(),
+                next: 0,
+                show,
+            },
+            config,
+            lost: Arc::new(Mutex::new(None)),
+            configured: false,
+            adapter: format!("{} ({:?})", info.name, info.backend),
+        };
+        gpu.configure();
+        Ok(gpu)
     }
 
     /// WebGPU on `canvas`, a canvas the page handed over to the worker this runs in.
@@ -332,7 +398,7 @@ impl Gpu {
         let mut gpu = Self {
             device,
             queue,
-            surface,
+            output: Output::Surface(surface),
             config,
             lost,
             configured: false,
@@ -348,8 +414,35 @@ impl Gpu {
     /// Configure the surface for its size. Where that fails, wgpu would panic at the next frame:
     /// then no frame is drawn until it works again.
     fn configure(&mut self) {
+        let surface = match &mut self.output {
+            Output::Surface(surface) => surface,
+            #[cfg(not(target_arch = "wasm32"))]
+            Output::Textures { ring, .. } => {
+                let size = wgpu::Extent3d {
+                    width: self.config.width,
+                    height: self.config.height,
+                    depth_or_array_layers: 1,
+                };
+                *ring = (0..TEXTURES)
+                    .map(|_| {
+                        self.device.create_texture(&wgpu::TextureDescriptor {
+                            label: Some("visualizer frame"),
+                            size,
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: wgpu::TextureDimension::D2,
+                            format: self.config.format,
+                            usage: self.config.usage,
+                            view_formats: &[],
+                        })
+                    })
+                    .collect();
+                self.configured = true;
+                return;
+            }
+        };
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        self.surface.configure(&self.device, &self.config);
+        surface.configure(&self.device, &self.config);
         #[cfg(not(target_arch = "wasm32"))]
         let error = pollster::block_on(scope.pop());
         // The browser's WebGPU reports later; its surfaces are configured as the canvas is.
@@ -374,22 +467,42 @@ impl Gpu {
         true
     }
 
-    fn acquire(&mut self) -> Option<wgpu::SurfaceTexture> {
+    fn acquire(&mut self) -> Option<Frame> {
         use wgpu::CurrentSurfaceTexture as C;
         if !self.configured {
             return None;
         }
-        match self.surface.get_current_texture() {
-            C::Success(t) => Some(t),
+        let surface = match &mut self.output {
+            Output::Surface(surface) => surface,
+            #[cfg(not(target_arch = "wasm32"))]
+            Output::Textures { ring, next, .. } => {
+                let t = ring.get(*next)?.clone();
+                *next = (*next + 1) % ring.len();
+                return Some(Frame::Texture(t));
+            }
+        };
+        match surface.get_current_texture() {
+            C::Success(t) => Some(Frame::Surface(t)),
             C::Suboptimal(t) => {
                 self.configure();
-                Some(t)
+                Some(Frame::Surface(t))
             }
             C::Timeout | C::Occluded => None,
             C::Outdated | C::Lost | C::Validation => {
                 self.configure();
                 None
             }
+        }
+    }
+
+    /// Show the frame drawn, once its commands are submitted.
+    fn present(&mut self, frame: Frame) {
+        match (frame, &mut self.output) {
+            (Frame::Surface(f), _) => self.queue.present(f),
+            #[cfg(not(target_arch = "wasm32"))]
+            (Frame::Texture(t), Output::Textures { show, .. }) => show(t),
+            #[cfg(not(target_arch = "wasm32"))]
+            (Frame::Texture(_), Output::Surface(_)) => {}
         }
     }
 
@@ -636,7 +749,7 @@ impl Session {
         let Some(frame) = self.gpu.acquire() else {
             return Ok(());
         };
-        let view = frame.texture.create_view(&Default::default());
+        let view = frame.texture().create_view(&Default::default());
         let drawing = Instant::now();
         let mut enc = self.gpu.device.create_command_encoder(&Default::default());
         let clock = FrameClock {
@@ -677,7 +790,7 @@ impl Session {
                 .measure(&self.gpu.device, &self.gpu.queue, submitted);
         }
         let drawn = drawing.elapsed();
-        self.gpu.queue.present(frame);
+        self.gpu.present(frame);
         self.frame = self.frame.wrapping_add(1);
         let now = Instant::now();
         let wait = now.saturating_duration_since(self.presented);

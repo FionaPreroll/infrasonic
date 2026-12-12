@@ -63,6 +63,15 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # End-to-end tests skip themselves here; they run in the e2e job.
       - run: cargo test --workspace
+        env:
+          # the desktop window at three widths, dark and light (crates/desktop)
+          INFRASONIC_SCREENSHOTS: ${{ runner.os == 'Linux' && format('{0}/target/desktop-screenshots', github.workspace) || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && runner.os == 'Linux'
+        with:
+          name: desktop-screenshots
+          path: target/desktop-screenshots
+          retention-days: 14
       - run: cargo build --release -p infrasonic
 
   # Every Rust test, the end-to-end ones included, measured for coverage and sent to Codecov.
