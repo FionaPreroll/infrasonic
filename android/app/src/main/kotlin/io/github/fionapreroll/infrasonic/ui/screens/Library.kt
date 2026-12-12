@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package io.github.fionapreroll.infrasonic.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
+import io.github.fionapreroll.infrasonic.ui.twoColumns
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -427,33 +435,57 @@ fun AlbumScreen(id: String) {
         }) {
             val multiDisc = album.songs.mapNotNull { it.disc }.distinct().size > 1
             val list = rememberLazyListState()
-            FastScroll(list) {
-                LazyColumn(state = list) {
-                    item {
-                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Cover(album.coverArt, Modifier.size(128.dp), size = 512)
-                            Column(Modifier.padding(start = 16.dp)) {
-                                Text(albumName(album.name), style = MaterialTheme.typography.titleLarge)
-                                albumArtist(album)?.let { a ->
-                                    Text(
-                                        a,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.clickable(enabled = album.artistId != null) { album.artistId?.let { nav.navigate(Routes.artist(it)) } },
-                                    )
-                                }
-                                Text(
-                                    listOfNotNull(album.year?.toString(), album.genre, formatTime(album.duration?.toDouble())).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
-                        PlayButtons(album.songs)
+            val two = twoColumns()
+            val head = @Composable { wide: Boolean ->
+                val about = @Composable {
+                    Text(albumName(album.name), style = MaterialTheme.typography.titleLarge)
+                    albumArtist(album)?.let { a ->
+                        Text(
+                            a,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable(enabled = album.artistId != null) { album.artistId?.let { nav.navigate(Routes.artist(it)) } },
+                        )
                     }
-                    itemsIndexed(album.songs, key = { _, s -> s.id }) { i, s ->
-                        val n = listOfNotNull(s.disc?.takeIf { multiDisc }, s.track).joinToString(".")
-                        SongRow(s, onClick = { Graph.player.play(album.songs, i) }, leading = n.ifEmpty { "${i + 1}" })
+                    Text(
+                        listOfNotNull(album.year?.toString(), album.genre, formatTime(album.duration?.toDouble())).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (wide) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Cover(album.coverArt, Modifier.fillMaxWidth().aspectRatio(1f), size = 800)
+                        Spacer(Modifier.height(8.dp))
+                        about()
+                    }
+                } else {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Cover(album.coverArt, Modifier.size(128.dp), size = 512)
+                        Column(Modifier.padding(start = 16.dp)) { about() }
                     }
                 }
+                PlayButtons(album.songs)
+            }
+            val songs = @Composable {
+                FastScroll(list) {
+                    LazyColumn(state = list) {
+                        if (!two) item { head(false) }
+                        itemsIndexed(album.songs, key = { _, s -> s.id }) { i, s ->
+                            val n = listOfNotNull(s.disc?.takeIf { multiDisc }, s.track).joinToString(".")
+                            SongRow(s, onClick = { Graph.player.play(album.songs, i) }, leading = n.ifEmpty { "${i + 1}" })
+                        }
+                    }
+                }
+            }
+            // Beside the songs on a wide window (a tablet, a phone on its side), the cover stays while they scroll.
+            if (two) {
+                Row {
+                    Column(Modifier.fillMaxWidth(0.4f).widthIn(max = 360.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                        head(true)
+                    }
+                    Box(Modifier.weight(1f)) { songs() }
+                }
+            } else {
+                songs()
             }
         }
     }
@@ -461,7 +493,8 @@ fun AlbumScreen(id: String) {
 
 @Composable
 fun PlayButtons(songs: List<Song>) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // In a narrow column (beside an album's songs) the buttons wrap.
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton(onClick = { Graph.player.play(songs) }) { Icon(Icons.Default.PlayArrow, null); Text(stringResource(R.string.play)) }
         FilledTonalButton(onClick = { Graph.player.playShuffled(songs) }) { Icon(Icons.Default.Shuffle, null); Text(stringResource(R.string.shuffle)) }
         FilledTonalButton(onClick = { Graph.player.enqueue(songs) }) {

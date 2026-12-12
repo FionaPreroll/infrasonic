@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.IntOffset
 import io.github.fionapreroll.infrasonic.ui.OverlayLook
 import io.github.fionapreroll.infrasonic.ui.PlayerView
 import io.github.fionapreroll.infrasonic.ui.VisualizerSize
+import io.github.fionapreroll.infrasonic.ui.wideAndLow
 import io.github.fionapreroll.infrasonic.ui.buttonsInside
 import io.github.fionapreroll.infrasonic.ui.components.BatteryIndicator
 import io.github.fionapreroll.infrasonic.ui.components.batteryShown
@@ -110,6 +111,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.unit.dp
 import io.github.fionapreroll.infrasonic.downloads.FavoriteDownloads
 import io.github.fionapreroll.infrasonic.R
@@ -162,6 +164,9 @@ import androidx.compose.ui.draw.clip
 
 private enum class Pane { Main, Lyrics, Queue }
 
+/** The player opens on its queue the next time: the queue button of the player bar beside a rail. */
+val openOnQueue = MutableStateFlow(false)
+
 private val PlayerViewSaver = listSaver<PlayerView, Any>(
     save = { listOf(it.visualizer, it.size.ordinal, it.sideways) },
     restore = { PlayerView(it[0] as Boolean, PlayerView.size(it[1] as Int), it[2] as Boolean) },
@@ -182,7 +187,8 @@ fun NowPlayingScreen() {
     val st by Graph.player.state.collectAsState()
     val item = st?.current
     val prefs = Graph.prefs
-    var pane by rememberSaveable { mutableStateOf(Pane.Main) }
+    var pane by rememberSaveable { mutableStateOf(if (openOnQueue.value) Pane.Queue else Pane.Main) }
+    LaunchedEffect(Unit) { openOnQueue.value = false }
     // The quick equalizer over the cover or the visualizer.
     var eqOpen by rememberSaveable { mutableStateOf(false) }
     var view by rememberSaveable(stateSaver = PlayerViewSaver) {
@@ -196,6 +202,8 @@ fun NowPlayingScreen() {
         prefs.visualizerSize.value = v.size.ordinal
     }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // A phone on its side: the cover or the visualizer beside the controls instead of both shrinking.
+    val low = wideAndLow()
     val auto by prefs.visualizerLandscapeFull.flow.collectAsState()
     var wasLandscape by rememberSaveable { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(landscape) {
@@ -213,6 +221,8 @@ fun NowPlayingScreen() {
     val size = view.onPhone(casting)
     val full = showing && size == VisualizerSize.Full
     val large = showing && size == VisualizerSize.Large
+    // Beside the controls, the large visualizer fills its side; above them, the whole width up to them.
+    val over = large && !low
     // Back leaves full screen, as in videos; otherwise it leaves the player, back to the queue or the album.
     BackHandler(full) { change(view.leaveFull()) }
     val awake = rememberAwake()
@@ -222,7 +232,7 @@ fun NowPlayingScreen() {
     val controls by animateFloatAsState(look.controls(awake.on), tween(400), label = "controls")
     val hideBars by prefs.visualizerHideBars.flow.collectAsState()
     HideSystemBars(full && hideBars)
-    LightStatusIcons(full || large)
+    LightStatusIcons(full || over)
     // On a second screen, that one changes it.
     FollowSongs(showing && !casting)
     // The visualizer opened while a TV plays: the TV shows it too.
@@ -233,6 +243,7 @@ fun NowPlayingScreen() {
     // Where the cover is and where the controls start, for the visualizer below them.
     var screen by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var cover by remember { mutableStateOf<Rect?>(null) }
+    var stage by remember { mutableStateOf<Rect?>(null) }
     var top by remember { mutableFloatStateOf(0f) }
     fun Modifier.measured(set: (Rect) -> Unit) = onGloballyPositioned { c -> screen?.let { set(it.localBoundingBoxOf(c)) } }
 
@@ -242,13 +253,13 @@ fun NowPlayingScreen() {
         if (status != null) {
             KeepScreenOn()
             val density = LocalDensity.current
+            fun at(r: Rect) = Modifier.offset { IntOffset(r.left.roundToInt(), r.top.roundToInt()) }
+                .size(with(density) { DpSize(r.width.toDp(), r.height.toDp()) })
             val place = when {
                 full -> Modifier.fillMaxSize()
-                large && top > 0f -> Modifier.fillMaxWidth().height(with(density) { top.toDp() })
-                !large && cover != null -> cover!!.let { r ->
-                    Modifier.offset { IntOffset(r.left.roundToInt(), r.top.roundToInt()) }
-                        .size(with(density) { DpSize(r.width.toDp(), r.height.toDp()) })
-                }
+                over && top > 0f -> Modifier.fillMaxWidth().height(with(density) { top.toDp() })
+                large && stage != null -> at(stage!!)
+                !large && cover != null -> at(cover!!)
                 else -> Modifier.fillMaxSize()
             }
             VisualizerFrame(
@@ -261,7 +272,7 @@ fun NowPlayingScreen() {
                 },
                 corner = if (size == VisualizerSize.InCover) COVER_CORNER else 0.dp,
                 behind = MaterialTheme.colorScheme.background,
-                shade = if (large) 120.dp else 0.dp,
+                shade = if (over) 120.dp else 0.dp,
                 brightness = if (full) rememberBrightness() else null,
             ) {
                 VisualizerError(status.error, status.measuring)
@@ -280,17 +291,23 @@ fun NowPlayingScreen() {
             if (actions.sheet) PresetSheet(status, actions) { actions.sheet = false }
         }
         if (!full) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).navBarPadding()) {
-                PlayerTopBar(over = large) {
-                    PlayerMenu(item?.song, status, actions)
-                }
-                Box(Modifier.weight(1f).fillMaxWidth().measured { top = it.bottom }) {
+            // The cover, the visualizer in it, the lyrics or the queue; the quick equalizer over them.
+            val picture = @Composable { modifier: Modifier ->
+                Box(
+                    modifier.measured {
+                        top = it.bottom
+                        stage = it
+                    },
+                ) {
                     when {
                         pane == Pane.Queue -> QueuePane()
                         pane == Pane.Lyrics && item != null -> LyricsPane(item.song)
                         showing && size == VisualizerSize.Large -> {}
                         item == null && !showing -> Empty(stringResource(R.string.nothing_playing))
-                        else -> Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp), contentAlignment = Alignment.BottomCenter) {
+                        else -> Box(
+                            Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp),
+                            contentAlignment = if (low) Alignment.Center else Alignment.BottomCenter,
+                        ) {
                             // As large as fits: the full width, or the height left on a short screen.
                             val square = Modifier.widthIn(max = 480.dp).aspectRatio(1f, matchHeightConstraintsFirst = true)
                             if (showing) {
@@ -312,6 +329,8 @@ fun NowPlayingScreen() {
                         )
                     }
                 }
+            }
+            val visualizerRow = @Composable {
                 if (pane == Pane.Main) {
                     VisualizerRow(
                         status,
@@ -320,7 +339,9 @@ fun NowPlayingScreen() {
                         onSize = { change(view.bigger()) }.takeIf { !casting },
                     )
                 }
-                if (item != null) Controls(item.song)
+            }
+            val topBar = @Composable { PlayerTopBar(over = over) { PlayerMenu(item?.song, status, actions) } }
+            val bottomBar = @Composable {
                 PlayerBottomBar(
                     pane,
                     onPane = { pane = it },
@@ -330,6 +351,29 @@ fun NowPlayingScreen() {
                         if (on) pane = Pane.Main
                     },
                 )
+            }
+            val edges = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).navBarPadding()
+            if (low) {
+                Row(edges) {
+                    Column(Modifier.weight(0.42f).fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))) {
+                        picture(Modifier.weight(1f).fillMaxWidth())
+                        visualizerRow()
+                    }
+                    Column(Modifier.weight(0.58f).fillMaxHeight()) {
+                        topBar()
+                        if (item != null) Controls(item.song)
+                        Spacer(Modifier.weight(1f))
+                        bottomBar()
+                    }
+                }
+            } else {
+                Column(edges) {
+                    topBar()
+                    picture(Modifier.weight(1f).fillMaxWidth())
+                    visualizerRow()
+                    if (item != null) Controls(item.song)
+                    bottomBar()
+                }
             }
         }
     }
