@@ -289,8 +289,9 @@ fun NowPlayingScreen() {
                         pane == Pane.Lyrics && item != null -> LyricsPane(item.song)
                         showing && size == VisualizerSize.Large -> {}
                         item == null && !showing -> Empty(stringResource(R.string.nothing_playing))
-                        else -> Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.BottomCenter) {
-                            val square = Modifier.widthIn(max = 480.dp).fillMaxWidth().aspectRatio(1f)
+                        else -> Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp), contentAlignment = Alignment.BottomCenter) {
+                            // As large as fits: the full width, or the height left on a short screen.
+                            val square = Modifier.widthIn(max = 480.dp).aspectRatio(1f, matchHeightConstraintsFirst = true)
                             if (showing) {
                                 Box(square.measured { cover = it })
                             } else {

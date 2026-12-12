@@ -224,6 +224,8 @@ class AppTest {
         screenshot("3-album")
         compose.onNodeWithTag("miniplayer").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Close the player"), 10_000)
+        // the album page gone, not still sliding out
+        compose.waitUntilDoesNotExist(hasTestTag("miniplayer"), 10_000)
         screenshotsInBothThemes("4-now-playing")
         compose.onNodeWithContentDescription("Close the player").assertExists()
 
