@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The desktop player's window: its own small set of components on the design tokens (docs/design.md), not Slint's
+// standard widgets, so that it looks like the other players.
+
+import { Tokens } from "tokens.slint";
+export { Tokens }
+import "../../../android/app/src/main/res/font/figtree.ttf";
+
+// Lucide icons (stroke 1.75 at 24, as everywhere): their path data on a 24 × 24 grid.
+export global Icons {
+    out property <string> albums: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M10 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0";
+    out property <string> artists: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2 M8 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0";
+    out property <string> songs: "M9 18V5l12-2v13 M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M15 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0";
+    out property <string> local: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z";
+    out property <string> search: "M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0 M21 21l-4.3-4.3";
+    out property <string> settings: "M21 4h-7 M10 4H3 M21 12h-9 M8 12H3 M21 20h-5 M12 20H3 M14 2v4 M8 10v4 M16 18v4";
+    out property <string> visualizer: "M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2";
+    out property <string> previous: "M19 20L9 12l10-8v16z M5 19V5";
+    out property <string> next: "M5 4l10 8-10 8V4z M19 5v14";
+    out property <string> play: "M6 3l14 9-14 9V3z";
+    out property <string> pause: "M6 4h4v16H6z M14 4h4v16h-4z";
+}
+
+// An icon: a Lucide path, drawn with the token's stroke, or filled where `solid`.
+component Icon inherits Path {
+    in property <string> icon;
+    in property <bool> solid;
+    in property <color> color: Tokens.text-2;
+    commands: icon;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    width: Tokens.icon-size;
+    height: Tokens.icon-size;
+    stroke: solid ? transparent : color;
+    stroke-width: Tokens.icon-stroke * self.width / 24;
+    fill: solid ? color : transparent;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+// A button with an icon only; its name is for screen readers and the tooltip.
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    in property <bool> solid;
+    in property <bool> on;
+    // The large round one, as play: light on dark, dark on light.
+    in property <bool> primary;
+    callback clicked;
+    width: primary ? 44px : Tokens.target-pointer;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: primary ? Tokens.text : touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: button;
+    accessible-label: name;
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: Tokens.motion-fast; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Icon {
+        icon: root.icon;
+        solid: root.solid;
+        color: root.primary ? Tokens.ground : root.on ? Tokens.accent : Tokens.text;
+        width: root.primary ? 20px : 22px;
+        height: self.width;
+    }
+}
+
+// A section in the sidebar: icon and name, the open one on the accent's ground.
+component Section inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    in property <bool> current;
+    callback clicked;
+    height: 40px;
+    border-radius: Tokens.radius-control;
+    background: current ? Tokens.accent.with-alpha(0.16) : touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: button;
+    accessible-label: name;
+    accessible-item-selected: current;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        spacing: Tokens.space * 3;
+        Icon {
+            icon: root.icon;
+            color: root.current ? Tokens.accent : Tokens.text-2;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.name;
+            color: root.current ? Tokens.text : Tokens.text-2;
+            font-size: Tokens.size-body;
+            font-weight: root.current ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export struct SongRow {
+    title: string,
+    artist: string,
+    time: string,
+}
+
+// A song in a list: number, title and artist, time; the one that plays in the accent.
+component Song inherits Rectangle {
+    in property <int> number;
+    in property <SongRow> song;
+    in property <bool> playing;
+    callback play;
+    height: 56px;
+    border-radius: Tokens.radius-control;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: song.title;
+    touch := TouchArea {
+        double-clicked => { root.play(); }
+    }
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        padding-right: Tokens.space * 4;
+        spacing: Tokens.space * 4;
+        Text {
+            width: 28px;
+            text: root.number;
+            color: Tokens.text-3;
+            font-size: Tokens.size-meta;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.song.title;
+                color: root.playing ? Tokens.accent : Tokens.text;
+                font-size: Tokens.size-body;
+                font-weight: root.playing ? 600 : 400;
+                overflow: elide;
+            }
+            Text {
+                text: root.song.artist;
+                color: Tokens.text-2;
+                font-size: Tokens.size-meta;
+                overflow: elide;
+            }
+        }
+        Text {
+            width: 48px;
+            text: root.song.time;
+            color: Tokens.text-3;
+            font-size: Tokens.size-meta;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The player at the bottom: the song, the controls in the middle, the visualizer at the right.
+component PlayerBar inherits Rectangle {
+    in property <string> title;
+    in property <string> artist;
+    in property <bool> playing;
+    in property <float> progress;
+    in property <string> time;
+    in property <bool> visualizer;
+    callback previous;
+    callback toggle;
+    callback next;
+    callback show-visualizer;
+    height: 84px;
+    background: Tokens.surface;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Tokens.line;
+    }
+    Rectangle {
+        y: 0;
+        x: 0;
+        height: 2px;
+        width: parent.width * root.progress;
+        background: Tokens.text;
+    }
+    HorizontalLayout {
+        padding-left: Tokens.space * 4;
+        padding-right: Tokens.space * 4;
+        spacing: Tokens.space * 4;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: Tokens.text;
+                font-size: Tokens.size-body;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: root.artist;
+                color: Tokens.text-2;
+                font-size: Tokens.size-meta;
+                overflow: elide;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: Tokens.space * 2;
+            IconButton {
+                icon: Icons.previous;
+                name: @tr("Previous");
+                y: (parent.height - self.height) / 2;
+                clicked => { root.previous(); }
+            }
+            IconButton {
+                icon: root.playing ? Icons.pause : Icons.play;
+                name: root.playing ? @tr("Pause") : @tr("Play");
+                solid: true;
+                primary: true;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.toggle(); }
+            }
+            IconButton {
+                icon: Icons.next;
+                name: @tr("Next");
+                y: (parent.height - self.height) / 2;
+                clicked => { root.next(); }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            horizontal-stretch: 1;
+            spacing: Tokens.space * 2;
+            Text {
+                text: root.time;
+                color: Tokens.text-3;
+                font-size: Tokens.size-meta;
+                vertical-alignment: center;
+            }
+            IconButton {
+                icon: Icons.visualizer;
+                name: @tr("Visualizer");
+                on: root.visualizer;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.show-visualizer(); }
+            }
+        }
+    }
+}
+
+export component App inherits Window {
+    title: "infrasonic";
+    min-width: 360px;
+    min-height: 480px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: Tokens.ground;
+    default-font-family: Tokens.font-family;
+    in property <[SongRow]> songs;
+    in property <int> current: -1;
+    in property <bool> playing;
+    in property <float> progress;
+    in property <string> time;
+    in-out property <bool> visualizer;
+    // The visualizer's latest frame, a texture on the same GPU.
+    in property <image> picture;
+    out property <length> picture-width: picture-area.width;
+    out property <length> picture-height: picture-area.height;
+    callback play(int);
+    callback previous;
+    callback toggle;
+    callback next;
+    VerticalLayout {
+        HorizontalLayout {
+            vertical-stretch: 1;
+            // The sections, by name from 1024 px, as icons below (docs/design.md, Layout).
+            Rectangle {
+                width: root.width >= Tokens.layout-expanded ? 240px : 88px;
+                background: Tokens.surface;
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Tokens.line;
+                }
+                VerticalLayout {
+                    padding: Tokens.space * 3;
+                    spacing: Tokens.space;
+                    alignment: start;
+                    Section {
+                        icon: Icons.search;
+                        name: root.width >= Tokens.layout-expanded ? @tr("Search") : "";
+                    }
+                    Rectangle { height: Tokens.space * 2; }
+                    Section {
+                        icon: Icons.albums;
+                        name: root.width >= Tokens.layout-expanded ? @tr("Albums") : "";
+                    }
+                    Section {
+                        icon: Icons.artists;
+                        name: root.width >= Tokens.layout-expanded ? @tr("Artists") : "";
+                    }
+                    Section {
+                        icon: Icons.songs;
+                        name: root.width >= Tokens.layout-expanded ? @tr("Songs") : "";
+                    }
+                    Section {
+                        icon: Icons.local;
+                        name: root.width >= Tokens.layout-expanded ? @tr("Local") : "";
+                        current: true;
+                    }
+                }
+            }
+            VerticalLayout {
+                padding: Tokens.space * 8;
+                padding-bottom: Tokens.space * 6;
+                spacing: Tokens.space * 4;
+                Text {
+                    text: root.visualizer ? @tr("Visualizer") : @tr("Local");
+                    color: Tokens.text;
+                    font-size: Tokens.size-page;
+                    font-weight: 700;
+                    accessible-role: text;
+                }
+                // The songs, or the visualizer in their place.
+                Rectangle {
+                    vertical-stretch: 1;
+                    picture-area := Rectangle {
+                        visible: root.visualizer;
+                        border-radius: Tokens.radius-sheet;
+                        clip: true;
+                        background: black;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: root.picture;
+                            image-fit: fill;
+                            accessible-role: image;
+                            accessible-label: @tr("Visualizer");
+                        }
+                    }
+                    if !root.visualizer: Flickable {
+                        VerticalLayout {
+                            alignment: start;
+                            for song[i] in root.songs: Song {
+                                number: i + 1;
+                                song: song;
+                                playing: i == root.current;
+                                play => { root.play(i); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        PlayerBar {
+            title: root.current >= 0 ? root.songs[root.current].title : "";
+            artist: root.current >= 0 ? root.songs[root.current].artist : "";
+            playing: root.playing;
+            progress: root.progress;
+            time: root.time;
+            visualizer: root.visualizer;
+            previous => { root.previous(); }
+            toggle => { root.toggle(); }
+            next => { root.next(); }
+            show-visualizer => { root.visualizer = !root.visualizer; }
+        }
+    }
+}

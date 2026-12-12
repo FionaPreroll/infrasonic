@@ -1,0 +1,48 @@
+[package]
+name = "infrasonic-desktop"
+description = "Desktop player for infrasonic: a native window with Slint, the visualizer on the same GPU (spike)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+infrasonic-engine = { workspace = true, features = ["cpal-output"] }
+infrasonic-visualizer.workspace = true
+infrasonic-library.workspace = true
+# Pure Rust: winit for the window, femtovg on wgpu 30 (the visualizer's) to draw, the software renderer for the
+# screenshot test. GPL-3.0-only is among Slint's licences.
+slint = { version = "~1.19", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "accessibility",
+    "backend-winit",
+    "renderer-femtovg-wgpu",
+    "renderer-software",
+    "unstable-wgpu-30",
+] }
+anyhow.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+
+[build-dependencies]
+slint-build = "~1.19"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# The workspace's lints, but `unsafe_code` denied instead of forbidden: the code Slint generates from `ui/` allows it
+# for its own vtables, and a forbid cannot be lifted there. The crate's own code has none.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+large_enum_variant = "allow"

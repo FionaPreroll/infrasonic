@@ -20,8 +20,6 @@ light in its pull request.
 
 ## Stage 3: the desktop app
 
-- **desktop-spike**: Slint 1.19 with wgpu 30 shared with lactea: a window, the own component set
-  on the tokens (`design/tokens.slint`), the visualizer as a texture in the UI, audio through cpal,
-  a screenshot test.
-- **desktop-app**: albums, album page, player bar, settings, local folders, on the shared crates;
-  packages for Linux, macOS and Windows in CI. **After** desktop-spike.
+- **desktop-app**: albums, album page, player bar, settings, local folders, on the shared crates
+  and the spike in `crates/desktop`; its texts in `texts/` (Slint's `@tr`); packages for Linux,
+  macOS and Windows in CI.
