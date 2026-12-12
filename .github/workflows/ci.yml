@@ -153,6 +153,15 @@ jobs:
           [ "$b" = http-lan ] && b=chromium && host=$(hostname -I | awk '{print $1}')
           python3 -m http.server 8098 --bind "$host" --directory target/web &
           scripts/e2e-servers.sh node crates/web/tests/browser.mjs "http://$host:8098/" "$b" $flags
+        env:
+          INFRASONIC_SCREENSHOTS: ${{ matrix.browser == 'chromium' && 'target/web-screenshots' || '' }}
+      # the three widths, dark and light, for pull requests that change how the web player looks
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.browser == 'chromium'
+        with:
+          name: web-screenshots
+          path: target/web-screenshots
+          retention-days: 14
 
   android:
     name: Android build

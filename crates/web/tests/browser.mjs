@@ -148,16 +148,27 @@ async function playAlbum(page) {
   await waitPlaying(page, 1);
 }
 
-// Queue and lyrics belong to the player bar, everything else to the sidebar.
+// A control of the player: below 1024 px most of them are on the player's own page, which the
+// small player bar opens.
+async function clickPlayer(page, selector) {
+  if (await page.isVisible(".player .open-player")) {
+    await page.click(".player .open-player");
+    await page.waitForSelector(".player.sheet");
+  }
+  await page.click(`.player ${selector}`);
+}
+
+// Queue and lyrics belong to the player, everything else to the sidebar.
 const inPlayer = { "#/queue": "Queue", "#/lyrics": "Lyrics" };
 
 async function clickNav(page, hash) {
   if (inPlayer[hash]) {
-    await page.click(`.player button:has(svg[data-icon=${inPlayer[hash]}])`);
+    await clickPlayer(page, `button:has(svg[data-icon=${inPlayer[hash]}])`);
   } else if (mobile) {
     await page.evaluate((h) => { location.hash = h; }, hash);
   } else {
-    await page.click(`.sidebar a[href="${hash}"]`);
+    // the rail's Albums link is in the page too, hidden
+    await page.click(`.sidebar a[href="${hash}"]:visible`);
   }
 }
 
@@ -207,9 +218,11 @@ for (const [name, server] of servers) {
   });
 
   await step("album lists in the sidebar", async () => {
-    await page.click('.sidebar a[href="#/albums/newest"]');
-    await page.waitForSelector('.sidebar a.active[href="#/albums/newest"]');
-    await page.click('.sidebar a[href="#/albums/alphabeticalByName"]');
+    // a phone has them as chips above the albums
+    const lists = mobile ? ".list-chips" : ".sidebar";
+    await page.click(`${lists} a[href="#/albums/newest"]:visible`);
+    await page.waitForSelector(`${lists} a.active[href="#/albums/newest"]:visible`);
+    await page.click(`${lists} a[href="#/albums/alphabeticalByName"]:visible`);
     await page.waitForFunction(() => location.hash === "#/albums/alphabeticalByName");
     // The grid of the previous tab may still show for a moment.
     await page.waitForFunction(() => {
@@ -374,7 +387,7 @@ for (const [name, server] of servers) {
         if (tries === 30) throw new Error(`no presets in the report:\n${table}`);
         await page.waitForTimeout(1000);
       }
-      await page.click(".player .vis-thumb");
+      await clickPlayer(page, ".vis-thumb");
       await page.waitForSelector(".vis-page canvas");
       await page.click(".vis-bar button:has(svg[data-icon=Close])");
       await page.waitForSelector(".player .vis-thumb", { state: "detached" });
@@ -511,7 +524,7 @@ for (const [name, server] of servers) {
 
   await step("star the playing song (l) and see it in favorites", async () => {
     await page.keyboard.press("l");
-    await page.waitForSelector(".player .star.on");
+    await page.waitForSelector(".player .star.on", { state: "attached" });
     await clickNav(page, "#/songs");
     await page.selectOption(".page-head select", "favorites");
     await page.waitForFunction(() => location.hash === "#/songs/favorites");
@@ -519,11 +532,11 @@ for (const [name, server] of servers) {
     const t = await page.textContent("table.songs");
     if (!t.includes("Middle A")) throw new Error("starred song missing");
     await page.keyboard.press("l");
-    await page.waitForSelector(".player .star:not(.on)");
+    await page.waitForSelector(".player .star:not(.on)", { state: "attached" });
   });
 
   await step("artist page", async () => {
-    await page.click(".player .artist");
+    await clickPlayer(page, ".artist");
     await page.waitForSelector(".head h1");
     const h = await page.textContent(".head h1");
     if (!h.includes("Infrasonic Test Ensemble")) throw new Error(`artist page shows ${h}`);
@@ -664,9 +677,61 @@ for (const [name, server] of servers) {
     await page.waitForSelector(".eq", { state: "detached" });
     // the player bar opens it straight away
     await clickNav(page, "#/albums/alphabeticalByName");
-    await page.click(".player button[aria-label=Equalizer]");
+    await clickPlayer(page, "button[aria-label=Equalizer]");
     await page.waitForSelector("#equalizer");
   });
+
+  if (!mobile) {
+    await step("three widths: sidebar, rail and bottom bar; the player's own page", async () => {
+      const size = page.viewportSize();
+      const shots = process.env.INFRASONIC_SCREENSHOTS;
+      const shown = (sel) => page.isVisible(sel);
+      // dark and light, for the pull request (the artifact web-screenshots in CI)
+      const shoot = async (what) => {
+        if (!shots) return;
+        for (const colorScheme of ["dark", "light"]) {
+          await page.emulateMedia({ colorScheme });
+          await page.screenshot({ path: `${shots}/${name}-${what}-${colorScheme}.png` });
+        }
+        await page.emulateMedia({ colorScheme: null });
+      };
+      // the page stays as it is while the window changes: nothing is drawn again
+      await clickNav(page, "#/albums/alphabeticalByName");
+      await page.waitForSelector(".grid .card");
+      await page.evaluate(() => { document.querySelector(".grid .card").dataset.kept = "yes"; });
+      for (const [width, height, kind] of [[1280, 860, "expanded"], [800, 1000, "medium"], [390, 844, "compact"]]) {
+        await page.setViewportSize({ width, height });
+        if (!(await page.$(".grid .card[data-kept=yes]"))) throw new Error(`${kind}: the albums were drawn again`);
+        const want = {
+          expanded: { ".sidebar .sub": true, ".sidebar .rail-only": false, ".list-chips": false, ".bottombar": false, ".player .seek": true },
+          medium: { ".sidebar .sub": false, ".sidebar .rail-only": true, ".list-chips": true, ".bottombar": false, ".player .seek": false },
+          compact: { ".sidebar": false, ".topbar": true, ".list-chips": true, ".bottombar": true, ".player .seek": false },
+        }[kind];
+        for (const [sel, on] of Object.entries(want)) {
+          if ((await shown(sel)) !== on) throw new Error(`${kind}: ${sel} ${on ? "missing" : "shown"}`);
+        }
+        await shoot(`${kind}-albums`);
+        if (kind !== "expanded") {
+          await page.click(".player .open-player");
+          await page.waitForSelector(".player.sheet .seek", { state: "visible" });
+          await shoot(`${kind}-player`);
+          await page.click(".player .sheet-top button");
+          await page.waitForSelector(".player:not(.sheet)");
+          // back on the albums, drawn anew
+          await page.waitForSelector(".grid .card");
+          await page.evaluate(() => { document.querySelector(".grid .card").dataset.kept = "yes"; });
+        }
+      }
+      // a phone on its side: the cover beside the controls
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.click(".player .open-player");
+      const [cover, now] = await Promise.all([".player.sheet .thumb", ".player.sheet .now"].map((s) => page.locator(s).boundingBox()));
+      if (!(cover && now && now.x > cover.x + cover.width)) throw new Error(`landscape: title at ${now?.x}, cover ends at ${cover && cover.x + cover.width}`);
+      await shoot("landscape-player");
+      await page.click(".player .sheet-top button");
+      await page.setViewportSize(size);
+    });
+  }
 
   await step("German texts", async () => {
     await page.evaluate(() => { location.hash = "#/settings/appearance"; });

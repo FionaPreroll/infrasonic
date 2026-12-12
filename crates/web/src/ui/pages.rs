@@ -42,6 +42,8 @@ pub fn page(r: Route) -> AnyView {
         Route::Lyrics => lyrics().into_any(),
         Route::Visualizer => super::vis::page().into_any(),
         Route::Presets => super::vis::browser().into_any(),
+        Route::Now => queue().into_any(),
+        Route::More => super::nav::more().into_any(),
     }
 }
 
@@ -236,6 +238,10 @@ fn album_head(route: Route) -> impl IntoView {
     };
     let first = move || Route::Albums(list_slug(super::nav::first_list(app)).into());
     let cur_genre = genre.clone();
+    let chips = match &route {
+        Route::Albums(l) => Some(super::nav::list_chips(super::nav::list_of(l))),
+        _ => None,
+    };
     view! {
         <header class="page-head">
             <h1>{title}</h1>
@@ -279,6 +285,7 @@ fn album_head(route: Route) -> impl IntoView {
                 {shuffle_all_button(genre)}
             </div>
         </header>
+        {chips}
     }
 }
 
@@ -471,6 +478,7 @@ fn album(id: String) -> impl IntoView {
         };
         let album_artist = a.artist.clone();
         view! {
+            <div class="album-page">
             {back_link()}
             <header class="head">
                 {cover(a.cover_art.clone(), 600, "big")}
@@ -499,6 +507,7 @@ fn album(id: String) -> impl IntoView {
                 album_artist,
                 ..ListOpts::default()
             })}
+            </div>
         }
         .into_any()
     }
@@ -810,6 +819,11 @@ fn playlist(id: String) -> impl IntoView {
 // --- search, favorites -----------------------------------------------------------------
 
 fn search(q: String) -> impl IntoView {
+    // Below 1024 px the search field is on the page (the rail only links here).
+    let field = view! { <div class="page-search">{super::nav::search_form("search-page", q.clone())}</div> };
+    if q.trim().is_empty() {
+        return view! { {field} <h1>{t("nav.search")}</h1> }.into_any();
+    }
     let query = StoredValue::new(q.clone());
     let data = load(move |c| {
         let q = query.get_value();
@@ -827,6 +841,7 @@ fn search(q: String) -> impl IntoView {
         }
     });
     view! {
+        {field}
         <h1>{tf("search.title", &[("q", &q)])}</h1>
         {move || {
             let Some(r) = data.get() else { return loading() };
@@ -847,6 +862,7 @@ fn search(q: String) -> impl IntoView {
             .into_any()
         }}
     }
+    .into_any()
 }
 
 const SONG_PAGE: u32 = 100;
