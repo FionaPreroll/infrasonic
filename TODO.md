@@ -15,9 +15,6 @@ Done.
 Each of these shows Fiona mockups first where it brings new screens, and screenshots dark and
 light in its pull request.
 
-- **android-player**: the player on the phone as a full sheet: cover or visualizer with the
-  preset's name, title and artist with the favourite, progress, the controls with play/pause as the
-  one main button, and queue, equalizer, Play on and lyrics in one row below. (NAV-player)
 - **tui-equalizer**: the equalizer in the terminal player, opened from the player with `E`, with
   the presets from `core`. **After** core-comfort. (PLAY-eq)
 - **responsive**: compact, medium and expanded layouts on web and Android, phone landscape for the

@@ -24,9 +24,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -68,8 +65,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.ClearAll
@@ -150,6 +145,20 @@ import androidx.compose.runtime.mutableFloatStateOf
 import io.github.fionapreroll.infrasonic.ui.currentLyricsLine
 import io.github.fionapreroll.infrasonic.visualizer.WATERFALL
 import kotlinx.coroutines.delay
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
 
 private enum class Pane { Main, Lyrics, Queue }
 
@@ -227,10 +236,11 @@ fun NowPlayingScreen() {
     var top by remember { mutableFloatStateOf(0f) }
     fun Modifier.measured(set: (Rect) -> Unit) = onGloballyPositioned { c -> screen?.let { set(it.localBoundingBoxOf(c)) } }
 
+    val status = if (showing) rememberVisualizer() else null
+    val actions = rememberPresetActions()
     Box(Modifier.fillMaxSize().onGloballyPositioned { screen = it }) {
-        if (showing) {
+        if (status != null) {
             KeepScreenOn()
-            val status = rememberVisualizer()
             val density = LocalDensity.current
             val place = when {
                 full -> Modifier.fillMaxSize()
@@ -241,7 +251,6 @@ fun NowPlayingScreen() {
                 }
                 else -> Modifier.fillMaxSize()
             }
-            val actions = rememberPresetActions()
             VisualizerFrame(
                 place,
                 awake,
@@ -262,18 +271,8 @@ fun NowPlayingScreen() {
                     WaterfallLabels(bars + 4.dp)
                 }
                 PresetArrows(controls, blocked, awake)
-                if (!full) {
-                    VisualizerBar(
-                        status,
-                        size,
-                        controls * look.title,
-                        blocked,
-                        awake,
-                        actions,
-                        onSize = { change(view.bigger()) }.takeIf { !casting },
-                        Modifier.align(Alignment.BottomCenter).padding(12.dp),
-                    )
-                }
+                // A skip to undo; the preset's row is below the picture.
+                if (!full && !actions.sheet) VisualizerSnackbar(actions.snackbar, Modifier.align(Alignment.BottomCenter).padding(12.dp))
             }
             if (full) {
                 FullScreenControls(item?.song, status, awake, actions, look, controls, blocked, hideBars) { change(view.leaveFull()) }
@@ -283,24 +282,7 @@ fun NowPlayingScreen() {
         if (!full) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).navBarPadding()) {
                 PlayerTopBar(over = large) {
-                    PlayOnButton()
-                    CastButton()
-                    IconToggleButton(showing, { on ->
-                        pane = Pane.Main
-                        change(view.copy(visualizer = on).turned(landscape, auto))
-                    }) {
-                        Icon(Icons.Default.AutoAwesome, stringResource(R.string.visualizer))
-                    }
-                    EqualizerButton(eqOpen && pane == Pane.Main) { on ->
-                        eqOpen = on
-                        if (on) pane = Pane.Main
-                    }
-                    IconToggleButton(pane == Pane.Lyrics, { pane = if (it) Pane.Lyrics else Pane.Main }) {
-                        Icon(Icons.Default.Lyrics, stringResource(R.string.lyrics))
-                    }
-                    IconToggleButton(pane == Pane.Queue, { pane = if (it) Pane.Queue else Pane.Main }) {
-                        Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.queue_short))
-                    }
+                    PlayerMenu(item?.song, status, actions)
                 }
                 Box(Modifier.weight(1f).fillMaxWidth().measured { top = it.bottom }) {
                     when {
@@ -308,8 +290,9 @@ fun NowPlayingScreen() {
                         pane == Pane.Lyrics && item != null -> LyricsPane(item.song)
                         showing && size == VisualizerSize.Large -> {}
                         item == null && !showing -> Empty(stringResource(R.string.nothing_playing))
-                        else -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                            val square = Modifier.widthIn(max = 480.dp).fillMaxWidth().aspectRatio(1f)
+                        else -> Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp), contentAlignment = Alignment.BottomCenter) {
+                            // As large as fits: the full width, or the height left on a short screen.
+                            val square = Modifier.widthIn(max = 480.dp).aspectRatio(1f, matchHeightConstraintsFirst = true)
                             if (showing) {
                                 Box(square.measured { cover = it })
                             } else {
@@ -329,7 +312,24 @@ fun NowPlayingScreen() {
                         )
                     }
                 }
+                if (pane == Pane.Main) {
+                    VisualizerRow(
+                        status,
+                        actions,
+                        onShow = { on -> change(view.copy(visualizer = on).turned(landscape, auto)) },
+                        onSize = { change(view.bigger()) }.takeIf { !casting },
+                    )
+                }
                 if (item != null) Controls(item.song)
+                PlayerBottomBar(
+                    pane,
+                    onPane = { pane = it },
+                    eqOpen = eqOpen && pane == Pane.Main,
+                    onEq = { on ->
+                        eqOpen = on
+                        if (on) pane = Pane.Main
+                    },
+                )
             }
         }
     }
@@ -337,30 +337,139 @@ fun NowPlayingScreen() {
 
 private val COVER_CORNER = 12.dp
 
-/** The title bar of the player, over the picture of the large visualizer ([over]). */
+/** ⌄ closes the player, ⋯ opens its menu; over the picture of the large visualizer ([over]) in white. */
 @Composable
 private fun PlayerTopBar(over: Boolean, actions: @Composable RowScope.() -> Unit) {
     val nav = LocalNav.current
-    TopAppBar(
-        title = { Text(stringResource(R.string.now_playing), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        navigationIcon = {
+    val tint = if (over) Color.White else dim()
+    CompositionLocalProvider(LocalContentColor provides tint) {
+        Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)).padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             IconButton(onClick = { nav.popBackStack() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
+                Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.player_close))
             }
-        },
-        actions = actions,
-        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
-        colors = if (over) {
-            TopAppBarDefaults.topAppBarColors(
-                containerColor = Color.Transparent,
-                titleContentColor = Color.White,
-                navigationIconContentColor = Color.White,
-                actionIconContentColor = Color.White,
-            )
-        } else {
-            TopAppBarDefaults.topAppBarColors()
-        },
-    )
+            Box(Modifier.weight(1f))
+            actions()
+        }
+    }
+}
+
+/**
+ * ⋯: what the player does less often. A bookmark at this position, the speed and the sleep timer (which show beside
+ * the time while they are set), skipping the preset that shows, and the album and artist of the song.
+ */
+@Composable
+private fun PlayerMenu(song: Song?, status: VisualizerStatus?, actions: PresetActions) {
+    val nav = LocalNav.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var speed by remember { mutableStateOf(false) }
+    var sleep by remember { mutableStateOf(false) }
+    IconButton(onClick = { open = true }, Modifier.testTag("player-menu")) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
+    DropdownMenu(open, { open = false }) {
+        fun item(label: String, onClick: () -> Unit): @Composable () -> Unit = {
+            DropdownMenuItem(text = { Text(label) }, onClick = {
+                open = false
+                onClick()
+            })
+        }
+        if (song != null) {
+            item(stringResource(R.string.add_bookmark)) {
+                val pos = Graph.player.positionNow()
+                scope.launch {
+                    runCatching { Graph.core.createBookmark(song.id, (pos * 1000).toULong(), null).also { Graph.pages.stale() } }
+                        .onSuccess { context.toast(R.string.bookmark_saved, formatTime(pos)) }
+                        .onFailure { context.toast(it) }
+                }
+            }()
+        }
+        item(stringResource(R.string.visualizer_speed)) { speed = true }()
+        item(stringResource(R.string.sleep_timer)) { sleep = true }()
+        status?.preset?.let { id -> item(stringResource(R.string.visualizer_skip)) { actions.skip(id) }() }
+        song?.albumId?.let { id -> item(stringResource(R.string.go_to_album)) { nav.navigate(Routes.album(id)) }() }
+        song?.artistId?.let { id -> item(stringResource(R.string.go_to_artist)) { nav.navigate(Routes.artist(id)) }() }
+    }
+    if (speed) SpeedDialog { speed = false }
+    if (sleep) SleepDialog { sleep = false }
+}
+
+/**
+ * Below the picture: the visualizer on or off, the preset that shows (its sheet), whether it is a favourite, and a size
+ * bigger. With the visualizer off, only the switch and its name.
+ */
+@Composable
+private fun VisualizerRow(status: VisualizerStatus?, actions: PresetActions, onShow: (Boolean) -> Unit, onSize: (() -> Unit)?) {
+    val library by Graph.presetLibrary.state.collectAsState()
+    val song = Graph.player.state.collectAsState().value?.current?.song?.id
+    val id = status?.preset
+    CompositionLocalProvider(LocalContentColor provides dim()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconToggleButton(status != null, onShow) {
+                Icon(
+                    Icons.Default.AutoAwesome,
+                    stringResource(R.string.visualizer),
+                    tint = if (status != null) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                )
+            }
+            Row(
+                Modifier.weight(1f).clip(MaterialTheme.shapes.small)
+                    .clickable(onClickLabel = stringResource(if (status != null) R.string.visualizer_presets_open else R.string.visualizer)) {
+                        if (status != null) actions.sheet = true else onShow(true)
+                    }
+                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val own = song != null && id != null && library.songs[song] == id
+                if (own || status?.held == true) {
+                    Icon(
+                        if (own) Icons.Default.MusicNote else Icons.Default.Lock,
+                        stringResource(if (own) R.string.visualizer_song_preset else R.string.visualizer_held),
+                        Modifier.padding(end = 4.dp).size(16.dp),
+                    )
+                }
+                Text(presetLabel(id), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (status != null) Icon(Icons.Default.ArrowDropDown, null)
+            }
+            if (status != null && id != null) {
+                val favorite = id in library.favorites
+                IconButton(onClick = { actions.favorite(id) }) {
+                    Icon(
+                        if (favorite) Icons.Default.Star else Icons.Default.StarBorder,
+                        stringResource(if (favorite) R.string.unstar else R.string.star),
+                        tint = if (favorite) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                    )
+                }
+            }
+            if (status != null && onSize != null) {
+                IconButton(onClick = onSize) { Icon(Icons.Default.Fullscreen, stringResource(R.string.visualizer_bigger)) }
+            }
+        }
+    }
+}
+
+/**
+ * Lyrics, equalizer, Play on and the queue: the player's other views, highlighted while they show; with a second screen,
+ * the visualizer there.
+ */
+@Composable
+private fun PlayerBottomBar(pane: Pane, onPane: (Pane) -> Unit, eqOpen: Boolean, onEq: (Boolean) -> Unit) {
+    HorizontalDivider(Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    CompositionLocalProvider(LocalContentColor provides dim()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceAround) {
+            @Composable
+            fun toggle(p: Pane, icon: ImageVector, label: Int) = IconToggleButton(pane == p, { onPane(if (it) p else Pane.Main) }) {
+                Icon(icon, stringResource(label), tint = if (pane == p) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+            }
+            toggle(Pane.Lyrics, Icons.Default.Lyrics, R.string.lyrics)
+            EqualizerButton(eqOpen, onEq)
+            PlayOnButton()
+            CastButton()
+            toggle(Pane.Queue, Icons.AutoMirrored.Filled.QueueMusic, R.string.queue_short)
+        }
+    }
 }
 
 /** While a second screen is connected: the visualizer there (highlighted), or back on the phone. */
@@ -518,7 +627,7 @@ private fun Controls(song: Song, onPicture: OnPicture? = null) {
                     modifier = Modifier.clickable(enabled = song.albumId != null) { song.albumId?.let { nav.navigate(Routes.album(it)) } },
                 )
                 Text(
-                    song.artist,
+                    listOfNotNull(song.artist, song.album).filter { it.isNotEmpty() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodyLarge,
                     color = dim(),
                     maxLines = 1,
@@ -526,14 +635,6 @@ private fun Controls(song: Song, onPicture: OnPicture? = null) {
                     modifier = Modifier.clickable(enabled = song.artistId != null) { song.artistId?.let { nav.navigate(Routes.artist(it)) } },
                 )
             }
-            IconButton(onClick = {
-                val pos = Graph.player.positionNow()
-                scope.launch {
-                    runCatching { Graph.core.createBookmark(song.id, (pos * 1000).toULong(), null).also { Graph.pages.stale() } }
-                        .onSuccess { context.toast(R.string.bookmark_saved, formatTime(pos)) }
-                        .onFailure { context.toast(it) }
-                }
-            }) { Icon(Icons.Default.BookmarkAdd, stringResource(R.string.add_bookmark)) }
             IconButton(onClick = {
                 val new = !starred
                 scope.launch {
@@ -565,8 +666,8 @@ private fun Controls(song: Song, onPicture: OnPicture? = null) {
         Row(buttons.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(formatTime(dragging?.toDouble() ?: position), style = MaterialTheme.typography.bodySmall)
             Box(Modifier.weight(1f))
-            SpeedButton()
-            SleepButton()
+            SpeedChip()
+            SleepChip()
             Box(Modifier.weight(1f))
             Text(formatTime(duration), style = MaterialTheme.typography.bodySmall)
         }
@@ -578,7 +679,14 @@ private fun Controls(song: Song, onPicture: OnPicture? = null) {
                 Icon(Icons.Default.SkipPrevious, stringResource(R.string.previous), Modifier.size(36.dp))
             }
             val playing = st?.state == PlayState.PLAYING || st?.state == PlayState.BUFFERING
-            FilledIconButton(onClick = { Graph.player.togglePause() }, Modifier.size(72.dp)) {
+            FilledIconButton(
+                onClick = { Graph.player.togglePause() },
+                Modifier.size(72.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.onSurface,
+                    contentColor = MaterialTheme.colorScheme.surface,
+                ),
+            ) {
                 Icon(
                     if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                     stringResource(if (playing) R.string.pause else R.string.play),
@@ -740,46 +848,48 @@ internal fun QueuePane() {
     }
 }
 
+/** The speed beside the time while it is not 1×; it opens the [SpeedDialog]. */
 @Composable
-private fun SpeedButton() {
+private fun SpeedChip() {
+    val speed by Graph.speed.speed.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    if (speed == 1f) return
+    TextButton(onClick = { open = true }) { Text(speedLabel(speed), color = MaterialTheme.colorScheme.primary) }
+    if (open) SpeedDialog { open = false }
+}
+
+@Composable
+private fun SpeedDialog(onDismiss: () -> Unit) {
     val speed by Graph.speed.speed.collectAsState()
     val spoken by Graph.speed.spoken.collectAsState()
-    var open by remember { mutableStateOf(false) }
-    TextButton(onClick = { open = true }) {
-        Text(
-            speedLabel(speed),
-            color = if (speed != 1f) MaterialTheme.colorScheme.primary else dim(),
-        )
-    }
-    if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(stringResource(if (spoken) R.string.speed_spoken else R.string.speed_music)) },
-            text = {
-                Column {
-                    speeds().forEach { s ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                Graph.speed.set(s)
-                                open = false
-                            }.padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = s == speed, onClick = null)
-                            Text(speedLabel(s), Modifier.padding(start = 12.dp))
-                        }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(if (spoken) R.string.speed_spoken else R.string.speed_music)) },
+        text = {
+            Column {
+                speeds().forEach { s ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            Graph.speed.set(s)
+                            onDismiss()
+                        }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = s == speed, onClick = null)
+                        Text(speedLabel(s), Modifier.padding(start = 12.dp))
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.cancel)) } },
-        )
-    }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 private val sleepMinutes = listOf(5, 10, 15, 30, 45, 60, 90)
 
+/** The sleep timer beside the time while it runs, with what is left; it opens the [SleepDialog]. */
 @Composable
-private fun SleepButton() {
+private fun SleepChip() {
     val mode by Graph.sleep.mode.collectAsState()
     var open by remember { mutableStateOf(false) }
     val left by produceState<Long?>(null, mode) {
@@ -788,39 +898,38 @@ private fun SleepButton() {
             delay(1000)
         }
     }
-    val active = mode != SleepMode.Off
+    if (mode == SleepMode.Off) return
     TextButton(onClick = { open = true }) {
-        Icon(
-            Icons.Default.Bedtime,
-            stringResource(R.string.sleep_timer),
-            Modifier.size(18.dp),
-            tint = if (active) MaterialTheme.colorScheme.primary else dim(),
-        )
+        Icon(Icons.Default.Bedtime, stringResource(R.string.sleep_timer), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         when {
             mode == SleepMode.EndOfSong -> Text(stringResource(R.string.sleep_end_of_song_short), Modifier.padding(start = 4.dp))
             left != null -> Text(formatTime(left!! / 1000.0), Modifier.padding(start = 4.dp))
         }
     }
-    if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(stringResource(R.string.sleep_timer)) },
-            text = {
-                Column {
-                    @Composable
-                    fun option(label: String, onClick: () -> Unit) = Text(
-                        label,
-                        Modifier.fillMaxWidth().clickable {
-                            onClick()
-                            open = false
-                        }.padding(vertical = 10.dp),
-                    )
-                    sleepMinutes.forEach { m -> option(stringResource(R.string.sleep_minutes, m)) { Graph.sleep.start(m) } }
-                    option(stringResource(R.string.sleep_end_of_song)) { Graph.sleep.endOfSong() }
-                    if (active) option(stringResource(R.string.sleep_off)) { Graph.sleep.cancel() }
-                }
-            },
-            confirmButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.cancel)) } },
-        )
-    }
+    if (open) SleepDialog { open = false }
+}
+
+@Composable
+private fun SleepDialog(onDismiss: () -> Unit) {
+    val mode by Graph.sleep.mode.collectAsState()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.sleep_timer)) },
+        text = {
+            Column {
+                @Composable
+                fun option(label: String, onClick: () -> Unit) = Text(
+                    label,
+                    Modifier.fillMaxWidth().clickable {
+                        onClick()
+                        onDismiss()
+                    }.padding(vertical = 10.dp),
+                )
+                sleepMinutes.forEach { m -> option(stringResource(R.string.sleep_minutes, m)) { Graph.sleep.start(m) } }
+                option(stringResource(R.string.sleep_end_of_song)) { Graph.sleep.endOfSong() }
+                if (mode != SleepMode.Off) option(stringResource(R.string.sleep_off)) { Graph.sleep.cancel() }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }

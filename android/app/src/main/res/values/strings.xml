@@ -7,6 +7,7 @@
     <string name="retry">Try again</string>
     <string name="more">More</string>
     <string name="back">Back</string>
+    <string name="player_close">Close the player</string>
     <string name="create">Create</string>
     <string name="save">Save</string>
     <string name="edit">Edit</string>
