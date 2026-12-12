@@ -84,68 +84,68 @@ component QueueItem inherits Rectangle {
         touch := TouchArea {
             mouse-cursor: pointer;
             clicked => { root.play(); }
-        }
-        HorizontalLayout {
-            padding-left: 4px;
-            padding-right: 8px;
-            spacing: 10px;
-            Rectangle {
-                width: 16px;
-                if !root.now && (touch.has-hover || root.dragging): Icon {
-                    icon: Icons.grip;
-                    color: Tokens.text-3;
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 8px;
+                spacing: 10px;
+                Rectangle {
                     width: 16px;
-                    height: 16px;
-                }
-                grip := TouchArea {
-                    enabled: !root.now;
-                    mouse-cursor: root.now ? default : grab;
-                    moved => { root.dragged = self.mouse-y - self.pressed-y; }
-                    pointer-event(e) => {
-                        if e.kind == PointerEventKind.up {
-                            root.moved(round(root.dragged / Rows.height));
-                            root.dragged = 0;
+                    if !root.now && (touch.has-hover || root.dragging): Icon {
+                        icon: Icons.grip;
+                        color: Tokens.text-3;
+                        width: 16px;
+                        height: 16px;
+                    }
+                    grip := TouchArea {
+                        enabled: !root.now;
+                        mouse-cursor: root.now ? default : grab;
+                        moved => { root.dragged = self.mouse-y - self.pressed-y; }
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.up {
+                                root.moved(round(root.dragged / Rows.height));
+                                root.dragged = 0;
+                            }
                         }
                     }
                 }
-            }
-            Cover {
-                width: 40px;
-                height: 40px;
-                y: (parent.height - self.height) / 2;
-                border-radius: 4px;
-                source: root.now ? Player.now.cover : root.song.cover;
-                name: root.song.title;
-            }
-            VerticalLayout {
-                alignment: center;
-                horizontal-stretch: 1;
-                Text {
-                    text: root.song.title;
-                    color: root.now ? Tokens.accent : Tokens.text;
-                    font-size: 14px;
-                    font-weight: 500;
-                    overflow: elide;
+                Cover {
+                    width: 40px;
+                    height: 40px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    source: root.now ? Player.now.cover : root.song.cover;
+                    name: root.song.title;
                 }
-                Text {
-                    text: root.song.artist;
-                    color: Tokens.text-2;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.song.title;
+                        color: root.now ? Tokens.accent : Tokens.text;
+                        font-size: 14px;
+                        font-weight: 500;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.song.artist;
+                        color: Tokens.text-2;
+                        font-size: Tokens.size-meta;
+                        overflow: elide;
+                    }
+                }
+                if root.now || !touch.has-hover: Text {
+                    text: root.song.time;
+                    color: Tokens.text-3;
                     font-size: Tokens.size-meta;
-                    overflow: elide;
+                    vertical-alignment: center;
                 }
-            }
-            if root.now || !touch.has-hover: Text {
-                text: root.song.time;
-                color: Tokens.text-3;
-                font-size: Tokens.size-meta;
-                vertical-alignment: center;
-            }
-            if !root.now && touch.has-hover: IconButton {
-                icon: Icons.remove;
-                name: @tr("Remove from queue");
-                size: 32px;
-                y: (parent.height - self.height) / 2;
-                clicked => { root.remove(); }
+                if !root.now && touch.has-hover: IconButton {
+                    icon: Icons.remove;
+                    name: @tr("Remove from queue");
+                    size: 32px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.remove(); }
+                }
             }
         }
     }

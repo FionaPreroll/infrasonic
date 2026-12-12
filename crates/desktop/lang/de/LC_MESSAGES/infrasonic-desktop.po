@@ -154,6 +154,9 @@ msgstr "Stumm schalten"
 msgid "Name"
 msgstr "Name"
 
+msgid "New selection"
+msgstr "Neue Auswahl"
+
 msgid "Next"
 msgstr "Weiter"
 

@@ -39,6 +39,8 @@ const SIMILAR: u32 = 6;
 const TOP_SONGS: u32 = 5;
 /// How often a scan on the server is asked about while it runs.
 const SCAN_POLL: Duration = Duration::from_secs(2);
+/// How long the position shown stays where it was moved to while the engine seeks.
+const SEEK_HOLD: Duration = Duration::from_secs(2);
 
 /// What the player's threads and the server's answers send to the UI thread. `asked` is the number of the
 /// question.
@@ -175,6 +177,9 @@ pub struct Desktop {
     /// The lyrics shown and the song they are of.
     lyrics: Option<Lyrics>,
     lyrics_of: String,
+    /// The length of the song playing, and where it was moved to and when, until the engine is there.
+    duration: Option<f64>,
+    seeking: Option<(f64, std::time::Instant)>,
     /// The song the player bar shows: id, favorite, cover.
     now: Option<(String, bool)>,
     now_cover: Option<String>,
@@ -252,6 +257,8 @@ impl Desktop {
             queue_covers: Vec::new(),
             lyrics: None,
             lyrics_of: String::new(),
+            duration: None,
+            seeking: None,
             now: None,
             now_cover: None,
             keyring: true,
@@ -731,11 +738,21 @@ impl Desktop {
         self.asked.list = 0;
         self.next = None;
         self.loading = false;
-        if matches!(listing, Listing::Songs | Listing::GenreSongs(_)) {
+        let songs = matches!(listing, Listing::Songs | Listing::GenreSongs(_));
+        if songs {
             self.songs.clear();
             self.songs_model.set_vec(Vec::new());
         } else {
             self.albums.clear();
+        }
+        // A new list starts at the top.
+        if let Some(app) = self.ui() {
+            let lib = app.global::<Library>();
+            if songs {
+                lib.set_songs_scroll(0.0);
+            } else {
+                lib.set_albums_scroll(0.0);
+            }
         }
         self.listing = listing.clone();
         let genre = |g: &Option<String>, name: &str| g.as_deref() == Some(name);
@@ -1677,14 +1694,23 @@ impl Desktop {
             queue.set_line(line);
         }
         player.set_playing(matches!(s.state, PlayState::Playing | PlayState::Buffering));
+        self.duration = s.duration;
         let duration = s.duration.unwrap_or(0.0);
+        // Where the song was moved to, rather than where it was, until the engine is there.
+        let position = match self.seeking {
+            Some((to, since)) if (s.position - to).abs() > 0.5 && since.elapsed() < SEEK_HOLD => to,
+            _ => {
+                self.seeking = None;
+                s.position
+            }
+        };
         player.set_progress(if duration > 0.0 {
-            (s.position / duration).clamp(0.0, 1.0) as f32
+            (position / duration).clamp(0.0, 1.0) as f32
         } else {
             0.0
         });
         player.set_position(if track.is_some() {
-            clock(s.position).into()
+            clock(position).into()
         } else {
             SharedString::new()
         });
@@ -1845,14 +1871,14 @@ impl Desktop {
     }
 
     /// Go to where the `i`th line of the lyrics is sung.
-    pub fn seek_line(&self, i: usize) {
+    pub fn seek_line(&mut self, i: usize) {
         if let Some(ms) = self
             .lyrics
             .as_ref()
             .and_then(|l| l.lines.get(i))
             .and_then(|l| l.start_ms)
         {
-            self.send(Command::Seek(ms.max(0) as f64 / 1000.0));
+            self.seek_to(ms.max(0) as f64 / 1000.0);
         }
     }
 
@@ -1860,9 +1886,22 @@ impl Desktop {
         self.session.send(command);
     }
 
-    pub fn seek(&self, at: f32) {
-        if let Some(d) = self.session.snapshot().duration {
-            self.session.send(Command::Seek(f64::from(at) * d));
+    /// Go to `at` (0 to 1) of the song playing.
+    pub fn seek(&mut self, at: f32) {
+        if let Some(d) = self.duration {
+            self.seek_to(f64::from(at) * d);
+        }
+    }
+
+    fn seek_to(&mut self, seconds: f64) {
+        self.seeking = Some((seconds, std::time::Instant::now()));
+        self.send(Command::Seek(seconds));
+        if let Some(app) = self.ui() {
+            let player = app.global::<Player>();
+            if let Some(d) = self.duration.filter(|d| *d > 0.0) {
+                player.set_progress((seconds / d).clamp(0.0, 1.0) as f32);
+            }
+            player.set_position(clock(seconds).into());
         }
     }
 

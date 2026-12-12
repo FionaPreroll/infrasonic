@@ -372,6 +372,23 @@ mod tests {
             "a cover in the grid"
         );
 
+        // Moved to three quarters, the bar stays there while the engine still reports where it was.
+        screen.desktop.borrow_mut().seek(0.75);
+        screen.desktop.borrow_mut().follow(&playing);
+        assert_eq!(ui.global::<Player>().get_progress(), 0.75);
+        assert_eq!(ui.global::<Player>().get_position(), "0:03");
+
+        // A list scrolled keeps its place while an album is open; a new selection starts at the top.
+        lib.set_albums_scroll(-120.0);
+        screen.desktop.borrow_mut().open(&album.id);
+        lib.set_view(View::Albums);
+        screen.settle(390, 844);
+        assert_eq!(lib.get_albums_scroll(), -120.0);
+        screen.desktop.borrow_mut().show_list(AlbumList::Random);
+        assert_eq!(lib.get_albums_scroll(), 0.0);
+        screen.shoot("random-compact", 390, 844);
+        screen.desktop.borrow_mut().show_list(AlbumList::All);
+
         // The queue beside the page: the song playing and those after it; the lyrics of a song with a `.lrc` file,
         // the line sung bright.
         let waves = library.album(&album.id).expect("album").song;
