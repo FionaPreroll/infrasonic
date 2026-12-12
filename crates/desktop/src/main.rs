@@ -12,6 +12,7 @@
 
 mod covers;
 mod desktop;
+mod media;
 mod server;
 mod visualizer;
 
@@ -116,6 +117,7 @@ fn main() -> anyhow::Result<()> {
         .then(|| config.profile(None).ok().map(|(name, _)| name))
         .flatten();
     let (to, mut from) = tokio::sync::mpsc::unbounded_channel();
+    let to_media = to.clone();
     let desktop = Desktop::new(
         &app,
         library,
@@ -133,6 +135,18 @@ fn main() -> anyhow::Result<()> {
             d.borrow_mut().handle(msg);
         }
     })?;
+
+    // The media keys, once the window is there (Windows ties them to it).
+    let d = Rc::clone(&desktop);
+    let weak = app.as_weak();
+    let media_dir = paths.data_dir.clone();
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        let hwnd = weak.upgrade().and_then(|app| window_handle(&app));
+        match media::Media::new(to_media, hwnd, media_dir) {
+            Ok(m) => d.borrow_mut().media = Some(m),
+            Err(e) => tracing::info!("no media keys: {e}"),
+        }
+    });
 
     // The player bar follows the engine.
     let timer = slint::Timer::default();
@@ -152,6 +166,21 @@ fn main() -> anyhow::Result<()> {
         tracing::warn!("cannot save the queue on the server: {e}");
     }
     Ok(())
+}
+
+/// The window's handle, which the media controls of Windows are tied to.
+#[cfg(windows)]
+fn window_handle(app: &App) -> Option<*mut std::ffi::c_void> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match app.window().window_handle().window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get() as *mut std::ffi::c_void),
+        _ => None,
+    }
+}
+
+#[cfg(not(windows))]
+fn window_handle(_: &App) -> Option<*mut std::ffi::c_void> {
+    None
 }
 
 /// The local library, as the last scan left it.
