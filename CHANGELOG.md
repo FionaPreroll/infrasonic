@@ -327,12 +327,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 ### Changed
 
 - Android: the player in the new layout: ⌄ closes it and ⋯ holds the bookmark, the speed, the
-  sleep timer, the visualizer on a second screen, skipping a preset and the way to the album and
-  the artist. Below the cover or the visualizer, one row switches the visualizer on, names its
+  sleep timer, skipping a preset and the way to the album and the artist. Below the cover or the visualizer, one row switches the visualizer on, names its
   preset, marks it as a favourite and makes it larger; then title, artist and album with the
   favourite, the progress (with the speed and the sleep timer beside the time while they are set),
-  the controls around one large play button, and lyrics, equalizer, Play on and the queue in a
-  row at the bottom.
+  the controls around one large play button, and lyrics, equalizer, Play on (and, with a second
+  screen, the visualizer there) and the queue in a row at the bottom.
 - Terminal player: the palette commands `replaygain`, `bitrate` and `cache` are gone; their
   settings are in Settings › Playback and Settings › Offline and storage.
 - All players: the German texts say the same thing the same way in every player: Titel for

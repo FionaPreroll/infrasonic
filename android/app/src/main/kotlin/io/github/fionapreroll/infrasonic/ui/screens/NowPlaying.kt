@@ -356,8 +356,7 @@ private fun PlayerTopBar(over: Boolean, actions: @Composable RowScope.() -> Unit
 
 /**
  * ⋯: what the player does less often. A bookmark at this position, the speed and the sleep timer (which show beside
- * the time while they are set), the visualizer on a second screen, skipping the preset that shows, and the album and
- * artist of the song.
+ * the time while they are set), skipping the preset that shows, and the album and artist of the song.
  */
 @Composable
 private fun PlayerMenu(song: Song?, status: VisualizerStatus?, actions: PresetActions) {
@@ -367,9 +366,6 @@ private fun PlayerMenu(song: Song?, status: VisualizerStatus?, actions: PresetAc
     var open by remember { mutableStateOf(false) }
     var speed by remember { mutableStateOf(false) }
     var sleep by remember { mutableStateOf(false) }
-    val screen by secondScreen.collectAsState()
-    val cast = Graph.prefs.visualizerSecondScreen
-    val casting by cast.flow.collectAsState()
     IconButton(onClick = { open = true }, Modifier.testTag("player-menu")) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
     DropdownMenu(open, { open = false }) {
         fun item(label: String, onClick: () -> Unit): @Composable () -> Unit = {
@@ -390,9 +386,6 @@ private fun PlayerMenu(song: Song?, status: VisualizerStatus?, actions: PresetAc
         }
         item(stringResource(R.string.visualizer_speed)) { speed = true }()
         item(stringResource(R.string.sleep_timer)) { sleep = true }()
-        screen?.let { name ->
-            item(stringResource(if (casting) R.string.visualizer_cast_stop else R.string.visualizer_cast, name)) { cast.value = !casting }()
-        }
         status?.preset?.let { id -> item(stringResource(R.string.visualizer_skip)) { actions.skip(id) }() }
         song?.albumId?.let { id -> item(stringResource(R.string.go_to_album)) { nav.navigate(Routes.album(id)) }() }
         song?.artistId?.let { id -> item(stringResource(R.string.go_to_artist)) { nav.navigate(Routes.artist(id)) }() }
@@ -455,7 +448,10 @@ private fun VisualizerRow(status: VisualizerStatus?, actions: PresetActions, onS
     }
 }
 
-/** Lyrics, equalizer, Play on and the queue: the player's other views, highlighted while they show. */
+/**
+ * Lyrics, equalizer, Play on and the queue: the player's other views, highlighted while they show; with a second screen,
+ * the visualizer there.
+ */
 @Composable
 private fun PlayerBottomBar(pane: Pane, onPane: (Pane) -> Unit, eqOpen: Boolean, onEq: (Boolean) -> Unit) {
     HorizontalDivider(Modifier.padding(horizontal = 24.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -468,6 +464,7 @@ private fun PlayerBottomBar(pane: Pane, onPane: (Pane) -> Unit, eqOpen: Boolean,
             toggle(Pane.Lyrics, Icons.Default.Lyrics, R.string.lyrics)
             EqualizerButton(eqOpen, onEq)
             PlayOnButton()
+            CastButton()
             toggle(Pane.Queue, Icons.AutoMirrored.Filled.QueueMusic, R.string.queue_short)
         }
     }
