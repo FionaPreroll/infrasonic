@@ -31,6 +31,7 @@ pub fn local_folders() -> LocalFolders {
     LocalFolders {
         folders: vec![root.canonicalize().expect("testdata/local")],
         excluded: Vec::new(),
+        without_server: false,
     }
 }
 

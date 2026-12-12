@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The desktop player: a Slint window on wgpu 30 with the local music library (the folders chosen in Settings,
-//! read by `infrasonic-core`), played through the engine and cpal, and the visualizer drawn by Lactea on the
-//! window's own GPU device. Its settings are those of the configuration file the terminal player uses.
+//! The desktop player: a Slint window on wgpu 30 with the library of a Subsonic server and the local music (the
+//! folders chosen in Settings, read by `infrasonic-core`), played through the engine and cpal, and the visualizer
+//! drawn by Lactea on the window's own GPU device. Its settings and servers are those of the configuration file
+//! the terminal player uses.
 //!
 //! `infrasonic-desktop [FOLDER]… [--config FILE] [--presets DIR] [--visualizer]`: folders given are added to the
 //! library.
@@ -11,6 +12,7 @@
 
 mod covers;
 mod desktop;
+mod server;
 mod visualizer;
 
 use std::path::PathBuf;
@@ -19,12 +21,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
-use infrasonic_core::engine::output::{CpalOutputFactory, OutputFactory};
+use infrasonic_core::engine::output::CpalOutputFactory;
 use infrasonic_core::engine::scope::{Scope, ScopedOutputFactory};
 use infrasonic_core::local::LocalLibrary;
-use infrasonic_core::settings::Playback;
-use infrasonic_core::{Config, Paths, Session, SessionEvent};
-use infrasonic_subsonic as ss;
+use infrasonic_core::{Config, Paths};
 use infrasonic_visualizer::Visualizer;
 use slint::ComponentHandle;
 use slint::wgpu_30::WGPUConfiguration;
@@ -41,7 +41,7 @@ use crate::desktop::Desktop;
 mod ui {
     slint::include_modules!();
 }
-use ui::{AlbumList, App, Player};
+use ui::{App, Player};
 
 /// How often the player bar follows the engine.
 const TICK: Duration = Duration::from_millis(250);
@@ -95,22 +95,37 @@ fn main() -> anyhow::Result<()> {
     let _rt = rt.enter();
     let library = local_library(&paths.data_dir.join("local"))?;
     let scope = Scope::new();
-    let output = Box::new(ScopedOutputFactory::new(
-        CpalOutputFactory {
-            device: config.playback.device.clone(),
-        },
-        Arc::clone(&scope),
-    ));
-    let session = local_session(config.playback.clone(), output, &library)?;
+    let device = config.playback.device.clone();
+    let output_scope = Arc::clone(&scope);
+    let output: desktop::Output = Box::new(move || {
+        Box::new(ScopedOutputFactory::new(
+            CpalOutputFactory {
+                device: device.clone(),
+            },
+            Arc::clone(&output_scope),
+        ))
+    });
     let visualizer = Arc::new(Visualizer::new(scope));
     if let Some(dir) = presets {
         visualizer.set_collections(infrasonic_visualizer::Collections::new(&[dir], Vec::new()));
     }
     visualizer::attach(&app, &visualizer);
 
+    // The server chosen last, or the only one; none where the local library alone was chosen.
+    let server = (!config.local.without_server)
+        .then(|| config.profile(None).ok().map(|(name, _)| name))
+        .flatten();
     let (to, mut from) = tokio::sync::mpsc::unbounded_channel();
-    let desktop = Desktop::new(&app, library, Arc::clone(&session), config, config_path, to);
-    desktop.borrow_mut().show_list(AlbumList::All);
+    let desktop = Desktop::new(
+        &app,
+        library,
+        output,
+        paths.data_dir.clone(),
+        config,
+        config_path,
+        to,
+    );
+    desktop.borrow_mut().start(server);
     desktop.borrow_mut().scan();
     let d = Rc::clone(&desktop);
     slint::spawn_local(async move {
@@ -124,12 +139,18 @@ fn main() -> anyhow::Result<()> {
     let d = Rc::clone(&desktop);
     timer.start(slint::TimerMode::Repeated, TICK, move || {
         if let Ok(mut d) = d.try_borrow_mut() {
-            d.follow(&session.snapshot());
+            d.tick();
         }
     });
 
     app.run()?;
     visualizer.detach();
+    let closing = desktop.borrow().closing();
+    if let Some(session) = closing
+        && let Err(e) = rt.block_on(session.save_play_queue())
+    {
+        tracing::warn!("cannot save the queue on the server: {e}");
+    }
     Ok(())
 }
 
@@ -141,31 +162,6 @@ fn local_library(dir: &std::path::Path) -> anyhow::Result<Arc<LocalLibrary>> {
         tracing::warn!("the library is read again: {e}");
     }
     Ok(library)
-}
-
-/// A session without a server: it plays the songs of the local library. The address is never asked.
-fn local_session(
-    playback: Playback,
-    output: Box<dyn OutputFactory>,
-    library: &Arc<LocalLibrary>,
-) -> anyhow::Result<Arc<Session>> {
-    let client = ss::Client::builder(
-        "http://local.invalid",
-        ss::Auth::ApiKey { key: String::new() },
-    )
-    .client_name("infrasonic")
-    .build()?;
-    let (session, mut events) =
-        Session::with_client(client, ss::ServerInfo::default(), "local", playback, output);
-    session.set_local_files(Some(Arc::clone(library) as _));
-    tokio::spawn(async move {
-        while let Some(e) = events.recv().await {
-            if let SessionEvent::Error(e) = e {
-                tracing::warn!("{e}");
-            }
-        }
-    });
-    Ok(Arc::new(session))
 }
 
 #[cfg(test)]
@@ -181,7 +177,7 @@ mod tests {
 
     use super::*;
     use crate::desktop::Msg;
-    use crate::ui::{Group, Library, Settings, Theme, Tokens, View};
+    use crate::ui::{AlbumList, Group, Library, Settings, Theme, Tokens, View};
 
     /// Slint without a display: the window drawn by its software renderer, on a clock the test moves, so that
     /// animations (a theme's colours) have ended before a picture is taken.
@@ -300,27 +296,27 @@ mod tests {
         let mut config = Config::default();
         config.local.folders = vec![testdata.join("music"), testdata.join("local")];
         let library = local_library(&dir.path().join("local")).expect("library");
-        let session = local_session(
-            config.playback.clone(),
+        let output: desktop::Output = Box::new(|| {
             Box::new(NullOutputFactory::new(
                 OutputSpec {
                     sample_rate: 48_000,
                     channels: 2,
                 },
                 1.0,
-            )),
-            &library,
-        )
-        .expect("session");
+            ))
+        });
         let (to, from) = tokio::sync::mpsc::unbounded_channel();
+        let config_path = dir.path().join("config.toml");
         let desktop = Desktop::new(
             &app,
             Arc::clone(&library),
-            session,
+            output,
+            dir.path().join("data"),
             config,
-            dir.path().join("config.toml"),
+            config_path.clone(),
             to,
         );
+        desktop.borrow_mut().keyring = false;
         let ui = app.clone_strong();
         let mut screen = Screen {
             window,
@@ -401,5 +397,93 @@ mod tests {
         ui.global::<Settings>().set_group(Group::Local);
         screen.shoot("settings", 1280, 800);
         assert_eq!(ui.global::<Settings>().get_folders().row_count(), 2);
+
+        // With the servers of the end-to-end tests: each added through the form, its library beside the local one.
+        for (name, url) in e2e_servers() {
+            let settings = ui.global::<Settings>();
+            settings.set_group(Group::Servers);
+            screen.desktop.borrow_mut().open_form(None);
+            settings.set_form_url(url.as_str().into());
+            settings.set_form_user("admin".into());
+            settings.set_form_password("wrong".into());
+            settings.set_form_name(name.as_str().into());
+            screen.desktop.borrow_mut().check_form(true);
+            screen.settle(1280, 800);
+            assert_eq!(settings.get_form_problem(), 2, "{name}: a wrong password");
+            assert!(settings.get_form_open());
+            settings.set_form_password("admin".into());
+            if name == "navidrome" {
+                screen.shoot("server-form", 1280, 800);
+            }
+            screen.desktop.borrow_mut().check_form(true);
+            screen.settle(1280, 800);
+            assert!(!settings.get_form_open(), "{name}: kept");
+            assert!(lib.get_server() && lib.get_server_name() == name.as_str());
+            let kept = Config::load(&config_path).expect("config");
+            assert_eq!(kept.default_profile.as_deref(), Some(name.as_str()));
+            assert_eq!(kept.profiles[&name].password.as_deref(), Some("admin"));
+            assert!(settings.get_server_kind() != "", "{name}: answered");
+            if name == "navidrome" {
+                screen.shoot("settings-servers", 1280, 800);
+            }
+
+            screen.desktop.borrow_mut().show_list(AlbumList::All);
+            screen.settle(1280, 800);
+            assert!(!lib.get_problem());
+            assert!(
+                lib.get_complete() && lib.get_album_count() >= 2,
+                "{name}: {} albums",
+                lib.get_album_count()
+            );
+            if name == "navidrome" {
+                screen.shoot("server-albums", 1280, 800);
+            }
+            screen.desktop.borrow_mut().show_songs();
+            screen.settle(1280, 800);
+            assert_eq!(lib.get_song_count(), 9, "{name}: all songs");
+            let first = lib
+                .get_album_rows()
+                .row_data(0)
+                .expect("a line")
+                .cards
+                .row_data(0)
+                .expect("an album");
+            screen.desktop.borrow_mut().open(&first.id);
+            screen.settle(1280, 800);
+            assert_eq!(lib.get_view(), View::Album);
+            assert_eq!(lib.get_album().id, first.id);
+            screen.desktop.borrow_mut().search("black");
+            screen.settle(1280, 800);
+            let local = library.search("black").song.len();
+            assert!(
+                lib.get_found_songs().row_count() > local,
+                "{name}: found on the server too"
+            );
+            screen.desktop.borrow_mut().show_list(AlbumList::Local);
+            screen.settle(1280, 800);
+            assert_eq!(
+                lib.get_album_count() as usize,
+                library.albums(infrasonic_core::local::Order::Name).len()
+            );
+            screen.desktop.borrow_mut().choose_server(-1);
+            screen.settle(1280, 800);
+            assert!(!lib.get_server());
+            assert!(
+                Config::load(&config_path)
+                    .expect("config")
+                    .local
+                    .without_server
+            );
+        }
+    }
+
+    /// The servers `scripts/e2e-servers.sh` started, by name.
+    fn e2e_servers() -> Vec<(String, String)> {
+        std::env::var("INFRASONIC_E2E_SERVERS")
+            .unwrap_or_default()
+            .split(';')
+            .filter_map(|s| s.split_once('='))
+            .map(|(n, u)| (n.to_string(), u.to_string()))
+            .collect()
     }
 }

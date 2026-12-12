@@ -4,11 +4,17 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "API key"
+msgstr "API key"
+
 msgid "About infrasonic"
 msgstr "About infrasonic"
 
 msgid "Add folder"
 msgstr "Add folder"
+
+msgid "Add server"
+msgstr "Add server"
 
 msgid "Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are."
 msgstr "Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are."
@@ -16,11 +22,17 @@ msgstr "Add the folders that hold your music. infrasonic reads their tags and co
 msgid "Add to favorites"
 msgstr "Add to favorites"
 
+msgid "Advanced"
+msgstr "Advanced"
+
 msgid "Album"
 msgstr "Album"
 
 msgid "Albums"
 msgstr "Albums"
+
+msgid "Albums and songs come from the server chosen. The folders under Local music stay with them."
+msgstr "Albums and songs come from the server chosen. The folders under Local music stay with them."
 
 msgid "All"
 msgstr "All"
@@ -28,11 +40,35 @@ msgstr "All"
 msgid "Appearance"
 msgstr "Appearance"
 
+msgid "As before"
+msgstr "As before"
+
+msgid "Asking the server…"
+msgstr "Asking the server…"
+
 msgid "Auto"
 msgstr "Auto"
 
 msgid "Black"
 msgstr "Black"
+
+msgid "Cancel"
+msgstr "Cancel"
+
+msgid "Change server"
+msgstr "Change server"
+
+msgid "Change {0}"
+msgstr "Change {0}"
+
+msgid "Check connection"
+msgstr "Check connection"
+
+msgid "Choose server"
+msgstr "Choose server"
+
+msgid "Connected to {0}"
+msgstr "Connected to {0}"
 
 msgid "Crossfade"
 msgstr "Crossfade"
@@ -49,6 +85,15 @@ msgstr "Favorite"
 msgid "Favorites"
 msgstr "Favorites"
 
+msgid "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
+msgstr "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
+
+msgid "Hide password"
+msgstr "Hide password"
+
+msgid "Kept in the system's keyring, not in the configuration file."
+msgstr "Kept in the system's keyring, not in the configuration file."
+
 msgid "Language"
 msgstr "Language"
 
@@ -61,11 +106,29 @@ msgstr "Licence"
 msgid "Light"
 msgstr "Light"
 
+msgid "Local"
+msgstr "Local"
+
 msgid "Local music"
 msgstr "Local music"
 
+msgid "Local music only"
+msgstr "Local music only"
+
+msgid "Login"
+msgstr "Login"
+
+msgid "Manage servers"
+msgstr "Manage servers"
+
+msgid "Most played"
+msgstr "Most played"
+
 msgid "Mute"
 msgstr "Mute"
+
+msgid "Name"
+msgstr "Name"
 
 msgid "Next"
 msgstr "Next"
@@ -75,6 +138,15 @@ msgstr "Nothing found for “{0}”"
 
 msgid "Off"
 msgstr "Off"
+
+msgid "Only for old servers that know no tokens."
+msgstr "Only for old servers that know no tokens."
+
+msgid "Other players carry on where you stopped."
+msgstr "Other players carry on where you stopped."
+
+msgid "Password"
+msgstr "Password"
 
 msgid "Pause"
 msgstr "Pause"
@@ -103,6 +175,9 @@ msgstr "Random"
 msgid "Read again"
 msgstr "Read again"
 
+msgid "Read the library on the server again"
+msgstr "Read the library on the server again"
+
 msgid "Reading {0} of {1} files…"
 msgstr "Reading {0} of {1} files…"
 
@@ -112,11 +187,17 @@ msgstr "Reading…"
 msgid "Recently added"
 msgstr "Recently added"
 
+msgid "Recently played"
+msgstr "Recently played"
+
 msgid "Remove"
 msgstr "Remove"
 
 msgid "Remove from favorites"
 msgstr "Remove from favorites"
+
+msgid "Remove {0}"
+msgstr "Remove {0}"
 
 msgid "Repeat all"
 msgstr "Repeat all"
@@ -130,11 +211,32 @@ msgstr "Repeat song"
 msgid "ReplayGain"
 msgstr "ReplayGain"
 
+msgid "Report plays"
+msgstr "Report plays"
+
+msgid "Save"
+msgstr "Save"
+
+msgid "Save the queue on the server"
+msgstr "Save the queue on the server"
+
 msgid "Search"
 msgstr "Search"
 
+msgid "Send the password without a token"
+msgstr "Send the password without a token"
+
+msgid "Server address"
+msgstr "Server address"
+
+msgid "Servers"
+msgstr "Servers"
+
 msgid "Settings"
 msgstr "Settings"
+
+msgid "Show password"
+msgstr "Show password"
 
 msgid "Shuffle"
 msgstr "Shuffle"
@@ -154,6 +256,24 @@ msgstr "Source code"
 msgid "System"
 msgstr "System"
 
+msgid "The server answered, but not as a Subsonic server does."
+msgstr "The server answered, but not as a Subsonic server does."
+
+msgid "The server does not answer at this address."
+msgstr "The server does not answer at this address."
+
+msgid "The server does not answer."
+msgstr "The server does not answer."
+
+msgid "The server does not take this API key."
+msgstr "The server does not take this API key."
+
+msgid "The server does not take this user name and password."
+msgstr "The server does not take this user name and password."
+
+msgid "The server's certificate is not trusted. If you made it yourself, tick this."
+msgstr "The server's certificate is not trusted. If you made it yourself, tick this."
+
 msgid "Theme"
 msgstr "Theme"
 
@@ -163,8 +283,17 @@ msgstr "Title"
 msgid "Track"
 msgstr "Track"
 
+msgid "Trust the server's own certificate"
+msgstr "Trust the server's own certificate"
+
+msgid "Try again"
+msgstr "Try again"
+
 msgid "Unmute"
 msgstr "Unmute"
+
+msgid "User name"
+msgstr "User name"
 
 msgid "Version"
 msgstr "Version"
@@ -174,6 +303,15 @@ msgstr "Visualizer"
 
 msgid "Volume"
 msgstr "Volume"
+
+msgid "What the server is called in the sidebar."
+msgstr "What the server is called in the sidebar."
+
+msgid "Without a connection infrasonic keeps them and reports them later."
+msgstr "Without a connection infrasonic keeps them and reports them later."
+
+msgid "Without server"
+msgstr "Without server"
 
 msgid "{0} min"
 msgstr "{0} min"
@@ -191,3 +329,8 @@ msgid "{n} song"
 msgid_plural "{n} songs"
 msgstr[0] "{n} song"
 msgstr[1] "{n} songs"
+
+msgid "Reading… {n} song"
+msgid_plural "Reading… {n} songs"
+msgstr[0] "Reading… {n} song"
+msgstr[1] "Reading… {n} songs"

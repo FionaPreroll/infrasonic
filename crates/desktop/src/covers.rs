@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Covers of the local library, read and made small on worker threads, the latest asked first (the ones on
-//! screen), and kept on the UI thread up to a budget of bytes.
+//! Covers of the local library and of the server, read and made small on worker threads, the latest asked first
+//! (the ones on screen), and kept on the UI thread up to a budget of bytes.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use image::{ImageReader, Limits};
 use infrasonic_core::local::LocalLibrary;
-use parking_lot::{Condvar, Mutex};
+use infrasonic_subsonic::Client;
+use parking_lot::{Condvar, Mutex, RwLock};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -36,6 +37,7 @@ pub struct Covers {
     clock: u64,
     asked: HashSet<String>,
     wanted: Arc<(Mutex<Wanted>, Condvar)>,
+    server: Arc<RwLock<Option<Client>>>,
 }
 
 impl std::fmt::Debug for Covers {
@@ -48,22 +50,34 @@ impl std::fmt::Debug for Covers {
 }
 
 impl Covers {
-    /// Start the workers: they read covers from `library`, `side` pixels at most, and send them as
-    /// [`Msg::Cover`].
+    /// Start the workers: they read covers from `library` or the server, `side` pixels at most, and send them as
+    /// [`Msg::Cover`]. The server's are asked for on the runtime of the thread that calls this.
     pub fn new(library: Arc<LocalLibrary>, side: u32, to: UnboundedSender<Msg>) -> Self {
         let wanted: Arc<(Mutex<Wanted>, Condvar)> = Arc::default();
+        let server: Arc<RwLock<Option<Client>>> = Arc::default();
+        let runtime = tokio::runtime::Handle::current();
         for n in 0..WORKERS {
             let wanted = Arc::clone(&wanted);
             let library = Arc::clone(&library);
+            let server = Arc::clone(&server);
+            let runtime = runtime.clone();
             let to = to.clone();
             let spawned = std::thread::Builder::new()
                 .name(format!("covers-{n}"))
                 .spawn(move || {
                     while let Some(id) = next(&wanted) {
-                        let pixels = library
-                            .cover(&id)
-                            .ok()
-                            .and_then(|bytes| small(&bytes, side));
+                        let bytes = if infrasonic_core::is_local_item(&id) {
+                            library.cover(&id).ok()
+                        } else {
+                            let client = server.read().clone();
+                            client.and_then(|c| {
+                                runtime
+                                    .block_on(c.get_cover_art(&id, Some(side)))
+                                    .inspect_err(|e| tracing::debug!("no cover {id}: {e}"))
+                                    .ok()
+                            })
+                        };
+                        let pixels = bytes.and_then(|bytes| small(&bytes, side));
                         if to.send(Msg::Cover(id, pixels)).is_err() {
                             return;
                         }
@@ -79,7 +93,16 @@ impl Covers {
             clock: 0,
             asked: HashSet::new(),
             wanted,
+            server,
         }
+    }
+
+    /// Ask `client` for the covers that are not local from now on, and forget those of the server before.
+    pub fn set_server(&mut self, client: Option<Client>) {
+        *self.server.write() = client;
+        self.kept.retain(|id, _| infrasonic_core::is_local_item(id));
+        self.bytes = self.kept.values().map(|(_, bytes, _)| bytes).sum();
+        self.asked.clear();
     }
 
     /// The cover `id`, if it is kept; else it is asked for, and comes as [`Msg::Cover`].

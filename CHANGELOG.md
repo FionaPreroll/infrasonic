@@ -10,6 +10,17 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: Subsonic servers beside the music on the computer. Settings › Servers adds,
+  changes and removes server profiles (address, user name and password or an API key, a
+  self-signed certificate trusted on first use, the password kept in the system's keyring) and
+  checks a server before keeping it, saying which field is wrong. The server chosen, in the
+  sidebar or the settings, fills Albums (also recently played and most played) and Songs, a
+  page at a time while scrolling; Local shows the albums on the computer beside them, and search
+  finds both. Songs of both play in one queue, which is saved on the server, plays are reported
+  (later, when the server was away), and the server can be asked to read its library again. The
+  profiles are those of the terminal player's `config.toml`.
+- All players: a profile in `config.toml` can trust its server's own certificate by its SHA-256
+  (`certificate = "…"`), as the desktop player keeps it.
 - Desktop player: a native app for Linux, macOS and Windows (`infrasonic-desktop`) that plays
   the music in folders on the computer. Albums show as a grid of covers (all, random, favorites,
   recently added), an album page lists its songs, Songs lists all of them, and search finds

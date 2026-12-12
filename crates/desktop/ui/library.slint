@@ -157,7 +157,11 @@ export component AlbumGrid inherits Rectangle {
     callback open(string);
     callback play(string);
     callback wants-cover(string);
-    ListView {
+    // Scrolled near the end: more lines are wanted, if there are more.
+    callback more;
+    list := ListView {
+        changed content-y => { root.near-end(); }
+        changed content-height => { root.near-end(); }
         for row in root.rows: HorizontalLayout {
             padding-left: root.pad;
             padding-bottom: Page.gap-y;
@@ -170,6 +174,11 @@ export component AlbumGrid inherits Rectangle {
                 play => { root.play(card.id); }
                 wants-cover => { root.wants-cover(card.id); }
             }
+        }
+    }
+    function near-end() {
+        if -list.content-y + 3 * list.visible-height >= list.content-height {
+            root.more();
         }
     }
 }
@@ -322,11 +331,15 @@ export component SongList inherits Rectangle {
     callback play(int);
     callback star(int);
     callback play-next(int);
+    // Scrolled near the end: more songs are wanted, if there are more.
+    callback more;
     VerticalLayout {
         padding-left: root.pad;
         padding-right: root.pad;
         SongHeads { }
-        ListView {
+        list := ListView {
+            changed content-y => { root.near-end(); }
+            changed content-height => { root.near-end(); }
             for song[i] in root.songs: SongItem {
                 song: song;
                 with-artist: true;
@@ -335,6 +348,11 @@ export component SongList inherits Rectangle {
                 star => { root.star(i); }
                 play-next => { root.play-next(i); }
             }
+        }
+    }
+    function near-end() {
+        if -list.content-y + 3 * list.visible-height >= list.content-height {
+            root.more();
         }
     }
 }

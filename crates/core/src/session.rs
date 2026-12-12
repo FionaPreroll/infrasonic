@@ -13,7 +13,7 @@ use infrasonic_subsonic::{Child, Client, ServerInfo, StarTarget, StreamOptions};
 use tokio::sync::mpsc;
 
 use crate::cache::AudioCache;
-use crate::config::{Profile, resolve_auth};
+use crate::config::Profile;
 use crate::http::{Failure, HttpSourceProvider};
 use crate::resume::ResumeStore;
 use crate::scrobble::{ScrobbleAction, ScrobbleTracker};
@@ -85,10 +85,7 @@ impl Session {
         playback: Playback,
         output: Box<dyn OutputFactory>,
     ) -> Result<(Self, mpsc::UnboundedReceiver<SessionEvent>), CoreError> {
-        let auth = resolve_auth(profile_name, profile)?;
-        let client = Client::builder(&profile.url, auth)
-            .client_name("infrasonic")
-            .build()?;
+        let client = crate::config::client(profile_name, profile)?;
         let info = client.connect().await?;
         Ok(Self::with_client(
             client,
@@ -107,10 +104,7 @@ impl Session {
         playback: Playback,
         output: Box<dyn OutputFactory>,
     ) -> Result<(Self, mpsc::UnboundedReceiver<SessionEvent>), CoreError> {
-        let auth = resolve_auth(profile_name, profile)?;
-        let client = Client::builder(&profile.url, auth)
-            .client_name("infrasonic")
-            .build()?;
+        let client = crate::config::client(profile_name, profile)?;
         Ok(Self::with_client(
             client,
             ServerInfo::default(),
