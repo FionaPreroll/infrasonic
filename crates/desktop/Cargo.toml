@@ -10,13 +10,14 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-infrasonic-core.workspace = true
+infrasonic-core = { workspace = true, features = ["keyring"] }
 infrasonic-engine = { workspace = true, features = ["cpal-output"] }
 infrasonic-subsonic.workspace = true
 infrasonic-visualizer.workspace = true
 infrasonic-library.workspace = true
 tokio.workspace = true
 parking_lot.workspace = true
+url.workspace = true
 rand.workspace = true
 # The system's language, for the language setting "System" (Slint reads it the same way).
 sys-locale = "0.3"

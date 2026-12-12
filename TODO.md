@@ -16,5 +16,5 @@ Done.
 
 ## Stage 3: the desktop app
 
-- **desktop-servers**: server profiles in the desktop player (CON-*), with the library of the
-  server beside the local one, artists and genres (LIB-*), the queue and lyrics.
+- **desktop-servers**: artists and genres (LIB-*) in the desktop player, the queue and lyrics as
+  a side panel at the player (mockups approved). Server profiles are done.

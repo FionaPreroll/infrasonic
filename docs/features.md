@@ -7,7 +7,8 @@ file in the same pull request. A new feature gets an ID here first.
 Status: ✓ there · – missing, to be done · ✗ does not fit the platform (reason in brackets) ·
 ~ partly. **Code** says where the behaviour lives today; **→ core** marks what moves into the
 shared crates (`core`, `engine`, `library`, `visualizer`) so that no player builds it again. The
-desktop app (Slint, `crates/desktop`) starts with the local library; its servers come next.
+desktop app (Slint, `crates/desktop`) has servers and the local library; artists, genres, the queue
+and lyrics come next.
 
 ## Navigation
 
@@ -63,12 +64,12 @@ desktop app (Slint, `crates/desktop`) starts with the local library; its servers
 
 | ID | Feature | Android | Web | Terminal | Desktop | Code |
 |---|---|---|---|---|---|---|
-| CON-profiles | Several server profiles | ✓ | ✓ | ✓ | – | Kotlin, `web/store.rs`, `core::config` → core |
-| CON-auth | Token, plain password, API key | ✓ | ✓ | ✓ | – | subsonic |
-| CON-selfsigned | Trust a self-signed certificate | ✓ | ✗ (browser decides) | – | – | ffi, Kotlin → core |
+| CON-profiles | Several server profiles | ✓ | ✓ | ✓ | ✓ | Kotlin, `web/store.rs`, `core::config` → core |
+| CON-auth | Token, plain password, API key | ✓ | ✓ | ✓ | ✓ | subsonic |
+| CON-selfsigned | Trust a self-signed certificate | ✓ | ✗ (browser decides) | ~ (`certificate` in config.toml) | ✓ | `core::config::client`; ffi, Kotlin → core |
 | CON-offline | Offline mode | ✓ | – | ✓ | – | core cache, Kotlin |
 | CON-localonly | Without a server, local music only | ✓ | ✗ (no folders) | – | ✓ | ffi → core |
-| CON-scan | Start a library scan on the server | ✓ | – | ✓ | – | subsonic |
+| CON-scan | Start a library scan on the server | ✓ | – | ✓ | ✓ | subsonic |
 
 ## Library
 
@@ -77,7 +78,7 @@ desktop app (Slint, `crates/desktop`) starts with the local library; its servers
 | LIB-browse | Artists, albums, songs | ✓ | ✓ | ✓ | ~ (albums, songs) | each player |
 | LIB-songs | All songs as a section | ✓ | ✓ | ✓ | ✓ | subsonic |
 | LIB-folders | The server's folders | ✓ | – | ✓ | – | each player |
-| LIB-lists | Album lists (NAV-structure) | ✓ | ✓ | ✓ | ~ (all, random, favourites, recently added) | each player |
+| LIB-lists | Album lists (NAV-structure) | ✓ | ✓ | ✓ | ~ (no top rated) | each player |
 | LIB-genres | Albums and songs by genre | ✓ | ✓ | ✓ | – | each player |
 | LIB-years | Albums by year | ✓ (by decade) | ✓ | ✓ | – | each player |
 | LIB-artist | Artist page: biography, top songs, similar artists | ✓ | ✓ | ~ (similar songs) | – | each player |
@@ -110,8 +111,8 @@ desktop app (Slint, `crates/desktop`) starts with the local library; its servers
 | PLAY-sleep | Sleep timer | ✓ | – | – | – | `core::comfort` (the player keeps the time) |
 | PLAY-resume | Long tracks resume where they stopped | ✓ | – | ✓ | – | `core::resume`, session |
 | PLAY-preload | Preload the next songs | ✓ | ~ (browser) | ✓ | – | core |
-| PLAY-queue-sync | Queue saved on the server | ✓ | ✓ | ✓ | – | core |
-| PLAY-scrobble | Scrobbling, sent later when offline | ✓ | ~ (not later) | ✓ | – | `core::scrobbles` |
+| PLAY-queue-sync | Queue saved on the server | ✓ | ✓ | ✓ | ✓ | core |
+| PLAY-scrobble | Scrobbling, sent later when offline | ✓ | ~ (not later) | ✓ | ✓ | `core::scrobbles` |
 | PLAY-volume | Volume in the player | ✗ (system) | ✓ | ✓ | ✓ | engine |
 | PLAY-repeat | Repeat and shuffle | ✓ | ✓ | ✓ | ✓ | engine |
 | PLAY-media | Media keys, lock screen | ✓ | ✓ | ✓ | – | each platform |
@@ -135,7 +136,7 @@ desktop app (Slint, `crates/desktop`) starts with the local library; its servers
 |---|---|---|---|---|---|---|
 | LOC-folders | Choose, exclude and scan folders | ✓ | ✗ (no folders) | ✓ | ~ (excluding in config.toml) | `core::local`, library; choosing and excluding in Kotlin and tui |
 | LOC-browse | Local music by artist, album, folder | ✓ | ✗ (no folders) | ✓ | ~ (by album) | `core::local`, `library::group` |
-| LOC-mixed | One queue of local and server songs | ✓ | ✗ (no folders) | ✓ | – | core |
+| LOC-mixed | One queue of local and server songs | ✓ | ✗ (no folders) | ✓ | ✓ | core |
 | LOC-tags | Tag editor, several songs at once, file name patterns | ✓ | ✗ (no folders) | – | – | `library::edit`, ffi |
 | LOC-mb | Look albums up on MusicBrainz | ✓ | ✗ (no folders) | – | – | `library::musicbrainz` |
 

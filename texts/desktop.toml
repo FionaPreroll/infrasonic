@@ -13,6 +13,9 @@ all = ["All", "Alle"]
 random = ["Random", "Zufällig"]
 favorites = ["Favorites", "Favoriten"]
 recent = ["Recently added", "Zuletzt hinzugefügt"]
+played = ["Recently played", "Zuletzt gespielt"]
+frequent = ["Most played", "Meistgespielt"]
+local = ["Local", "Lokal"]
 
 [library]
 add_folders = [
@@ -26,6 +29,8 @@ not_found = ["Nothing found for “{0}”", "Nichts gefunden für „{0}“"]
 playing = ["Playing", "Läuft"]
 shuffle_all = ["Shuffle all", "Alles zufällig"]
 title = ["Title", "Titel"]
+no_answer = ["The server does not answer.", "Der Server antwortet nicht."]
+retry = ["Try again", "Erneut versuchen"]
 
 [action]
 play = ["Play", "Abspielen"]
@@ -48,11 +53,18 @@ unmute = ["Unmute", "Ton an"]
 visualizer = ["Visualizer", "Visualizer"]
 volume = ["Volume", "Lautstärke"]
 
+[servers]
+choose = ["Choose server", "Server wählen"]
+local_only = ["Local music only", "Nur lokale Musik"]
+manage = ["Manage servers", "Server verwalten"]
+without = ["Without server", "Ohne Server"]
+
 [groups]
 about = ["About infrasonic", "Über infrasonic"]
 appearance = ["Appearance", "Darstellung"]
 local = ["Local music", "Lokale Musik"]
 playback = ["Playback", "Wiedergabe"]
+servers = ["Servers", "Server"]
 
 [settings.playback]
 album = ["Album", "Album"]
@@ -81,6 +93,67 @@ reading = ["Reading…", "Wird eingelesen…"]
 reading_files = ["Reading {0} of {1} files…", "Lese {0} von {1} Dateien…"]
 remove = ["Remove", "Entfernen"]
 
+[settings.servers]
+add = ["Add server", "Server hinzufügen"]
+change = ["Change {0}", "{0} ändern"]
+from_server = [
+    "Albums and songs come from the server chosen. The folders under Local music stay with them.",
+    "Alben und Titel kommen vom gewählten Server. Die Ordner unter Lokale Musik bleiben immer dabei.",
+]
+read_server = ["Read the library on the server again", "Bibliothek auf dem Server neu einlesen"]
+remove = ["Remove {0}", "{0} entfernen"]
+report = ["Report plays", "Gehörte Titel melden"]
+report_hint = [
+    "Without a connection infrasonic keeps them and reports them later.",
+    "Ohne Verbindung merkt sich infrasonic sie und meldet sie später.",
+]
+sync_queue = ["Save the queue on the server", "Warteschlange auf dem Server speichern"]
+sync_queue_hint = ["Other players carry on where you stopped.", "Andere Player machen dort weiter, wo du aufgehört hast."]
+
+[settings.server_form]
+address = ["Server address", "Server-Adresse"]
+address_problem = ["The server does not answer at this address.", "Unter dieser Adresse antwortet kein Server."]
+advanced = ["Advanced", "Erweitert"]
+api_key = ["API key", "API-Schlüssel"]
+api_key_problem = ["The server does not take this API key.", "Der Server nimmt diesen API-Schlüssel nicht an."]
+as_before = ["As before", "Wie bisher"]
+asking = ["Asking the server…", "Frage den Server…"]
+cancel = ["Cancel", "Abbrechen"]
+certificate = ["Trust the server's own certificate", "Eigenem Zertifikat des Servers vertrauen"]
+certificate_hint = [
+    "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted.",
+    "Für selbst signierte Server, die du selbst betreibst. Nur das Zertifikat vom ersten Verbinden wird akzeptiert.",
+]
+certificate_problem = [
+    "The server's certificate is not trusted. If you made it yourself, tick this.",
+    "Dem Zertifikat des Servers wird nicht vertraut. Wenn du es selbst ausgestellt hast, setz hier den Haken.",
+]
+change = ["Change server", "Server ändern"]
+check = ["Check connection", "Verbindung prüfen"]
+connected = ["Connected to {0}", "Verbunden mit {0}"]
+hide_password = ["Hide password", "Passwort verbergen"]
+keyring = [
+    "Kept in the system's keyring, not in the configuration file.",
+    "Liegt im Schlüsselbund des Systems, nicht in der Konfigurationsdatei.",
+]
+login = ["Login", "Anmeldung"]
+login_problem = [
+    "The server does not take this user name and password.",
+    "Der Server nimmt diesen Benutzernamen und dieses Passwort nicht an.",
+]
+name = ["Name", "Name"]
+name_hint = ["What the server is called in the sidebar.", "So heißt der Server in der Seitenleiste."]
+not_subsonic = [
+    "The server answered, but not as a Subsonic server does.",
+    "Der Server hat geantwortet, aber nicht wie ein Subsonic-Server.",
+]
+old_servers = ["Only for old servers that know no tokens.", "Nur für ältere Server, die keine Token kennen."]
+password = ["Password", "Passwort"]
+plain = ["Send the password without a token", "Passwort ohne Token senden"]
+save = ["Save", "Speichern"]
+show_password = ["Show password", "Passwort zeigen"]
+user = ["User name", "Benutzername"]
+
 [settings.about]
 licence = ["Licence", "Lizenz"]
 source = ["Source code", "Quellcode"]
@@ -92,3 +165,7 @@ search = ["Search", "Suchen"]
 [plurals]
 albums = [{ one = "{n} album", other = "{n} albums" }, { one = "{n} Album", other = "{n} Alben" }]
 songs = [{ one = "{n} song", other = "{n} songs" }, { one = "{n} Titel", other = "{n} Titel" }]
+reading_songs = [
+    { one = "Reading… {n} song", other = "Reading… {n} songs" },
+    { one = "Wird eingelesen… {n} Titel", other = "Wird eingelesen… {n} Titel" },
+]

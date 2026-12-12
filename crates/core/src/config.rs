@@ -67,6 +67,10 @@ pub struct Profile {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
     pub auth: AuthMethod,
+    /// The SHA-256 of the server's own certificate (self-signed, a home CA), trusted instead of
+    /// a certificate authority.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
 }
 
 pub use crate::settings::{Appearance, Offline, Playback, ReplayGainSetting};
@@ -107,6 +111,9 @@ pub struct LocalFolders {
     pub folders: Vec<PathBuf>,
     /// Folders inside those that are left out.
     pub excluded: Vec<PathBuf>,
+    /// The desktop player plays these folders alone, without a server, though there are profiles.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub without_server: bool,
 }
 
 /// The terminal player's equalizer (PLAY-eq): whether it is on, the preamp and the gain of each
@@ -503,6 +510,16 @@ fn run_password_command(name: &str, cmd: &str) -> Result<String, ConfigError> {
     }
     let text = String::from_utf8_lossy(&out.stdout);
     Ok(text.lines().next().unwrap_or("").to_string())
+}
+
+/// The client of a profile, trusting its own certificate where it has one.
+pub fn client(name: &str, p: &Profile) -> Result<infrasonic_subsonic::Client, crate::CoreError> {
+    let mut b = infrasonic_subsonic::Client::builder(&p.url, resolve_auth(name, p)?)
+        .client_name("infrasonic");
+    if let Some(pin) = &p.certificate {
+        b = b.trust_own_certificate(Some(pin));
+    }
+    Ok(b.build()?)
 }
 
 /// Resolve the credentials of a profile. Order: API key, `password_command`,
