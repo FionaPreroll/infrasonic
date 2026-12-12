@@ -1,0 +1,416 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The player's own small set of controls on the design tokens (docs/design.md), not Slint's standard widgets, so
+// that it looks like the other players.
+
+import { Tokens } from "tokens.slint";
+
+// Lucide icons (stroke 1.75 at 24, as everywhere): their path data on a 24 × 24 grid.
+export global Icons {
+    out property <string> albums: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M10 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0";
+    out property <string> songs: "M9 18V5l12-2v13 M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M15 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0";
+    out property <string> search: "M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0 M21 21l-4.3-4.3";
+    out property <string> settings: "M21 4h-7 M10 4H3 M21 12h-9 M8 12H3 M21 20h-5 M12 20H3 M14 2v4 M8 10v4 M16 18v4";
+    out property <string> visualizer: "M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2";
+    out property <string> previous: "M19 20L9 12l10-8z M5 4h2v16H5z";
+    out property <string> next: "M5 4l10 8-10 8z M17 4h2v16h-2z";
+    out property <string> play: "M7 4l13 8-13 8z";
+    out property <string> pause: "M6 4h4v16H6z M14 4h4v16h-4z";
+    out property <string> shuffle: "M18 14l4 4-4 4 M18 2l4 4-4 4 M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22 M2 6h1.9c1.5 0 2.9.9 3.6 2.2 M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8";
+    out property <string> repeat: "M17 2l4 4-4 4 M3 11v-1a4 4 0 0 1 4-4h14 M7 22l-4-4 4-4 M21 13v1a4 4 0 0 1-4 4H3";
+    out property <string> repeat-one: "M17 2l4 4-4 4 M3 11v-1a4 4 0 0 1 4-4h14 M7 22l-4-4 4-4 M21 13v1a4 4 0 0 1-4 4H3 M11 10h1v4";
+    out property <string> heart: "M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z";
+    out property <string> back: "M15 18l-6-6 6-6";
+    out property <string> volume: "M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z M16 9a5 5 0 0 1 0 6";
+    out property <string> muted: "M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6a1.4 1.4 0 0 1-1 .4H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z M22 9l-6 6 M16 9l6 6";
+    out property <string> play-next: "M3 6h12 M3 12h8 M3 18h8 M18 9v10 M14 15l4 4 4-4";
+    out property <string> folder: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z";
+    out property <string> folder-plus: "M12 10v6 M9 13h6 M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z";
+    out property <string> remove: "M18 6L6 18 M6 6l12 12";
+    out property <string> rescan: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5";
+}
+
+// An icon: a Lucide path, drawn with the token's stroke, or filled where `solid`.
+export component Icon inherits Path {
+    in property <string> icon;
+    in property <bool> solid;
+    in property <color> color: Tokens.text-2;
+    commands: icon;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    width: Tokens.icon-size;
+    height: Tokens.icon-size;
+    stroke: solid ? transparent : color;
+    stroke-width: Tokens.icon-stroke * self.width / 24;
+    fill: solid ? color : transparent;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+// A button with an icon only; its name is for screen readers.
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    in property <bool> solid;
+    // Switched on (repeat) or set (a favorite): the icon in the accent.
+    in property <bool> on;
+    // The large round one, play: light on dark, dark on light.
+    in property <bool> primary;
+    in property <length> size: 40px;
+    callback clicked;
+    width: primary ? 44px : size;
+    height: self.width;
+    border-radius: primary ? self.width / 2 : Tokens.radius-control;
+    background: primary ? Tokens.text : touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: button;
+    accessible-label: name;
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: Tokens.motion-fast; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Icon {
+        icon: root.icon;
+        solid: root.solid;
+        color: root.primary ? Tokens.ground : root.on ? Tokens.accent : touch.has-hover ? Tokens.text : Tokens.text-2;
+        width: root.primary ? 18px : root.size >= 40px ? 20px : 18px;
+        height: self.width;
+    }
+}
+
+// A button with a text: the main action of a page filled with the accent, the others outlined.
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> solid;
+    in property <bool> main;
+    callback clicked;
+    height: 40px;
+    horizontal-stretch: 0;
+    border-radius: self.height / 2;
+    background: main ? (touch.has-hover ? Tokens.accent.mix(Tokens.text, 0.85) : Tokens.accent) : touch.has-hover ? Tokens.hover : transparent;
+    border-width: main ? 0 : 1px;
+    border-color: Tokens.line;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: root.main ? 20px : 18px;
+        padding-right: self.padding-left;
+        spacing: Tokens.space * 2;
+        alignment: center;
+        if root.icon != "": Icon {
+            icon: root.icon;
+            solid: root.solid;
+            color: root.main ? Tokens.on-accent : Tokens.text;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.text;
+            color: root.main ? Tokens.on-accent : Tokens.text;
+            font-size: 14px;
+            font-weight: root.main ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A section in the sidebar: icon and name; the open one on the accent's tint. Without a name (the rail), the icon
+// alone, centred.
+export component NavItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    in property <string> label: name;
+    in property <bool> current;
+    callback clicked;
+    height: 36px;
+    border-radius: Tokens.radius-control;
+    background: current ? Tokens.accent.with-alpha(0.12) : touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-item-selected: current;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: root.name == "" ? 0 : Tokens.space * 3;
+        padding-right: root.name == "" ? 0 : Tokens.space * 3;
+        alignment: root.name == "" ? LayoutAlignment.center : LayoutAlignment.stretch;
+        spacing: Tokens.space * 3;
+        if root.icon != "": Icon {
+            icon: root.icon;
+            color: root.current ? Tokens.accent : touch.has-hover ? Tokens.text : Tokens.text-2;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.name != "": Text {
+            text: root.name;
+            color: root.current ? Tokens.accent : touch.has-hover ? Tokens.text : Tokens.text-2;
+            font-size: 14px;
+            font-weight: root.current ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// An album list below Albums in the sidebar, indented under its name.
+export component SubItem inherits Rectangle {
+    in property <string> name;
+    in property <bool> current;
+    callback clicked;
+    height: 32px;
+    border-radius: Tokens.radius-control;
+    background: current ? Tokens.accent.with-alpha(0.12) : touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: button;
+    accessible-label: name;
+    accessible-item-selected: current;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Text {
+        x: 44px;
+        width: parent.width - self.x - Tokens.space * 3;
+        text: root.name;
+        color: root.current ? Tokens.accent : touch.has-hover ? Tokens.text : Tokens.text-2;
+        font-size: 14px;
+        font-weight: root.current ? 600 : 400;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// A tab of the bottom bar in the compact layout: icon over name.
+export component Tab inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    in property <bool> current;
+    callback clicked;
+    accessible-role: tab;
+    accessible-label: name;
+    accessible-item-selected: current;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: Tokens.space;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 56px;
+                height: 28px;
+                border-radius: 14px;
+                background: root.current ? Tokens.accent.with-alpha(0.16) : transparent;
+                Icon {
+                    icon: root.icon;
+                    color: root.current ? Tokens.accent : Tokens.text-2;
+                }
+            }
+        }
+        Text {
+            text: root.name;
+            color: root.current ? Tokens.text : Tokens.text-2;
+            font-size: 12px;
+            font-weight: root.current ? 600 : 400;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+// The search field on top of the sidebar.
+export component SearchField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    callback edited(string);
+    height: 36px;
+    border-radius: Tokens.radius-control;
+    background: Tokens.hover;
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        padding-right: Tokens.space * 3;
+        spacing: Tokens.space * 2;
+        Icon {
+            icon: Icons.search;
+            color: Tokens.text-3;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+        Rectangle {
+            input := TextInput {
+                text <=> root.text;
+                color: Tokens.text;
+                font-size: 14px;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: Tokens.accent.with-alpha(0.35);
+                accessible-label: root.placeholder;
+                edited => { root.edited(self.text); }
+            }
+            if root.text == "": Text {
+                text: root.placeholder;
+                color: Tokens.text-3;
+                font-size: 14px;
+                vertical-alignment: center;
+                x: 0;
+                width: parent.width;
+            }
+        }
+    }
+}
+
+// One of a few choices side by side, the chosen one raised.
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in property <string> name;
+    in-out property <int> selected;
+    callback chosen(int);
+    height: 36px;
+    border-radius: 8px;
+    background: Tokens.raised;
+    accessible-role: tab-list;
+    accessible-label: name;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for option[i] in root.options: Rectangle {
+            border-radius: Tokens.radius-control;
+            background: i == root.selected ? Tokens.hover.mix(Tokens.text, 0.85) : touch.has-hover ? Tokens.hover : transparent;
+            accessible-role: tab;
+            accessible-label: option;
+            accessible-item-selected: i == root.selected;
+            accessible-action-default => { root.selected = i; root.chosen(i); }
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.selected = i;
+                    root.chosen(i);
+                }
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                Text {
+                    text: option;
+                    color: i == root.selected ? Tokens.text : Tokens.text-2;
+                    font-size: 13px;
+                    font-weight: i == root.selected ? 600 : 400;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// A line of the settings: its name, the control at the right.
+export component SettingRow inherits Rectangle {
+    in property <string> name;
+    in property <string> hint;
+    min-height: 56px;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Tokens.line;
+    }
+    HorizontalLayout {
+        spacing: Tokens.space * 4;
+        padding-top: Tokens.space * 2;
+        padding-bottom: Tokens.space * 2;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.name;
+                color: Tokens.text;
+                font-size: Tokens.size-body;
+                wrap: word-wrap;
+            }
+            if root.hint != "": Text {
+                text: root.hint;
+                color: Tokens.text-2;
+                font-size: Tokens.size-meta;
+                wrap: word-wrap;
+            }
+        }
+        @children
+    }
+}
+
+// A thin bar to set a value from 0 to 1 by clicking or dragging: the position in a song, the volume.
+export component Slider inherits Rectangle {
+    in property <float> value;
+    in property <string> name;
+    in property <color> fill: Tokens.text;
+    callback moved(float);
+    height: 16px;
+    accessible-role: slider;
+    accessible-label: name;
+    accessible-value: round(value * 100) + "%";
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-action-increment => { root.moved(min(1, root.value + 0.05)); }
+    accessible-action-decrement => { root.moved(max(0, root.value - 0.05)); }
+    property <float> shown: touch.pressed ? clamp(touch.mouse-x / root.width, 0, 1) : value;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Tokens.line.mix(Tokens.text-3, 0.6);
+        Rectangle {
+            x: 0;
+            width: parent.width * root.shown;
+            border-radius: 2px;
+            background: touch.has-hover || touch.pressed ? Tokens.accent : root.fill;
+        }
+    }
+    if touch.has-hover || touch.pressed: Rectangle {
+        x: root.width * root.shown - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: Tokens.text;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                root.moved(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+    }
+}
+
+// A cover, or while there is none, the album icon on a raised ground.
+export component Cover inherits Rectangle {
+    in property <image> source;
+    in property <string> name;
+    border-radius: Tokens.radius-control;
+    clip: true;
+    background: Tokens.raised;
+    accessible-role: image;
+    accessible-label: name;
+    if root.source.width == 0: Icon {
+        icon: Icons.albums;
+        color: Tokens.text-3;
+        width: min(root.width, root.height) * 0.3;
+        height: self.width;
+    }
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+    }
+}

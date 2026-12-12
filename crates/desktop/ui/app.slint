@@ -1,256 +1,174 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// The desktop player's window: its own small set of components on the design tokens (docs/design.md), not Slint's
-// standard widgets, so that it looks like the other players.
+// The desktop player's window (docs/design.md, Layout): the sections in a sidebar from 1024 px, as a rail below,
+// as tabs at the bottom under 600 px; the page beside them; the player at the bottom.
 
+import { Palette } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
 export { Tokens }
 import "../../../android/app/src/main/res/font/figtree.ttf";
+import { Button, Icon, Icons, NavItem, SearchField, Segmented, SubItem, Tab } from "widgets.slint";
+import { AlbumCard, AlbumGrid, AlbumInfo, AlbumPage, AlbumRow, Page, PageTitle, SearchPage, SongList, SongRow } from "library.slint";
+export { AlbumCard, AlbumInfo, AlbumRow, SongRow }
+import { MiniPlayer, NowPlaying, Player, PlayerBar, Repeat } from "player.slint";
+export { NowPlaying, Player, Repeat }
+import { Group, Settings, SettingsPage, Theme } from "settings.slint";
+export { Group, Settings, Theme }
 
-// Lucide icons (stroke 1.75 at 24, as everywhere): their path data on a 24 × 24 grid.
-export global Icons {
-    out property <string> albums: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M10 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0";
-    out property <string> artists: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2 M8 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0";
-    out property <string> songs: "M9 18V5l12-2v13 M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M15 16a3 3 0 1 0 6 0a3 3 0 1 0 -6 0";
-    out property <string> local: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9L9.6 3.9A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z";
-    out property <string> search: "M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0 M21 21l-4.3-4.3";
-    out property <string> settings: "M21 4h-7 M10 4H3 M21 12h-9 M8 12H3 M21 20h-5 M12 20H3 M14 2v4 M8 10v4 M16 18v4";
-    out property <string> visualizer: "M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2";
-    out property <string> previous: "M19 20L9 12l10-8v16z M5 19V5";
-    out property <string> next: "M5 4l10 8-10 8V4z M19 5v14";
-    out property <string> play: "M6 3l14 9-14 9V3z";
-    out property <string> pause: "M6 4h4v16H6z M14 4h4v16h-4z";
-}
+export enum View { albums, album, songs, search, settings }
 
-// An icon: a Lucide path, drawn with the token's stroke, or filled where `solid`.
-component Icon inherits Path {
-    in property <string> icon;
-    in property <bool> solid;
-    in property <color> color: Tokens.text-2;
-    commands: icon;
-    viewbox-width: 24;
-    viewbox-height: 24;
-    width: Tokens.icon-size;
-    height: Tokens.icon-size;
-    stroke: solid ? transparent : color;
-    stroke-width: Tokens.icon-stroke * self.width / 24;
-    fill: solid ? color : transparent;
-    stroke-line-cap: round;
-    stroke-line-join: round;
-}
+// The album lists of the local library (NAV-structure).
+export enum AlbumList { all, random, favorites, recent }
 
-// A button with an icon only; its name is for screen readers and the tooltip.
-component IconButton inherits Rectangle {
-    in property <string> icon;
-    in property <string> name;
-    in property <bool> solid;
-    in property <bool> on;
-    // The large round one, as play: light on dark, dark on light.
-    in property <bool> primary;
-    callback clicked;
-    width: primary ? 44px : Tokens.target-pointer;
-    height: self.width;
-    border-radius: self.width / 2;
-    background: primary ? Tokens.text : touch.has-hover ? Tokens.hover : transparent;
-    accessible-role: button;
-    accessible-label: name;
-    accessible-action-default => { root.clicked(); }
-    animate background { duration: Tokens.motion-fast; }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    Icon {
-        icon: root.icon;
-        solid: root.solid;
-        color: root.primary ? Tokens.ground : root.on ? Tokens.accent : Tokens.text;
-        width: root.primary ? 20px : 22px;
-        height: self.width;
+// The library's pages: what they show and what they ask the player to do.
+export global Library {
+    in-out property <View> view;
+    in-out property <AlbumList> list;
+    in property <[AlbumRow]> album-rows;
+    in property <int> album-count;
+    // The album page, and the view it was opened from.
+    in property <AlbumInfo> album;
+    in property <[SongRow]> album-songs;
+    in-out property <View> album-from;
+    in property <[SongRow]> songs;
+    in-out property <string> query;
+    in property <[AlbumRow]> found-albums;
+    in property <[SongRow]> found-songs;
+    // The id of the song that plays.
+    in property <string> playing;
+    // No folders yet: the albums page says how to add one.
+    in property <bool> empty;
+    callback show-list(AlbumList);
+    callback show-songs;
+    callback open(string);
+    callback play-album(string);
+    callback shuffle-all;
+    callback wants-cover(string);
+    // The grid's lines hold this many covers now.
+    callback columns(int);
+    callback album-play(int);
+    callback album-shuffle;
+    callback album-star;
+    callback album-song-star(int);
+    callback album-song-next(int);
+    callback songs-play(int);
+    callback songs-star(int);
+    callback songs-next(int);
+    callback search(string);
+    callback found-play(int);
+    callback found-star(int);
+    callback found-next(int);
+
+    public pure function list-name(list: AlbumList) -> string {
+        return list == AlbumList.random ? @tr("Random") : list == AlbumList.favorites ? @tr("Favorites") : list == AlbumList.recent ? @tr("Recently added") : @tr("All");
     }
 }
 
-// A section in the sidebar: icon and name, the open one on the accent's ground.
-component Section inherits Rectangle {
-    in property <string> icon;
-    in property <string> name;
-    in property <bool> current;
-    callback clicked;
-    height: 40px;
-    border-radius: Tokens.radius-control;
-    background: current ? Tokens.accent.with-alpha(0.16) : touch.has-hover ? Tokens.hover : transparent;
-    accessible-role: button;
-    accessible-label: name;
-    accessible-item-selected: current;
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    HorizontalLayout {
-        padding-left: Tokens.space * 3;
-        spacing: Tokens.space * 3;
-        Icon {
-            icon: root.icon;
-            color: root.current ? Tokens.accent : Tokens.text-2;
-            y: (parent.height - self.height) / 2;
-        }
-        Text {
-            text: root.name;
-            color: root.current ? Tokens.text : Tokens.text-2;
-            font-size: Tokens.size-body;
-            font-weight: root.current ? 600 : 400;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-    }
-}
-
-export struct SongRow {
-    title: string,
-    artist: string,
-    time: string,
-}
-
-// A song in a list: number, title and artist, time; the one that plays in the accent.
-component Song inherits Rectangle {
-    in property <int> number;
-    in property <SongRow> song;
-    in property <bool> playing;
-    callback play;
-    height: 56px;
-    border-radius: Tokens.radius-control;
-    background: touch.has-hover ? Tokens.hover : transparent;
-    accessible-role: list-item;
-    accessible-label: song.title;
-    touch := TouchArea {
-        double-clicked => { root.play(); }
-    }
-    HorizontalLayout {
-        padding-left: Tokens.space * 3;
-        padding-right: Tokens.space * 4;
-        spacing: Tokens.space * 4;
-        Text {
-            width: 28px;
-            text: root.number;
-            color: Tokens.text-3;
-            font-size: Tokens.size-meta;
-            horizontal-alignment: right;
-            vertical-alignment: center;
-        }
-        VerticalLayout {
-            alignment: center;
-            Text {
-                text: root.song.title;
-                color: root.playing ? Tokens.accent : Tokens.text;
-                font-size: Tokens.size-body;
-                font-weight: root.playing ? 600 : 400;
-                overflow: elide;
-            }
-            Text {
-                text: root.song.artist;
-                color: Tokens.text-2;
-                font-size: Tokens.size-meta;
-                overflow: elide;
-            }
-        }
-        Text {
-            width: 48px;
-            text: root.song.time;
-            color: Tokens.text-3;
-            font-size: Tokens.size-meta;
-            horizontal-alignment: right;
-            vertical-alignment: center;
-        }
-    }
-}
-
-// The player at the bottom: the song, the controls in the middle, the visualizer at the right.
-component PlayerBar inherits Rectangle {
-    in property <string> title;
-    in property <string> artist;
-    in property <bool> playing;
-    in property <float> progress;
-    in property <string> time;
-    in property <bool> visualizer;
-    callback previous;
-    callback toggle;
-    callback next;
-    callback show-visualizer;
-    height: 84px;
-    background: Tokens.surface;
-    Rectangle {
-        y: 0;
-        height: 1px;
-        background: Tokens.line;
-    }
-    Rectangle {
-        y: 0;
-        x: 0;
-        height: 2px;
-        width: parent.width * root.progress;
-        background: Tokens.text;
-    }
-    HorizontalLayout {
-        padding-left: Tokens.space * 4;
-        padding-right: Tokens.space * 4;
-        spacing: Tokens.space * 4;
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            Text {
-                text: root.title;
-                color: Tokens.text;
-                font-size: Tokens.size-body;
-                font-weight: 600;
-                overflow: elide;
-            }
-            Text {
-                text: root.artist;
-                color: Tokens.text-2;
-                font-size: Tokens.size-meta;
-                overflow: elide;
-            }
+// The album lists as chips, where the sidebar does not show them.
+component ListChips inherits HorizontalLayout {
+    spacing: Tokens.space * 2;
+    alignment: start;
+    for list in [AlbumList.all, AlbumList.random, AlbumList.favorites, AlbumList.recent]: Rectangle {
+        height: 32px;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: list == Library.list ? Tokens.accent.with-alpha(0.45) : Tokens.line;
+        background: list == Library.list ? Tokens.accent.with-alpha(0.10) : touch.has-hover ? Tokens.hover : transparent;
+        accessible-role: button;
+        accessible-label: Library.list-name(list);
+        accessible-item-selected: list == Library.list;
+        accessible-action-default => { Library.show-list(list); }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Library.show-list(list); }
         }
         HorizontalLayout {
-            alignment: center;
-            spacing: Tokens.space * 2;
-            IconButton {
-                icon: Icons.previous;
-                name: @tr("Previous");
-                y: (parent.height - self.height) / 2;
-                clicked => { root.previous(); }
-            }
-            IconButton {
-                icon: root.playing ? Icons.pause : Icons.play;
-                name: root.playing ? @tr("Pause") : @tr("Play");
-                solid: true;
-                primary: true;
-                y: (parent.height - self.height) / 2;
-                clicked => { root.toggle(); }
-            }
-            IconButton {
-                icon: Icons.next;
-                name: @tr("Next");
-                y: (parent.height - self.height) / 2;
-                clicked => { root.next(); }
-            }
-        }
-        HorizontalLayout {
-            alignment: end;
-            horizontal-stretch: 1;
-            spacing: Tokens.space * 2;
+            padding-left: 14px;
+            padding-right: 14px;
             Text {
-                text: root.time;
-                color: Tokens.text-3;
-                font-size: Tokens.size-meta;
+                text: Library.list-name(list);
+                color: list == Library.list ? Tokens.accent : Tokens.text;
+                font-size: 14px;
                 vertical-alignment: center;
             }
-            IconButton {
-                icon: Icons.visualizer;
-                name: @tr("Visualizer");
-                on: root.visualizer;
-                y: (parent.height - self.height) / 2;
-                clicked => { root.show-visualizer(); }
+        }
+    }
+}
+
+component AlbumsView inherits VerticalLayout {
+    in property <bool> expanded;
+    in property <length> pad;
+    in property <length> tile;
+    padding-top: 28px;
+    spacing: 24px;
+    HorizontalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        PageTitle {
+            title: Library.list-name(Library.list);
+            count: @tr("{n} album" | "{n} albums" % Library.album-count);
+            if Library.album-count > 0 && root.width >= Tokens.layout-medium: Button {
+                text: @tr("Shuffle all");
+                icon: Icons.shuffle;
+                clicked => { Library.shuffle-all(); }
             }
         }
+    }
+    if !root.expanded: HorizontalLayout {
+        padding-left: root.pad;
+        ListChips { }
+    }
+    if Library.empty: VerticalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        spacing: Tokens.space * 4;
+        alignment: start;
+        Text {
+            text: @tr("Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are.");
+            color: Tokens.text-2;
+            font-size: Tokens.size-body;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                main: true;
+                text: @tr("Add folder");
+                icon: Icons.folder-plus;
+                clicked => { Settings.add-folder(); }
+            }
+        }
+    }
+    AlbumGrid {
+        vertical-stretch: 1;
+        rows: Library.album-rows;
+        pad: root.pad;
+        tile: root.tile;
+        open(id) => { Library.open(id); }
+        play(id) => { Library.play-album(id); }
+        wants-cover(id) => { Library.wants-cover(id); }
+    }
+}
+
+component SongsView inherits VerticalLayout {
+    in property <length> pad;
+    padding-top: 28px;
+    spacing: 16px;
+    HorizontalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        PageTitle {
+            title: @tr("Songs");
+            count: @tr("{n} song" | "{n} songs" % Library.songs.length);
+        }
+    }
+    SongList {
+        vertical-stretch: 1;
+        songs: Library.songs;
+        playing: Library.playing;
+        pad: root.pad - Tokens.space * 3;
+        play(i) => { Library.songs-play(i); }
+        star(i) => { Library.songs-star(i); }
+        play-next(i) => { Library.songs-next(i); }
     }
 }
 
@@ -262,26 +180,49 @@ export component App inherits Window {
     preferred-height: 800px;
     background: Tokens.ground;
     default-font-family: Tokens.font-family;
-    in property <[SongRow]> songs;
-    in property <int> current: -1;
-    in property <bool> playing;
-    in property <float> progress;
-    in property <string> time;
-    in-out property <bool> visualizer;
-    // The visualizer's latest frame, a texture on the same GPU.
+    // The visualizer's latest frame, a texture on the same GPU, and the size it should have.
     in property <image> picture;
     out property <length> picture-width: picture-area.width;
     out property <length> picture-height: picture-area.height;
-    callback play(int);
-    callback previous;
-    callback toggle;
-    callback next;
+
+    property <bool> expanded: root.width >= Tokens.layout-expanded;
+    property <bool> compact: root.width < Tokens.layout-medium;
+    property <length> side: root.expanded ? 240px : root.compact ? 0 : 88px;
+    property <length> pad: root.compact ? Page.padding-narrow : Page.padding;
+    // The album grid: as many covers side by side as fit at their least width, sharing the room.
+    property <length> grid-width: root.width - root.side - 2 * root.pad - 12px;
+    property <int> columns: max(1, floor((root.grid-width + Page.gap-x) / (Tokens.layout-cover-min-desktop + Page.gap-x)));
+    property <length> tile: (root.grid-width - (root.columns - 1) * Page.gap-x) / root.columns;
+    changed columns => { Library.columns(root.columns); }
+
+    // The colour scheme: the system's, or the one chosen; Slint's own widgets (the scroll bars) follow it.
+    property <Theme> theme: Settings.theme;
+    property <ColorScheme> scheme: Palette.color-scheme;
+    changed theme => { root.choose-theme(); }
+    changed scheme => { root.apply-theme(); }
+    init => {
+        root.choose-theme();
+        Library.columns(root.columns);
+    }
+    function choose-theme() {
+        Palette.color-scheme = root.theme == Theme.light ? ColorScheme.light : root.theme == Theme.system ? ColorScheme.unknown : ColorScheme.dark;
+        root.apply-theme();
+    }
+    function apply-theme() {
+        Tokens.light = root.theme == Theme.light || (root.theme == Theme.system && Palette.color-scheme == ColorScheme.light);
+        Tokens.black = root.theme == Theme.black;
+    }
+
+    // Placed, so that the window's size does not follow what the layout holds at that size.
     VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
         HorizontalLayout {
             vertical-stretch: 1;
-            // The sections, by name from 1024 px, as icons below (docs/design.md, Layout).
-            Rectangle {
-                width: root.width >= Tokens.layout-expanded ? 240px : 88px;
+            if !root.compact: Rectangle {
+                width: root.side;
                 background: Tokens.surface;
                 Rectangle {
                     x: parent.width - 1px;
@@ -289,86 +230,169 @@ export component App inherits Window {
                     background: Tokens.line;
                 }
                 VerticalLayout {
-                    padding: Tokens.space * 3;
-                    spacing: Tokens.space;
-                    alignment: start;
-                    Section {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 20px;
+                    padding-bottom: 20px;
+                    spacing: 2px;
+                    if root.expanded: Text {
+                        text: "infrasonic";
+                        color: Tokens.text;
+                        font-size: 16px;
+                        font-weight: 700;
+                        letter-spacing: -0.16px;
+                        accessible-role: text;
+                    }
+                    if root.expanded: Rectangle { height: 16px; }
+                    if root.expanded: SearchField {
+                        text <=> Library.query;
+                        placeholder: @tr("action" => "Search");
+                        edited(q) => { Library.search(q); }
+                    }
+                    if root.expanded: Rectangle { height: 12px; }
+                    if !root.expanded: NavItem {
                         icon: Icons.search;
-                        name: root.width >= Tokens.layout-expanded ? @tr("Search") : "";
+                        label: @tr("Search");
+                        current: Library.view == View.search;
+                        clicked => { Library.view = View.search; }
                     }
-                    Rectangle { height: Tokens.space * 2; }
-                    Section {
+                    NavItem {
                         icon: Icons.albums;
-                        name: root.width >= Tokens.layout-expanded ? @tr("Albums") : "";
+                        name: root.expanded ? @tr("Albums") : "";
+                        label: @tr("Albums");
+                        current: !root.expanded && (Library.view == View.albums || Library.view == View.album);
+                        clicked => { Library.show-list(Library.list); }
                     }
-                    Section {
-                        icon: Icons.artists;
-                        name: root.width >= Tokens.layout-expanded ? @tr("Artists") : "";
+                    if root.expanded: VerticalLayout {
+                        spacing: 2px;
+                        for list in [AlbumList.all, AlbumList.random, AlbumList.favorites, AlbumList.recent]: SubItem {
+                            name: Library.list-name(list);
+                            current: Library.view == View.albums && Library.list == list;
+                            clicked => { Library.show-list(list); }
+                        }
                     }
-                    Section {
+                    NavItem {
                         icon: Icons.songs;
-                        name: root.width >= Tokens.layout-expanded ? @tr("Songs") : "";
+                        name: root.expanded ? @tr("Songs") : "";
+                        label: @tr("Songs");
+                        current: Library.view == View.songs;
+                        clicked => { Library.show-songs(); }
                     }
-                    Section {
-                        icon: Icons.local;
-                        name: root.width >= Tokens.layout-expanded ? @tr("Local") : "";
-                        current: true;
+                    Rectangle { vertical-stretch: 1; }
+                    NavItem {
+                        icon: Icons.settings;
+                        name: root.expanded ? @tr("Settings") : "";
+                        label: @tr("Settings");
+                        current: Library.view == View.settings;
+                        clicked => { Library.view = View.settings; }
                     }
                 }
             }
-            VerticalLayout {
-                padding: Tokens.space * 8;
-                padding-bottom: Tokens.space * 6;
-                spacing: Tokens.space * 4;
-                Text {
-                    text: root.visualizer ? @tr("Visualizer") : @tr("Local");
-                    color: Tokens.text;
-                    font-size: Tokens.size-page;
-                    font-weight: 700;
-                    accessible-role: text;
+            // The page, or the visualizer in its place.
+            Rectangle {
+                horizontal-stretch: 1;
+                picture-area := Rectangle {
+                    visible: Player.visualizer;
+                    background: black;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.picture;
+                        image-fit: fill;
+                        accessible-role: image;
+                        accessible-label: @tr("Visualizer");
+                    }
                 }
-                // The songs, or the visualizer in their place.
-                Rectangle {
-                    vertical-stretch: 1;
-                    picture-area := Rectangle {
-                        visible: root.visualizer;
-                        border-radius: Tokens.radius-sheet;
-                        clip: true;
-                        background: black;
-                        Image {
-                            width: parent.width;
-                            height: parent.height;
-                            source: root.picture;
-                            image-fit: fill;
-                            accessible-role: image;
-                            accessible-label: @tr("Visualizer");
+                if !Player.visualizer && Library.view == View.albums: AlbumsView {
+                    expanded: root.expanded;
+                    pad: root.pad;
+                    tile: root.tile;
+                }
+                if !Player.visualizer && Library.view == View.album: AlbumPage {
+                    album: Library.album;
+                    songs: Library.album-songs;
+                    playing: Library.playing;
+                    pad: root.pad;
+                    back-to: Library.album-from == View.search ? @tr("Search") : Library.album-from == View.songs ? @tr("Songs") : Library.list-name(Library.list);
+                    back => { Library.view = Library.album-from; }
+                    play(i) => { Library.album-play(i); }
+                    shuffle => { Library.album-shuffle(); }
+                    star-album => { Library.album-star(); }
+                    star(i) => { Library.album-song-star(i); }
+                    play-next(i) => { Library.album-song-next(i); }
+                }
+                if !Player.visualizer && Library.view == View.songs: SongsView {
+                    pad: root.pad;
+                }
+                if !Player.visualizer && Library.view == View.search: VerticalLayout {
+                    if !root.expanded: HorizontalLayout {
+                        padding-left: root.pad;
+                        padding-right: root.pad;
+                        padding-top: 20px;
+                        SearchField {
+                            text <=> Library.query;
+                            placeholder: @tr("action" => "Search");
+                            edited(q) => { Library.search(q); }
                         }
                     }
-                    if !root.visualizer: Flickable {
-                        VerticalLayout {
-                            alignment: start;
-                            for song[i] in root.songs: Song {
-                                number: i + 1;
-                                song: song;
-                                playing: i == root.current;
-                                play => { root.play(i); }
-                            }
-                        }
+                    SearchPage {
+                        vertical-stretch: 1;
+                        query: Library.query;
+                        albums: Library.found-albums;
+                        songs: Library.found-songs;
+                        playing: Library.playing;
+                        pad: root.pad;
+                        tile: root.tile;
+                        titled: root.expanded;
+                        open(id) => { Library.open(id); }
+                        play-album(id) => { Library.play-album(id); }
+                        wants-cover(id) => { Library.wants-cover(id); }
+                        play(i) => { Library.found-play(i); }
+                        star(i) => { Library.found-star(i); }
+                        play-next(i) => { Library.found-next(i); }
                     }
+                }
+                if !Player.visualizer && Library.view == View.settings: SettingsPage {
+                    pad: root.pad;
                 }
             }
         }
-        PlayerBar {
-            title: root.current >= 0 ? root.songs[root.current].title : "";
-            artist: root.current >= 0 ? root.songs[root.current].artist : "";
-            playing: root.playing;
-            progress: root.progress;
-            time: root.time;
-            visualizer: root.visualizer;
-            previous => { root.previous(); }
-            toggle => { root.toggle(); }
-            next => { root.next(); }
-            show-visualizer => { root.visualizer = !root.visualizer; }
+        if !root.compact: PlayerBar { }
+        if root.compact && Player.now.id != "": MiniPlayer { }
+        if root.compact: Rectangle {
+            height: 64px;
+            background: Tokens.surface;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Tokens.line;
+            }
+            HorizontalLayout {
+                Tab {
+                    icon: Icons.albums;
+                    name: @tr("Albums");
+                    current: Library.view == View.albums || Library.view == View.album;
+                    clicked => { Player.visualizer = false; Library.show-list(Library.list); }
+                }
+                Tab {
+                    icon: Icons.songs;
+                    name: @tr("Songs");
+                    current: Library.view == View.songs;
+                    clicked => { Player.visualizer = false; Library.show-songs(); }
+                }
+                Tab {
+                    icon: Icons.search;
+                    name: @tr("Search");
+                    current: Library.view == View.search;
+                    clicked => { Player.visualizer = false; Library.view = View.search; }
+                }
+                Tab {
+                    icon: Icons.settings;
+                    name: @tr("Settings");
+                    current: Library.view == View.settings;
+                    clicked => { Player.visualizer = false; Library.view = View.settings; }
+                }
+            }
         }
     }
 }
