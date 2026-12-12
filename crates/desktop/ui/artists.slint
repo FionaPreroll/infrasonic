@@ -1,0 +1,579 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Artists and genres: all artists by letter, an artist with its songs, albums and similar artists, all genres, and
+// the head of a genre's page.
+
+import { ListView } from "std-widgets.slint";
+import { Tokens } from "tokens.slint";
+import { Button, Cover, Icon, IconButton, Icons, Segmented } from "widgets.slint";
+import { AlbumRow, AlbumTile, Page, PageTitle, SongItem, SongRow } from "library.slint";
+
+export struct ArtistCard {
+    id: string,
+    name: string,
+    // Shown while there is no picture.
+    initials: string,
+    // 1: the unknown artist, 2: various artists, whose names the player gives; else 0.
+    kind: int,
+    albums: int,
+    cover: image,
+}
+
+// A line of the artists: a letter's head, or artists side by side.
+export struct ArtistLine {
+    letter: string,
+    cards: [ArtistCard],
+}
+
+// Where a letter's head is in the list.
+export struct Jump {
+    letter: string,
+    y: length,
+}
+
+export struct ArtistHead {
+    id: string,
+    name: string,
+    initials: string,
+    kind: int,
+    albums: int,
+    songs: int,
+    biography: string,
+    starred: bool,
+    cover: image,
+}
+
+export struct GenreRow {
+    name: string,
+    albums: int,
+    songs: int,
+}
+
+export struct GenreLine {
+    genres: [GenreRow],
+}
+
+// An artist's name; the player names the unknown artist and various artists.
+export global Names {
+    public pure function artist(name: string, kind: int) -> string {
+        return kind == 1 ? @tr("Unknown artist") : kind == 2 ? @tr("Various artists") : name;
+    }
+    public pure function holds(albums: int, songs: int) -> string {
+        return songs > 0 ? @tr("{n} album" | "{n} albums" % albums) + " · " + @tr("{n} song" | "{n} songs" % songs) : @tr("{n} album" | "{n} albums" % albums);
+    }
+}
+
+// The heights of the artists' lines, which the player counts on to jump to a letter.
+export global ArtistSizes {
+    out property <length> head: 44px;
+    out property <length> line: 56px;
+}
+
+// An artist's picture, or while there is none, the first letters of the name on a raised circle.
+export component Avatar inherits Rectangle {
+    in property <image> source;
+    in property <string> name;
+    in property <string> initials;
+    border-radius: self.width / 2;
+    clip: true;
+    background: Tokens.line;
+    if root.source.width == 0: Text {
+        text: root.initials;
+        color: Tokens.text-2;
+        font-size: root.width * 0.36;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+        accessible-role: image;
+        accessible-label: root.name;
+    }
+}
+
+// An artist in the list: picture, name and albums; on hover the button that plays them.
+component ArtistItem inherits Rectangle {
+    in property <ArtistCard> card;
+    callback open;
+    callback play;
+    callback wants-cover;
+    property <string> id: card.id;
+    height: ArtistSizes.line;
+    border-radius: Tokens.radius-control;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: button;
+    accessible-label: Names.artist(card.name, card.kind);
+    accessible-action-default => { root.open(); }
+    init => {
+        if root.card.cover.width == 0 {
+            root.wants-cover();
+        }
+    }
+    changed id => {
+        if root.card.cover.width == 0 {
+            root.wants-cover();
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(); }
+    }
+    HorizontalLayout {
+        padding-left: Tokens.space * 2;
+        padding-right: Tokens.space;
+        spacing: Tokens.space * 3;
+        Avatar {
+            width: 40px;
+            height: 40px;
+            y: (parent.height - self.height) / 2;
+            source: root.card.cover;
+            name: root.card.name;
+            initials: root.card.initials;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: Names.artist(root.card.name, root.card.kind);
+                color: Tokens.text;
+                font-size: 14px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: Names.holds(root.card.albums, 0);
+                color: Tokens.text-3;
+                font-size: Tokens.size-meta;
+                overflow: elide;
+            }
+        }
+        if touch.has-hover: IconButton {
+            icon: Icons.play;
+            solid: true;
+            name: @tr("Play");
+            y: (parent.height - self.height) / 2;
+            clicked => { root.play(); }
+        }
+    }
+}
+
+// All artists in lines, a letter's head before its artists; the letters at the right jump to theirs.
+export component ArtistsPage inherits Rectangle {
+    in property <[ArtistLine]> lines;
+    in property <[Jump]> jumps;
+    in property <int> count;
+    // Artists side by side.
+    in property <int> columns: 1;
+    in property <bool> complete;
+    in property <length> pad;
+    callback open(string);
+    callback play(string);
+    callback wants-cover(string);
+    callback shuffle;
+    VerticalLayout {
+        padding-top: 28px;
+        spacing: 16px;
+        HorizontalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            PageTitle {
+                title: @tr("Artists");
+                count: root.complete ? @tr("{n} artist" | "{n} artists" % root.count) : "";
+                if root.count > 0 && root.width >= Tokens.layout-medium: Button {
+                    text: @tr("Shuffle");
+                    icon: Icons.shuffle;
+                    clicked => { root.shuffle(); }
+                }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            list := ListView {
+                for line in root.lines: HorizontalLayout {
+                    padding-left: root.pad - Tokens.space * 2;
+                    padding-right: Tokens.space * 2;
+                    spacing: Page.gap-x;
+                    height: line.letter != "" ? ArtistSizes.head : ArtistSizes.line;
+                    alignment: start;
+                    if line.letter != "": HorizontalLayout {
+                        padding-left: Tokens.space * 2;
+                        Text {
+                            text: line.letter;
+                            color: Tokens.text-3;
+                            font-size: Tokens.size-meta;
+                            font-weight: 600;
+                            vertical-alignment: bottom;
+                        }
+                    }
+                    for card in line.cards: ArtistItem {
+                        width: (list.visible-width - root.pad - (root.columns - 1) * Page.gap-x) / root.columns;
+                        card: card;
+                        open => { root.open(card.id); }
+                        play => { root.play(card.id); }
+                        wants-cover => { root.wants-cover(card.id); }
+                    }
+                }
+            }
+            if root.jumps.length > 1 && root.width >= Tokens.layout-medium: VerticalLayout {
+                width: 28px;
+                padding-right: 8px;
+                alignment: start;
+                for jump in root.jumps: Rectangle {
+                    height: 17px;
+                    accessible-role: button;
+                    accessible-label: jump.letter;
+                    accessible-action-default => { list.content-y = -min(jump.y, max(0, list.content-height - list.visible-height)); }
+                    jump-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { list.content-y = -min(jump.y, max(0, list.content-height - list.visible-height)); }
+                    }
+                    Text {
+                        text: jump.letter;
+                        color: jump-touch.has-hover ? Tokens.accent : Tokens.text-2;
+                        font-size: 11px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A line on a page that leads back: an arrow and where to.
+export component BackLink inherits HorizontalLayout {
+    in property <string> to;
+    callback clicked;
+    alignment: start;
+    Rectangle {
+        height: 32px;
+        accessible-role: button;
+        accessible-label: root.to;
+        accessible-action-default => { root.clicked(); }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Icon {
+                icon: Icons.back;
+                color: touch.has-hover ? Tokens.text : Tokens.text-2;
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                text: root.to;
+                color: touch.has-hover ? Tokens.text : Tokens.text-2;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// A group's name on a page.
+component Heading inherits Text {
+    color: Tokens.text;
+    font-size: Tokens.size-group;
+    font-weight: 600;
+}
+
+// A similar artist: a round picture over the name.
+component SimilarArtist inherits VerticalLayout {
+    in property <ArtistCard> card;
+    in property <length> size;
+    callback open;
+    callback wants-cover;
+    property <string> id: card.id;
+    width: root.size;
+    spacing: 10px;
+    accessible-role: button;
+    accessible-label: card.name;
+    accessible-action-default => { root.open(); }
+    init => {
+        if root.card.cover.width == 0 {
+            root.wants-cover();
+        }
+    }
+    changed id => {
+        if root.card.cover.width == 0 {
+            root.wants-cover();
+        }
+    }
+    Avatar {
+        width: root.size;
+        height: root.size;
+        source: root.card.cover;
+        name: root.card.name;
+        initials: root.card.initials;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.open(); }
+        }
+    }
+    Text {
+        text: root.card.name;
+        color: Tokens.text;
+        font-size: 14px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+}
+
+// An artist: picture, name, biography and the main actions; the songs played most, the albums, similar artists.
+export component ArtistPage inherits Rectangle {
+    in property <ArtistHead> artist;
+    in property <[SongRow]> songs;
+    in property <[AlbumRow]> albums;
+    in property <[ArtistCard]> similar;
+    in property <string> playing;
+    in property <length> pad;
+    in property <length> tile;
+    callback back;
+    callback play;
+    callback shuffle;
+    callback star;
+    callback play-song(int);
+    callback star-song(int);
+    callback play-next(int);
+    callback open-album(string);
+    callback play-album(string);
+    callback wants-cover(string);
+    callback open-artist(string);
+    callback wants-artist-cover(string);
+    property <bool> stacked: root.width < Tokens.layout-medium;
+    property <bool> whole-biography;
+    Flickable {
+        VerticalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            padding-top: 20px;
+            padding-bottom: 40px;
+            alignment: start;
+            BackLink {
+                to: @tr("Artists");
+                clicked => { root.back(); }
+            }
+            Rectangle { height: 12px; }
+            HorizontalLayout {
+                spacing: 32px;
+                alignment: start;
+                Avatar {
+                    width: root.stacked ? 120px : 200px;
+                    height: self.width;
+                    source: root.artist.cover;
+                    name: root.artist.name;
+                    initials: root.artist.initials;
+                }
+                VerticalLayout {
+                    alignment: end;
+                    spacing: Tokens.space * 2;
+                    max-width: 720px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: Names.artist(root.artist.name, root.artist.kind);
+                        color: Tokens.text;
+                        font-size: root.stacked ? Tokens.size-page : Tokens.size-album;
+                        font-weight: 700;
+                        letter-spacing: -0.02 * self.font-size;
+                        wrap: word-wrap;
+                        accessible-role: text;
+                    }
+                    Text {
+                        text: Names.holds(root.artist.albums, root.artist.songs);
+                        color: Tokens.text-2;
+                        font-size: 14px;
+                    }
+                    if root.artist.biography != "": Text {
+                        text: root.artist.biography;
+                        color: Tokens.text-2;
+                        font-size: 14px;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: root.whole-biography ? 100000px : 3 * 14px * 1.5;
+                    }
+                    HorizontalLayout {
+                        padding-top: 8px;
+                        spacing: Tokens.space * 2;
+                        alignment: start;
+                        Button {
+                            main: true;
+                            text: @tr("Play");
+                            icon: Icons.play;
+                            solid: true;
+                            clicked => { root.play(); }
+                        }
+                        Button {
+                            text: @tr("Shuffle");
+                            icon: Icons.shuffle;
+                            clicked => { root.shuffle(); }
+                        }
+                        IconButton {
+                            icon: Icons.heart;
+                            name: root.artist.starred ? @tr("Remove from favorites") : @tr("Add to favorites");
+                            solid: root.artist.starred;
+                            on: root.artist.starred;
+                            clicked => { root.star(); }
+                        }
+                        if root.artist.biography != "" && !root.stacked: Rectangle {
+                            width: bio-text.preferred-width + 16px;
+                            accessible-role: button;
+                            accessible-label: bio-text.text;
+                            accessible-action-default => { root.whole-biography = !root.whole-biography; }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.whole-biography = !root.whole-biography; }
+                            }
+                            bio-text := Text {
+                                text: root.whole-biography ? @tr("Less") : @tr("Whole biography");
+                                color: Tokens.accent;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+            if root.songs.length > 0: VerticalLayout {
+                padding-top: 36px;
+                max-width: 960px;
+                Heading {
+                    text: @tr("Top songs");
+                }
+                Rectangle { height: 8px; }
+                for song[i] in root.songs: SongItem {
+                    song: song;
+                    with-artist: false;
+                    playing: song.id == root.playing;
+                    play => { root.play-song(i); }
+                    star => { root.star-song(i); }
+                    play-next => { root.play-next(i); }
+                }
+            }
+            if root.albums.length > 0: VerticalLayout {
+                padding-top: 36px;
+                spacing: Page.gap-y;
+                Heading {
+                    text: @tr("Albums");
+                }
+                for row in root.albums: HorizontalLayout {
+                    spacing: Page.gap-x;
+                    alignment: start;
+                    for card in row.cards: AlbumTile {
+                        card: card;
+                        size: root.tile;
+                        open => { root.open-album(card.id); }
+                        play => { root.play-album(card.id); }
+                        wants-cover => { root.wants-cover(card.id); }
+                    }
+                }
+            }
+            if root.similar.length > 0: VerticalLayout {
+                padding-top: 40px;
+                spacing: 16px;
+                Heading {
+                    text: @tr("Similar artists");
+                }
+                HorizontalLayout {
+                    spacing: Page.gap-x;
+                    alignment: start;
+                    for card in root.similar: SimilarArtist {
+                        card: card;
+                        size: min(140px, root.tile);
+                        open => { root.open-artist(card.id); }
+                        wants-cover => { root.wants-artist-cover(card.id); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A genre in the list: its name, what it holds.
+component GenreItem inherits Rectangle {
+    in property <GenreRow> genre;
+    callback open;
+    height: 48px;
+    border-radius: Tokens.radius-control;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: button;
+    accessible-label: genre.name;
+    accessible-action-default => { root.open(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(); }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Tokens.line;
+    }
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        padding-right: Tokens.space * 3;
+        spacing: Tokens.space * 3;
+        Text {
+            text: root.genre.name;
+            color: Tokens.text;
+            font-size: Tokens.size-body;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Text {
+            text: Names.holds(root.genre.albums, root.genre.songs);
+            color: Tokens.text-3;
+            font-size: Tokens.size-meta;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// All genres in columns, by name or by how many albums they hold.
+export component GenresPage inherits Rectangle {
+    in property <[GenreLine]> lines;
+    in property <int> count;
+    in-out property <int> order;
+    in property <int> columns: 1;
+    in property <length> pad;
+    callback sort(int);
+    callback open(string);
+    VerticalLayout {
+        padding-top: 28px;
+        spacing: 16px;
+        HorizontalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            PageTitle {
+                title: @tr("Genres");
+                count: @tr("{n} genre" | "{n} genres" % root.count);
+                if root.width >= Tokens.layout-medium: Segmented {
+                    name: @tr("Order");
+                    options: [@tr("Name"), @tr("Most albums")];
+                    selected <=> root.order;
+                    chosen(i) => { root.sort(i); }
+                }
+            }
+        }
+        genre-list := ListView {
+            vertical-stretch: 1;
+            for line in root.lines: HorizontalLayout {
+                padding-left: root.pad - Tokens.space * 3;
+                padding-right: root.pad - Tokens.space * 3;
+                spacing: 32px;
+                alignment: start;
+                for genre in line.genres: GenreItem {
+                    width: (genre-list.visible-width - 2 * (root.pad - Tokens.space * 3) - (root.columns - 1) * 32px) / root.columns;
+                    genre: genre;
+                    open => { root.open(genre.name); }
+                }
+            }
+        }
+    }
+}

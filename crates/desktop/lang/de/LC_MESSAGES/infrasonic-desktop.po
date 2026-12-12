@@ -40,6 +40,9 @@ msgstr "Alle"
 msgid "Appearance"
 msgstr "Darstellung"
 
+msgid "Artists"
+msgstr "Künstler"
+
 msgid "As before"
 msgstr "Wie bisher"
 
@@ -88,6 +91,9 @@ msgstr "Favoriten"
 msgid "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
 msgstr "Für selbst signierte Server, die du selbst betreibst. Nur das Zertifikat vom ersten Verbinden wird akzeptiert."
 
+msgid "Genres"
+msgstr "Genres"
+
 msgid "Hide password"
 msgstr "Passwort verbergen"
 
@@ -99,6 +105,9 @@ msgstr "Sprache"
 
 msgid "Length"
 msgstr "Dauer"
+
+msgid "Less"
+msgstr "Weniger"
 
 msgid "Licence"
 msgstr "Lizenz"
@@ -121,6 +130,12 @@ msgstr "Anmeldung"
 msgid "Manage servers"
 msgstr "Server verwalten"
 
+msgid "More"
+msgstr "Mehr"
+
+msgid "Most albums"
+msgstr "Meiste Alben"
+
 msgid "Most played"
 msgstr "Meistgespielt"
 
@@ -141,6 +156,9 @@ msgstr "Aus"
 
 msgid "Only for old servers that know no tokens."
 msgstr "Nur für ältere Server, die keine Token kennen."
+
+msgid "Order"
+msgstr "Reihenfolge"
 
 msgid "Other players carry on where you stopped."
 msgstr "Andere Player machen dort weiter, wo du aufgehört hast."
@@ -247,6 +265,9 @@ msgstr "Alles zufällig"
 msgid "Shuffle the queue"
 msgstr "Warteschlange mischen"
 
+msgid "Similar artists"
+msgstr "Ähnliche Künstler"
+
 msgid "Songs"
 msgstr "Titel"
 
@@ -280,6 +301,9 @@ msgstr "Farbschema"
 msgid "Title"
 msgstr "Titel"
 
+msgid "Top songs"
+msgstr "Beliebteste Titel"
+
 msgid "Track"
 msgstr "Titel"
 
@@ -289,11 +313,17 @@ msgstr "Eigenem Zertifikat des Servers vertrauen"
 msgid "Try again"
 msgstr "Erneut versuchen"
 
+msgid "Unknown artist"
+msgstr "Unbekannter Künstler"
+
 msgid "Unmute"
 msgstr "Ton an"
 
 msgid "User name"
 msgstr "Benutzername"
+
+msgid "Various artists"
+msgstr "Verschiedene Künstler"
 
 msgid "Version"
 msgstr "Version"
@@ -306,6 +336,9 @@ msgstr "Lautstärke"
 
 msgid "What the server is called in the sidebar."
 msgstr "So heißt der Server in der Seitenleiste."
+
+msgid "Whole biography"
+msgstr "Ganze Biografie"
 
 msgid "Without a connection infrasonic keeps them and reports them later."
 msgstr "Ohne Verbindung merkt sich infrasonic sie und meldet sie später."
@@ -329,6 +362,16 @@ msgid "{n} song"
 msgid_plural "{n} songs"
 msgstr[0] "{n} Titel"
 msgstr[1] "{n} Titel"
+
+msgid "{n} artist"
+msgid_plural "{n} artists"
+msgstr[0] "{n} Künstler"
+msgstr[1] "{n} Künstler"
+
+msgid "{n} genre"
+msgid_plural "{n} genres"
+msgstr[0] "{n} Genre"
+msgstr[1] "{n} Genres"
 
 msgid "Reading… {n} song"
 msgid_plural "Reading… {n} songs"

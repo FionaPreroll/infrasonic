@@ -274,7 +274,7 @@ mod tests {
     }
 
     /// The player with the test music: the library read from its folders, the album grid with covers, an album, all
-    /// songs and the settings, at the three widths of docs/design.md, dark and light. With `INFRASONIC_SCREENSHOTS`
+    /// songs, artists, genres and the settings, at the three widths of docs/design.md, dark and light. With `INFRASONIC_SCREENSHOTS`
     /// set, they are saved there as PNG, for pull requests.
     #[test]
     fn the_library_at_three_widths_dark_and_light() {
@@ -388,6 +388,38 @@ mod tests {
         screen.desktop.borrow_mut().follow(&playing);
         screen.shoot("songs-medium", 800, 1000);
 
+        // Artists by letter, an artist with its albums, the genres and a genre's albums and songs.
+        screen.desktop.borrow_mut().show_artists();
+        let artists: usize = library.artists().iter().map(|g| g.artist.len()).sum();
+        assert_eq!(lib.get_artist_count() as usize, artists);
+        assert_eq!(lib.get_artist_jumps().row_count(), library.artists().len());
+        screen.shoot("artists", 1280, 800);
+        let named = library
+            .artists()
+            .into_iter()
+            .flat_map(|g| g.artist)
+            .find(|a| a.name == "The Codec Quartet")
+            .expect("an artist");
+        screen.desktop.borrow_mut().open_artist(&named.id);
+        assert_eq!(lib.get_view(), View::Artist);
+        assert_eq!(lib.get_artist().name, named.name.as_str());
+        assert!(lib.get_artist_albums().row_count() > 0, "its albums");
+        screen.shoot("artist", 1280, 800);
+        screen.desktop.borrow_mut().show_genres();
+        assert!(lib.get_genre_count() > 0, "genres");
+        screen.shoot("genres", 1280, 800);
+        let genre = lib
+            .get_genre_lines()
+            .row_data(0)
+            .and_then(|line| line.genres.row_data(0))
+            .expect("a genre");
+        screen.desktop.borrow_mut().open_genre(&genre.name);
+        assert_eq!(lib.get_view(), View::Genre);
+        assert_eq!(lib.get_album_count(), genre.albums);
+        screen.desktop.borrow_mut().genre_tab(true);
+        assert_eq!(lib.get_song_count(), genre.songs);
+        screen.shoot("genre-songs-compact", 390, 844);
+
         lib.set_query("sine".into());
         screen.desktop.borrow_mut().search("sine");
         assert!(lib.get_found_songs().row_count() > 0);
@@ -452,6 +484,38 @@ mod tests {
             screen.settle(1280, 800);
             assert_eq!(lib.get_view(), View::Album);
             assert_eq!(lib.get_album().id, first.id);
+            screen.desktop.borrow_mut().show_artists();
+            screen.settle(1280, 800);
+            assert!(lib.get_artist_count() >= 3, "{name}: artists");
+            let first = lib
+                .get_artist_lines()
+                .iter()
+                .find_map(|line| line.cards.row_data(0))
+                .expect("an artist");
+            screen.desktop.borrow_mut().open_artist(&first.id);
+            screen.settle(1280, 800);
+            assert_eq!(lib.get_view(), View::Artist, "{name}: the artist");
+            assert!(
+                lib.get_artist_albums().row_count() > 0,
+                "{name}: its albums"
+            );
+            if name == "navidrome" {
+                screen.shoot("server-artist", 1280, 800);
+            }
+            screen.desktop.borrow_mut().show_genres();
+            screen.settle(1280, 800);
+            assert!(lib.get_genre_count() > 0, "{name}: genres");
+            let genre = lib
+                .get_genre_lines()
+                .row_data(0)
+                .and_then(|line| line.genres.row_data(0))
+                .expect("a genre");
+            screen.desktop.borrow_mut().open_genre(&genre.name);
+            screen.settle(1280, 800);
+            assert!(lib.get_album_count() > 0, "{name}: the genre's albums");
+            screen.desktop.borrow_mut().genre_tab(true);
+            screen.settle(1280, 800);
+            assert!(lib.get_song_count() > 0, "{name}: the genre's songs");
             screen.desktop.borrow_mut().search("black");
             screen.settle(1280, 800);
             let local = library.search("black").song.len();

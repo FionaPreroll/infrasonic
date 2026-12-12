@@ -11,10 +11,13 @@ import { AlbumCard, AlbumGrid, AlbumInfo, AlbumPage, AlbumRow, Page, PageTitle, 
 export { AlbumCard, AlbumInfo, AlbumRow, SongRow }
 import { MiniPlayer, NowPlaying, Player, PlayerBar, Repeat } from "player.slint";
 export { NowPlaying, Player, Repeat }
+import { ArtistCard, ArtistHead, ArtistLine, ArtistPage, ArtistSizes, ArtistsPage, BackLink, GenreLine, GenreRow, GenresPage, Jump, Names } from "artists.slint";
+export { ArtistCard, ArtistHead, ArtistLine, ArtistSizes, GenreLine, GenreRow, Jump }
 import { Group, ServerRow, Settings, SettingsPage, Theme } from "settings.slint";
 export { Group, ServerRow, Settings, Theme }
 
-export enum View { albums, album, songs, search, settings }
+// `more` holds, in the compact layout, the sections the tabs have no room for.
+export enum View { albums, album, artists, artist, songs, genres, genre, search, settings, more }
 
 // The album lists (NAV-structure); recently played and most played are the server's alone, local the local
 // library's albums beside the server's.
@@ -68,6 +71,40 @@ export global Library {
     callback found-next(int);
     callback more;
     callback retry;
+
+    // Artists, an artist's page, and how many of them fit side by side.
+    in property <[ArtistLine]> artist-lines;
+    in property <[Jump]> artist-jumps;
+    in property <int> artist-count;
+    in property <ArtistHead> artist;
+    in property <[SongRow]> artist-songs;
+    in property <[AlbumRow]> artist-albums;
+    in property <[ArtistCard]> similar;
+    callback show-artists;
+    callback artist-columns(int);
+    callback open-artist(string);
+    callback play-artist(string);
+    callback wants-artist-cover(string);
+    callback shuffle-artists;
+    callback artist-play;
+    callback artist-shuffle;
+    callback artist-star;
+    callback artist-song-play(int);
+    callback artist-song-star(int);
+    callback artist-song-next(int);
+    // Genres, ordered by name (0) or albums (1), and the open genre with its albums or its songs.
+    in property <[GenreLine]> genre-lines;
+    in property <int> genre-count;
+    in-out property <int> genre-order;
+    in property <string> genre;
+    in property <int> genre-albums;
+    in property <int> genre-song-count;
+    in-out property <bool> genre-songs;
+    callback show-genres;
+    callback sort-genres(int);
+    callback open-genre(string);
+    callback genre-tab(bool);
+    callback genre-shuffle;
 
     public pure function list-name(list: AlbumList) -> string {
         return list == AlbumList.random ? @tr("Random") : list == AlbumList.favorites ? @tr("Favorites") : list == AlbumList.recent ? @tr("Recently added") : list == AlbumList.played ? @tr("Recently played") : list == AlbumList.frequent ? @tr("Most played") : list == AlbumList.local ? @tr("Local") : @tr("All");
@@ -334,6 +371,93 @@ component SongsView inherits VerticalLayout {
     }
 }
 
+// A genre: back to all genres, its name, its albums or its songs.
+component GenreView inherits VerticalLayout {
+    in property <length> pad;
+    in property <length> tile;
+    padding-top: 20px;
+    spacing: 16px;
+    VerticalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        spacing: 12px;
+        BackLink {
+            to: @tr("Genres");
+            clicked => { Library.show-genres(); }
+        }
+        PageTitle {
+            title: Library.genre;
+            count: Names.holds(Library.genre-albums, Library.genre-song-count);
+            if root.width >= Tokens.layout-medium: Button {
+                text: @tr("Shuffle");
+                icon: Icons.shuffle;
+                clicked => { Library.genre-shuffle(); }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Segmented {
+                name: Library.genre;
+                options: [@tr("Albums"), @tr("Songs")];
+                selected: Library.genre-songs ? 1 : 0;
+                chosen(i) => { Library.genre-tab(i == 1); }
+            }
+        }
+    }
+    if Library.problem: Problem {
+        pad: root.pad;
+    }
+    if !Library.genre-songs: AlbumGrid {
+        vertical-stretch: 1;
+        rows: Library.album-rows;
+        pad: root.pad;
+        tile: root.tile;
+        open(id) => { Library.open(id); }
+        play(id) => { Library.play-album(id); }
+        wants-cover(id) => { Library.wants-cover(id); }
+        more => { Library.more(); }
+    }
+    if Library.genre-songs: SongList {
+        vertical-stretch: 1;
+        songs: Library.songs;
+        playing: Library.playing;
+        pad: root.pad - Tokens.space * 3;
+        play(i) => { Library.songs-play(i); }
+        star(i) => { Library.songs-star(i); }
+        play-next(i) => { Library.songs-next(i); }
+        more => { Library.more(); }
+    }
+}
+
+// The sections the compact layout's tabs have no room for.
+component MoreView inherits VerticalLayout {
+    in property <length> pad;
+    padding-left: root.pad;
+    padding-right: root.pad;
+    padding-top: 28px;
+    spacing: 2px;
+    alignment: start;
+    PageTitle {
+        title: @tr("More");
+    }
+    Rectangle { height: 16px; }
+    NavItem {
+        icon: Icons.genres;
+        name: @tr("Genres");
+        clicked => { Library.show-genres(); }
+    }
+    if Library.server: NavItem {
+        icon: Icons.folder;
+        name: @tr("Local");
+        clicked => { Library.show-list(AlbumList.local); }
+    }
+    NavItem {
+        icon: Icons.settings;
+        name: @tr("Settings");
+        clicked => { Library.view = View.settings; }
+    }
+}
+
 export component App inherits Window {
     title: "infrasonic";
     icon: @image-url("../../web/www/icon-512.png");
@@ -359,6 +483,9 @@ export component App inherits Window {
     property <int> columns: max(1, floor((root.grid-width + Page.gap-x) / (Tokens.layout-cover-min-desktop + Page.gap-x)));
     property <length> tile: (root.grid-width - (root.columns - 1) * Page.gap-x) / root.columns;
     changed columns => { Library.columns(root.columns); }
+    // Artists and genres side by side, each at least 260 px wide.
+    property <int> artist-columns: max(1, floor((root.grid-width + Page.gap-x) / (260px + Page.gap-x)));
+    changed artist-columns => { Library.artist-columns(root.artist-columns); }
 
     // The colour scheme: the system's, or the one chosen; Slint's own widgets (the scroll bars) follow it.
     property <Theme> theme: Settings.theme;
@@ -368,6 +495,7 @@ export component App inherits Window {
     init => {
         root.choose-theme();
         Library.columns(root.columns);
+        Library.artist-columns(root.artist-columns);
     }
     function choose-theme() {
         Palette.color-scheme = root.theme == Theme.light ? ColorScheme.light : root.theme == Theme.system ? ColorScheme.unknown : ColorScheme.dark;
@@ -437,11 +565,25 @@ export component App inherits Window {
                         }
                     }
                     NavItem {
+                        icon: Icons.artists;
+                        name: root.expanded ? @tr("Artists") : "";
+                        label: @tr("Artists");
+                        current: Library.view == View.artists || Library.view == View.artist;
+                        clicked => { Library.show-artists(); }
+                    }
+                    NavItem {
                         icon: Icons.songs;
                         name: root.expanded ? @tr("Songs") : "";
                         label: @tr("Songs");
                         current: Library.view == View.songs;
                         clicked => { Library.show-songs(); }
+                    }
+                    NavItem {
+                        icon: Icons.genres;
+                        name: root.expanded ? @tr("Genres") : "";
+                        label: @tr("Genres");
+                        current: Library.view == View.genres || Library.view == View.genre;
+                        clicked => { Library.show-genres(); }
                     }
                     if Library.server: NavItem {
                         icon: Icons.folder;
@@ -489,7 +631,7 @@ export component App inherits Window {
                     songs: Library.album-songs;
                     playing: Library.playing;
                     pad: root.pad;
-                    back-to: Library.album-from == View.search ? @tr("Search") : Library.album-from == View.songs ? @tr("Songs") : Library.list-name(Library.list);
+                    back-to: Library.album-from == View.search ? @tr("Search") : Library.album-from == View.songs ? @tr("Songs") : Library.album-from == View.artist ? Names.artist(Library.artist.name, Library.artist.kind) : Library.album-from == View.genre ? Library.genre : Library.list-name(Library.list);
                     back => { Library.view = Library.album-from; }
                     play(i) => { Library.album-play(i); }
                     shuffle => { Library.album-shuffle(); }
@@ -498,6 +640,55 @@ export component App inherits Window {
                     play-next(i) => { Library.album-song-next(i); }
                 }
                 if !Player.visualizer && Library.view == View.songs: SongsView {
+                    pad: root.pad;
+                }
+                if !Player.visualizer && Library.view == View.artists: ArtistsPage {
+                    lines: Library.artist-lines;
+                    jumps: Library.artist-jumps;
+                    count: Library.artist-count;
+                    columns: root.artist-columns;
+                    complete: !Library.problem;
+                    pad: root.pad;
+                    open(id) => { Library.open-artist(id); }
+                    play(id) => { Library.play-artist(id); }
+                    wants-cover(id) => { Library.wants-artist-cover(id); }
+                    shuffle => { Library.shuffle-artists(); }
+                }
+                if !Player.visualizer && Library.view == View.artist: ArtistPage {
+                    artist: Library.artist;
+                    songs: Library.artist-songs;
+                    albums: Library.artist-albums;
+                    similar: Library.similar;
+                    playing: Library.playing;
+                    pad: root.pad;
+                    tile: root.tile;
+                    back => { Library.show-artists(); }
+                    play => { Library.artist-play(); }
+                    shuffle => { Library.artist-shuffle(); }
+                    star => { Library.artist-star(); }
+                    play-song(i) => { Library.artist-song-play(i); }
+                    star-song(i) => { Library.artist-song-star(i); }
+                    play-next(i) => { Library.artist-song-next(i); }
+                    open-album(id) => { Library.open(id); }
+                    play-album(id) => { Library.play-album(id); }
+                    wants-cover(id) => { Library.wants-cover(id); }
+                    open-artist(id) => { Library.open-artist(id); }
+                    wants-artist-cover(id) => { Library.wants-artist-cover(id); }
+                }
+                if !Player.visualizer && Library.view == View.genres: GenresPage {
+                    lines: Library.genre-lines;
+                    count: Library.genre-count;
+                    order <=> Library.genre-order;
+                    columns: root.artist-columns;
+                    pad: root.pad;
+                    sort(i) => { Library.sort-genres(i); }
+                    open(name) => { Library.open-genre(name); }
+                }
+                if !Player.visualizer && Library.view == View.genre: GenreView {
+                    pad: root.pad;
+                    tile: root.tile;
+                }
+                if !Player.visualizer && Library.view == View.more: MoreView {
                     pad: root.pad;
                 }
                 if !Player.visualizer && Library.view == View.search: VerticalLayout {
@@ -553,16 +744,16 @@ export component App inherits Window {
                     clicked => { Player.visualizer = false; Library.show-list(Library.list == AlbumList.local ? AlbumList.all : Library.list); }
                 }
                 Tab {
+                    icon: Icons.artists;
+                    name: @tr("Artists");
+                    current: Library.view == View.artists || Library.view == View.artist;
+                    clicked => { Player.visualizer = false; Library.show-artists(); }
+                }
+                Tab {
                     icon: Icons.songs;
                     name: @tr("Songs");
                     current: Library.view == View.songs;
                     clicked => { Player.visualizer = false; Library.show-songs(); }
-                }
-                if Library.server: Tab {
-                    icon: Icons.folder;
-                    name: @tr("Local");
-                    current: Library.view == View.albums && Library.list == AlbumList.local;
-                    clicked => { Player.visualizer = false; Library.show-list(AlbumList.local); }
                 }
                 Tab {
                     icon: Icons.search;
@@ -571,10 +762,10 @@ export component App inherits Window {
                     clicked => { Player.visualizer = false; Library.view = View.search; }
                 }
                 Tab {
-                    icon: Icons.settings;
-                    name: @tr("Settings");
-                    current: Library.view == View.settings;
-                    clicked => { Player.visualizer = false; Library.view = View.settings; }
+                    icon: Icons.more;
+                    name: @tr("More");
+                    current: Library.view == View.more || Library.view == View.settings || Library.view == View.genres || Library.view == View.genre || (Library.view == View.albums && Library.list == AlbumList.local);
+                    clicked => { Player.visualizer = false; Library.view = View.more; }
                 }
             }
         }
