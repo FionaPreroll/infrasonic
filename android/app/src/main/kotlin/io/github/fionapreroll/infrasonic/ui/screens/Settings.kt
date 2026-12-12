@@ -3,6 +3,7 @@ package io.github.fionapreroll.infrasonic.ui.screens
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -54,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.ui.FocusWhenOpened
 import io.github.fionapreroll.infrasonic.ui.LocalNav
 import io.github.fionapreroll.infrasonic.ui.LocalTv
 import io.github.fionapreroll.infrasonic.ui.Routes
@@ -115,6 +119,8 @@ fun SettingsScreen(start: SettingsGroup? = null) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (maxWidth >= TWO_PANES) {
             var current by rememberSaveable { mutableStateOf(start ?: SettingsGroup.Playback) }
+            val content = remember { FocusRequester() }
+            FocusWhenOpened(content)
             Screen(stringResource(R.string.settings)) {
                 Row(Modifier.fillMaxSize()) {
                     Column(Modifier.width(280.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
@@ -129,7 +135,10 @@ fun SettingsScreen(start: SettingsGroup? = null) {
                         }
                     }
                     VerticalDivider()
-                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).testTag("settings-group")) {
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).testTag("settings-group")
+                            .focusRequester(content).focusGroup(),
+                    ) {
                         if (query.isNotEmpty()) {
                             SearchHits(query)
                         } else {
