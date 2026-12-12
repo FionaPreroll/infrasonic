@@ -553,6 +553,11 @@ fn draw_overlay(app: &mut App, f: &mut Frame) {
     let screen = f.area();
     let contexts = app.contexts();
     let current_profile = app.session.profile_name().to_string();
+    if let Some(Overlay::Equalizer { row }) = app.overlay {
+        let (w, h) = crate::pages::equalizer::SIZE;
+        crate::pages::equalizer::draw(app, f, centered(screen, w, h), row);
+        return;
+    }
     match &mut app.overlay {
         Some(Overlay::Help { scroll }) => {
             let mut lines = Vec::new();
@@ -735,6 +740,6 @@ fn draw_overlay(app: &mut App, f: &mut Frame) {
                 },
             );
         }
-        None => {}
+        Some(Overlay::Equalizer { .. }) | None => {}
     }
 }

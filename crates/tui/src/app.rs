@@ -235,6 +235,10 @@ pub enum Overlay {
     ProfilePicker {
         list: ListView<String>,
     },
+    /// The equalizer; `row` 0 is the preamp, the bands follow.
+    Equalizer {
+        row: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -922,6 +926,7 @@ impl App {
                     self.goto(sections[j]);
                 }
             }
+            Action::Equalizer => self.open_equalizer(),
             Action::Search => {
                 self.view = View::Search;
                 self.search.editing = true;
@@ -1113,6 +1118,10 @@ impl App {
             return;
         };
         match overlay {
+            Overlay::Equalizer { row } => {
+                let row = *row;
+                self.equalizer_key(k, row);
+            }
             Overlay::Help { scroll } => match k.code {
                 KeyCode::Down | KeyCode::Char('j') => *scroll = scroll.saturating_add(1),
                 KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.saturating_sub(1),
