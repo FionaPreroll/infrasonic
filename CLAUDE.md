@@ -51,7 +51,8 @@ player (`crates/tui`), the web player (`crates/web`), the Android app (`android/
   :app:lintStoreDebug :app:testGithubDebugUnitTest`; the emulator test only runs in CI. After
   changing `Cargo.toml` or `Cargo.lock`, also `cargo deny check`.
 - No `unsafe`: the workspace forbids it, except `crates/ffi`, whose generated scaffolding needs
-  it. Nothing that comes from a server, a file or the network may bring a player down: no
+  it, and `crates/desktop`, which denies it instead, as the code Slint generates allows it for
+  itself. Nothing that comes from a server, a file or the network may bring a player down: no
   `unwrap`, `expect` or `panic!` on it outside tests.
 - Every parser of outside input (Subsonic responses, audio files, configuration, streams) has
   limits for size and count. The fuzz targets are in `fuzz/` (`scripts/fuzz.sh`) and run
