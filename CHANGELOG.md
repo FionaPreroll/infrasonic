@@ -10,6 +10,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: Random albums has a button for a new selection, and a list of albums or songs
+  keeps its place while an album is open.
 - Desktop player: the queue and the lyrics in a panel beside the page, opened from the player
   bar. The queue shows the song playing and those to come with their count and length; a song
   plays when clicked, is removed or moved by its grip on hover, and Clear empties what is to
@@ -475,6 +477,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Desktop player: the play button on an album's cover, and the buttons of a song, an artist or a
+  server on hover, no longer flicker while the mouse moves over them.
+- Desktop player: after seeking, the position no longer jumps back for a moment before it moves
+  on.
 - Android: on a TV, Settings opens with the focus on the chosen group's first setting instead of
   the list of groups; ◀ still leads to the groups.
 - Terminal player: `crossfade_secs` and `download_bit_rate` from `config.toml` are used; before,

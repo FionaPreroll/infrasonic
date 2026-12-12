@@ -120,42 +120,42 @@ component ArtistItem inherits Rectangle {
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.open(); }
-    }
-    HorizontalLayout {
-        padding-left: Tokens.space * 2;
-        padding-right: Tokens.space;
-        spacing: Tokens.space * 3;
-        Avatar {
-            width: 40px;
-            height: 40px;
-            y: (parent.height - self.height) / 2;
-            source: root.card.cover;
-            name: root.card.name;
-            initials: root.card.initials;
-        }
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            Text {
-                text: Names.artist(root.card.name, root.card.kind);
-                color: Tokens.text;
-                font-size: 14px;
-                font-weight: 600;
-                overflow: elide;
+        HorizontalLayout {
+            padding-left: Tokens.space * 2;
+            padding-right: Tokens.space;
+            spacing: Tokens.space * 3;
+            Avatar {
+                width: 40px;
+                height: 40px;
+                y: (parent.height - self.height) / 2;
+                source: root.card.cover;
+                name: root.card.name;
+                initials: root.card.initials;
             }
-            Text {
-                text: Names.holds(root.card.albums, 0);
-                color: Tokens.text-3;
-                font-size: Tokens.size-meta;
-                overflow: elide;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: Names.artist(root.card.name, root.card.kind);
+                    color: Tokens.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    text: Names.holds(root.card.albums, 0);
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    overflow: elide;
+                }
             }
-        }
-        if touch.has-hover: IconButton {
-            icon: Icons.play;
-            solid: true;
-            name: @tr("Play");
-            y: (parent.height - self.height) / 2;
-            clicked => { root.play(); }
+            if touch.has-hover: IconButton {
+                icon: Icons.play;
+                solid: true;
+                name: @tr("Play");
+                y: (parent.height - self.height) / 2;
+                clicked => { root.play(); }
+            }
         }
     }
 }
@@ -256,21 +256,21 @@ export component BackLink inherits HorizontalLayout {
         touch := TouchArea {
             mouse-cursor: pointer;
             clicked => { root.clicked(); }
-        }
-        HorizontalLayout {
-            spacing: 6px;
-            Icon {
-                icon: Icons.back;
-                color: touch.has-hover ? Tokens.text : Tokens.text-2;
-                width: 16px;
-                height: 16px;
-                y: (parent.height - self.height) / 2;
-            }
-            Text {
-                text: root.to;
-                color: touch.has-hover ? Tokens.text : Tokens.text-2;
-                font-size: 14px;
-                vertical-alignment: center;
+            HorizontalLayout {
+                spacing: 6px;
+                Icon {
+                    icon: Icons.back;
+                    color: touch.has-hover ? Tokens.text : Tokens.text-2;
+                    width: 16px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: root.to;
+                    color: touch.has-hover ? Tokens.text : Tokens.text-2;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
             }
         }
     }

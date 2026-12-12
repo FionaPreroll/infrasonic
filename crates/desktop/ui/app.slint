@@ -73,6 +73,9 @@ export global Library {
     callback found-next(int);
     callback more;
     callback retry;
+    // Where the album grid and the song list are scrolled to; a new list starts at the top.
+    in-out property <length> albums-scroll;
+    in-out property <length> songs-scroll;
 
     // Artists, an artist's page, and how many of them fit side by side.
     in property <[ArtistLine]> artist-lines;
@@ -297,6 +300,11 @@ component AlbumsView inherits VerticalLayout {
         PageTitle {
             title: Library.list-name(Library.list);
             count: Library.complete ? @tr("{n} album" | "{n} albums" % Library.album-count) : "";
+            if Library.list == AlbumList.random: Button {
+                text: @tr("New selection");
+                icon: Icons.rescan;
+                clicked => { Library.show-list(AlbumList.random); }
+            }
             if Library.album-count > 0 && root.width >= Tokens.layout-medium: Button {
                 text: @tr("Shuffle all");
                 icon: Icons.shuffle;
@@ -337,6 +345,7 @@ component AlbumsView inherits VerticalLayout {
     AlbumGrid {
         vertical-stretch: 1;
         rows: Library.album-rows;
+        scroll <=> Library.albums-scroll;
         pad: root.pad;
         tile: root.tile;
         open(id) => { Library.open(id); }
@@ -364,6 +373,7 @@ component SongsView inherits VerticalLayout {
     SongList {
         vertical-stretch: 1;
         songs: Library.songs;
+        scroll <=> Library.songs-scroll;
         playing: Library.playing;
         pad: root.pad - Tokens.space * 3;
         play(i) => { Library.songs-play(i); }
@@ -412,6 +422,7 @@ component GenreView inherits VerticalLayout {
     if !Library.genre-songs: AlbumGrid {
         vertical-stretch: 1;
         rows: Library.album-rows;
+        scroll <=> Library.albums-scroll;
         pad: root.pad;
         tile: root.tile;
         open(id) => { Library.open(id); }
@@ -422,6 +433,7 @@ component GenreView inherits VerticalLayout {
     if Library.genre-songs: SongList {
         vertical-stretch: 1;
         songs: Library.songs;
+        scroll <=> Library.songs-scroll;
         playing: Library.playing;
         pad: root.pad - Tokens.space * 3;
         play(i) => { Library.songs-play(i); }

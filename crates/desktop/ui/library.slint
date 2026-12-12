@@ -107,27 +107,27 @@ export component AlbumTile inherits VerticalLayout {
         open-area := TouchArea {
             mouse-cursor: pointer;
             clicked => { root.open(); }
-        }
-        if open-area.has-hover: Rectangle {
-            x: parent.width - self.width - 10px;
-            y: parent.height - self.height - 10px;
-            width: 44px;
-            height: 44px;
-            border-radius: 22px;
-            background: Tokens.accent;
-            drop-shadow-blur: 12px;
-            drop-shadow-offset-y: 4px;
-            drop-shadow-color: #00000059;
-            accessible-role: button;
-            accessible-label: @tr("Play");
-            Icon {
-                icon: Icons.play;
-                solid: true;
-                color: Tokens.on-accent;
-            }
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.play(); }
+            if open-area.has-hover: Rectangle {
+                x: parent.width - self.width - 10px;
+                y: parent.height - self.height - 10px;
+                width: 44px;
+                height: 44px;
+                border-radius: 22px;
+                background: Tokens.accent;
+                drop-shadow-blur: 12px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #00000059;
+                accessible-role: button;
+                accessible-label: @tr("Play");
+                Icon {
+                    icon: Icons.play;
+                    solid: true;
+                    color: Tokens.on-accent;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.play(); }
+                }
             }
         }
     }
@@ -159,9 +159,21 @@ export component AlbumGrid inherits Rectangle {
     callback wants-cover(string);
     // Scrolled near the end: more lines are wanted, if there are more.
     callback more;
+    // Where the grid is scrolled to, kept while the page is away; it goes back there once the lines are made.
+    in-out property <length> scroll;
+    property <bool> placed;
+    init => { root.place(); }
     list := ListView {
-        changed content-y => { root.near-end(); }
-        changed content-height => { root.near-end(); }
+        changed content-y => {
+            if root.placed {
+                root.scroll = self.content-y;
+            }
+            root.near-end();
+        }
+        changed content-height => {
+            root.place();
+            root.near-end();
+        }
         for row in root.rows: HorizontalLayout {
             padding-left: root.pad;
             padding-bottom: Page.gap-y;
@@ -179,6 +191,12 @@ export component AlbumGrid inherits Rectangle {
     function near-end() {
         if -list.content-y + 3 * list.visible-height >= list.content-height {
             root.more();
+        }
+    }
+    function place() {
+        if !root.placed {
+            list.content-y = root.scroll;
+            root.placed = list.content-y == root.scroll;
         }
     }
 }
@@ -210,77 +228,77 @@ export component SongItem inherits Rectangle {
     accessible-action-default => { root.play(); }
     touch := TouchArea {
         double-clicked => { root.play(); }
-    }
-    HorizontalLayout {
-        padding-left: Tokens.space * 3;
-        padding-right: Tokens.space * 3;
-        spacing: Tokens.space * 4;
-        Rectangle {
-            width: 28px;
-            if root.playing: Playing {
-                x: parent.width - self.width;
+        HorizontalLayout {
+            padding-left: Tokens.space * 3;
+            padding-right: Tokens.space * 3;
+            spacing: Tokens.space * 4;
+            Rectangle {
+                width: 28px;
+                if root.playing: Playing {
+                    x: parent.width - self.width;
+                }
+                if !root.playing: Text {
+                    width: parent.width;
+                    text: root.song.number;
+                    color: Tokens.text-3;
+                    font-size: 14px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
             }
-            if !root.playing: Text {
-                width: parent.width;
-                text: root.song.number;
-                color: Tokens.text-3;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.song.title;
+                    color: root.playing ? Tokens.accent : Tokens.text;
+                    font-size: Tokens.size-body;
+                    font-weight: root.playing ? 600 : 400;
+                    overflow: elide;
+                }
+                if root.with-artist && root.song.artist != "": Text {
+                    text: root.song.artist;
+                    color: Tokens.text-2;
+                    font-size: Tokens.size-meta;
+                    overflow: elide;
+                }
+            }
+            if touch.has-hover: HorizontalLayout {
+                spacing: 2px;
+                alignment: center;
+                IconButton {
+                    icon: Icons.heart;
+                    name: root.song.starred ? @tr("Remove from favorites") : @tr("Add to favorites");
+                    solid: root.song.starred;
+                    on: root.song.starred;
+                    size: 36px;
+                    clicked => { root.star(); }
+                }
+                IconButton {
+                    icon: Icons.play-next;
+                    name: @tr("Play next");
+                    size: 36px;
+                    clicked => { root.play-next(); }
+                }
+            }
+            if !touch.has-hover && root.song.starred: Icon {
+                icon: Icons.heart;
+                solid: true;
+                color: Tokens.accent;
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+                accessible-role: image;
+                accessible-label: @tr("Favorite");
+            }
+            Text {
+                width: 48px;
+                text: root.song.time;
+                color: Tokens.text-2;
                 font-size: 14px;
                 horizontal-alignment: right;
                 vertical-alignment: center;
             }
-        }
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            Text {
-                text: root.song.title;
-                color: root.playing ? Tokens.accent : Tokens.text;
-                font-size: Tokens.size-body;
-                font-weight: root.playing ? 600 : 400;
-                overflow: elide;
-            }
-            if root.with-artist && root.song.artist != "": Text {
-                text: root.song.artist;
-                color: Tokens.text-2;
-                font-size: Tokens.size-meta;
-                overflow: elide;
-            }
-        }
-        if touch.has-hover: HorizontalLayout {
-            spacing: 2px;
-            alignment: center;
-            IconButton {
-                icon: Icons.heart;
-                name: root.song.starred ? @tr("Remove from favorites") : @tr("Add to favorites");
-                solid: root.song.starred;
-                on: root.song.starred;
-                size: 36px;
-                clicked => { root.star(); }
-            }
-            IconButton {
-                icon: Icons.play-next;
-                name: @tr("Play next");
-                size: 36px;
-                clicked => { root.play-next(); }
-            }
-        }
-        if !touch.has-hover && root.song.starred: Icon {
-            icon: Icons.heart;
-            solid: true;
-            color: Tokens.accent;
-            width: 16px;
-            height: 16px;
-            y: (parent.height - self.height) / 2;
-            accessible-role: image;
-            accessible-label: @tr("Favorite");
-        }
-        Text {
-            width: 48px;
-            text: root.song.time;
-            color: Tokens.text-2;
-            font-size: 14px;
-            horizontal-alignment: right;
-            vertical-alignment: center;
         }
     }
 }
@@ -333,13 +351,25 @@ export component SongList inherits Rectangle {
     callback play-next(int);
     // Scrolled near the end: more songs are wanted, if there are more.
     callback more;
+    // Where the list is scrolled to, kept while the page is away; it goes back there once the songs are made.
+    in-out property <length> scroll;
+    property <bool> placed;
+    init => { root.place(); }
     VerticalLayout {
         padding-left: root.pad;
         padding-right: root.pad;
         SongHeads { }
         list := ListView {
-            changed content-y => { root.near-end(); }
-            changed content-height => { root.near-end(); }
+            changed content-y => {
+                if root.placed {
+                    root.scroll = self.content-y;
+                }
+                root.near-end();
+            }
+            changed content-height => {
+                root.place();
+                root.near-end();
+            }
             for song[i] in root.songs: SongItem {
                 song: song;
                 with-artist: true;
@@ -353,6 +383,12 @@ export component SongList inherits Rectangle {
     function near-end() {
         if -list.content-y + 3 * list.visible-height >= list.content-height {
             root.more();
+        }
+    }
+    function place() {
+        if !root.placed {
+            list.content-y = root.scroll;
+            root.placed = list.content-y == root.scroll;
         }
     }
 }
@@ -447,21 +483,21 @@ export component AlbumPage inherits Rectangle {
                     back-touch := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { root.back(); }
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        Icon {
-                            icon: Icons.back;
-                            color: back-touch.has-hover ? Tokens.text : Tokens.text-2;
-                            width: 16px;
-                            height: 16px;
-                            y: (parent.height - self.height) / 2;
-                        }
-                        Text {
-                            text: root.back-to;
-                            color: back-touch.has-hover ? Tokens.text : Tokens.text-2;
-                            font-size: 14px;
-                            vertical-alignment: center;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Icon {
+                                icon: Icons.back;
+                                color: back-touch.has-hover ? Tokens.text : Tokens.text-2;
+                                width: 16px;
+                                height: 16px;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            Text {
+                                text: root.back-to;
+                                color: back-touch.has-hover ? Tokens.text : Tokens.text-2;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                            }
                         }
                     }
                 }
