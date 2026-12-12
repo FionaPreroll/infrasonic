@@ -153,6 +153,8 @@ pub struct Desktop {
     server: Option<Server>,
     asked: Asked,
     listing: Listing,
+    /// The first year of the decade Years shows.
+    decade: i32,
     /// Where the open list goes on, while it is not whole, and whether that is asked for already.
     next: Option<u32>,
     loading: bool,
@@ -246,6 +248,7 @@ impl Desktop {
             server: None,
             asked: Asked::default(),
             listing: Listing::Albums(AlbumList::All),
+            decade: this_year() / 10 * 10,
             next: None,
             loading: false,
             albums: Vec::new(),
@@ -752,12 +755,47 @@ impl Desktop {
 
     /// Open the album list `list`: the server's, or the local library's.
     pub fn show_list(&mut self, list: AlbumList) {
+        if list == AlbumList::Years {
+            self.show_decades();
+        }
         self.open_listing(Listing::Albums(list));
         if let Some(app) = self.ui() {
             let lib = app.global::<Library>();
             lib.set_list(list);
             lib.set_view(View::Albums);
         }
+    }
+
+    /// The decades Years offers: on a server all since the fifties, else those the library's albums are of.
+    fn show_decades(&mut self) {
+        let mut decades: Vec<i32> = if self.server.is_some() {
+            (195..=this_year() / 10).rev().map(|d| d * 10).collect()
+        } else {
+            self.library
+                .albums(Order::Year)
+                .iter()
+                .filter_map(|a| a.year)
+                .map(|y| y / 10 * 10)
+                .collect()
+        };
+        decades.dedup();
+        if !decades.contains(&self.decade) {
+            self.decade = decades.first().copied().unwrap_or(self.decade);
+        }
+        if let Some(app) = self.ui() {
+            let lib = app.global::<Library>();
+            lib.set_decades(ModelRc::new(VecModel::from(decades)));
+            lib.set_decade(self.decade);
+        }
+    }
+
+    /// Years: the albums of the decade beginning with `year`, the newest first.
+    pub fn show_decade(&mut self, year: i32) {
+        self.decade = year;
+        if let Some(app) = self.ui() {
+            app.global::<Library>().set_decade(year);
+        }
+        self.open_listing(Listing::Albums(AlbumList::Years));
     }
 
     pub fn show_songs(&mut self) {
@@ -797,11 +835,16 @@ impl Desktop {
             Listing::Albums(list) => {
                 let mut albums = match list {
                     AlbumList::Recent => self.library.albums(Order::Added),
+                    AlbumList::Years => self.library.albums(Order::Year),
                     _ => self.library.albums(Order::Name),
                 };
+                let decade = self.decade..self.decade + 10;
                 match list {
                     AlbumList::Random => albums.shuffle(&mut rand::rng()),
                     AlbumList::Favorites => albums.retain(|a| a.starred.is_some()),
+                    AlbumList::Years => {
+                        albums.retain(|a| a.year.is_some_and(|y| decade.contains(&y)))
+                    }
                     _ => {}
                 }
                 self.albums = albums;
@@ -855,6 +898,11 @@ impl Desktop {
                     AlbumList::Recent => ss::AlbumListType::Newest,
                     AlbumList::Played => ss::AlbumListType::Recent,
                     AlbumList::Frequent => ss::AlbumListType::Frequent,
+                    AlbumList::Highest => ss::AlbumListType::Highest,
+                    AlbumList::Years => ss::AlbumListType::ByYear {
+                        from: self.decade + 9,
+                        to: self.decade,
+                    },
                     _ => ss::AlbumListType::AlphabeticalByName,
                 };
                 self.ask(
@@ -2266,6 +2314,8 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     lib.on_show_list(move |list| with(&w, move |d| d.show_list(list)));
     let w = on();
+    lib.on_show_decade(move |year| with(&w, move |d| d.show_decade(year)));
+    let w = on();
     lib.on_show_songs(move || with(&w, |d| d.show_songs()));
     let w = on();
     lib.on_open(move |id| with(&w, move |d| d.open(&id)));
@@ -2638,6 +2688,14 @@ fn gain(db: f32) -> String {
 /// A gain `by` half dB steps on, within what the settings allow.
 fn step_gain(db: f32, by: i32) -> f32 {
     ((db * 2.0).round() / 2.0 + by as f32 * 0.5).clamp(*GAIN_DB.start(), *GAIN_DB.end())
+}
+
+/// The year it is, near enough for its decade.
+fn this_year() -> i32 {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    1970 + (secs / 31_556_952) as i32
 }
 
 /// The crossfade in [`CROSSFADES`] nearest to `secs`.

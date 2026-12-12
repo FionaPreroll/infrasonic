@@ -379,6 +379,9 @@ msgstr "Theme"
 msgid "Title"
 msgstr "Title"
 
+msgid "Top rated"
+msgstr "Top rated"
+
 msgid "Top songs"
 msgstr "Top songs"
 
@@ -427,8 +430,14 @@ msgstr "Without a connection infrasonic keeps them and reports them later."
 msgid "Without server"
 msgstr "Without server"
 
+msgid "Years"
+msgstr "Years"
+
 msgid "{0} min"
 msgstr "{0} min"
+
+msgid "{0}s"
+msgstr "{0}s"
 
 msgctxt "action"
 msgid "Search"
