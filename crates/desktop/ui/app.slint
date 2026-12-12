@@ -11,6 +11,8 @@ import { AlbumCard, AlbumGrid, AlbumInfo, AlbumPage, AlbumRow, Page, PageTitle, 
 export { AlbumCard, AlbumInfo, AlbumRow, SongRow }
 import { MiniPlayer, NowPlaying, Player, PlayerBar, Repeat } from "player.slint";
 export { NowPlaying, Player, Repeat }
+import { Panel, Queue, QueueRow, SidePanel } from "panel.slint";
+export { Panel, Queue, QueueRow }
 import { ArtistCard, ArtistHead, ArtistLine, ArtistPage, ArtistSizes, ArtistsPage, BackLink, GenreLine, GenreRow, GenresPage, Jump, Names } from "artists.slint";
 export { ArtistCard, ArtistHead, ArtistLine, ArtistSizes, GenreLine, GenreRow, Jump }
 import { Group, ServerRow, Settings, SettingsPage, Theme } from "settings.slint";
@@ -479,7 +481,9 @@ export component App inherits Window {
     // The album lists there are: the server's, or the local library's.
     property <[AlbumList]> lists: Library.server ? [AlbumList.all, AlbumList.random, AlbumList.favorites, AlbumList.recent, AlbumList.played, AlbumList.frequent] : [AlbumList.all, AlbumList.random, AlbumList.favorites, AlbumList.recent];
     // The album grid: as many covers side by side as fit at their least width, sharing the room.
-    property <length> grid-width: root.width - root.side - 2 * root.pad - 12px;
+    // The side panel at the player, beside the page where there is room.
+    property <bool> beside: Queue.panel != Panel.closed && root.expanded;
+    property <length> grid-width: root.width - root.side - (root.beside ? 380px : 0) - 2 * root.pad - 12px;
     property <int> columns: max(1, floor((root.grid-width + Page.gap-x) / (Tokens.layout-cover-min-desktop + Page.gap-x)));
     property <length> tile: (root.grid-width - (root.columns - 1) * Page.gap-x) / root.columns;
     changed columns => { Library.columns(root.columns); }
@@ -724,6 +728,11 @@ export component App inherits Window {
                     server: Library.server;
                     server-name: Library.server-name;
                 }
+                // Where it has no room beside the page, the panel takes its place.
+                if Queue.panel != Panel.closed && !root.beside: SidePanel { }
+            }
+            if root.beside: SidePanel {
+                width: 380px;
             }
         }
         if !root.compact: PlayerBar { }

@@ -70,6 +70,12 @@ msgstr "Verbindung prüfen"
 msgid "Choose server"
 msgstr "Server wählen"
 
+msgid "Clear"
+msgstr "Leeren"
+
+msgid "Close the panel"
+msgstr "Seitenleiste schließen"
+
 msgid "Connected to {0}"
 msgstr "Verbunden mit {0}"
 
@@ -127,6 +133,9 @@ msgstr "Nur lokale Musik"
 msgid "Login"
 msgstr "Anmeldung"
 
+msgid "Lyrics"
+msgstr "Songtext"
+
 msgid "Manage servers"
 msgstr "Server verwalten"
 
@@ -148,8 +157,17 @@ msgstr "Name"
 msgid "Next"
 msgstr "Weiter"
 
+msgid "No lyrics for this song."
+msgstr "Kein Songtext für diesen Titel."
+
 msgid "Nothing found for “{0}”"
 msgstr "Nichts gefunden für „{0}“"
+
+msgid "Nothing is playing."
+msgstr "Es läuft nichts."
+
+msgid "Now"
+msgstr "Jetzt"
 
 msgid "Off"
 msgstr "Aus"
@@ -187,6 +205,9 @@ msgstr "Position"
 msgid "Previous"
 msgstr "Zurück"
 
+msgid "Queue"
+msgstr "Warteschlange"
+
 msgid "Random"
 msgstr "Zufällig"
 
@@ -213,6 +234,9 @@ msgstr "Entfernen"
 
 msgid "Remove from favorites"
 msgstr "Aus Favoriten entfernen"
+
+msgid "Remove from queue"
+msgstr "Aus der Warteschlange entfernen"
 
 msgid "Remove {0}"
 msgstr "{0} entfernen"
@@ -318,6 +342,9 @@ msgstr "Unbekannter Künstler"
 
 msgid "Unmute"
 msgstr "Ton an"
+
+msgid "Up next"
+msgstr "Als Nächstes"
 
 msgid "User name"
 msgstr "Benutzername"

@@ -15,6 +15,42 @@ export struct NowPlaying {
 
 export enum Repeat { off, all, one }
 
+export struct QueueRow {
+    title: string,
+    artist: string,
+    time: string,
+    cover: image,
+}
+
+export enum Panel { closed, queue, lyrics }
+
+// The side panel at the player: the queue or the lyrics.
+export global Queue {
+    in-out property <Panel> panel;
+    // The songs after the one playing, how many and how long they are.
+    in property <[QueueRow]> next;
+    in property <int> minutes;
+    // The lyrics of the song playing, the line sung (or -1), and whether they are asked for still.
+    in property <[string]> lines;
+    in property <int> line: -1;
+    in property <bool> synced;
+    in property <bool> loading;
+    // `i` counts the songs after the one playing.
+    callback play(int);
+    callback remove(int);
+    callback move(int, int);
+    callback clear;
+    callback wants-cover(int);
+    callback seek-line(int);
+    callback lyrics-shown;
+    public function toggle(p: Panel) {
+        Queue.panel = Queue.panel == p ? Panel.closed : p;
+        if Queue.panel == Panel.lyrics {
+            Queue.lyrics-shown();
+        }
+    }
+}
+
 // What the player shows and what it asks for, shared by the bar and the compact bar.
 export global Player {
     in property <NowPlaying> now;
@@ -175,6 +211,20 @@ export component PlayerBar inherits Rectangle {
                 clicked => { Player.visualizer = !Player.visualizer; }
             }
             IconButton {
+                icon: Icons.lyrics;
+                name: @tr("Lyrics");
+                on: Queue.panel == Panel.lyrics;
+                y: (parent.height - self.height) / 2;
+                clicked => { Queue.toggle(Panel.lyrics); }
+            }
+            IconButton {
+                icon: Icons.queue;
+                name: @tr("Queue");
+                on: Queue.panel == Panel.queue;
+                y: (parent.height - self.height) / 2;
+                clicked => { Queue.toggle(Panel.queue); }
+            }
+            IconButton {
                 icon: Player.volume == 0 ? Icons.muted : Icons.volume;
                 name: Player.volume == 0 ? @tr("Unmute") : @tr("Mute");
                 y: (parent.height - self.height) / 2;
@@ -215,6 +265,13 @@ export component MiniPlayer inherits Rectangle {
         Song {
             cover: 44px;
             horizontal-stretch: 1;
+        }
+        IconButton {
+            icon: Icons.queue;
+            name: @tr("Queue");
+            on: Queue.panel != Panel.closed;
+            y: (parent.height - self.height) / 2;
+            clicked => { Queue.toggle(Panel.queue); }
         }
         IconButton {
             icon: Icons.visualizer;

@@ -10,6 +10,12 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: the queue and the lyrics in a panel beside the page, opened from the player
+  bar. The queue shows the song playing and those to come with their count and length; a song
+  plays when clicked, is removed or moved by its grip on hover, and Clear empties what is to
+  come. The lyrics follow the song where they are synchronised, the line sung large, and a click
+  on a line goes there; they come from the server, or from a `.lrc` file or the tags of a song on
+  the computer. In a narrow window the panel takes the page's place.
 - Desktop player: Artists and Genres. Artists lists all of them by letter, with a letter bar to
   jump; an artist's page shows its picture, biography, top songs, albums and similar artists,
   and plays or shuffles all its songs. Genres lists them by name or by most albums; a genre shows

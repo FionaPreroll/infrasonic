@@ -177,7 +177,7 @@ mod tests {
 
     use super::*;
     use crate::desktop::Msg;
-    use crate::ui::{AlbumList, Group, Library, Settings, Theme, Tokens, View};
+    use crate::ui::{AlbumList, Group, Library, Panel, Queue, Settings, Theme, Tokens, View};
 
     /// Slint without a display: the window drawn by its software renderer, on a clock the test moves, so that
     /// animations (a theme's colours) have ended before a picture is taken.
@@ -371,6 +371,47 @@ mod tests {
                 .any(|card| card.cover.size().width > 0),
             "a cover in the grid"
         );
+
+        // The queue beside the page: the song playing and those after it; the lyrics of a song with a `.lrc` file,
+        // the line sung bright.
+        let waves = library.album(&album.id).expect("album").song;
+        playing.queue = Arc::new(
+            waves
+                .iter()
+                .enumerate()
+                .map(|(i, s)| QueueEntry {
+                    uid: i as u64,
+                    track: infrasonic_core::track_from_child(s),
+                })
+                .collect(),
+        );
+        screen.desktop.borrow_mut().follow(&playing);
+        let queue = ui.global::<Queue>();
+        queue.set_panel(Panel::Queue);
+        assert_eq!(queue.get_next().row_count(), waves.len() - 2);
+        screen.shoot("queue", 1280, 800);
+        let loud = library
+            .songs(infrasonic_core::local::Order::Name)
+            .into_iter()
+            .find(|s| s.title == "Loud")
+            .expect("the song with lyrics");
+        let mut singing = playing.clone();
+        singing.current = Some(QueueEntry {
+            uid: 9,
+            track: infrasonic_core::track_from_child(&loud),
+        });
+        singing.position = 0.7;
+        queue.set_panel(Panel::Lyrics);
+        screen.desktop.borrow_mut().follow(&singing);
+        screen.settle(1280, 800);
+        screen.desktop.borrow_mut().follow(&singing);
+        assert!(!queue.get_loading() && queue.get_synced());
+        assert_eq!(queue.get_lines().row_count(), 2);
+        assert_eq!(queue.get_line(), 1, "the line sung at 0.7 s");
+        screen.shoot("lyrics", 1280, 800);
+        screen.shoot("lyrics-compact", 390, 844);
+        queue.set_panel(Panel::Closed);
+        screen.desktop.borrow_mut().follow(&playing);
 
         screen.desktop.borrow_mut().open(&album.id);
         assert_eq!(lib.get_view(), View::Album);

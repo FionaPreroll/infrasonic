@@ -7,8 +7,8 @@ file in the same pull request. A new feature gets an ID here first.
 Status: ✓ there · – missing, to be done · ✗ does not fit the platform (reason in brackets) ·
 ~ partly. **Code** says where the behaviour lives today; **→ core** marks what moves into the
 shared crates (`core`, `engine`, `library`, `visualizer`) so that no player builds it again. The
-desktop app (Slint, `crates/desktop`) has servers and the local library; artists, genres, the queue
-and lyrics come next.
+desktop app (Slint, `crates/desktop`) has servers and the local library, with the queue and lyrics
+in a side panel at the player.
 
 ## Navigation
 
@@ -87,7 +87,7 @@ and lyrics come next.
 | LIB-voice | Voice search | ✓ | ✗ (no assistant) | ✗ (terminal) | ✗ (no assistant) | Kotlin |
 | LIB-star | Favourites | ✓ | ✓ | ✓ | ✓ | subsonic |
 | LIB-rating | Ratings, 0–5 stars | ✓ | ✓ | ✓ | – | subsonic |
-| LIB-lyrics | Lyrics, synchronised where the server has them | ✓ | ✓ | ✓ | – | `core::lyrics` |
+| LIB-lyrics | Lyrics, synchronised where the server has them | ✓ | ✓ | ✓ | ✓ | `core::lyrics` |
 | LIB-playlists | Playlists: view and edit | ✓ | ✓ | ✓ | – | each player |
 | LIB-podcasts | Podcasts | ✓ | – | – | – | ffi, Kotlin |
 | LIB-radio | Internet radio | – | ✓ | – | – | web |
