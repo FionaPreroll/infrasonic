@@ -148,6 +148,65 @@ class AppTest {
         assertEquals("after switching the theme", before, page())
     }
 
+    private fun shell(command: String) =
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).close()
+
+    /** Waits for a node; while the window changes size the activity starts anew and has no compose root for a moment. */
+    private fun waitFor(matcher: SemanticsMatcher, present: Boolean = true) = compose.waitUntil(20_000) {
+        runCatching { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() == present }.getOrDefault(false)
+    }
+
+    /** The window at [width] × [height] dp, as a tablet or a phone on its side has it; null: the emulator's own. */
+    private fun windowSize(width: Int?, height: Int? = null) {
+        fun widthNow(): Int? = runCatching {
+            var w = 0
+            compose.activityRule.scenario.onActivity { w = it.resources.configuration.screenWidthDp }
+            w
+        }.getOrNull()
+        if (width == null || height == null) {
+            shell("wm size reset")
+            compose.waitUntil(20_000) { widthNow().let { it != null && it < 600 } }
+        } else {
+            val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+            shell("wm size ${(width * density).toInt()}x${(height * density).toInt()}")
+            // the activity anew, at the new size (give or take the system bars)
+            compose.waitUntil(20_000) { widthNow().let { it != null && kotlin.math.abs(it - width) < 100 } }
+        }
+        compose.waitForIdle()
+    }
+
+    /**
+     * The album page and the player at the three widths of docs/design.md: the sections in a rail (medium) or by name
+     * (expanded) instead of the bottom bar, the cover beside the songs, and on a phone on its side the player's cover
+     * beside its controls (UX-responsive). Back at the emulator's size, the album page is as it was.
+     */
+    private fun atThreeWidths() {
+        val side = hasTestTag("side-navigation")
+        try {
+            windowSize(800, 1000)
+            waitFor(side)
+            waitFor(hasText("Low A"))
+            screenshotsInBothThemes("3b-album-medium")
+            windowSize(1280, 800)
+            waitFor(side)
+            waitFor(hasText("Low A"))
+            screenshotsInBothThemes("3c-album-expanded")
+            windowSize(844, 390)
+            waitFor(hasText("Low A"))
+            screenshotsInBothThemes("3d-album-landscape")
+            compose.onNodeWithTag("miniplayer").performClick()
+            waitFor(hasContentDescription("Close the player"))
+            waitFor(hasTestTag("miniplayer"), present = false)
+            screenshotsInBothThemes("4g-now-playing-landscape")
+            back()
+            waitFor(hasTestTag("miniplayer"))
+        } finally {
+            windowSize(null)
+        }
+        waitFor(side, present = false)
+        waitFor(hasText("Low A"))
+    }
+
     @Test
     fun setUpServerAndPlayAnAlbum() {
         assumeTrue("no server given", server != null)
@@ -222,6 +281,7 @@ class AppTest {
         compose.runOnUiThread { Graph.player.command(PlayerCommand.Pause) }
         compose.waitUntil(10_000) { !Graph.player.isPlaying }
         screenshot("3-album")
+        atThreeWidths()
         compose.onNodeWithTag("miniplayer").performClick()
         compose.waitUntilAtLeastOneExists(hasContentDescription("Close the player"), 10_000)
         // the album page gone, not still sliding out

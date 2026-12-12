@@ -12,11 +12,7 @@ Done.
 
 ## Stage 2: the players in the new structure
 
-Each of these shows Fiona mockups first where it brings new screens, and screenshots dark and
-light in its pull request.
-
-- **responsive**: compact, medium and expanded layouts on Android, phone landscape for the
-  player, screenshot tests at three widths, as the web player has them. (UX-responsive)
+Done.
 
 ## Stage 3: the desktop app
 

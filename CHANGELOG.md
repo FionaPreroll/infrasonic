@@ -328,6 +328,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Android: the layout follows the width of the window. From 600 dp (a tablet, a phone on its
+  side, a split screen) the sections are in a rail at the left, with Search first and More last,
+  and the player bar spans the window with the time, the previous song and the queue; from
+  1024 dp the sections are listed by name. On a wide window an album's cover stays beside its
+  songs, and on a phone on its side the player puts the cover beside the controls.
 - Web player: the layout follows the width of the window. Below 1024 px the sidebar becomes a
   rail of icons, below 600 px a bar at the bottom (with More for the sections that do not fit),
   the search field moves to the top and the album lists become chips. On narrow screens the
