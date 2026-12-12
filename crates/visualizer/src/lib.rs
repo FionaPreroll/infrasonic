@@ -1099,10 +1099,18 @@ mod tests {
         v.attach_textures(device, queue, 64, 48, move |t| {
             let _ = tx.send(t);
         });
-        let next = || frames.recv_timeout(Duration::from_secs(30)).expect("a frame");
+        let next = || {
+            frames
+                .recv_timeout(Duration::from_secs(30))
+                .expect("a frame")
+        };
         let first: Vec<wgpu::Texture> = (0..4).map(|_| next()).collect();
         assert!(first.iter().all(|t| (t.width(), t.height()) == (64, 48)));
-        assert!(first.iter().all(|t| t.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING)));
+        assert!(
+            first
+                .iter()
+                .all(|t| t.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING))
+        );
         // drawn in turn: not one texture for all frames, and the fourth is the first again
         assert_ne!(first[0], first[1]);
         assert_eq!(first[0], first[3]);
