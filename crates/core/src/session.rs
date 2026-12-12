@@ -135,6 +135,7 @@ impl Session {
             EngineConfig {
                 volume: playback.volume,
                 replay_gain: playback.replay_gain_config(),
+                crossfade: playback.crossfade_secs,
                 ..EngineConfig::default()
             },
             Arc::new(provider.clone()),
@@ -288,13 +289,6 @@ impl Session {
                 c.unpin(id);
             }
         }
-    }
-
-    /// Change ReplayGain settings.
-    pub fn set_replay_gain(&self, setting: crate::config::ReplayGainSetting) {
-        let mut p = self.playback.clone();
-        p.replay_gain = setting;
-        self.send(Command::SetReplayGain(p.replay_gain_config()));
     }
 
     /// Change streaming quality for tracks opened from now on.

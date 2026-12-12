@@ -7,4 +7,5 @@ pub mod lyrics;
 pub mod playlists;
 pub mod queue;
 pub mod search;
+pub mod setting;
 pub mod settings;

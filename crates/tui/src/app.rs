@@ -652,7 +652,7 @@ impl App {
     }
 
     /// With `offline.auto_favorites`, keep the starred songs offline.
-    fn keep_favorites(&mut self) {
+    pub(crate) fn keep_favorites(&mut self) {
         if !self.config.offline.auto_favorites || self.downloads.is_none() {
             return;
         }
@@ -1283,6 +1283,8 @@ impl App {
                         Err(e) => self.error(t!("error.cache", e = e)),
                     }
                 }
+                // What the cache takes up, in Settings › Offline and storage.
+                self.settings_refresh();
             }
         }
     }

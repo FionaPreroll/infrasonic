@@ -7,8 +7,9 @@ mod common;
 use common::{Harness, local_folders};
 use crossterm::event::KeyCode;
 use infrasonic::app::View;
+use infrasonic::pages::settings::GROUPS;
 use infrasonic_core::config::Playback;
-use infrasonic_core::settings::Section;
+use infrasonic_core::settings::{Group, Section};
 use infrasonic_core::{Config, Session};
 use infrasonic_e2e::{Server, null_output, servers};
 
@@ -214,7 +215,11 @@ async fn check(server: &Server) {
 
     // The error report, next to the log file, from Settings › Troubleshooting.
     h.key(KeyCode::F(9));
-    h.app.settings.groups.set_cursor(3);
+    let troubleshooting = GROUPS.iter().position(|g| *g == Group::Troubleshooting);
+    h.app
+        .settings
+        .groups
+        .set_cursor(troubleshooting.expect("Troubleshooting"));
     h.wait_for("e saves an error report").await;
     h.key(KeyCode::Char('e'));
     h.wait_for("Error report saved to").await;

@@ -1,29 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Settings (NAV-settings, SET-order): the groups the terminal player has on the left, the
-//! group on the right. Appearance arranges the sections and album lists (NAV-config), Local
-//! music holds the folders of the local library (LOC-folders), Troubleshooting shows the log
-//! and saves the error report. Changes are written to the configuration file at once.
+//! group on the right. Playback and Offline and storage step through the values of their
+//! settings (see [`setting`](super::setting)), Appearance arranges the sections and album lists
+//! (NAV-config), Local music holds the folders of the local library (LOC-folders),
+//! Troubleshooting shows the log and saves the error report. Changes are written to the
+//! configuration file at once and take effect at once where the player can.
 
 use std::path::PathBuf;
 
+use infrasonic_core::engine::Command;
 use infrasonic_core::settings::{AlbumList, Group, Section};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 
-use crate::app::{App, Overlay, PromptAction, SECTIONS, section_name};
+use crate::app::{App, ConfirmAction, Overlay, PromptAction, SECTIONS, section_name};
 use crate::keys::{Action, Context};
 use crate::list::{Filterable, ListLike, ListView};
 use crate::pages::browser::album_list_name;
+use crate::pages::setting::{self, Key, Value, megabytes};
 use crate::t;
 use crate::theme;
 use crate::ui::{self, Column};
 
-/// The groups of SET-order the terminal player has: it has no visualizer and no devices, and
-/// Playback and Offline are in the configuration file and the command palette for now.
-pub const GROUPS: [Group; 5] = [
+/// The groups of SET-order the terminal player has: it has no visualizer and no devices.
+pub const GROUPS: [Group; 7] = [
+    Group::Playback,
     Group::Appearance,
+    Group::Offline,
     Group::Local,
     Group::Servers,
     Group::Troubleshooting,
@@ -65,6 +70,10 @@ pub enum Item {
         current: bool,
     },
     Fact(&'static str, String),
+    Setting(Key, Value),
+    /// What the cache or the downloads take up, under the settings.
+    Usage(String),
+    ClearCache,
 }
 
 impl Filterable for Item {
@@ -74,9 +83,12 @@ impl Filterable for Item {
             Self::Section(s, _) => section_name(*s).into(),
             Self::AlbumList(l, _) => album_list_name(*l).into(),
             Self::Folder(p) | Self::Excluded(p) => p.display().to_string(),
-            Self::Note(n) => n.clone(),
+            Self::Note(n) | Self::Usage(n) => n.clone(),
             Self::Profile { name, .. } => name.clone(),
             Self::Fact(k, v) => format!("{k} {v}"),
+            Self::Setting(k, Value::Text(v)) => format!("{} {v}", k.name()),
+            Self::Setting(k, Value::On(_)) => k.name().into(),
+            Self::ClearCache => t!("settings.clear_song_cache").into(),
         }
     }
 }
@@ -144,7 +156,31 @@ impl App {
     pub fn settings_refresh(&mut self) {
         let group = self.settings.group();
         let mut items = Vec::new();
+        let config = &self.config;
+        let settings = |keys: &[Key]| -> Vec<Item> {
+            keys.iter()
+                .map(|k| Item::Setting(*k, k.value(config)))
+                .collect()
+        };
         match group {
+            Group::Playback => items.extend(settings(&setting::PLAYBACK)),
+            Group::Offline => {
+                items.extend(settings(&setting::OFFLINE));
+                if let Some(cache) = self.session.cache() {
+                    let used = cache.usage();
+                    let pinned = cache.pinned_usage();
+                    items.push(Item::Usage(t!(
+                        "settings.song_cache_used",
+                        size = megabytes(used.bytes >> 20)
+                    )));
+                    items.push(Item::Usage(t!(
+                        "settings.pinned_used",
+                        n = pinned.files,
+                        size = megabytes(pinned.bytes >> 20)
+                    )));
+                    items.push(Item::ClearCache);
+                }
+            }
             Group::Appearance => {
                 let nav = &self.config.appearance.navigation;
                 items.push(Item::Heading(t!("settings.sections")));
@@ -244,7 +280,20 @@ impl App {
         match a {
             Action::Left | Action::Back | Action::FocusNext => p.focus_right = false,
             Action::ExportLog => self.export_log(),
+            Action::Activate | Action::MoveUp | Action::MoveDown
+                if matches!(item, Some(Item::Setting(..))) =>
+            {
+                if let Some(Item::Setting(key, _)) = item {
+                    self.setting_changed(key, if a == Action::MoveUp { -1 } else { 1 });
+                }
+            }
             Action::Activate => match item {
+                Some(Item::ClearCache) => {
+                    self.overlay = Some(Overlay::Confirm {
+                        text: t!("confirm.clear_cache").into(),
+                        action: ConfirmAction::ClearCache,
+                    });
+                }
                 Some(Item::Section(s, shown)) => {
                     if self.config.appearance.navigation.set_shown(s, !shown) {
                         self.navigation_changed();
@@ -348,6 +397,41 @@ impl App {
         self.folders_changed();
     }
 
+    /// Step a setting on (1) or back (-1), and hand the new value to the session.
+    fn setting_changed(&mut self, key: Key, by: isize) {
+        key.step(&mut self.config, by);
+        let p = &self.config.playback;
+        match key {
+            Key::BitRate | Key::Format => {
+                self.session
+                    .set_max_bit_rate(p.max_bit_rate, Some(p.format.clone()));
+                self.session
+                    .set_pin_bit_rate(setting::pin_quality(&self.config));
+            }
+            Key::DownloadBitRate => self
+                .session
+                .set_pin_bit_rate(setting::pin_quality(&self.config)),
+            Key::ReplayGain | Key::Preamp | Key::Fallback | Key::PreventClipping => {
+                self.send(Command::SetReplayGain(p.replay_gain_config()));
+            }
+            Key::Crossfade => self.send(Command::SetCrossfade(p.crossfade_secs)),
+            Key::Resume => self.session.set_resume_after(p.resume_after_minutes),
+            Key::AutoFavorites if self.config.offline.auto_favorites => self.keep_favorites(),
+            Key::AutoFavorites => {
+                if let (Some(d), Some(cache)) = (&self.downloads, self.session.cache()) {
+                    d.stop_favorites(&cache);
+                }
+            }
+            // Read when they are used, or at the next start.
+            _ => {}
+        }
+        if key.at_start() {
+            self.info(t!("status.next_start"));
+        }
+        self.save_config();
+        self.settings_refresh();
+    }
+
     fn folders_changed(&mut self) {
         self.save_config();
         self.local_scan();
@@ -383,6 +467,12 @@ pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
     }
     let keys = |a| app.keys.first_key(Context::Settings, a);
     let hint = match app.settings.group() {
+        Group::Playback | Group::Offline => t!(
+            "settings.value_keys",
+            next = keys(Action::Activate),
+            up = keys(Action::MoveUp),
+            down = keys(Action::MoveDown)
+        ),
         Group::Appearance => t!(
             "settings.appearance_keys",
             toggle = keys(Action::Activate),
@@ -424,6 +514,17 @@ pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
         return;
     }
     let focused = p.focus_right;
+    // The values line up after the longest name.
+    let width = p
+        .items
+        .items()
+        .iter()
+        .filter_map(|i| match i {
+            Item::Setting(k, Value::Text(_)) => Some(k.name().chars().count()),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
     ui::draw_list(
         f,
         right,
@@ -460,11 +561,18 @@ pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
                 Span::styled(format!("  {k:<14}"), theme::dim()),
                 Span::raw(v.clone()),
             ]),
+            Item::Setting(k, Value::On(on)) => toggle(k.name(), *on),
+            Item::Setting(k, Value::Text(v)) => Line::from(vec![
+                Span::raw(format!("    {:<width$}  ", k.name())),
+                Span::styled(v.clone(), theme::accent()),
+            ]),
+            Item::Usage(u) => Line::from(Span::styled(format!("    {u}"), theme::dim())),
+            Item::ClearCache => Line::from(format!("    {}", t!("settings.clear_song_cache"))),
         },
     );
 }
 
-/// A section or list that can be shown or hidden.
+/// A section or list that can be shown or hidden, or a setting that is on or off.
 fn toggle(name: &str, shown: bool) -> Line<'static> {
     if shown {
         Line::from(vec![

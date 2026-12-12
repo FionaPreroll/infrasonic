@@ -96,11 +96,6 @@ activate = ["Play", "Abspielen"]
 [command]
 volume = ["Set the volume (0–100)", "Lautstärke setzen (0–100)"]
 seek = ["Jump to a time, like 1:30", "Zu einer Zeit springen, etwa 1:30"]
-replaygain = ["ReplayGain: off, track, album or auto", "ReplayGain: off, track, album oder auto"]
-bitrate = [
-    "Bitrate limit in kbit/s (0 = original), optionally a format",
-    "Bitrate-Grenze in kbit/s (0 = Original), optional mit Format",
-]
 theme = ["Switch the colour theme", "Farbschema wechseln"]
 language = ["Language: en, de or auto", "Sprache: en, de oder auto"]
 profile = ["Switch to another server profile", "Zu einem anderen Serverprofil wechseln"]
@@ -108,7 +103,6 @@ years = [
     "Albums from a year or a range, like 1990-1999",
     "Alben aus einem Jahr oder Zeitraum, etwa 1990-1999",
 ]
-cache = ["Show the cache usage; `cache clear` empties it", "Cache-Belegung zeigen; `cache clear` leert ihn"]
 
 [status]
 offline = ["Offline: only pinned songs can be played", "Offline: nur gepinnte Titel sind abspielbar"]
@@ -154,15 +148,9 @@ server_queue_empty = ["The server queue is empty", "Die Server-Warteschlange ist
 loaded_queue = ["Loaded {n} songs from the server queue", "{n} Titel aus der Server-Warteschlange geladen"]
 loaded_queue_one = ["Loaded 1 song from the server queue", "1 Titel aus der Server-Warteschlange geladen"]
 cache_cleared = ["Cache cleared", "Cache geleert"]
-cache_usage = [
-    "Cache: {n} files, {mb} MB, {pinned} pinned songs",
-    "Cache: {n} Dateien, {mb} MB, {pinned} gepinnte Titel",
-]
+next_start = ["Changes at the next start", "Wirkt ab dem nächsten Start"]
 queue_ended = ["End of the queue", "Ende der Warteschlange"]
 similar = ["Looking for songs similar to {name}…", "Suche Titel ähnlich wie {name}…"]
-replaygain = ["ReplayGain: {mode}", "ReplayGain: {mode}"]
-bitrate_original = ["Streaming the original files", "Streame die Originaldateien"]
-bitrate = ["Streaming at most {n} kbit/s", "Streame höchstens {n} kbit/s"]
 theme = ["Theme: {name}", "Farbschema: {name}"]
 language = ["Language changed", "Sprache gewechselt"]
 
@@ -410,6 +398,50 @@ local_keys = [
     "{add} hinzufügen · {exclude} auslassen · {remove} entfernen · {scan} neu einlesen",
 ]
 servers_keys = ["{switch} connect", "{switch} verbinden"]
+value_keys = [
+    "{next} {down} next value · {up} previous value",
+    "{next} {down} nächster Wert · {up} voriger Wert",
+]
+bit_rate = ["Streaming", "Streaming"]
+original_quality = ["Original file", "Originaldatei"]
+kbps = ["{n} kbit/s", "{n} kbit/s"]
+format = ["Format when converting", "Format beim Umwandeln"]
+format_server = ["Server default", "Wie der Server will"]
+replay_gain = ["ReplayGain", "ReplayGain"]
+replay_gain_auto = ["Automatic (album when playing an album)", "Automatisch (Album, wenn ein Album läuft)"]
+off = ["Off", "Aus"]
+replay_gain_track = ["Track", "Titel"]
+replay_gain_album = ["Album", "Album"]
+replay_gain_preamp = ["ReplayGain preamp", "ReplayGain-Vorverstärkung"]
+replay_gain_fallback = ["Songs without ReplayGain", "Titel ohne ReplayGain"]
+prevent_clipping = ["Prevent clipping", "Übersteuern verhindern"]
+crossfade = ["Crossfade", "Überblenden"]
+crossfade_off = ["Off (gapless)", "Aus (lückenlos)"]
+seconds = ["{s} s", "{s} s"]
+resume_long = ["Continue long tracks", "Lange Titel fortsetzen"]
+resume_long_from = ["From {n} minutes", "Ab {n} Minuten"]
+scrobble = ["Scrobble", "Scrobbeln"]
+sync_queue = ["Queue on the server", "Warteschlange auf dem Server"]
+seek_step = ["Seek step", "Spulschritt"]
+random_songs = ["Random songs", "Zufällige Titel"]
+auto_favorites = ["Download favorites", "Favoriten herunterladen"]
+bit_rate_download = ["Downloads", "Downloads"]
+as_streaming = ["As streaming", "Wie beim Streaming"]
+preload = ["Load ahead", "Vorladen"]
+song_cache = ["Song cache", "Titel-Cache"]
+song_cache_used = [
+    "Streamed songs, kept for playing them again. {size} used.",
+    "Gestreamte Titel, zum erneuten Abspielen. Belegt: {size}.",
+]
+pinned_used = [
+    "Kept offline: {n} songs, {size}. Never deleted automatically.",
+    "Offline verfügbar: {n} Titel, {size}. Werden nie automatisch gelöscht.",
+]
+pinned_used_one = [
+    "Kept offline: 1 song, {size}. Never deleted automatically.",
+    "Offline verfügbar: 1 Titel, {size}. Wird nie automatisch gelöscht.",
+]
+clear_song_cache = ["Clear song cache", "Titel-Cache leeren"]
 log_keys = [
     "{report} saves an error report · times in UTC",
     "{report} speichert einen Fehlerbericht · Zeiten in UTC",
