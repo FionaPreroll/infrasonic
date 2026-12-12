@@ -33,6 +33,8 @@ export global Icons {
     out property <string> up-down: "M7 15l5 5 5-5 M7 9l5-5 5 5";
     out property <string> check: "M20 6L9 17l-5-5";
     out property <string> plus: "M5 12h14 M12 5v14";
+    out property <string> minus: "M5 12h14";
+    out property <string> chevron-down: "M6 9l6 6 6-6";
     out property <string> edit: "M21.2 6.8a1 1 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8l-1.3 4.4a.5.5 0 0 0 .6.6l4.4-1.3a2 2 0 0 0 .8-.5z";
     out property <string> delete: "M3 6h18 M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6 M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2";
     out property <string> eye: "M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0";
@@ -323,6 +325,146 @@ export component Segmented inherits Rectangle {
                 }
             }
         }
+    }
+}
+
+// One of the values in a Select's list: the one chosen has a tick.
+component Choice inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    callback clicked;
+    height: 34px;
+    border-radius: 5px;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: text;
+    accessible-item-selected: current;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Rectangle {
+            width: 16px;
+            if root.current: Icon {
+                icon: Icons.check;
+                color: Tokens.accent;
+                width: 16px;
+                height: 16px;
+            }
+        }
+        Text {
+            text: root.text;
+            color: Tokens.text;
+            font-size: 14px;
+            font-weight: root.current ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// One value out of a list, which opens on a click. An empty value shows as `blank` (the system's device, the
+// original file).
+export component Select inherits Rectangle {
+    in property <[string]> options;
+    in property <string> name;
+    in property <string> blank;
+    in property <int> selected;
+    callback chosen(int);
+    width: 240px;
+    height: 36px;
+    border-radius: Tokens.radius-control;
+    border-width: 1px;
+    border-color: Tokens.line;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: combobox;
+    accessible-label: name;
+    accessible-value: label.text;
+    accessible-action-default => { menu.show(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { menu.show(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        label := Text {
+            horizontal-stretch: 1;
+            text: root.options[root.selected] == "" ? root.blank : root.options[root.selected];
+            color: Tokens.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.chevron-down;
+            width: 16px;
+            height: 16px;
+        }
+    }
+    menu := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        height: root.options.length * 36px + 10px;
+        Rectangle {
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Tokens.line;
+            background: Tokens.raised;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000080;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                for option[i] in root.options: Choice {
+                    text: option == "" ? root.blank : option;
+                    current: i == root.selected;
+                    clicked => { root.chosen(i); }
+                }
+            }
+        }
+    }
+}
+
+// A number to step down or up, such as a gain in dB, as `value` shows it.
+export component Stepper inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> value;
+    callback step(int);
+    spacing: 2px;
+    alignment: end;
+    IconButton {
+        y: (parent.height - self.height) / 2;
+        icon: Icons.minus;
+        name: @tr("Lower {0}", root.name);
+        size: 32px;
+        clicked => { root.step(-1); }
+    }
+    Text {
+        min-width: 76px;
+        text: root.value;
+        color: Tokens.text;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: text;
+        accessible-label: root.name;
+    }
+    IconButton {
+        y: (parent.height - self.height) / 2;
+        icon: Icons.plus;
+        name: @tr("Raise {0}", root.name);
+        size: 32px;
+        clicked => { root.step(1); }
     }
 }
 

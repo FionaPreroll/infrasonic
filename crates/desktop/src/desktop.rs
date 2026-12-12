@@ -14,10 +14,12 @@ use infrasonic_core::engine::output::OutputFactory;
 use infrasonic_core::engine::{Command, PlayState, QueueEntry, RepeatMode, Snapshot, Track};
 use infrasonic_core::local::{ArtistKind, LocalLibrary, Order, artist_kind};
 use infrasonic_core::lyrics::Lyrics;
+use infrasonic_core::resume::ResumeStore;
 use infrasonic_core::scrobbles::ScrobbleStore;
-use infrasonic_core::settings::{Language, ReplayGainSetting};
+use infrasonic_core::settings::{GAIN_DB, Language, ReplayGainSetting};
 use infrasonic_core::{Config, Session, SessionEvent, is_local_item};
 use infrasonic_subsonic as ss;
+use parking_lot::Mutex;
 use rand::seq::SliceRandom;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc::UnboundedSender;
@@ -33,6 +35,14 @@ use crate::ui::{
 
 /// The crossfades to choose from, in seconds, as the settings page lists them.
 pub const CROSSFADES: [f32; 6] = [0.0, 2.0, 4.0, 6.0, 8.0, 12.0];
+/// The bit rates songs from a server stream in, in kbit/s, as the settings page lists them; 0 plays the files.
+pub const BIT_RATES: [u32; 8] = [0, 320, 256, 192, 160, 128, 96, 64];
+/// The formats the server converts to, as the settings page lists them; "" lets it choose.
+pub const FORMATS: [&str; 4] = ["opus", "mp3", "aac", ""];
+/// From how many minutes long tracks start where they were left, as the settings page lists them; 0 never.
+pub const RESUME: [u32; 6] = [0, 5, 10, 15, 30, 60];
+/// The output device that opens: the one chosen in the settings, `None` for the system's.
+pub type Device = Arc<Mutex<Option<String>>>;
 /// Albums or songs asked of the server at a time.
 const PAGE: u32 = 200;
 /// Similar artists shown on an artist's page, and its songs played most.
@@ -79,6 +89,8 @@ pub enum Msg {
     Media(MediaAction),
     /// The server of the form answered; keep it where `true`.
     Checked(u64, bool, Box<Result<Checked, (Field, String)>>),
+    /// The system's output devices, by name.
+    Devices(Vec<String>),
 }
 
 /// An artist's page: the artist with its albums, what the server says of it, its songs played most and similar
@@ -190,6 +202,9 @@ pub struct Desktop {
     pub media: Option<Media>,
     /// Passwords go to the system's keyring; else, as in tests, into the configuration file.
     pub keyring: bool,
+    /// The output device the player's output opens, where it can change; and the system's devices.
+    pub device: Option<Device>,
+    devices: Vec<String>,
 }
 
 impl std::fmt::Debug for Desktop {
@@ -268,6 +283,8 @@ impl Desktop {
             now_cover: None,
             media: None,
             keyring: true,
+            device: None,
+            devices: Vec::new(),
         };
         let lib = app.global::<Library>();
         lib.set_album_rows(ModelRc::from(Rc::clone(&d.album_lines)));
@@ -338,6 +355,12 @@ impl Desktop {
             Msg::Media(MediaAction::Command(c)) => self.send(c),
             Msg::Media(MediaAction::Quit) => {
                 let _ = slint::quit_event_loop();
+            }
+            Msg::Devices(names) => {
+                self.devices = names;
+                if let Some(app) = self.ui() {
+                    self.show_devices(&app);
+                }
             }
             // An answer to a question asked again since.
             _ => {}
@@ -536,6 +559,7 @@ impl Desktop {
                 && self.library.is_empty(),
         );
         lib.set_server(self.server.is_some());
+        s.set_with_server(self.server.is_some());
         lib.set_server_name(current.unwrap_or_default().into());
     }
 
@@ -1966,6 +1990,19 @@ impl Desktop {
             ReplayGainSetting::Auto => 3,
         });
         s.set_crossfade(crossfade_index(c.playback.crossfade_secs) as i32);
+        let p = &c.playback;
+        s.set_bit_rate(nearest(&BIT_RATES, p.max_bit_rate) as i32);
+        s.set_format(
+            FORMATS
+                .iter()
+                .position(|f| *f == p.format)
+                .unwrap_or(FORMATS.len() - 1) as i32,
+        );
+        s.set_preamp(gain(p.replay_gain_preamp).into());
+        s.set_fallback(gain(p.replay_gain_fallback).into());
+        s.set_prevent_clipping(p.prevent_clipping);
+        s.set_resume(nearest(&RESUME, p.resume_after_minutes) as i32);
+        self.show_devices(app);
         s.set_folders(ModelRc::new(VecModel::from(
             c.local
                 .folders
@@ -2027,6 +2064,115 @@ impl Desktop {
         self.config.playback.crossfade_secs = secs;
         self.save();
         self.session.send(Command::SetCrossfade(secs));
+    }
+
+    pub fn set_bit_rate(&mut self, i: usize) {
+        self.config.playback.max_bit_rate = BIT_RATES.get(i).copied().unwrap_or(0);
+        self.streaming_changed();
+    }
+
+    pub fn set_format(&mut self, i: usize) {
+        self.config.playback.format = FORMATS.get(i).copied().unwrap_or_default().into();
+        self.streaming_changed();
+    }
+
+    /// Songs opened from now on stream as set.
+    fn streaming_changed(&mut self) {
+        self.save();
+        let p = &self.config.playback;
+        self.session
+            .set_max_bit_rate(p.max_bit_rate, Some(p.format.clone()));
+        if let Some(app) = self.ui() {
+            self.show_settings(&app);
+        }
+    }
+
+    /// Raise (`by` > 0) or lower the ReplayGain preamp by half a dB a step.
+    pub fn step_preamp(&mut self, by: i32) {
+        let p = &mut self.config.playback;
+        p.replay_gain_preamp = step_gain(p.replay_gain_preamp, by);
+        self.replay_gain_changed();
+    }
+
+    /// Raise or lower the gain of songs without ReplayGain.
+    pub fn step_fallback(&mut self, by: i32) {
+        let p = &mut self.config.playback;
+        p.replay_gain_fallback = step_gain(p.replay_gain_fallback, by);
+        self.replay_gain_changed();
+    }
+
+    pub fn set_prevent_clipping(&mut self, on: bool) {
+        self.config.playback.prevent_clipping = on;
+        self.replay_gain_changed();
+    }
+
+    fn replay_gain_changed(&mut self) {
+        self.save();
+        self.session.send(Command::SetReplayGain(
+            self.config.playback.replay_gain_config(),
+        ));
+        if let Some(app) = self.ui() {
+            self.show_settings(&app);
+        }
+    }
+
+    pub fn set_resume(&mut self, i: usize) {
+        let minutes = RESUME.get(i).copied().unwrap_or(0);
+        self.config.playback.resume_after_minutes = minutes;
+        self.save();
+        self.session.set_resume_after(minutes);
+        if let Some(app) = self.ui() {
+            app.global::<Settings>()
+                .set_resume(nearest(&RESUME, minutes) as i32);
+        }
+    }
+
+    /// The devices to choose from: the system's, those it has, and the one chosen though it is away.
+    fn device_names(&self) -> Vec<String> {
+        let mut names = vec![String::new()];
+        names.extend(self.devices.iter().cloned());
+        if let Some(d) = &self.config.playback.device
+            && !names.contains(d)
+        {
+            names.push(d.clone());
+        }
+        names
+    }
+
+    fn show_devices(&self, app: &App) {
+        let names = self.device_names();
+        let chosen = self
+            .config
+            .playback
+            .device
+            .as_ref()
+            .and_then(|d| names.iter().position(|n| n == d));
+        let s = app.global::<Settings>();
+        s.set_devices(ModelRc::new(VecModel::from(
+            names
+                .into_iter()
+                .map(SharedString::from)
+                .collect::<Vec<_>>(),
+        )));
+        s.set_device(chosen.unwrap_or(0) as i32);
+    }
+
+    /// Play on the `i`th device of the list, at once.
+    pub fn set_device(&mut self, i: usize) {
+        let device = self
+            .device_names()
+            .get(i)
+            .filter(|n| !n.is_empty())
+            .cloned();
+        self.config.playback.device = device.clone();
+        self.save();
+        if let Some(d) = &self.device {
+            *d.lock() = device;
+            self.session.send(Command::ReopenOutput);
+        }
+        if let Some(app) = self.ui() {
+            self.show_devices(&app);
+        }
     }
 
     /// Ask for a folder to add, in the system's dialog.
@@ -2256,6 +2402,20 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     settings.on_set_crossfade(move |i| with(&w, move |d| d.set_crossfade(i as usize)));
     let w = on();
+    settings.on_set_bit_rate(move |i| with(&w, move |d| d.set_bit_rate(i as usize)));
+    let w = on();
+    settings.on_set_format(move |i| with(&w, move |d| d.set_format(i as usize)));
+    let w = on();
+    settings.on_step_preamp(move |by| with(&w, move |d| d.step_preamp(by)));
+    let w = on();
+    settings.on_step_fallback(move |by| with(&w, move |d| d.step_fallback(by)));
+    let w = on();
+    settings.on_set_prevent_clipping(move |on| with(&w, move |d| d.set_prevent_clipping(on)));
+    let w = on();
+    settings.on_set_resume(move |i| with(&w, move |d| d.set_resume(i as usize)));
+    let w = on();
+    settings.on_set_device(move |i| with(&w, move |d| d.set_device(i as usize)));
+    let w = on();
     settings.on_add_folder(move || with(&w, |d| d.pick_folder()));
     let w = on();
     settings.on_remove_folder(move |i| with(&w, move |d| d.remove_folder(i as usize)));
@@ -2349,6 +2509,10 @@ pub fn session(
         output,
     );
     session.set_local_files(Some(Arc::clone(library) as _));
+    session.set_resume_store(
+        ResumeStore::open(data_dir, &key),
+        config.playback.resume_after_minutes,
+    );
     if name == "server" {
         match ScrobbleStore::open(data_dir, &key) {
             Ok(store) => session.set_scrobble_store(Some(store)),
@@ -2455,6 +2619,27 @@ pub fn clock(seconds: f64) -> String {
     }
 }
 
+/// The value in `values` nearest to `v`, as an index.
+fn nearest(values: &[u32], v: u32) -> usize {
+    (0..values.len())
+        .min_by_key(|&i| values[i].abs_diff(v))
+        .unwrap_or(0)
+}
+
+/// A gain as the settings show it.
+fn gain(db: f32) -> String {
+    if db == 0.0 {
+        "0.0 dB".into()
+    } else {
+        format!("{db:+.1} dB")
+    }
+}
+
+/// A gain `by` half dB steps on, within what the settings allow.
+fn step_gain(db: f32, by: i32) -> f32 {
+    ((db * 2.0).round() / 2.0 + by as f32 * 0.5).clamp(*GAIN_DB.start(), *GAIN_DB.end())
+}
+
 /// The crossfade in [`CROSSFADES`] nearest to `secs`.
 pub fn crossfade_index(secs: f32) -> usize {
     CROSSFADES
@@ -2495,6 +2680,12 @@ mod tests {
         assert_eq!(crossfade_index(0.0), 0);
         assert_eq!(crossfade_index(5.1), 3);
         assert_eq!(crossfade_index(30.0), CROSSFADES.len() - 1);
+        assert_eq!(nearest(&BIT_RATES, 300), 1);
+        assert_eq!(nearest(&RESUME, 0), 0);
+        assert_eq!(nearest(&RESUME, 20), 3);
+        assert_eq!(step_gain(1.2, 1), 1.5);
+        assert_eq!(step_gain(14.5, 3), 15.0);
+        assert_eq!(gain(-1.5), "-1.5 dB");
     }
 
     #[test]

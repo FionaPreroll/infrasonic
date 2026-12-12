@@ -96,6 +96,11 @@ servers = ["Servers", "Server"]
 [settings.playback]
 album = ["Album", "Album"]
 auto = ["Auto", "Auto"]
+bit_rate = ["Streaming", "Streaming"]
+bit_rate_hint = ["The quality songs from the server play in.", "In welcher Qualität Titel vom Server spielen."]
+original_quality = ["Original file", "Originaldatei"]
+format = ["Format when converting", "Format beim Umwandeln"]
+format_server = ["Server default", "Wie der Server will"]
 crossfade = ["Crossfade", "Überblenden"]
 off = ["Off", "Aus"]
 replay_gain = ["ReplayGain", "ReplayGain"]
@@ -103,6 +108,24 @@ replay_gain_hint = [
     "Evens out how loud songs are, by what their tags say.",
     "Gleicht die Lautstärke der Titel an, nach dem, was ihre Tags sagen.",
 ]
+replay_gain_preamp = ["ReplayGain preamp", "ReplayGain-Vorverstärkung"]
+replay_gain_preamp_hint = ["Added to what the tags say.", "Kommt zu dem dazu, was die Tags sagen."]
+replay_gain_fallback = ["Songs without ReplayGain", "Titel ohne ReplayGain"]
+replay_gain_fallback_hint = ["How much louder or quieter they play.", "Wie viel lauter oder leiser sie spielen."]
+prevent_clipping = ["Prevent clipping", "Übersteuern verhindern"]
+prevent_clipping_hint = [
+    "Raises a song only as far as it does not distort.",
+    "Hebt einen Titel nur so weit an, dass er nicht verzerrt.",
+]
+resume_long = ["Continue long tracks", "Lange Titel fortsetzen"]
+resume_long_hint = [
+    "Audio books and podcasts start where you stopped.",
+    "Hörbücher und Podcasts beginnen dort, wo du aufgehört hast.",
+]
+resume_long_from = ["From {0} minutes", "Ab {0} Minuten"]
+device = ["Output device", "Ausgabegerät"]
+lower = ["Lower {0}", "{0} senken"]
+raise = ["Raise {0}", "{0} erhöhen"]
 track = ["Track", "Titel"]
 
 [settings.appearance]
