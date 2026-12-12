@@ -15,8 +15,8 @@ Done.
 Each of these shows Fiona mockups first where it brings new screens, and screenshots dark and
 light in its pull request.
 
-- **responsive**: compact, medium and expanded layouts on web and Android, phone landscape for the
-  player, screenshot tests at three widths. (UX-responsive)
+- **responsive**: compact, medium and expanded layouts on Android, phone landscape for the
+  player, screenshot tests at three widths, as the web player has them. (UX-responsive)
 
 ## Stage 3: the desktop app
 

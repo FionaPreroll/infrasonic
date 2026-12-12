@@ -94,13 +94,29 @@ pub fn loading() -> AnyView {
 }
 
 pub fn focus_search() {
-    if let Some(el) = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.get_element_by_id("search"))
-        .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
-    {
-        let _ = el.focus();
+    // The window's width decides which field shows: the sidebar's, the top bar's or none (the
+    // rail), then the search page's.
+    if !focus_visible(&["search", "search-top", "search-page"]) {
+        app().go(Route::Search(String::new()));
+        set_timeout(
+            || {
+                focus_visible(&["search-page"]);
+            },
+            Duration::ZERO,
+        );
     }
+}
+
+/// Focus the first of these elements that shows.
+fn focus_visible(ids: &[&str]) -> bool {
+    let Some(d) = web_sys::window().and_then(|w| w.document()) else {
+        return false;
+    };
+    ids.iter()
+        .filter_map(|id| d.get_element_by_id(id))
+        .filter_map(|e| e.dyn_into::<web_sys::HtmlElement>().ok())
+        .find(|e| e.offset_parent().is_some())
+        .is_some_and(|e| e.focus().is_ok())
 }
 
 /// Copy text to the clipboard; show it either way, since the browser may refuse.
@@ -226,8 +242,24 @@ pub fn PlayerBar() -> impl IntoView {
         RepeatMode::Off | RepeatMode::All => icon(Icon::Repeat),
         RepeatMode::One => icon(Icon::RepeatOne),
     };
+    let sheet = move || app.route.with(|r| *r == Route::Now);
     view! {
-        <footer class="player">
+        <footer class="player" class:sheet=sheet>
+            // Below 1024 px the bar is a small player that opens the whole one (UX-responsive).
+            <button class="open-player" aria-label=t("action.open_player") on:click=move |_| app.go(Route::Now)></button>
+            <div class="sheet-top">
+                <button
+                    class="icon-btn"
+                    title=t("action.close_player")
+                    aria-label=t("action.close_player")
+                    on:click=move |_| super::vis::back(app)
+                >
+                    {icon(Icon::ChevronDown)}
+                </button>
+            </div>
+            <div class="line" aria-hidden="true">
+                <span style:width=move || format!("{:.2}%", position() / duration().max(1.0) * 100.0)></span>
+            </div>
             <div class="track">{info}</div>
             <div class="controls">
                 <div class="buttons">
@@ -299,7 +331,7 @@ pub fn PlayerBar() -> impl IntoView {
                     {icon(Icon::Lyrics)}
                 </button>
                 <button
-                    class="icon-btn"
+                    class="icon-btn queue"
                     class:on=move || app.route.with(|r| *r == Route::Queue)
                     title=t("nav.queue")
                     aria-label=t("nav.queue")

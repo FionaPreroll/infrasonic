@@ -328,6 +328,12 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Web player: the layout follows the width of the window. Below 1024 px the sidebar becomes a
+  rail of icons, below 600 px a bar at the bottom (with More for the sections that do not fit),
+  the search field moves to the top and the album lists become chips. On narrow screens the
+  player bar is a small player that opens the player as a page of its own, with cover, progress
+  and controls; in a wide and low window the cover sits beside the controls. A tablet in
+  landscape shows an album's cover and its songs side by side.
 - Android: the player in the new layout: ⌄ closes it and ⋯ holds the bookmark, the speed, the
   sleep timer, skipping a preset and the way to the album and the artist. Below the cover or the visualizer, one row switches the visualizer on, names its
   preset, marks it as a favourite and makes it larger; then title, artist and album with the

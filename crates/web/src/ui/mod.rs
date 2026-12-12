@@ -50,6 +50,10 @@ pub enum Route {
     Lyrics,
     Visualizer,
     Presets,
+    /// The player as a page of its own (below 1024 px; wider, the queue).
+    Now,
+    /// The sections that do not fit into the bottom bar of a narrow window.
+    More,
 }
 
 fn decode(s: &str) -> String {
@@ -94,6 +98,8 @@ impl Route {
             "lyrics" => Self::Lyrics,
             "visualizer" => Self::Visualizer,
             "presets" => Self::Presets,
+            "now" => Self::Now,
+            "more" => Self::More,
             "login" => Self::Login,
             _ => Self::Albums("newest".into()),
         }
@@ -122,6 +128,8 @@ impl Route {
             Self::Lyrics => "#/lyrics".into(),
             Self::Visualizer => "#/visualizer".into(),
             Self::Presets => "#/presets".into(),
+            Self::Now => "#/now".into(),
+            Self::More => "#/more".into(),
         }
     }
 }
@@ -480,7 +488,8 @@ fn Root() -> impl IntoView {
             when=logged_in
             fallback=move || view! { <pages::Login/> }
         >
-            <div class="layout">
+            <div class="layout" class:sheet-open=move || app.route.with(|r| *r == Route::Now)>
+                <nav::TopBar/>
                 <nav::Sidebar/>
                 <main id="main" on:scroll=move |ev| {
                     if let Some(el) = ev.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
@@ -494,6 +503,7 @@ fn Root() -> impl IntoView {
                     }}
                 </main>
                 <widgets::PlayerBar/>
+                <nav::BottomBar/>
             </div>
             <widgets::PlaylistPicker/>
             <widgets::Help/>
