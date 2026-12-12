@@ -75,13 +75,13 @@ and lyrics come next.
 
 | ID | Feature | Android | Web | Terminal | Desktop | Code |
 |---|---|---|---|---|---|---|
-| LIB-browse | Artists, albums, songs | ✓ | ✓ | ✓ | ~ (albums, songs) | each player |
+| LIB-browse | Artists, albums, songs | ✓ | ✓ | ✓ | ✓ | each player |
 | LIB-songs | All songs as a section | ✓ | ✓ | ✓ | ✓ | subsonic |
 | LIB-folders | The server's folders | ✓ | – | ✓ | – | each player |
 | LIB-lists | Album lists (NAV-structure) | ✓ | ✓ | ✓ | ~ (no top rated) | each player |
-| LIB-genres | Albums and songs by genre | ✓ | ✓ | ✓ | – | each player |
+| LIB-genres | Albums and songs by genre | ✓ | ✓ | ✓ | ✓ | each player |
 | LIB-years | Albums by year | ✓ (by decade) | ✓ | ✓ | – | each player |
-| LIB-artist | Artist page: biography, top songs, similar artists | ✓ | ✓ | ~ (similar songs) | – | each player |
+| LIB-artist | Artist page: biography, top songs, similar artists | ✓ | ✓ | ~ (similar songs) | ✓ | each player |
 | LIB-random | Play random songs, as many as set | ~ (always 100) | ~ (always 50) | ✓ | ✓ | each player |
 | LIB-search | Search | ✓ | ✓ | ✓ | ✓ | subsonic |
 | LIB-voice | Voice search | ✓ | ✗ (no assistant) | ✗ (terminal) | ✗ (no assistant) | Kotlin |

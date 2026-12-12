@@ -40,6 +40,9 @@ msgstr "All"
 msgid "Appearance"
 msgstr "Appearance"
 
+msgid "Artists"
+msgstr "Artists"
+
 msgid "As before"
 msgstr "As before"
 
@@ -88,6 +91,9 @@ msgstr "Favorites"
 msgid "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
 msgstr "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
 
+msgid "Genres"
+msgstr "Genres"
+
 msgid "Hide password"
 msgstr "Hide password"
 
@@ -99,6 +105,9 @@ msgstr "Language"
 
 msgid "Length"
 msgstr "Length"
+
+msgid "Less"
+msgstr "Less"
 
 msgid "Licence"
 msgstr "Licence"
@@ -121,6 +130,12 @@ msgstr "Login"
 msgid "Manage servers"
 msgstr "Manage servers"
 
+msgid "More"
+msgstr "More"
+
+msgid "Most albums"
+msgstr "Most albums"
+
 msgid "Most played"
 msgstr "Most played"
 
@@ -141,6 +156,9 @@ msgstr "Off"
 
 msgid "Only for old servers that know no tokens."
 msgstr "Only for old servers that know no tokens."
+
+msgid "Order"
+msgstr "Order"
 
 msgid "Other players carry on where you stopped."
 msgstr "Other players carry on where you stopped."
@@ -247,6 +265,9 @@ msgstr "Shuffle all"
 msgid "Shuffle the queue"
 msgstr "Shuffle the queue"
 
+msgid "Similar artists"
+msgstr "Similar artists"
+
 msgid "Songs"
 msgstr "Songs"
 
@@ -280,6 +301,9 @@ msgstr "Theme"
 msgid "Title"
 msgstr "Title"
 
+msgid "Top songs"
+msgstr "Top songs"
+
 msgid "Track"
 msgstr "Track"
 
@@ -289,11 +313,17 @@ msgstr "Trust the server's own certificate"
 msgid "Try again"
 msgstr "Try again"
 
+msgid "Unknown artist"
+msgstr "Unknown artist"
+
 msgid "Unmute"
 msgstr "Unmute"
 
 msgid "User name"
 msgstr "User name"
+
+msgid "Various artists"
+msgstr "Various artists"
 
 msgid "Version"
 msgstr "Version"
@@ -306,6 +336,9 @@ msgstr "Volume"
 
 msgid "What the server is called in the sidebar."
 msgstr "What the server is called in the sidebar."
+
+msgid "Whole biography"
+msgstr "Whole biography"
 
 msgid "Without a connection infrasonic keeps them and reports them later."
 msgstr "Without a connection infrasonic keeps them and reports them later."
@@ -329,6 +362,16 @@ msgid "{n} song"
 msgid_plural "{n} songs"
 msgstr[0] "{n} song"
 msgstr[1] "{n} songs"
+
+msgid "{n} artist"
+msgid_plural "{n} artists"
+msgstr[0] "{n} artist"
+msgstr[1] "{n} artists"
+
+msgid "{n} genre"
+msgid_plural "{n} genres"
+msgstr[0] "{n} genre"
+msgstr[1] "{n} genres"
 
 msgid "Reading… {n} song"
 msgid_plural "Reading… {n} songs"

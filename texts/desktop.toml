@@ -5,8 +5,11 @@
 [section]
 albums = ["Albums", "Alben"]
 songs = ["Songs", "Titel"]
+artists = ["Artists", "Künstler"]
+genres = ["Genres", "Genres"]
 search = ["Search", "Suche"]
 settings = ["Settings", "Einstellungen"]
+more = ["More", "Mehr"]
 
 [list]
 all = ["All", "Alle"]
@@ -31,6 +34,18 @@ shuffle_all = ["Shuffle all", "Alles zufällig"]
 title = ["Title", "Titel"]
 no_answer = ["The server does not answer.", "Der Server antwortet nicht."]
 retry = ["Try again", "Erneut versuchen"]
+
+[artists]
+unknown = ["Unknown artist", "Unbekannter Künstler"]
+various = ["Various artists", "Verschiedene Künstler"]
+top_songs = ["Top songs", "Beliebteste Titel"]
+similar = ["Similar artists", "Ähnliche Künstler"]
+whole_biography = ["Whole biography", "Ganze Biografie"]
+less = ["Less", "Weniger"]
+
+[genres]
+order = ["Order", "Reihenfolge"]
+most_albums = ["Most albums", "Meiste Alben"]
 
 [action]
 play = ["Play", "Abspielen"]
@@ -165,6 +180,8 @@ search = ["Search", "Suchen"]
 [plurals]
 albums = [{ one = "{n} album", other = "{n} albums" }, { one = "{n} Album", other = "{n} Alben" }]
 songs = [{ one = "{n} song", other = "{n} songs" }, { one = "{n} Titel", other = "{n} Titel" }]
+artists = [{ one = "{n} artist", other = "{n} artists" }, { one = "{n} Künstler", other = "{n} Künstler" }]
+genres = [{ one = "{n} genre", other = "{n} genres" }, { one = "{n} Genre", other = "{n} Genres" }]
 reading_songs = [
     { one = "Reading… {n} song", other = "Reading… {n} songs" },
     { one = "Wird eingelesen… {n} Titel", other = "Wird eingelesen… {n} Titel" },

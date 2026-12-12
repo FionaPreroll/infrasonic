@@ -10,6 +10,12 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: Artists and Genres. Artists lists all of them by letter, with a letter bar to
+  jump; an artist's page shows its picture, biography, top songs, albums and similar artists,
+  and plays or shuffles all its songs. Genres lists them by name or by most albums; a genre shows
+  its albums or its songs and shuffles them. Both come from the server chosen, or from the music
+  on the computer. In a narrow window the tabs are Albums, Artists, Songs, Search and More, which
+  holds Genres, Local and Settings.
 - Desktop player: Subsonic servers beside the music on the computer. Settings › Servers adds,
   changes and removes server profiles (address, user name and password or an API key, a
   self-signed certificate trusted on first use, the password kept in the system's keyring) and

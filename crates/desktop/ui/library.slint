@@ -73,7 +73,7 @@ export component PageTitle inherits HorizontalLayout {
 }
 
 // An album in the grid: the cover with the play button on hover, the title and artist below. A click opens it.
-component AlbumTile inherits VerticalLayout {
+export component AlbumTile inherits VerticalLayout {
     in property <AlbumCard> card;
     in property <length> size;
     callback open;

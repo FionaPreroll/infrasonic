@@ -16,5 +16,5 @@ Done.
 
 ## Stage 3: the desktop app
 
-- **desktop-servers**: artists and genres (LIB-*) in the desktop player, the queue and lyrics as
-  a side panel at the player (mockups approved). Server profiles are done.
+- **desktop-servers**: the queue and lyrics as a side panel at the player in the desktop player
+  (mockups approved). Server profiles, artists and genres are done.
