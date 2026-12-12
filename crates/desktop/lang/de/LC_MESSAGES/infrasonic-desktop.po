@@ -58,6 +58,9 @@ msgstr "Hörbücher und Podcasts beginnen dort, wo du aufgehört hast."
 msgid "Auto"
 msgstr "Auto"
 
+msgid "Back / forward {0} seconds"
+msgstr "{0} Sekunden zurück / vor"
+
 msgid "Black"
 msgstr "Schwarz"
 
@@ -79,6 +82,9 @@ msgstr "Server wählen"
 msgid "Clear"
 msgstr "Leeren"
 
+msgid "Close dialogs, leave a text field"
+msgstr "Dialoge schließen, Textfeld verlassen"
+
 msgid "Close the panel"
 msgstr "Seitenleiste schließen"
 
@@ -94,11 +100,17 @@ msgstr "Überblenden"
 msgid "Dark"
 msgstr "Dunkel"
 
+msgid "Esc"
+msgstr "Esc"
+
 msgid "Evens out how loud songs are, by what their tags say."
 msgstr "Gleicht die Lautstärke der Titel an, nach dem, was ihre Tags sagen."
 
 msgid "Favorite"
 msgstr "Favorit"
+
+msgid "Favorite the playing song"
+msgstr "Laufenden Titel als Favorit"
 
 msgid "Favorites"
 msgstr "Favoriten"
@@ -123,6 +135,9 @@ msgstr "Wie viel lauter oder leiser sie spielen."
 
 msgid "Kept in the system's keyring, not in the configuration file."
 msgstr "Liegt im Schlüsselbund des Systems, nicht in der Konfigurationsdatei."
+
+msgid "Keyboard shortcuts"
+msgstr "Tastenkürzel"
 
 msgid "Language"
 msgstr "Sprache"
@@ -220,6 +235,9 @@ msgstr "Pause"
 msgid "Play"
 msgstr "Abspielen"
 
+msgid "Play / pause"
+msgstr "Abspielen / Pause"
+
 msgid "Play next"
 msgstr "Als Nächstes"
 
@@ -237,6 +255,9 @@ msgstr "Übersteuern verhindern"
 
 msgid "Previous"
 msgstr "Zurück"
+
+msgid "Previous / next song"
+msgstr "Voriger / nächster Titel"
 
 msgid "Queue"
 msgstr "Warteschlange"
@@ -289,6 +310,9 @@ msgstr "Wiederholen aus"
 msgid "Repeat song"
 msgstr "Titel wiederholen"
 
+msgid "Repeat: off, all, one"
+msgstr "Wiederholen: aus, alle, einen"
+
 msgid "ReplayGain"
 msgstr "ReplayGain"
 
@@ -322,6 +346,9 @@ msgstr "Server"
 msgid "Settings"
 msgstr "Einstellungen"
 
+msgid "Shift"
+msgstr "Umschalt"
+
 msgid "Show password"
 msgstr "Passwort zeigen"
 
@@ -345,6 +372,9 @@ msgstr "Titel ohne ReplayGain"
 
 msgid "Source code"
 msgstr "Quellcode"
+
+msgid "Space"
+msgstr "Leertaste"
 
 msgid "Streaming"
 msgstr "Streaming"
@@ -375,6 +405,9 @@ msgstr "Dem Zertifikat des Servers wird nicht vertraut. Wenn du es selbst ausges
 
 msgid "Theme"
 msgstr "Farbschema"
+
+msgid "This help"
+msgstr "Diese Hilfe"
 
 msgid "Title"
 msgstr "Titel"
@@ -417,6 +450,9 @@ msgstr "Visualizer"
 
 msgid "Volume"
 msgstr "Lautstärke"
+
+msgid "Volume up / down"
+msgstr "Lauter / leiser"
 
 msgid "What the server is called in the sidebar."
 msgstr "So heißt der Server in der Seitenleiste."

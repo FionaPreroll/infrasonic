@@ -548,6 +548,28 @@ mod tests {
         assert!(lib.get_found_songs().row_count() > 0);
         screen.shoot("search-compact", 390, 844);
 
+        // The keys: Escape leaves the search field, `?` shows the keys, Escape closes them, `q` opens the
+        // queue beside the page.
+        let key = |text: slint::SharedString| {
+            for event in [
+                slint::platform::WindowEvent::KeyPressed { text: text.clone() },
+                slint::platform::WindowEvent::KeyReleased { text },
+            ] {
+                ui.window().dispatch_event(event);
+            }
+        };
+        key(slint::platform::Key::Escape.into());
+        key("?".into());
+        assert_eq!(lib.get_query(), "sine");
+        assert!(ui.get_keys_shown());
+        screen.shoot("keys", 1280, 800);
+        key(slint::platform::Key::Escape.into());
+        assert!(!ui.get_keys_shown());
+        key("q".into());
+        assert_eq!(ui.global::<Queue>().get_panel(), Panel::Queue);
+        key("q".into());
+        assert_eq!(ui.global::<Queue>().get_panel(), Panel::Closed);
+
         // Settings › Playback: the gains step by half a dB, a long track's minutes and a device are kept.
         lib.set_view(View::Settings);
         let settings = ui.global::<Settings>();

@@ -247,7 +247,18 @@ export component Tab inherits Rectangle {
 export component SearchField inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
+    // Typing goes here as soon as the field shows (the search page), or each time `asked` grows (the `/` key).
+    in property <bool> focus-shown;
+    in property <int> asked;
     callback edited(string);
+    // Escape: typing goes back to the player's keys.
+    callback escaped;
+    init => {
+        if root.focus-shown {
+            input.focus();
+        }
+    }
+    changed asked => { input.focus(); }
     height: 36px;
     border-radius: Tokens.radius-control;
     background: Tokens.hover;
@@ -272,6 +283,13 @@ export component SearchField inherits Rectangle {
                 selection-background-color: Tokens.accent.with-alpha(0.35);
                 accessible-label: root.placeholder;
                 edited => { root.edited(self.text); }
+                key-pressed(e) => {
+                    if e.text == Key.Escape {
+                        root.escaped();
+                        return accept;
+                    }
+                    reject
+                }
             }
             if root.text == "": Text {
                 text: root.placeholder;

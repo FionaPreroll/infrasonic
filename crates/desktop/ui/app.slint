@@ -502,6 +502,89 @@ component MoreView inherits VerticalLayout {
     }
 }
 
+// The player's keys, over the window; a click anywhere or Escape closes it.
+component KeyLine inherits HorizontalLayout {
+    in property <string> keys;
+    in property <string> what;
+    spacing: Tokens.space * 4;
+    height: 32px;
+    Rectangle {
+        width: 120px;
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 24px;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: Tokens.line;
+                background: Tokens.hover;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    Text {
+                        text: root.keys;
+                        color: Tokens.text;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+    Text {
+        text: root.what;
+        color: Tokens.text-2;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+}
+
+component KeysHelp inherits Rectangle {
+    callback closed;
+    background: #00000099;
+    TouchArea {
+        clicked => { root.closed(); }
+    }
+    Rectangle {
+        width: 440px;
+        height: lines.preferred-height;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Tokens.line;
+        background: Tokens.raised;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #00000080;
+        accessible-role: groupbox;
+        accessible-label: @tr("Keyboard shortcuts");
+        TouchArea { }
+        lines := VerticalLayout {
+            padding: 24px;
+            spacing: 2px;
+            Text {
+                text: @tr("Keyboard shortcuts");
+                color: Tokens.text;
+                font-size: 17px;
+                font-weight: 600;
+            }
+            Rectangle { height: 12px; }
+            KeyLine { keys: @tr("Space"); what: @tr("Play / pause"); }
+            KeyLine { keys: "← →"; what: @tr("Back / forward {0} seconds", Player.seek-step); }
+            KeyLine { keys: @tr("Shift") + " ← →"; what: @tr("Previous / next song"); }
+            KeyLine { keys: "+ −"; what: @tr("Volume up / down"); }
+            KeyLine { keys: "l"; what: @tr("Favorite the playing song"); }
+            KeyLine { keys: "r"; what: @tr("Repeat: off, all, one"); }
+            KeyLine { keys: "q"; what: @tr("Queue"); }
+            KeyLine { keys: "y"; what: @tr("Lyrics"); }
+            KeyLine { keys: "v"; what: @tr("Visualizer"); }
+            KeyLine { keys: "/"; what: @tr("action" => "Search"); }
+            KeyLine { keys: "?"; what: @tr("This help"); }
+            KeyLine { keys: @tr("Esc"); what: @tr("Close dialogs, leave a text field"); }
+        }
+    }
+}
+
 export component App inherits Window {
     title: "infrasonic";
     icon: @image-url("../../web/www/icon-512.png");
@@ -517,6 +600,10 @@ export component App inherits Window {
     out property <length> picture-height: picture-area.height;
 
     property <bool> expanded: root.width >= Tokens.layout-expanded;
+    // The keys of the player (docs/features.md, UI-keys), and the list of them.
+    forward-focus: keys;
+    property <int> search-asked;
+    in-out property <bool> keys-shown;
     property <bool> compact: root.width < Tokens.layout-medium;
     property <length> side: root.expanded ? 240px : root.compact ? 0 : 88px;
     property <length> pad: root.compact ? Page.padding-narrow : Page.padding;
@@ -553,6 +640,51 @@ export component App inherits Window {
     }
 
     // Placed, so that the window's size does not follow what the layout holds at that size.
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.modifiers.control || e.modifiers.alt || e.modifiers.meta {
+                return reject;
+            }
+            if e.text == " " {
+                Player.toggle();
+            } else if e.text == Key.RightArrow && e.modifiers.shift {
+                Player.next();
+            } else if e.text == Key.LeftArrow && e.modifiers.shift {
+                Player.previous();
+            } else if e.text == Key.RightArrow {
+                Player.seek-by(1);
+            } else if e.text == Key.LeftArrow {
+                Player.seek-by(-1);
+            } else if e.text == "+" || e.text == "=" {
+                Player.set-volume(min(1, Player.volume + 0.05));
+            } else if e.text == "-" {
+                Player.set-volume(max(0, Player.volume - 0.05));
+            } else if e.text == "l" {
+                Player.star();
+            } else if e.text == "r" {
+                Player.repeat-next();
+            } else if e.text == "q" {
+                Queue.toggle(Panel.queue);
+            } else if e.text == "y" {
+                Queue.toggle(Panel.lyrics);
+            } else if e.text == "v" {
+                Player.visualizer = !Player.visualizer;
+            } else if e.text == "/" {
+                if !root.expanded {
+                    Player.visualizer = false;
+                    Library.view = View.search;
+                }
+                root.search-asked += 1;
+            } else if e.text == "?" {
+                root.keys-shown = !root.keys-shown;
+            } else if e.text == Key.Escape && root.keys-shown {
+                root.keys-shown = false;
+            } else {
+                return reject;
+            }
+            accept
+        }
+    }
     VerticalLayout {
         x: 0;
         y: 0;
@@ -586,7 +718,9 @@ export component App inherits Window {
                     if root.expanded: SearchField {
                         text <=> Library.query;
                         placeholder: @tr("action" => "Search");
+                        asked: root.search-asked;
                         edited(q) => { Library.search(q); }
+                        escaped => { keys.focus(); }
                     }
                     if root.expanded: Rectangle { height: 12px; }
                     if !root.expanded: NavItem {
@@ -745,7 +879,10 @@ export component App inherits Window {
                         SearchField {
                             text <=> Library.query;
                             placeholder: @tr("action" => "Search");
+                            focus-shown: true;
+                            asked: root.search-asked;
                             edited(q) => { Library.search(q); }
+                            escaped => { keys.focus(); }
                         }
                     }
                     SearchPage {
@@ -819,6 +956,12 @@ export component App inherits Window {
                     clicked => { Player.visualizer = false; Library.view = View.more; }
                 }
             }
+        }
+    }
+    if root.keys-shown: KeysHelp {
+        closed => {
+            root.keys-shown = false;
+            keys.focus();
         }
     }
 }
