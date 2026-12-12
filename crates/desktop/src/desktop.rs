@@ -833,10 +833,19 @@ impl Desktop {
         }
     }
 
+    /// Show the cover `id` on the tiles of the albums it belongs to; a server's covers have ids of their own.
     fn set_card_cover(&self, id: &str, image: &Image) {
+        let albums: Vec<&str> = self
+            .albums
+            .iter()
+            .chain(&self.found.album)
+            .filter(|a| cover_id(a) == id)
+            .map(|a| a.id.as_str())
+            .collect();
         for line in self.album_rows.iter().chain(&self.found_rows) {
             for i in 0..line.row_count() {
-                if let Some(mut card) = line.row_data(i).filter(|c| c.id == id) {
+                if let Some(mut card) = line.row_data(i).filter(|c| albums.contains(&c.id.as_str()))
+                {
                     card.cover = image.clone();
                     line.set_row_data(i, card);
                 }
