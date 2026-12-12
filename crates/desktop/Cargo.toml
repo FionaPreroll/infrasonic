@@ -35,7 +35,10 @@ slint = { version = "~1.19", default-features = false, features = [
     "renderer-femtovg-wgpu",
     "renderer-software",
     "unstable-wgpu-30",
+    "raw-window-handle-06",
 ] }
+# The system's media controls: MPRIS over zbus (pure Rust) on Linux, Now Playing on macOS, SMTC on Windows.
+souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
 anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
@@ -44,6 +47,10 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 # linked: the build needs no fontconfig headers.
 [target.'cfg(all(target_os = "linux", not(target_os = "android")))'.dependencies]
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+
+# The window's handle, for the media controls.
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
 
 [build-dependencies]
 slint-build = "~1.19"

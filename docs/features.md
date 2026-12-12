@@ -115,7 +115,7 @@ in a side panel at the player.
 | PLAY-scrobble | Scrobbling, sent later when offline | ✓ | ~ (not later) | ✓ | ✓ | `core::scrobbles` |
 | PLAY-volume | Volume in the player | ✗ (system) | ✓ | ✓ | ✓ | engine |
 | PLAY-repeat | Repeat and shuffle | ✓ | ✓ | ✓ | ✓ | engine |
-| PLAY-media | Media keys, lock screen | ✓ | ✓ | ✓ | – | each platform |
+| PLAY-media | Media keys, lock screen | ✓ | ✓ | ✓ | ✓ | each platform (desktop: MPRIS, Now Playing, the media overlay) |
 | PLAY-duck | Pause while another app plays | ✓ | ✗ (browser) | ✗ (no audio focus) | ✗ (no audio focus) | Kotlin |
 | PLAY-device | Choose the output device | ✗ (system) | ✗ (browser) | ✓ | ~ (config.toml) | engine |
 | PLAY-seek | Seek step of the seek keys | ~ (fixed) | ~ (fixed) | ✓ | – | each player |

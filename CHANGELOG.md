@@ -10,6 +10,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: the media keys, the headset's buttons and the system's media controls play,
+  pause, skip and seek, and show the song playing with its cover: MPRIS on Linux, Now Playing on
+  macOS and the media overlay on Windows.
 - Desktop player: Random albums has a button for a new selection, and a list of albums or songs
   keeps its place while an album is open.
 - Desktop player: the queue and the lyrics in a panel beside the page, opened from the player

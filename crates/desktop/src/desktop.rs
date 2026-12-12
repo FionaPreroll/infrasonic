@@ -23,6 +23,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::covers::{Covers, Pixels};
+use crate::media::{Media, MediaAction};
 use crate::server::{Checked, Field, Form};
 use crate::ui::{
     AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
@@ -74,6 +75,8 @@ pub enum Msg {
     ServerScan(u64, Result<ss::ScanStatus, String>),
     /// The lyrics of the song playing, if there are any.
     Lyrics(u64, Result<Option<Lyrics>, String>),
+    /// A media key, or the system's player widget.
+    Media(MediaAction),
     /// The server of the form answered; keep it where `true`.
     Checked(u64, bool, Box<Result<Checked, (Field, String)>>),
 }
@@ -183,6 +186,8 @@ pub struct Desktop {
     /// The song the player bar shows: id, favorite, cover.
     now: Option<(String, bool)>,
     now_cover: Option<String>,
+    /// The system's media controls, where there are some.
+    pub media: Option<Media>,
     /// Passwords go to the system's keyring; else, as in tests, into the configuration file.
     pub keyring: bool,
 }
@@ -261,6 +266,7 @@ impl Desktop {
             seeking: None,
             now: None,
             now_cover: None,
+            media: None,
             keyring: true,
         };
         let lib = app.global::<Library>();
@@ -329,6 +335,10 @@ impl Desktop {
             Msg::ServerScan(n, r) if n == self.asked.scan => self.server_scanned(r),
             Msg::Checked(n, keep, r) if n == self.asked.form => self.checked(keep, *r),
             Msg::Lyrics(n, r) if n == self.asked.lyrics => self.show_lyrics(r),
+            Msg::Media(MediaAction::Command(c)) => self.send(c),
+            Msg::Media(MediaAction::Quit) => {
+                let _ = slint::quit_event_loop();
+            }
             // An answer to a question asked again since.
             _ => {}
         }
@@ -1724,6 +1734,9 @@ impl Desktop {
             RepeatMode::All => Repeat::All,
             RepeatMode::One => Repeat::One,
         });
+        if let Some(media) = &mut self.media {
+            media.follow(s, Some(&player.get_now().cover));
+        }
         if self.scanning {
             let p = self.library.progress();
             let settings = app.global::<Settings>();
