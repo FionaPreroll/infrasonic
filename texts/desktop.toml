@@ -1,0 +1,94 @@
+# Texts of the desktop player, English and German. Slint's `@tr("…")` finds a text by its English, so the keys
+# only sort them; `[context.<name>]` holds the texts asked for as `@tr("<name>" => "…")`, where the German differs.
+# `{0}` are placeholders, `{n}` the count of `[plurals]`. `texts/texts.py` writes `crates/desktop/lang/`.
+
+[section]
+albums = ["Albums", "Alben"]
+songs = ["Songs", "Titel"]
+search = ["Search", "Suche"]
+settings = ["Settings", "Einstellungen"]
+
+[list]
+all = ["All", "Alle"]
+random = ["Random", "Zufällig"]
+favorites = ["Favorites", "Favoriten"]
+recent = ["Recently added", "Zuletzt hinzugefügt"]
+
+[library]
+add_folders = [
+    "Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are.",
+    "Füge die Ordner mit deiner Musik hinzu. infrasonic liest ihre Tags und Cover und lässt die Dateien, wie sie sind.",
+]
+favorite = ["Favorite", "Favorit"]
+length = ["Length", "Dauer"]
+minutes = ["{0} min", "{0} Min."]
+not_found = ["Nothing found for “{0}”", "Nichts gefunden für „{0}“"]
+playing = ["Playing", "Läuft"]
+shuffle_all = ["Shuffle all", "Alles zufällig"]
+title = ["Title", "Titel"]
+
+[action]
+play = ["Play", "Abspielen"]
+play_next = ["Play next", "Als Nächstes"]
+shuffle = ["Shuffle", "Zufällig"]
+star = ["Add to favorites", "Zu Favoriten"]
+unstar = ["Remove from favorites", "Aus Favoriten entfernen"]
+
+[player]
+mute = ["Mute", "Stumm schalten"]
+next = ["Next", "Weiter"]
+pause = ["Pause", "Pause"]
+position = ["Position", "Position"]
+previous = ["Previous", "Zurück"]
+repeat_all = ["Repeat all", "Alle wiederholen"]
+repeat_off = ["Repeat off", "Wiederholen aus"]
+repeat_one = ["Repeat song", "Titel wiederholen"]
+shuffle_queue = ["Shuffle the queue", "Warteschlange mischen"]
+unmute = ["Unmute", "Ton an"]
+visualizer = ["Visualizer", "Visualizer"]
+volume = ["Volume", "Lautstärke"]
+
+[groups]
+about = ["About infrasonic", "Über infrasonic"]
+appearance = ["Appearance", "Darstellung"]
+local = ["Local music", "Lokale Musik"]
+playback = ["Playback", "Wiedergabe"]
+
+[settings.playback]
+album = ["Album", "Album"]
+auto = ["Auto", "Auto"]
+crossfade = ["Crossfade", "Überblenden"]
+off = ["Off", "Aus"]
+replay_gain = ["ReplayGain", "ReplayGain"]
+replay_gain_hint = [
+    "Evens out how loud songs are, by what their tags say.",
+    "Gleicht die Lautstärke der Titel an, nach dem, was ihre Tags sagen.",
+]
+track = ["Track", "Titel"]
+
+[settings.appearance]
+black = ["Black", "Schwarz"]
+dark = ["Dark", "Dunkel"]
+language = ["Language", "Sprache"]
+light = ["Light", "Hell"]
+system = ["System", "System"]
+theme = ["Theme", "Farbschema"]
+
+[settings.local]
+add = ["Add folder", "Ordner hinzufügen"]
+read_again = ["Read again", "Neu einlesen"]
+reading = ["Reading…", "Wird eingelesen…"]
+reading_files = ["Reading {0} of {1} files…", "Lese {0} von {1} Dateien…"]
+remove = ["Remove", "Entfernen"]
+
+[settings.about]
+licence = ["Licence", "Lizenz"]
+source = ["Source code", "Quellcode"]
+version = ["Version", "Version"]
+
+[context.action]
+search = ["Search", "Suchen"]
+
+[plurals]
+albums = [{ one = "{n} album", other = "{n} albums" }, { one = "{n} Album", other = "{n} Alben" }]
+songs = [{ one = "{n} song", other = "{n} songs" }, { one = "{n} Titel", other = "{n} Titel" }]

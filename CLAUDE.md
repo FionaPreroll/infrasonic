@@ -2,8 +2,9 @@
 
 The README says what infrasonic is, how to run each part and how to develop it: the terminal
 player (`crates/tui`), the web player (`crates/web`), the Android app (`android/` on top of
-`crates/ffi`) and the crates they share (`crates/subsonic`, `crates/engine`, `crates/core`).
-`testdata/README.md` says how the test music is made. These rules hold in every session:
+`crates/ffi`), the desktop player (`crates/desktop`) and the crates they share
+(`crates/subsonic`, `crates/engine`, `crates/core`). `testdata/README.md` says how the test
+music is made. These rules hold in every session:
 
 ## Working with Fiona
 
@@ -27,7 +28,7 @@ player (`crates/tui`), the web player (`crates/web`), the Android app (`android/
   anything else. `ci.yml` cancels the run of the previous push, so pushes in quick succession
   only get the last one checked.
 - One commit per change that belongs together, with a subject that starts with the part it
-  touches (`Engine:`, `TUI:`, `Web player:`, `Android:`, `CI:`, `Tests:`) and a body that says
+  touches (`Engine:`, `TUI:`, `Web player:`, `Android:`, `Desktop:`, `CI:`, `Tests:`) and a body that says
   what changed for users and why.
 
 ## Changelog
@@ -35,7 +36,7 @@ player (`crates/tui`), the web player (`crates/web`), the Android app (`android/
 - A change that users notice adds itself to `CHANGELOG.md`, under `## [Unreleased]`, in the
   section it belongs to (`### Added`, `### Changed`, `### Fixed` or `### Removed`), in the same
   commit (later: the same pull request). Write it for users, in English, starting with the part
-  it is about: `Terminal player:`, `Web player:`, `Android:`, or `All players:` for the engine
+  it is about: `Terminal player:`, `Web player:`, `Android:`, `Desktop player:`, or `All players:` for the engine
   and the shared crates.
 - Changes only developers notice (tests, tooling, CI, refactoring) need no entry.
 - A new version is made only when asked: see "Changelog and versions" in the README.

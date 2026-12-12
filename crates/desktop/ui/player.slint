@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The player at the bottom of the window: the song, the controls with the position, the visualizer and the volume.
+
+import { Tokens } from "tokens.slint";
+import { Cover, Icon, IconButton, Icons, Slider } from "widgets.slint";
+
+export struct NowPlaying {
+    id: string,
+    title: string,
+    // Artist and album.
+    meta: string,
+    starred: bool,
+    cover: image,
+}
+
+export enum Repeat { off, all, one }
+
+// What the player shows and what it asks for, shared by the bar and the compact bar.
+export global Player {
+    in property <NowPlaying> now;
+    in property <bool> playing;
+    // How far the song is, 0 to 1, and the times beside it.
+    in property <float> progress;
+    in property <string> position;
+    in property <string> duration;
+    in property <Repeat> repeat;
+    in property <float> volume: 1;
+    in-out property <bool> visualizer;
+    callback previous;
+    callback toggle;
+    callback next;
+    callback shuffle;
+    callback repeat-next;
+    callback seek(float);
+    callback set-volume(float);
+    callback star;
+}
+
+component Song inherits HorizontalLayout {
+    in property <length> cover: 52px;
+    spacing: Tokens.space * 3;
+    Cover {
+        width: root.cover;
+        height: root.cover;
+        y: (parent.height - self.height) / 2;
+        border-radius: 4px;
+        source: Player.now.cover;
+        name: Player.now.title;
+    }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        Text {
+            text: Player.now.title;
+            color: Tokens.text;
+            font-size: 14px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Text {
+            text: Player.now.meta;
+            color: Tokens.text-2;
+            font-size: Tokens.size-meta;
+            overflow: elide;
+        }
+    }
+}
+
+// The full bar, from the medium width on.
+export component PlayerBar inherits Rectangle {
+    height: 80px;
+    background: Tokens.surface;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Tokens.line;
+    }
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 24px;
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            min-width: 200px;
+            spacing: Tokens.space * 3;
+            if Player.now.id != "": Song {
+                horizontal-stretch: 1;
+            }
+            if Player.now.id != "": IconButton {
+                icon: Icons.heart;
+                name: Player.now.starred ? @tr("Remove from favorites") : @tr("Add to favorites");
+                solid: Player.now.starred;
+                on: Player.now.starred;
+                y: (parent.height - self.height) / 2;
+                clicked => { Player.star(); }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 2;
+            alignment: center;
+            spacing: Tokens.space;
+            HorizontalLayout {
+                alignment: center;
+                spacing: Tokens.space * 2;
+                IconButton {
+                    icon: Icons.shuffle;
+                    name: @tr("Shuffle the queue");
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Player.shuffle(); }
+                }
+                IconButton {
+                    icon: Icons.previous;
+                    name: @tr("Previous");
+                    solid: true;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Player.previous(); }
+                }
+                IconButton {
+                    icon: Player.playing ? Icons.pause : Icons.play;
+                    name: Player.playing ? @tr("Pause") : @tr("Play");
+                    solid: true;
+                    primary: true;
+                    clicked => { Player.toggle(); }
+                }
+                IconButton {
+                    icon: Icons.next;
+                    name: @tr("Next");
+                    solid: true;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Player.next(); }
+                }
+                IconButton {
+                    icon: Player.repeat == Repeat.one ? Icons.repeat-one : Icons.repeat;
+                    name: Player.repeat == Repeat.off ? @tr("Repeat off") : Player.repeat == Repeat.all ? @tr("Repeat all") : @tr("Repeat song");
+                    on: Player.repeat != Repeat.off;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Player.repeat-next(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                Text {
+                    min-width: 32px;
+                    text: Player.position;
+                    color: Tokens.text-3;
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                Slider {
+                    horizontal-stretch: 1;
+                    max-width: 560px;
+                    name: @tr("Position");
+                    value: Player.progress;
+                    moved(v) => { Player.seek(v); }
+                }
+                Text {
+                    min-width: 32px;
+                    text: Player.duration;
+                    color: Tokens.text-3;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: end;
+            spacing: Tokens.space;
+            IconButton {
+                icon: Icons.visualizer;
+                name: @tr("Visualizer");
+                on: Player.visualizer;
+                y: (parent.height - self.height) / 2;
+                clicked => { Player.visualizer = !Player.visualizer; }
+            }
+            IconButton {
+                icon: Player.volume == 0 ? Icons.muted : Icons.volume;
+                name: Player.volume == 0 ? @tr("Unmute") : @tr("Mute");
+                y: (parent.height - self.height) / 2;
+                clicked => { Player.set-volume(Player.volume == 0 ? 1 : 0); }
+            }
+            Slider {
+                width: 96px;
+                y: (parent.height - self.height) / 2;
+                name: @tr("Volume");
+                value: Player.volume;
+                fill: Tokens.text-2;
+                moved(v) => { Player.set-volume(v); }
+            }
+        }
+    }
+}
+
+// The bar of the compact layout: the song with play and next, the position as a line on top.
+export component MiniPlayer inherits Rectangle {
+    height: 64px;
+    background: Tokens.surface;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Tokens.line;
+    }
+    Rectangle {
+        x: 0;
+        y: 0;
+        height: 2px;
+        width: parent.width * Player.progress;
+        background: Tokens.text;
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: Tokens.space * 2;
+        Song {
+            cover: 44px;
+            horizontal-stretch: 1;
+        }
+        IconButton {
+            icon: Icons.visualizer;
+            name: @tr("Visualizer");
+            on: Player.visualizer;
+            y: (parent.height - self.height) / 2;
+            clicked => { Player.visualizer = !Player.visualizer; }
+        }
+        IconButton {
+            icon: Player.playing ? Icons.pause : Icons.play;
+            name: Player.playing ? @tr("Pause") : @tr("Play");
+            solid: true;
+            y: (parent.height - self.height) / 2;
+            clicked => { Player.toggle(); }
+        }
+        IconButton {
+            icon: Icons.next;
+            name: @tr("Next");
+            solid: true;
+            y: (parent.height - self.height) / 2;
+            clicked => { Player.next(); }
+        }
+    }
+}

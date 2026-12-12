@@ -1,0 +1,563 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The library's pages: albums as a grid of covers, an album with its songs, all songs, and what a search finds.
+
+import { ListView } from "std-widgets.slint";
+import { Tokens } from "tokens.slint";
+import { Button, Cover, Icon, IconButton, Icons } from "widgets.slint";
+
+export struct AlbumCard {
+    id: string,
+    title: string,
+    // Artist and year.
+    meta: string,
+    cover: image,
+}
+
+// The albums of one line of the grid; the player cuts the list into lines as wide as the window allows.
+export struct AlbumRow {
+    cards: [AlbumCard],
+}
+
+export struct SongRow {
+    id: string,
+    // Its number on the album, or in the list.
+    number: string,
+    title: string,
+    artist: string,
+    time: string,
+    starred: bool,
+}
+
+export struct AlbumInfo {
+    id: string,
+    title: string,
+    artist: string,
+    // Year and genre, as far as known.
+    meta: string,
+    songs: int,
+    minutes: int,
+    starred: bool,
+    cover: image,
+}
+
+// The space around a page's content.
+export global Page {
+    out property <length> padding: 40px;
+    out property <length> padding-narrow: 16px;
+    out property <length> gap-x: 24px;
+    out property <length> gap-y: 28px;
+}
+
+// A page's name in large type, how many it holds beside it.
+export component PageTitle inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> count;
+    spacing: Tokens.space * 4;
+    Text {
+        text: root.title;
+        color: Tokens.text;
+        font-size: Tokens.size-page;
+        font-weight: 700;
+        letter-spacing: -0.02 * Tokens.size-page;
+        vertical-alignment: bottom;
+        accessible-role: text;
+    }
+    Text {
+        text: root.count;
+        color: Tokens.text-3;
+        font-size: 14px;
+        vertical-alignment: bottom;
+        horizontal-stretch: 1;
+    }
+    @children
+}
+
+// An album in the grid: the cover with the play button on hover, the title and artist below. A click opens it.
+component AlbumTile inherits VerticalLayout {
+    in property <AlbumCard> card;
+    in property <length> size;
+    callback open;
+    callback play;
+    // The cover is wanted: the tile is on screen and has none yet.
+    callback wants-cover;
+    property <string> id: card.id;
+    width: size;
+    spacing: 10px;
+    alignment: start;
+    init => {
+        if root.card.cover.width == 0 {
+            root.wants-cover();
+        }
+    }
+    changed id => {
+        if root.card.cover.width == 0 {
+            root.wants-cover();
+        }
+    }
+    Rectangle {
+        width: root.size;
+        height: root.size;
+        accessible-role: button;
+        accessible-label: root.card.title;
+        accessible-action-default => { root.open(); }
+        Cover {
+            source: root.card.cover;
+            name: root.card.title;
+        }
+        open-area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.open(); }
+        }
+        if open-area.has-hover: Rectangle {
+            x: parent.width - self.width - 10px;
+            y: parent.height - self.height - 10px;
+            width: 44px;
+            height: 44px;
+            border-radius: 22px;
+            background: Tokens.accent;
+            drop-shadow-blur: 12px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #00000059;
+            accessible-role: button;
+            accessible-label: @tr("Play");
+            Icon {
+                icon: Icons.play;
+                solid: true;
+                color: Tokens.on-accent;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.play(); }
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 2px;
+        Text {
+            text: root.card.title;
+            color: Tokens.text;
+            font-size: 14px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Text {
+            text: root.card.meta;
+            color: Tokens.text-2;
+            font-size: Tokens.size-meta;
+            overflow: elide;
+        }
+    }
+}
+
+// Albums in lines of `columns` covers, each line made only while it is in view.
+export component AlbumGrid inherits Rectangle {
+    in property <[AlbumRow]> rows;
+    in property <length> pad;
+    in property <length> tile;
+    callback open(string);
+    callback play(string);
+    callback wants-cover(string);
+    ListView {
+        for row in root.rows: HorizontalLayout {
+            padding-left: root.pad;
+            padding-bottom: Page.gap-y;
+            spacing: Page.gap-x;
+            alignment: start;
+            for card in row.cards: AlbumTile {
+                card: card;
+                size: root.tile;
+                open => { root.open(card.id); }
+                play => { root.play(card.id); }
+                wants-cover => { root.wants-cover(card.id); }
+            }
+        }
+    }
+}
+
+// Bars in the accent: the song that plays.
+component Playing inherits Icon {
+    icon: "M3 10h4v11H3z M10 4h4v17h-4z M17 13h4v8h-4z";
+    solid: true;
+    color: Tokens.accent;
+    width: 14px;
+    height: 14px;
+    accessible-role: image;
+    accessible-label: @tr("Playing");
+}
+
+// A song in a list: number, title (and artist), on hover its actions, the time. A double click plays it.
+export component SongItem inherits Rectangle {
+    in property <SongRow> song;
+    in property <bool> playing;
+    in property <bool> with-artist;
+    callback play;
+    callback star;
+    callback play-next;
+    height: with-artist ? 56px : 48px;
+    border-radius: Tokens.radius-control;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: song.title;
+    accessible-action-default => { root.play(); }
+    touch := TouchArea {
+        double-clicked => { root.play(); }
+    }
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        padding-right: Tokens.space * 3;
+        spacing: Tokens.space * 4;
+        Rectangle {
+            width: 28px;
+            if root.playing: Playing {
+                x: parent.width - self.width;
+            }
+            if !root.playing: Text {
+                width: parent.width;
+                text: root.song.number;
+                color: Tokens.text-3;
+                font-size: 14px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.song.title;
+                color: root.playing ? Tokens.accent : Tokens.text;
+                font-size: Tokens.size-body;
+                font-weight: root.playing ? 600 : 400;
+                overflow: elide;
+            }
+            if root.with-artist && root.song.artist != "": Text {
+                text: root.song.artist;
+                color: Tokens.text-2;
+                font-size: Tokens.size-meta;
+                overflow: elide;
+            }
+        }
+        if touch.has-hover: HorizontalLayout {
+            spacing: 2px;
+            alignment: center;
+            IconButton {
+                icon: Icons.heart;
+                name: root.song.starred ? @tr("Remove from favorites") : @tr("Add to favorites");
+                solid: root.song.starred;
+                on: root.song.starred;
+                size: 36px;
+                clicked => { root.star(); }
+            }
+            IconButton {
+                icon: Icons.play-next;
+                name: @tr("Play next");
+                size: 36px;
+                clicked => { root.play-next(); }
+            }
+        }
+        if !touch.has-hover && root.song.starred: Icon {
+            icon: Icons.heart;
+            solid: true;
+            color: Tokens.accent;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            accessible-role: image;
+            accessible-label: @tr("Favorite");
+        }
+        Text {
+            width: 48px;
+            text: root.song.time;
+            color: Tokens.text-2;
+            font-size: 14px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The heads of the song columns.
+component SongHeads inherits Rectangle {
+    height: 32px;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Tokens.line;
+    }
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        padding-right: Tokens.space * 3;
+        spacing: Tokens.space * 4;
+        Text {
+            width: 28px;
+            text: "#";
+            color: Tokens.text-3;
+            font-size: Tokens.size-meta;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: @tr("Title");
+            color: Tokens.text-3;
+            font-size: Tokens.size-meta;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 48px;
+            text: @tr("Length");
+            color: Tokens.text-3;
+            font-size: Tokens.size-meta;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Songs, each made only while it is in view.
+export component SongList inherits Rectangle {
+    in property <[SongRow]> songs;
+    in property <string> playing;
+    in property <length> pad;
+    callback play(int);
+    callback star(int);
+    callback play-next(int);
+    VerticalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        SongHeads { }
+        ListView {
+            for song[i] in root.songs: SongItem {
+                song: song;
+                with-artist: true;
+                playing: song.id == root.playing;
+                play => { root.play(i); }
+                star => { root.star(i); }
+                play-next => { root.play-next(i); }
+            }
+        }
+    }
+}
+
+// An album's title, artist, what it holds and the main actions.
+component AlbumHead inherits VerticalLayout {
+    in property <AlbumInfo> album;
+    in property <length> size: Tokens.size-album;
+    callback play;
+    callback shuffle;
+    callback star;
+    alignment: end;
+    spacing: Tokens.space * 2;
+    Text {
+        text: root.album.title;
+        color: Tokens.text;
+        font-size: root.size;
+        font-weight: 700;
+        letter-spacing: -0.025 * self.font-size;
+        wrap: word-wrap;
+        accessible-role: text;
+    }
+    Text {
+        text: root.album.artist;
+        color: Tokens.text;
+        font-size: 16px;
+        font-weight: 500;
+        overflow: elide;
+    }
+    Text {
+        text: (root.album.meta == "" ? "" : root.album.meta + " · ") + @tr("{n} song" | "{n} songs" % root.album.songs) + " · " + @tr("{0} min", root.album.minutes);
+        color: Tokens.text-2;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        padding-top: 12px;
+        spacing: Tokens.space * 2;
+        alignment: start;
+        Button {
+            main: true;
+            text: @tr("Play");
+            icon: Icons.play;
+            solid: true;
+            clicked => { root.play(); }
+        }
+        Button {
+            text: @tr("Shuffle");
+            icon: Icons.shuffle;
+            clicked => { root.shuffle(); }
+        }
+        IconButton {
+            icon: Icons.heart;
+            name: root.album.starred ? @tr("Remove from favorites") : @tr("Add to favorites");
+            solid: root.album.starred;
+            on: root.album.starred;
+            clicked => { root.star(); }
+        }
+    }
+}
+
+// An album: back to where it was opened from, the cover beside title, artist and the main actions, the songs
+// below.
+export component AlbumPage inherits Rectangle {
+    in property <AlbumInfo> album;
+    in property <[SongRow]> songs;
+    in property <string> playing;
+    in property <string> back-to;
+    in property <length> pad;
+    callback back;
+    callback play(int);
+    callback shuffle;
+    callback star-album;
+    callback star(int);
+    callback play-next(int);
+    // Narrow: the cover above the title instead of beside it.
+    property <bool> stacked: root.width < Tokens.layout-medium;
+    Flickable {
+        VerticalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            padding-top: 20px;
+            padding-bottom: 40px;
+            alignment: start;
+            HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    height: 32px;
+                    accessible-role: button;
+                    accessible-label: root.back-to;
+                    accessible-action-default => { root.back(); }
+                    back-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.back(); }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Icon {
+                            icon: Icons.back;
+                            color: back-touch.has-hover ? Tokens.text : Tokens.text-2;
+                            width: 16px;
+                            height: 16px;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Text {
+                            text: root.back-to;
+                            color: back-touch.has-hover ? Tokens.text : Tokens.text-2;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 12px; }
+            if !root.stacked: HorizontalLayout {
+                spacing: 32px;
+                Cover {
+                    width: 220px;
+                    height: 220px;
+                    source: root.album.cover;
+                    name: root.album.title;
+                }
+                AlbumHead {
+                    album: root.album;
+                    play => { root.play(0); }
+                    shuffle => { root.shuffle(); }
+                    star => { root.star-album(); }
+                }
+            }
+            if root.stacked: VerticalLayout {
+                spacing: 20px;
+                Cover {
+                    width: 160px;
+                    height: 160px;
+                    source: root.album.cover;
+                    name: root.album.title;
+                }
+                AlbumHead {
+                    album: root.album;
+                    size: Tokens.size-page;
+                    play => { root.play(0); }
+                    shuffle => { root.shuffle(); }
+                    star => { root.star-album(); }
+                }
+            }
+            Rectangle { height: 28px; }
+            SongHeads { }
+            for song[i] in root.songs: SongItem {
+                song: song;
+                playing: song.id == root.playing;
+                play => { root.play(i); }
+                star => { root.star(i); }
+                play-next => { root.play-next(i); }
+            }
+        }
+    }
+}
+
+// What a search found: albums, then songs.
+export component SearchPage inherits Rectangle {
+    in property <string> query;
+    in property <[AlbumRow]> albums;
+    in property <[SongRow]> songs;
+    in property <string> playing;
+    in property <length> pad;
+    in property <length> tile;
+    // The page's name, where the search field is not right above it.
+    in property <bool> titled;
+    callback open(string);
+    callback play-album(string);
+    callback wants-cover(string);
+    callback play(int);
+    callback star(int);
+    callback play-next(int);
+    Flickable {
+        VerticalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            padding-top: 28px;
+            padding-bottom: 40px;
+            spacing: Tokens.space * 4;
+            alignment: start;
+            if root.titled: PageTitle {
+                title: @tr("Search");
+            }
+            if root.albums.length == 0 && root.songs.length == 0: Text {
+                text: root.query == "" ? "" : @tr("Nothing found for “{0}”", root.query);
+                color: Tokens.text-2;
+                font-size: Tokens.size-body;
+            }
+            if root.albums.length > 0: Text {
+                text: @tr("Albums");
+                color: Tokens.text;
+                font-size: Tokens.size-group;
+                font-weight: 600;
+            }
+            for row in root.albums: HorizontalLayout {
+                spacing: Page.gap-x;
+                alignment: start;
+                for card in row.cards: AlbumTile {
+                    card: card;
+                    size: root.tile;
+                    open => { root.open(card.id); }
+                    play => { root.play-album(card.id); }
+                    wants-cover => { root.wants-cover(card.id); }
+                }
+            }
+            if root.songs.length > 0: Text {
+                text: @tr("Songs");
+                color: Tokens.text;
+                font-size: Tokens.size-group;
+                font-weight: 600;
+            }
+            VerticalLayout {
+                for song[i] in root.songs: SongItem {
+                    song: song;
+                    with-artist: true;
+                    playing: song.id == root.playing;
+                    play => { root.play(i); }
+                    star => { root.star(i); }
+                    play-next => { root.play-next(i); }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Settings (docs/features.md, SET-order): the groups at the left, the open one's settings beside them.
+
+import { Tokens } from "tokens.slint";
+import { Button, Icon, IconButton, Icons, NavItem, Segmented, SettingRow } from "widgets.slint";
+import { PageTitle } from "library.slint";
+
+// The groups the desktop player has, in the order of SET-order.
+export enum Group { playback, appearance, local, about }
+
+export enum Theme { system, light, dark, black }
+
+// The settings as the page shows them, and what it asks the player to change.
+export global Settings {
+    in-out property <Group> group;
+    in-out property <Theme> theme;
+    // System, English, German.
+    in-out property <int> language;
+    // Off, track, album, auto.
+    in-out property <int> replay-gain;
+    // The index of the crossfade: off, 2, 4, 6, 8 or 12 seconds.
+    in-out property <int> crossfade;
+    in property <[string]> folders;
+    // How many songs the library holds, and how far a scan is.
+    in property <int> songs;
+    in property <bool> scanning;
+    in property <int> scan-done;
+    in property <int> scan-total;
+    in property <string> version;
+    callback set-theme(Theme);
+    callback set-language(int);
+    callback set-replay-gain(int);
+    callback set-crossfade(int);
+    callback add-folder;
+    callback remove-folder(int);
+    callback rescan;
+}
+
+component GroupItem inherits NavItem {
+    in property <Group> group;
+    current: Settings.group == root.group;
+    clicked => { Settings.group = root.group; }
+}
+
+component Groups inherits VerticalLayout {
+    spacing: 2px;
+    alignment: start;
+    GroupItem {
+        group: Group.playback;
+        name: @tr("Playback");
+    }
+    GroupItem {
+        group: Group.appearance;
+        name: @tr("Appearance");
+    }
+    GroupItem {
+        group: Group.local;
+        name: @tr("Local music");
+    }
+    GroupItem {
+        group: Group.about;
+        name: @tr("About infrasonic");
+    }
+}
+
+component Playback inherits VerticalLayout {
+    alignment: start;
+    SettingRow {
+        name: @tr("ReplayGain");
+        hint: @tr("Evens out how loud songs are, by what their tags say.");
+        Segmented {
+            name: @tr("ReplayGain");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("Off"), @tr("Track"), @tr("Album"), @tr("Auto")];
+            selected: Settings.replay-gain;
+            chosen(i) => { Settings.set-replay-gain(i); }
+        }
+    }
+    SettingRow {
+        name: @tr("Crossfade");
+        Segmented {
+            name: @tr("Crossfade");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("Off"), "2 s", "4 s", "6 s", "8 s", "12 s"];
+            selected: Settings.crossfade;
+            chosen(i) => { Settings.set-crossfade(i); }
+        }
+    }
+}
+
+component Appearance inherits VerticalLayout {
+    alignment: start;
+    SettingRow {
+        name: @tr("Theme");
+        Segmented {
+            name: @tr("Theme");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("System"), @tr("Light"), @tr("Dark"), @tr("Black")];
+            selected: Settings.theme == Theme.light ? 1 : Settings.theme == Theme.dark ? 2 : Settings.theme == Theme.black ? 3 : 0;
+            chosen(i) => { Settings.set-theme(i == 1 ? Theme.light : i == 2 ? Theme.dark : i == 3 ? Theme.black : Theme.system); }
+        }
+    }
+    SettingRow {
+        name: @tr("Language");
+        Segmented {
+            name: @tr("Language");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("System"), "English", "Deutsch"];
+            selected: Settings.language;
+            chosen(i) => { Settings.set-language(i); }
+        }
+    }
+}
+
+// A library folder: its path, on hover the button that removes it.
+component Folder inherits Rectangle {
+    in property <string> path;
+    callback remove;
+    height: 48px;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Tokens.line;
+    }
+    touch := TouchArea { }
+    HorizontalLayout {
+        spacing: Tokens.space * 3;
+        Icon {
+            icon: Icons.folder;
+            color: Tokens.text-3;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.path;
+            color: Tokens.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if touch.has-hover: IconButton {
+            icon: Icons.remove;
+            name: @tr("Remove");
+            size: 36px;
+            y: (parent.height - self.height) / 2;
+            clicked => { root.remove(); }
+        }
+    }
+}
+
+component Local inherits VerticalLayout {
+    alignment: start;
+    spacing: Tokens.space * 2;
+    Text {
+        text: Settings.folders.length == 0 ? @tr("Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are.") : Settings.scanning ? @tr("Reading {0} of {1} files…", Settings.scan-done, Settings.scan-total) : @tr("{n} song" | "{n} songs" % Settings.songs);
+        color: Tokens.text-2;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    VerticalLayout {
+        for path[i] in Settings.folders: Folder {
+            path: path;
+            remove => { Settings.remove-folder(i); }
+        }
+    }
+    HorizontalLayout {
+        padding-top: Tokens.space * 2;
+        spacing: Tokens.space * 2;
+        alignment: start;
+        Button {
+            text: @tr("Add folder");
+            icon: Icons.folder-plus;
+            clicked => { Settings.add-folder(); }
+        }
+        if Settings.folders.length > 0: Button {
+            text: Settings.scanning ? @tr("Reading…") : @tr("Read again");
+            icon: Icons.rescan;
+            clicked => { Settings.rescan(); }
+        }
+    }
+}
+
+component About inherits VerticalLayout {
+    alignment: start;
+    SettingRow {
+        name: @tr("Version");
+        Text {
+            text: Settings.version;
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+    SettingRow {
+        name: @tr("Licence");
+        Text {
+            text: "GPL-3.0-only";
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+    SettingRow {
+        name: @tr("Source code");
+        Text {
+            text: "github.com/FionaPreroll/infrasonic";
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    in property <length> pad;
+    // Narrow: the groups as a row above the settings instead of a column beside them.
+    property <bool> narrow: root.width < Tokens.layout-medium;
+    property <string> title: Settings.group == Group.playback ? @tr("Playback") : Settings.group == Group.appearance ? @tr("Appearance") : Settings.group == Group.local ? @tr("Local music") : @tr("About infrasonic");
+    HorizontalLayout {
+        if !root.narrow: Rectangle {
+            width: 220px;
+            Rectangle {
+                x: parent.width - 1px;
+                width: 1px;
+                background: Tokens.line;
+            }
+            Groups {
+                padding: 12px;
+                padding-top: 28px;
+            }
+        }
+        Flickable {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                padding-left: root.narrow ? root.pad : 40px;
+                padding-right: root.narrow ? root.pad : 40px;
+                padding-top: 28px;
+                padding-bottom: 48px;
+                spacing: 20px;
+                alignment: start;
+                if root.narrow: Groups { }
+                HorizontalLayout {
+                    alignment: start;
+                    PageTitle {
+                        title: root.title;
+                        max-width: 760px;
+                    }
+                }
+                VerticalLayout {
+                    max-width: 760px;
+                    if Settings.group == Group.playback: Playback { }
+                    if Settings.group == Group.appearance: Appearance { }
+                    if Settings.group == Group.local: Local { }
+                    if Settings.group == Group.about: About { }
+                }
+            }
+        }
+    }
+}

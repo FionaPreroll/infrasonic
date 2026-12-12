@@ -10,6 +10,13 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: a native app for Linux, macOS and Windows (`infrasonic-desktop`) that plays
+  the music in folders on the computer. Albums show as a grid of covers (all, random, favorites,
+  recently added), an album page lists its songs, Songs lists all of them, and search finds
+  albums and songs. The player bar has shuffle, repeat, the position, the volume and the
+  visualizer. Settings choose ReplayGain, crossfade, theme, language and the music folders; they
+  are kept in the terminal player's `config.toml`. The window has a sidebar when wide, icons
+  when medium and tabs at the bottom when narrow, in English and German.
 - Terminal player: a 10-band equalizer with preamp and the presets of the Android app, opened
   with `E`. It is heard at once and kept in `config.toml` under `[equalizer]`.
 - Terminal player: Settings › Playback and Settings › Offline and storage (`F9`), in the order
