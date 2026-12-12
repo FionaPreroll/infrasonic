@@ -479,7 +479,7 @@ fun AlbumScreen(id: String) {
             // Beside the songs on a wide window (a tablet, a phone on its side), the cover stays while they scroll.
             if (two) {
                 Row {
-                    Column(Modifier.widthIn(max = 360.dp).fillMaxWidth(0.4f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxWidth(0.4f).widthIn(max = 360.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
                         head(true)
                     }
                     Box(Modifier.weight(1f)) { songs() }
