@@ -729,7 +729,8 @@ impl Player {
                     queue_changed |= e.queue.update_tracks(&t);
                 }
                 // The <audio> element plays the file as it is: no ReplayGain, no equalizer, no
-                // crossfade; the web player has no speed, sleep timer or resume points.
+                // crossfade; the web player has no speed, sleep timer or resume points, and the
+                // browser chooses the output device.
                 Command::Next
                 | Command::SetReplayGain(_)
                 | Command::SetEqualizer(_)
@@ -737,6 +738,7 @@ impl Player {
                 | Command::SetCrossfade(_)
                 | Command::PauseAfterCurrent(_)
                 | Command::SetResume { .. }
+                | Command::ReopenOutput
                 | Command::Shutdown => {}
             }
         });
