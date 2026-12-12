@@ -15,8 +15,6 @@ Done.
 Each of these shows Fiona mockups first where it brings new screens, and screenshots dark and
 light in its pull request.
 
-- **tui-equalizer**: the equalizer in the terminal player, opened from the player with `E`, with
-  the presets from `core`. **After** core-comfort. (PLAY-eq)
 - **responsive**: compact, medium and expanded layouts on web and Android, phone landscape for the
   player, screenshot tests at three widths. (UX-responsive)
 

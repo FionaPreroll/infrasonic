@@ -72,6 +72,7 @@ open_search = ["Search", "Suchen"]
 open_queue = ["Show the queue", "Warteschlange zeigen"]
 open_lyrics = ["Show the lyrics", "Songtext zeigen"]
 open_settings = ["Settings", "Einstellungen"]
+open_equalizer = ["Equalizer", "Equalizer"]
 next_list = ["Next list", "Nächste Liste"]
 prev_list = ["Previous list", "Vorige Liste"]
 exclude = ["Leave a folder out", "Einen Ordner auslassen"]
@@ -446,3 +447,28 @@ log_keys = [
     "{report} saves an error report · times in UTC",
     "{report} speichert einen Fehlerbericht · Zeiten in UTC",
 ]
+
+[equalizer]
+title = ["Equalizer", "Equalizer"]
+on = ["On", "An"]
+off = ["Off", "Aus"]
+preset = ["Preset", "Preset"]
+preamp = ["Preamp", "Vorverst."]
+keys = [
+    "Space on/off · ← → change · [ ] preset · 0 to 0 dB · Esc close",
+    "Leertaste an/aus · ← → ändern · [ ] Preset · 0 auf 0 dB · Esc schließen",
+]
+custom = ["Custom", "Eigene"]
+flat = ["Flat", "Neutral"]
+bass = ["Bass boost", "Mehr Bass"]
+less_bass = ["Less bass", "Weniger Bass"]
+treble = ["Treble boost", "Mehr Höhen"]
+loudness = ["Loudness", "Loudness"]
+vocal = ["Vocals", "Gesang"]
+speech = ["Speech", "Sprache"]
+rock = ["Rock", "Rock"]
+pop = ["Pop", "Pop"]
+jazz = ["Jazz", "Jazz"]
+classical = ["Classical", "Klassik"]
+electronic = ["Electronic", "Elektronisch"]
+acoustic = ["Acoustic", "Akustisch"]
