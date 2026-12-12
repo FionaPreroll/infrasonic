@@ -6,6 +6,9 @@
 //! `infrasonic-desktop [FOLDER]… [--config FILE] [--presets DIR] [--visualizer]`: folders given are added to the
 //! library.
 
+// No console window beside the app on Windows; a debug build keeps it for the log.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod covers;
 mod desktop;
 mod visualizer;

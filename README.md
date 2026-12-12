@@ -6,8 +6,8 @@
 A music player for [Subsonic](http://www.subsonic.org/pages/api.jsp) and
 [OpenSubsonic](https://opensubsonic.netlify.app/) servers such as Navidrome and gonic, written in
 Rust. It comes as a terminal player, the successor of
-[STMPS](https://github.com/spezifisch/stmps), and as a web player that runs the same engine in
-the browser, and as an Android app.
+[STMPS](https://github.com/spezifisch/stmps), as a web player that runs the same engine in the
+browser, as an Android app, and as a desktop player for the music on your computer.
 
 infrasonic plays only what your server streams. It does not need mpv, VLC or any other external
 player: decoding (MP3, FLAC, Vorbis, Opus, AAC/ALAC, WAV/AIFF), resampling, gapless playback and
@@ -217,6 +217,24 @@ and checked against the SHA-256 in the script). Every push to `main` that change
 the player deploys it to GitHub Pages (https://fionapreroll.github.io/infrasonic/) and publishes
 `:snapshot`; tags `web-v*` publish `:<version>` and `:latest`.
 
+## Desktop player
+
+`crates/desktop` is a native window for Linux, macOS and Windows (Slint, drawn with wgpu) that
+plays the music in folders on your computer: albums as a grid of covers, an album's songs, all
+songs, search, favorites, the visualizer, and settings shared with the terminal player's
+`config.toml`. Servers come later.
+
+To install the latest build, download the package for your system from
+[`desktop-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/desktop-latest): every
+push to `main` that passes CI and changes the player replaces it. The packages are made by
+`scripts/desktop-package.sh` in the test jobs of `ci.yml` (a tar.gz with a `.desktop` file for
+Linux, a zipped `infrasonic.app` for macOS, a zip for Windows); they are not signed, so macOS and
+Windows ask once before the first start.
+
+```sh
+cargo run -p infrasonic-desktop -- ~/Music     # adds the folder to the library
+```
+
 ## Crates
 
 | Crate | |
@@ -396,7 +414,7 @@ heading with its tag and date, e.g. `## android-v0.1.0 - 2026-12-01`, raises the
 (`version` in the workspace `Cargo.toml` for the terminal and web player, `appVersion` in
 `android/app/build.gradle.kts` for the app) in the same commit, and pushes the tag: `vX.Y.Z`
 for the terminal player, `web-vX.Y.Z` for the web player, `android-vX.Y.Z` for the app. The
-rolling build `android-latest` is no release and gets no heading.
+rolling builds `android-latest` and `desktop-latest` are no releases and get no heading.
 
 ## License
 

@@ -51,6 +51,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-latest, windows-2022]
+        include:
+          - { os: ubuntu-24.04, desktop: linux-x86_64 }
+          - { os: macos-latest, desktop: macos-arm64 }
+          - { os: windows-2022, desktop: windows-x86_64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,7 +76,16 @@ jobs:
           name: desktop-screenshots
           path: target/desktop-screenshots
           retention-days: 14
-      - run: cargo build --release -p infrasonic
+      - run: cargo build --release --locked -p infrasonic -p infrasonic-desktop
+      # The desktop player as people download it (desktop-latest below).
+      - name: Desktop package
+        shell: bash
+        run: scripts/desktop-package.sh ${{ matrix.desktop }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.desktop }}
+          path: dist/
+          retention-days: 7
 
   # Every Rust test, the end-to-end ones included, measured for coverage and sent to Codecov.
   e2e:
@@ -413,6 +426,79 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: out/infrasonic.apk
+
+  # Every push to main that passed the Rust checks and changed what goes into the desktop player replaces the
+  # release desktop-latest with the packages the test jobs made. It runs none of the repository's code.
+  desktop-latest:
+    name: Desktop release desktop-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, test, deny]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    concurrency:
+      group: desktop-latest
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # Only when what goes into the player changed since the commit desktop-latest points at, so that the release
+      # tells of something new. Without the tag it counts as changed.
+      - id: changed
+        run: |
+          changed=true
+          if git fetch --no-tags origin "+refs/tags/desktop-latest:refs/tags/desktop-latest" 2>/dev/null &&
+            git diff --quiet desktop-latest HEAD -- crates vendor design texts/desktop.toml Cargo.toml Cargo.lock \
+              rust-toolchain.toml ':(exclude)crates/e2e' ':(exclude)crates/web' ':(exclude)crates/tui' \
+              ':(exclude)crates/ffi' ':(exclude)crates/*/tests'; then
+            changed=false
+          fi
+          echo "Released from $(git rev-parse --short desktop-latest 2>/dev/null || echo nothing), player changed: $changed"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.changed.outputs.changed == 'true'
+        with:
+          pattern: desktop-*-*
+          path: out
+          merge-multiple: true
+      - name: Release
+        if: steps.changed.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: desktop-latest
+        run: |
+          # Only for the commit main points at now, so an older run that ends last does not replace a newer build.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then echo "main moved on"; exit 0; fi
+          (cd out && sha256sum infrasonic-desktop-* > SHA256SUMS && cat SHA256SUMS)
+          cat > notes.md <<NOTES
+          The newest build of the infrasonic desktop player, from commit ${GITHUB_SHA::7}. It plays the music in folders on your computer (Settings › Local music). This release is replaced whenever the player changes on \`main\`.
+
+          **Linux** (\`infrasonic-desktop-linux-x86_64.tar.gz\`): unpack and start \`infrasonic-desktop\`. It needs ALSA and a Vulkan or OpenGL driver. For the menu, copy \`infrasonic.desktop\` to \`~/.local/share/applications/\`, \`infrasonic.png\` to \`~/.local/share/icons/\` and the program to a folder in \`PATH\`.
+
+          **macOS** (\`infrasonic-desktop-macos-arm64.zip\`, Apple silicon): unzip and move \`infrasonic.app\` to Applications. The app is not notarised: at the first start, open it, then allow it in System Settings › Privacy & Security › Open Anyway.
+
+          **Windows** (\`infrasonic-desktop-windows-x86_64.zip\`): unzip and start \`infrasonic-desktop.exe\`. The program is not signed: SmartScreen asks once (More info › Run anyway).
+
+          Settings are kept in the same \`config.toml\` as the terminal player's.
+          NOTES
+          gh api --silent -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true ||
+            gh api --silent -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber -R "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --title "infrasonic for the desktop (latest build)" --notes-file notes.md --latest=false -R "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" out/* --title "infrasonic for the desktop (latest build)" \
+              --notes-file notes.md --latest=false -R "$GITHUB_REPOSITORY"
+          fi
+      # gh attestation verify infrasonic-desktop-linux-x86_64.tar.gz --repo FionaPreroll/infrasonic
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.changed.outputs.changed == 'true'
+        with:
+          subject-path: out/infrasonic-desktop-*
 
   deny:
     name: Licenses and advisories

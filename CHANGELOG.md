@@ -16,7 +16,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   albums and songs. The player bar has shuffle, repeat, the position, the volume and the
   visualizer. Settings choose ReplayGain, crossfade, theme, language and the music folders; they
   are kept in the terminal player's `config.toml`. The window has a sidebar when wide, icons
-  when medium and tabs at the bottom when narrow, in English and German.
+  when medium and tabs at the bottom when narrow, in English and German. Packages for Linux,
+  macOS and Windows are in the release `desktop-latest`, renewed with every change.
 - Terminal player: a 10-band equalizer with preamp and the presets of the Android app, opened
   with `E`. It is heard at once and kept in `config.toml` under `[equalizer]`.
 - Terminal player: Settings › Playback and Settings › Offline and storage (`F9`), in the order
