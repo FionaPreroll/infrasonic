@@ -40,6 +40,10 @@ slint = { version = "~1.19", default-features = false, features = [
 # The system's media controls: MPRIS over zbus (pure Rust) on Linux, Now Playing on macOS, SMTC on Windows.
 souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
 anyhow.workspace = true
+# The update check: version.json of the release desktop-latest.
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 

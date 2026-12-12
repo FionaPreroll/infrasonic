@@ -4,6 +4,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "A text file for the developer: the build, the system, the settings that matter and the log"
+msgstr "Eine Textdatei für die Entwicklerin: Build, System, die wichtigen Einstellungen und das Protokoll"
+
 msgid "API key"
 msgstr "API-Schlüssel"
 
@@ -64,6 +67,12 @@ msgstr "{0} Sekunden zurück / vor"
 msgid "Black"
 msgstr "Schwarz"
 
+msgid "Build"
+msgstr "Build"
+
+msgid "Build {0} is out."
+msgstr "Build {0} ist erschienen."
+
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -88,17 +97,35 @@ msgstr "Dialoge schließen, Textfeld verlassen"
 msgid "Close the panel"
 msgstr "Seitenleiste schließen"
 
+msgid "Commit"
+msgstr "Commit"
+
 msgid "Connected to {0}"
 msgstr "Verbunden mit {0}"
 
 msgid "Continue long tracks"
 msgstr "Lange Titel fortsetzen"
 
+msgid "Could not look: {0}"
+msgstr "Suche fehlgeschlagen: {0}"
+
+msgid "Could not save it: {0}"
+msgstr "Ließ sich nicht speichern: {0}"
+
 msgid "Crossfade"
 msgstr "Überblenden"
 
 msgid "Dark"
 msgstr "Dunkel"
+
+msgid "Date"
+msgstr "Datum"
+
+msgid "Download"
+msgstr "Herunterladen"
+
+msgid "Error report"
+msgstr "Fehlerbericht"
 
 msgid "Esc"
 msgstr "Esc"
@@ -163,8 +190,17 @@ msgstr "Lokale Musik"
 msgid "Local music only"
 msgstr "Nur lokale Musik"
 
+msgid "Log"
+msgstr "Protokoll"
+
 msgid "Login"
 msgstr "Anmeldung"
+
+msgid "Look for a new version now"
+msgstr "Jetzt nach einer neuen Version suchen"
+
+msgid "Looking …"
+msgstr "Suche …"
 
 msgid "Lower {0}"
 msgstr "{0} senken"
@@ -328,6 +364,9 @@ msgstr "Speichern"
 msgid "Save the queue on the server"
 msgstr "Warteschlange auf dem Server speichern"
 
+msgid "Saved as {0}"
+msgstr "Gespeichert als {0}"
+
 msgid "Search"
 msgstr "Suche"
 
@@ -349,8 +388,14 @@ msgstr "Einstellungen"
 msgid "Shift"
 msgstr "Umschalt"
 
+msgid "Show folder"
+msgstr "Ordner zeigen"
+
 msgid "Show password"
 msgstr "Passwort zeigen"
+
+msgid "Show the newest lines"
+msgstr "Neueste Zeilen zeigen"
 
 msgid "Shuffle"
 msgstr "Zufällig"
@@ -421,6 +466,9 @@ msgstr "Beliebteste Titel"
 msgid "Track"
 msgstr "Titel"
 
+msgid "Troubleshooting"
+msgstr "Fehlerbehebung"
+
 msgid "Trust the server's own certificate"
 msgstr "Eigenem Zertifikat des Servers vertrauen"
 
@@ -435,6 +483,9 @@ msgstr "Ton an"
 
 msgid "Up next"
 msgstr "Als Nächstes"
+
+msgid "Updates"
+msgstr "Updates"
 
 msgid "User name"
 msgstr "Benutzername"
@@ -468,6 +519,9 @@ msgstr "Ohne Server"
 
 msgid "Years"
 msgstr "Jahre"
+
+msgid "infrasonic is up to date."
+msgstr "infrasonic ist aktuell."
 
 msgid "{0} min"
 msgstr "{0} Min."

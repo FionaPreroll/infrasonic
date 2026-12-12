@@ -58,6 +58,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the desktop player's build number counts the commits
       - name: System libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
@@ -76,7 +78,13 @@ jobs:
           name: desktop-screenshots
           path: target/desktop-screenshots
           retention-days: 14
-      - run: cargo build --release --locked -p infrasonic -p infrasonic-desktop
+      # The build, commit and date the desktop player shows in About and compares with desktop-latest's version.json.
+      - name: Release build
+        shell: bash
+        run: |
+          export INFRASONIC_BUILD=$(git rev-list --count HEAD) INFRASONIC_COMMIT=$GITHUB_SHA \
+            INFRASONIC_COMMIT_DATE=$(git show -s --format=%cs HEAD)
+          cargo build --release --locked -p infrasonic -p infrasonic-desktop
       # The desktop player as people download it (desktop-latest below).
       - name: Desktop package
         shell: bash
@@ -474,6 +482,9 @@ jobs:
           head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [ "$head" != "$GITHUB_SHA" ]; then echo "main moved on"; exit 0; fi
           (cd out && sha256sum infrasonic-desktop-* > SHA256SUMS && cat SHA256SUMS)
+          # What the player compares its own build with (crates/desktop/src/about.rs), as the test jobs built it.
+          printf '{"build":%s,"commit":"%s"}\n' "$(git rev-list --count HEAD)" "$GITHUB_SHA" > out/version.json
+          cat out/version.json
           cat > notes.md <<NOTES
           The newest build of the infrasonic desktop player, from commit ${GITHUB_SHA::7}. It plays the music in folders on your computer (Settings › Local music). This release is replaced whenever the player changes on \`main\`.
 
