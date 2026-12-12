@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The side panel at the player (NAV-player): the queue, the song playing and those to come, and the lyrics, which
+// follow the song where they are synchronised.
+
+import { ListView } from "std-widgets.slint";
+import { Tokens } from "tokens.slint";
+import { Button, Cover, Icon, IconButton, Icons } from "widgets.slint";
+import { Panel, Player, Queue, QueueRow } from "player.slint";
+export { Panel, Queue, QueueRow }
+
+// The heights the queue's rows have, which moving one counts on.
+global Rows {
+    out property <length> height: 56px;
+}
+
+// A tab of the panel: its name, underlined in the accent while open.
+component PanelTab inherits Rectangle {
+    in property <string> name;
+    in property <bool> current;
+    callback clicked;
+    width: label.preferred-width;
+    height: 40px;
+    accessible-role: tab;
+    accessible-label: name;
+    accessible-item-selected: current;
+    accessible-action-default => { root.clicked(); }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    label := Text {
+        text: root.name;
+        color: root.current ? Tokens.text : Tokens.text-2;
+        font-size: 14px;
+        font-weight: root.current ? 600 : 400;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: root.current ? Tokens.accent : transparent;
+    }
+}
+
+// A group's name in the panel.
+component Label inherits Text {
+    color: Tokens.text-3;
+    font-size: Tokens.size-meta;
+    font-weight: 600;
+}
+
+// A song of the queue: cover, title and artist, its length; on hover the grip to move it and the button that
+// removes it. The song playing is marked in the accent and stays.
+component QueueItem inherits Rectangle {
+    in property <QueueRow> song;
+    in property <bool> now;
+    callback play;
+    callback remove;
+    callback wants-cover;
+    // Moved by this many rows when let go.
+    callback moved(int);
+    property <length> dragged;
+    out property <bool> dragging: grip.pressed;
+    property <image> cover: song.cover;
+    height: Rows.height;
+    init => {
+        if !root.now && root.song.cover.width == 0 {
+            root.wants-cover();
+        }
+    }
+    changed cover => {
+        if !root.now && root.song.cover.width == 0 {
+            root.wants-cover();
+        }
+    }
+    accessible-role: button;
+    accessible-label: song.title;
+    accessible-action-default => { root.play(); }
+    Rectangle {
+        y: root.dragged;
+        height: root.height;
+        border-radius: Tokens.radius-control;
+        background: root.now ? Tokens.accent.with-alpha(0.08) : touch.has-hover || root.dragging ? Tokens.hover : transparent;
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.play(); }
+        }
+        HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 8px;
+            spacing: 10px;
+            Rectangle {
+                width: 16px;
+                if !root.now && (touch.has-hover || root.dragging): Icon {
+                    icon: Icons.grip;
+                    color: Tokens.text-3;
+                    width: 16px;
+                    height: 16px;
+                }
+                grip := TouchArea {
+                    enabled: !root.now;
+                    mouse-cursor: root.now ? default : grab;
+                    moved => { root.dragged = self.mouse-y - self.pressed-y; }
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.up {
+                            root.moved(round(root.dragged / Rows.height));
+                            root.dragged = 0;
+                        }
+                    }
+                }
+            }
+            Cover {
+                width: 40px;
+                height: 40px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 4px;
+                source: root.now ? Player.now.cover : root.song.cover;
+                name: root.song.title;
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.song.title;
+                    color: root.now ? Tokens.accent : Tokens.text;
+                    font-size: 14px;
+                    font-weight: 500;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.song.artist;
+                    color: Tokens.text-2;
+                    font-size: Tokens.size-meta;
+                    overflow: elide;
+                }
+            }
+            if root.now || !touch.has-hover: Text {
+                text: root.song.time;
+                color: Tokens.text-3;
+                font-size: Tokens.size-meta;
+                vertical-alignment: center;
+            }
+            if !root.now && touch.has-hover: IconButton {
+                icon: Icons.remove;
+                name: @tr("Remove from queue");
+                size: 32px;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.remove(); }
+            }
+        }
+    }
+}
+
+// The song playing, and those to come with their count and length.
+component QueuePage inherits VerticalLayout {
+    padding-top: 16px;
+    if Player.now.id == "": Text {
+        text: @tr("Nothing is playing.");
+        color: Tokens.text-2;
+        font-size: Tokens.size-body;
+        horizontal-alignment: center;
+    }
+    if Player.now.id != "": VerticalLayout {
+        vertical-stretch: 0;
+        padding-left: 16px;
+        padding-right: 12px;
+        spacing: 6px;
+        HorizontalLayout {
+            padding-left: 4px;
+            Label {
+                text: @tr("Now");
+            }
+        }
+        QueueItem {
+            song: { title: Player.now.title, artist: Player.now.meta, time: Player.duration };
+            now: true;
+        }
+    }
+    if Queue.next.length > 0: HorizontalLayout {
+        vertical-stretch: 0;
+        padding-left: 20px;
+        padding-right: 12px;
+        padding-top: 14px;
+        Label {
+            text: @tr("Up next") + " · " + @tr("{n} song" | "{n} songs" % Queue.next.length) + ", " + @tr("{0} min", Queue.minutes);
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Button {
+            text: @tr("Clear");
+            clicked => { Queue.clear(); }
+        }
+    }
+    ListView {
+        vertical-stretch: 1;
+        // The row moved is drawn over the others.
+        for row[i] in Queue.next: Rectangle {
+            height: Rows.height;
+            z: item.dragging ? 1 : 0;
+            item := QueueItem {
+                x: 16px;
+                width: parent.width - 28px;
+                song: row;
+                play => { Queue.play(i); }
+                remove => { Queue.remove(i); }
+                wants-cover => { Queue.wants-cover(i); }
+                moved(by) => {
+                    if by != 0 {
+                        Queue.move(i, max(0, min(Queue.next.length - 1, i + by)));
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A line of the lyrics: the one sung large and bright, those sung dimmed; a click goes there.
+component LyricLine inherits Text {
+    in property <int> index;
+    callback reached(length);
+    property <bool> current: index == Queue.line;
+    color: current ? Tokens.text : Queue.synced && Queue.line > index ? Tokens.text-3 : Tokens.text-2;
+    font-size: current ? 24px : 20px;
+    font-weight: current ? 700 : 600;
+    wrap: word-wrap;
+    changed current => {
+        if self.current {
+            root.reached(self.y);
+        }
+    }
+    TouchArea {
+        enabled: Queue.synced;
+        mouse-cursor: Queue.synced ? pointer : default;
+        clicked => { Queue.seek-line(root.index); }
+    }
+}
+
+component LyricsPage inherits Rectangle {
+    if Queue.lines.length == 0: Text {
+        text: Player.now.id == "" ? @tr("Nothing is playing.") : Queue.loading ? "" : @tr("No lyrics for this song.");
+        color: Tokens.text-2;
+        font-size: Tokens.size-body;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    flick := Flickable {
+        VerticalLayout {
+            padding-left: 28px;
+            padding-right: 28px;
+            padding-top: 40px;
+            padding-bottom: 40px;
+            spacing: 10px;
+            alignment: start;
+            for line[i] in Queue.lines: LyricLine {
+                text: line;
+                index: i;
+                // The line sung a third down the panel.
+                reached(y) => {
+                    flick.content-y = -max(0px, min(y - flick.height / 3, flick.content-height - flick.height));
+                }
+            }
+        }
+    }
+}
+
+// The panel: its tabs, the queue or the lyrics.
+export component SidePanel inherits Rectangle {
+    background: Tokens.surface;
+    Rectangle {
+        x: 0;
+        width: 1px;
+        background: Tokens.line;
+    }
+    VerticalLayout {
+        x: 1px;
+        width: parent.width - 1px;
+        HorizontalLayout {
+            padding-left: 20px;
+            padding-right: 12px;
+            padding-top: 12px;
+            spacing: 20px;
+            PanelTab {
+                name: @tr("Queue");
+                current: Queue.panel == Panel.queue;
+                clicked => { Queue.panel = Panel.queue; }
+            }
+            PanelTab {
+                name: @tr("Lyrics");
+                current: Queue.panel == Panel.lyrics;
+                clicked => { Queue.toggle(Panel.lyrics); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            IconButton {
+                icon: Icons.remove;
+                name: @tr("Close the panel");
+                size: 32px;
+                clicked => { Queue.panel = Panel.closed; }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Tokens.line;
+        }
+        if Queue.panel == Panel.queue: QueuePage {
+            vertical-stretch: 1;
+        }
+        if Queue.panel == Panel.lyrics: LyricsPage {
+            vertical-stretch: 1;
+        }
+    }
+}
