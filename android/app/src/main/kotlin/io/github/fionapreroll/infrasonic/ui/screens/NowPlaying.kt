@@ -145,6 +145,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import io.github.fionapreroll.infrasonic.ui.currentLyricsLine
 import io.github.fionapreroll.infrasonic.visualizer.WATERFALL
 import kotlinx.coroutines.delay
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Fullscreen
@@ -408,7 +409,7 @@ private fun VisualizerRow(status: VisualizerStatus?, actions: PresetActions, onS
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             IconToggleButton(status != null, onShow) {
                 Icon(
-                    Icons.Default.GraphicEq,
+                    Icons.Default.AutoAwesome,
                     stringResource(R.string.visualizer),
                     tint = if (status != null) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                 )
