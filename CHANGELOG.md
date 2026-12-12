@@ -10,6 +10,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Terminal player: a 10-band equalizer with preamp and the presets of the Android app, opened
+  with `E`. It is heard at once and kept in `config.toml` under `[equalizer]`.
 - Terminal player: Settings › Playback and Settings › Offline and storage (`F9`), in the order
   of the other players: streaming quality and format, ReplayGain with preamp and the level of
   songs without it, clipping prevention, crossfade, resuming long tracks, scrobbling, the queue

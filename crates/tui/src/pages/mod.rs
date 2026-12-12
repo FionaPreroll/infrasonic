@@ -2,6 +2,7 @@
 //! The sections and views.
 
 pub mod browser;
+pub mod equalizer;
 pub mod logpage;
 pub mod lyrics;
 pub mod playlists;

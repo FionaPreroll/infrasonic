@@ -92,6 +92,21 @@ async fn local_music_without_a_server() {
     h.key(KeyCode::Esc);
     assert_eq!(h.app.view, View::Section(Section::Local));
 
+    // The equalizer: a preset, then the second band one dB down; saved and switched on.
+    h.key(KeyCode::Char('E'));
+    h.wait_for("○ Off").await;
+    h.key(KeyCode::Char(']'));
+    h.wait_for("Bass boost").await;
+    h.key(KeyCode::Char('j'));
+    h.key(KeyCode::Char('j'));
+    h.key(KeyCode::Char('h'));
+    h.wait_for("Custom").await;
+    let saved = Config::load(&h.dir.path().join("config.toml")).expect("saved");
+    assert!(saved.equalizer.on);
+    assert_eq!(saved.equalizer.gains_db[..3], [6.0, 4.0, 4.0]);
+    h.key(KeyCode::Esc);
+    assert!(h.app.overlay.is_none());
+
     // Settings: the groups of SET-order the terminal player has.
     h.key(KeyCode::F(9));
     let s = h.wait_for("Playback").await;

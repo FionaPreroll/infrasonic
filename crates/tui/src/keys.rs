@@ -97,6 +97,7 @@ actions! {
     Queue => "open_queue",
     Lyrics => "open_lyrics",
     Settings => "open_settings",
+    Equalizer => "open_equalizer",
 
     Up => "up",
     Down => "down",
@@ -318,6 +319,7 @@ const DEFAULTS: &[(Context, Action, &str)] = &[
     (C::Global, A::Queue, "w"),
     (C::Global, A::Lyrics, "L"),
     (C::Global, A::Settings, "F9"),
+    (C::Global, A::Equalizer, "E"),
     (C::Global, A::NextPage, "Ctrl-n"),
     (C::Global, A::PrevPage, "Ctrl-p"),
     (C::Global, A::TogglePause, "p Space"),

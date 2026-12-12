@@ -167,6 +167,9 @@ async fn play(ctx: &mut Context, name: &str, profile: &Profile) -> anyhow::Resul
         ResumeStore::open(&ctx.paths.data_dir, &server),
         ctx.config.playback.resume_after_minutes,
     );
+    if let Some(eq) = ctx.config.equalizer.engine() {
+        session.send(infrasonic_core::engine::Command::SetEqualizer(Some(eq)));
+    }
     if ctx.config.offline.cache_mb > 0 {
         let cache = AudioCache::new(
             &ctx.paths.cache_dir,

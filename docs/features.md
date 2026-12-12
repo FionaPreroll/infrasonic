@@ -105,7 +105,7 @@ desktop app (Slint) starts from this catalogue and gets a column when it exists.
 | PLAY-rg-fallback | Level for songs without ReplayGain | – | – | ✓ | engine |
 | PLAY-bitrate | Bit rate and format | ✓ (Wi-Fi, mobile, download) | ✓ | ✓ | core |
 | PLAY-crossfade | Crossfade | ✓ | ✓ (engine) | ✓ | engine |
-| PLAY-eq | Equalizer, 10 bands, presets | ✓ (per output) | ~ (engine, no presets) | – | engine; presets in `core::comfort` |
+| PLAY-eq | Equalizer, 10 bands, presets | ✓ (per output) | ~ (engine, no presets) | ✓ (`E`) | engine; presets in `core::comfort` |
 | PLAY-speed | Speed, separate for music and spoken word | ✓ | ~ (engine, music only) | – | engine; spoken-word detection and speeds in `core::comfort` |
 | PLAY-sleep | Sleep timer | ✓ | – | – | `core::comfort` (the player keeps the time) |
 | PLAY-resume | Long tracks resume where they stopped | ✓ | – | ✓ | `core::resume`, session |

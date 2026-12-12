@@ -39,7 +39,8 @@ Appearance, where each can be switched off and moved; sections the server lacks 
 The player at the bottom shows the playing song, its progress, repeat and volume. `w` shows its
 queue (reorder, remove, shuffle, save as playlist, `R` loads the queue saved on the server) and
 `L` its lyrics; synchronised lyrics (OpenSubsonic, LRC) follow the music. The same key or `Esc`
-goes back. `/` searches the server, `F9` opens Settings: Playback and Offline and storage (`Enter` or `J`
+goes back. `E` opens the equalizer: `j`/`k` pick the preamp or a band, `h`/`l` move it by 1 dB,
+`[`/`]` choose a preset, `0` resets a row and Space turns it on or off. `/` searches the server, `F9` opens Settings: Playback and Offline and storage (`Enter` or `J`
 steps a setting to its next value, `K` back), Appearance, Local music (`a` adds a folder, `x`
 leaves one inside it out, `d` removes, `R` reads them again), Servers, Troubleshooting (the log;
 `e` saves an error report for the developer next to the log file) and About infrasonic. Changes
@@ -121,6 +122,11 @@ mouse = true
 [local]                   # the local music, also set in Settings › Local music
 folders = ["/home/me/Music"]
 excluded = ["/home/me/Music/Recordings"]
+
+[equalizer]               # also set with E; left out of the file while off and flat
+on = false
+preamp_db = 0.0
+gains_db = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]  # 31 Hz to 16 kHz, -12 to +12 dB
 
 [keys]                    # "context.action" = key or list; see the help (?) for the names
 # "queue.remove" = ["x", "Del"]
