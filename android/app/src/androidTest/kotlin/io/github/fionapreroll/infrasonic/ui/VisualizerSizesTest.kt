@@ -195,7 +195,7 @@ class VisualizerSizesTest {
             geometry()?.let { it.top == 0 && it.width == it.rootWidth && it.height < it.rootHeight && it.statusBar } == true
         }
         val notch = checkNotNull(geometry()).notch
-        val back = compose.onNodeWithContentDescription("Back").fetchSemanticsNode().boundsInWindow
+        val back = compose.onNodeWithContentDescription("Close the player").fetchSemanticsNode().boundsInWindow
         assertTrue("back button at ${back.top} px, the notch ends at $notch px", back.top >= notch)
         screenshot("visualizer-large")
     }
@@ -207,7 +207,7 @@ class VisualizerSizesTest {
             geometry()?.let { it.top > it.notch && it.width < it.rootWidth && abs(it.width - it.height) <= 1 } == true
         }
         val g = checkNotNull(geometry())
-        val back = compose.onNodeWithContentDescription("Back").fetchSemanticsNode().boundsInWindow
+        val back = compose.onNodeWithContentDescription("Close the player").fetchSemanticsNode().boundsInWindow
         assertTrue("the picture at ${g.top} px starts above the title bar's end at ${back.bottom} px", g.top >= back.bottom)
         screenshot("visualizer-in-cover")
     }

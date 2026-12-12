@@ -223,9 +223,9 @@ class AppTest {
         compose.waitUntil(10_000) { !Graph.player.isPlaying }
         screenshot("3-album")
         compose.onNodeWithTag("miniplayer").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Now playing"), 10_000)
-        screenshot("4-now-playing")
-        compose.onAllNodesWithText("Now playing")[0].assertExists()
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Close the player"), 10_000)
+        screenshotsInBothThemes("4-now-playing")
+        compose.onNodeWithContentDescription("Close the player").assertExists()
 
         // The quick equalizer over the cover: a preset there changes the equalizer, ✕ closes it.
         Graph.prefs.eqOverlay.value = true
@@ -282,7 +282,8 @@ class AppTest {
         compose.onNode(hasSetTextAction()).typeUnfocused("")
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         compose.waitUntilDoesNotExist(hasText("Plays from"), 10_000)
-        compose.onNodeWithContentDescription("Skip").tap()
+        compose.onNodeWithTag("player-menu").tap()
+        compose.onNodeWithText("Skip").tap()
         // Undo shows for a few seconds only.
         compose.waitUntilAtLeastOneExists(hasText("Undo"), 3_000)
         compose.waitUntil(3_000) { shown in Graph.presetLibrary.state.value.skipped && !Graph.core.visualizerHeld() }
@@ -291,13 +292,13 @@ class AppTest {
         compose.onNodeWithContentDescription("Larger").tap()
         screenshot("4c-visualizer-large")
         compose.onNodeWithContentDescription("Larger").tap()
-        compose.waitUntilDoesNotExist(hasText("Now playing"), 10_000)
+        compose.waitUntilDoesNotExist(hasContentDescription("Close the player"), 10_000)
         screenshot("4d-visualizer-full")
         // Back leaves full screen, to the large visualizer
         back()
-        compose.waitUntilAtLeastOneExists(hasText("Now playing"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Close the player"), 10_000)
         compose.onNodeWithContentDescription("Visualizer").tap()
-        compose.waitUntilAtLeastOneExists(hasText("Now playing"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Close the player"), 10_000)
 
         back()
         compose.onAllNodesWithText("More")[0].performClick()
