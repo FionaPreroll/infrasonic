@@ -16,6 +16,5 @@ Done.
 
 ## Stage 3: the desktop app
 
-- **desktop-packages**: packages of `crates/desktop` for Linux, macOS and Windows in CI.
 - **desktop-servers**: server profiles in the desktop player (CON-*), with the library of the
   server beside the local one, artists and genres (LIB-*), the queue and lyrics.
