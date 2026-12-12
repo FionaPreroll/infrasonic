@@ -182,16 +182,25 @@ class AppTest {
      */
     private fun atThreeWidths() {
         val side = hasTestTag("side-navigation")
+        val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        // The rail (80 dp) or the sections by name (240 dp), laid out at the new size.
+        fun sideIs(expanded: Boolean) = compose.waitUntil(20_000) {
+            runCatching {
+                val width = compose.onNodeWithTag("side-navigation").fetchSemanticsNode().boundsInRoot.width / density
+                if (expanded) width > 200 else width < 120
+            }.getOrDefault(false)
+        }
         try {
             windowSize(800, 1000)
-            waitFor(side)
+            sideIs(expanded = false)
             waitFor(hasText("Low A"))
             screenshotsInBothThemes("3b-album-medium")
             windowSize(1280, 800)
-            waitFor(side)
+            sideIs(expanded = true)
             waitFor(hasText("Low A"))
             screenshotsInBothThemes("3c-album-expanded")
             windowSize(844, 390)
+            sideIs(expanded = false)
             waitFor(hasText("Low A"))
             screenshotsInBothThemes("3d-album-landscape")
             compose.onNodeWithTag("miniplayer").performClick()

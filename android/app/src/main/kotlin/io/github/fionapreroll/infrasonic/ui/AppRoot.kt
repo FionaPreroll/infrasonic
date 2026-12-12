@@ -735,9 +735,10 @@ private fun MiniPlayer(wide: Boolean, onOpen: () -> Unit) {
 @Composable
 private fun MiniPlayerSurface(wide: Boolean, content: @Composable () -> Unit) {
     if (wide) {
-        Column {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        // Without the bottom bar below it, the bar keeps clear of the system's navigation itself.
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.navigationBarsPadding()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Box(Modifier.padding(horizontal = 8.dp)) { content() }
             }
         }
