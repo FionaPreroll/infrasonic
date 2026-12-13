@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The visualizer, drawn by Lactea into textures on the window's own GPU device and shown in the page's place.
+//! The visualizer, drawn by Lactea into textures on the window's own GPU device and shown in the page's place, with
+//! the starter presets built in.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use infrasonic_visualizer::Visualizer;
@@ -9,6 +11,30 @@ use slint::wgpu_30::wgpu;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
 
 use crate::ui::{App, Player};
+
+mod starter {
+    include!(concat!(env!("OUT_DIR"), "/starter.rs"));
+}
+
+/// Put the starter presets, the ones the Android app ships, into `dir`: once, and again when the player brings
+/// others.
+pub fn unpack_starter(dir: &Path) -> std::io::Result<()> {
+    let stamp = dir.join("stamp");
+    if std::fs::read_to_string(&stamp).is_ok_and(|s| s == starter::STARTER_STAMP) {
+        return Ok(());
+    }
+    if dir.exists() {
+        std::fs::remove_dir_all(dir)?;
+    }
+    for (name, bytes) in starter::STARTER {
+        let path = dir.join(name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, bytes)?;
+    }
+    std::fs::write(stamp, starter::STARTER_STAMP)
+}
 
 /// Render the visualizer into textures on the window's device, as large as its area, while it shows; each frame
 /// replaces the picture.
@@ -84,4 +110,41 @@ fn hold_queue_while_resizing(app: &App, visualizer: &Arc<Visualizer>) {
         }
         EventResult::Propagate
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use infrasonic_visualizer::Collections;
+
+    use super::*;
+
+    #[test]
+    fn the_starter_presets_are_unpacked_once_and_anew_when_they_change() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dir = tmp.path().join("starter");
+        unpack_starter(&dir).expect("unpacked");
+        let presets = Collections::new(std::slice::from_ref(&dir), Vec::new());
+        let shipped = starter::STARTER
+            .iter()
+            .filter(|(name, _)| name.ends_with(".milk"))
+            .count();
+        assert!(shipped > 0);
+        assert_eq!(presets.len(), shipped);
+
+        // Kept as they are while the stamp is the same.
+        let extra = dir.join("presets/extra.milk");
+        std::fs::write(&extra, "[preset00]").expect("written");
+        unpack_starter(&dir).expect("unpacked");
+        assert!(extra.exists());
+
+        // Others replace them.
+        std::fs::write(dir.join("stamp"), "older").expect("written");
+        unpack_starter(&dir).expect("unpacked");
+        assert!(!extra.exists());
+        assert_eq!(
+            Collections::new(&[dir], Vec::new()).len(),
+            shipped,
+            "the presets of this build"
+        );
+    }
 }
