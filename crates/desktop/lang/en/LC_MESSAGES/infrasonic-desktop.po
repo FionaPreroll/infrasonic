@@ -10,6 +10,9 @@ msgstr "A text file for the developer: the build, the system, the settings that 
 msgid "API key"
 msgstr "API key"
 
+msgid "About 9,000 presets of Cream of the Crop, about 30 MB from GitHub, only when you ask."
+msgstr "About 9,000 presets of Cream of the Crop, about 30 MB from GitHub, only when you ask."
+
 msgid "About infrasonic"
 msgstr "About infrasonic"
 
@@ -66,6 +69,9 @@ msgstr "All presets"
 
 msgid "Always"
 msgstr "Always"
+
+msgid "Always there"
+msgstr "Always there"
 
 msgid "Amber"
 msgstr "Amber"
@@ -178,6 +184,9 @@ msgstr "Close dialogs, leave a text field"
 msgid "Close the panel"
 msgstr "Close the panel"
 
+msgid "Collections"
+msgstr "Collections"
+
 msgid "Colors"
 msgstr "Colors"
 
@@ -195,6 +204,9 @@ msgstr "Copied"
 
 msgid "Copy"
 msgstr "Copy"
+
+msgid "Could not load it: {0}"
+msgstr "Could not load it: {0}"
 
 msgid "Could not look: {0}"
 msgstr "Could not look: {0}"
@@ -310,8 +322,14 @@ msgstr "Fire"
 msgid "Flat"
 msgstr "Flat"
 
+msgid "Folder …"
+msgstr "Folder …"
+
 msgid "Folders"
 msgstr "Folders"
+
+msgid "Folders with .milk files or ZIP archives. infrasonic reads them where they are, without copying them."
+msgstr "Folders with .milk files or ZIP archives. infrasonic reads them where they are, without copying them."
 
 msgid "For music"
 msgstr "For music"
@@ -336,6 +354,9 @@ msgstr "Frequency response; drag a band's point up or down"
 
 msgid "From {0} minutes"
 msgstr "From {0} minutes"
+
+msgid "Full collection"
+msgstr "Full collection"
 
 msgid "Full resolution"
 msgstr "Full resolution"
@@ -436,8 +457,14 @@ msgstr "Light"
 msgid "Lists"
 msgstr "Lists"
 
+msgid "Load"
+msgstr "Load"
+
 msgid "Load ahead"
 msgstr "Load ahead"
+
+msgid "Loading … {0} %"
+msgstr "Loading … {0} %"
 
 msgid "Local"
 msgstr "Local"
@@ -459,6 +486,12 @@ msgstr "Long"
 
 msgid "Look for a new version now"
 msgstr "Look for a new version now"
+
+msgid "Look for new collections"
+msgstr "Look for new collections"
+
+msgid "Looking for it …"
+msgstr "Looking for it …"
 
 msgid "Looking …"
 msgstr "Looking …"
@@ -693,6 +726,9 @@ msgstr "Preset menu"
 
 msgid "Presets"
 msgstr "Presets"
+
+msgid "Presets of your own"
+msgstr "Presets of your own"
 
 msgid "Prevent clipping"
 msgstr "Prevent clipping"
@@ -961,6 +997,9 @@ msgstr "Speech"
 msgid "Speed"
 msgstr "Speed"
 
+msgid "Starter presets"
+msgstr "Starter presets"
+
 msgid "Stereo"
 msgstr "Stereo"
 
@@ -1087,6 +1126,12 @@ msgstr "Various artists"
 msgid "Version"
 msgstr "Version"
 
+msgid "Version {0}"
+msgstr "Version {0}"
+
+msgid "Version {0} is there."
+msgstr "Version {0} is there."
+
 msgid "View"
 msgstr "View"
 
@@ -1120,6 +1165,9 @@ msgstr "What the server is called in the sidebar."
 msgid "When a song starts"
 msgstr "When a song starts"
 
+msgid "When it starts, infrasonic asks GitHub for a newer one."
+msgstr "When it starts, infrasonic asks GitHub for a newer one."
+
 msgid "Whole biography"
 msgstr "Whole biography"
 
@@ -1143,6 +1191,12 @@ msgstr "Yesterday"
 
 msgid "Your own"
 msgstr "Your own"
+
+msgid "ZIP file …"
+msgstr "ZIP file …"
+
+msgid "built into the player."
+msgstr "built into the player."
 
 msgid "infrasonic is up to date."
 msgstr "infrasonic is up to date."

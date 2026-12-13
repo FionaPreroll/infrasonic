@@ -27,6 +27,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   when the mouse rests. Settings › Visualizer sets how presets change and blend, the frame rate
   (Auto measures what each preset manages on this computer), full resolution, the picture
   delay, the screen full screen opens on, how soon the controls hide and when the title shows.
+- Desktop player: Settings › Visualizer loads the full preset collection (about 9,000 presets
+  of Cream of the Crop) from GitHub when asked, checks every file of it and can look for a newer
+  one at the start; folders and ZIP files of presets of your own are read where they are.
 - Desktop player: the ⋯ button next to the heart sets the speed, separately for music and for
   podcasts and audiobooks, and a sleep timer that fades out after some minutes or stops at the end
   of the song; both show as chips in the player bar while they are on. With a server it also

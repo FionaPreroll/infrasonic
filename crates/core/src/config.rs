@@ -116,6 +116,14 @@ pub struct LocalFolders {
     pub without_server: bool,
 }
 
+/// The desktop player's preset collections of one's own (VIS-zip): folders with presets and ZIP archives, read where
+/// they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PresetCollections {
+    pub own: Vec<PathBuf>,
+}
+
 /// The equalizer of the terminal and desktop players (PLAY-eq): whether it is on, the preamp and the gain of each
 /// band from 31 Hz to 16 kHz, all in dB, and presets of one's own. The app keeps its own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -275,6 +283,8 @@ pub struct Config {
     /// The desktop player's visualizer; the terminal player has none.
     #[serde(skip_serializing_if = "is_default")]
     pub visualizer: Visualizer,
+    #[serde(skip_serializing_if = "is_default")]
+    pub presets: PresetCollections,
     /// Key binding overrides: `"context.action" = ["key", …]`, e.g. `"queue.remove" = "x"`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub keys: BTreeMap<String, KeyList>,
@@ -881,5 +891,14 @@ spinner = '|/-\'
         assert_eq!(c.visualizer.scope_view, crate::settings::ScopeView::Xy);
         assert!(c.to_toml().contains("[visualizer]"));
         assert!(!Config::default().to_toml().contains("visualizer"));
+    }
+
+    #[test]
+    fn own_preset_collections_are_kept_only_when_there_are_some() {
+        let mut c = Config::default();
+        assert!(!c.to_toml().contains("presets"));
+        c.presets.own = vec![PathBuf::from("/m/Presets"), PathBuf::from("/m/new.zip")];
+        let back = Config::parse(&c.to_toml(), Path::new("t")).expect("parse");
+        assert_eq!(back.presets, c.presets);
     }
 }

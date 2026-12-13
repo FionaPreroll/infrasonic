@@ -439,6 +439,33 @@ title = ["Title and cover", "Titel und Cover"]
 always = ["Always", "Immer"]
 song_starts = ["When a song starts", "Beim Songwechsel"]
 with_controls = ["With the controls", "Mit den Bedienelementen"]
+collections = ["Collections", "Sammlungen"]
+starter = ["Starter presets", "Startpresets"]
+starter_hint = ["built into the player.", "im Player enthalten."]
+always_there = ["Always there", "Immer dabei"]
+full_collection = ["Full collection", "Volle Sammlung"]
+full_hint = [
+    "About 9,000 presets of Cream of the Crop, about 30 MB from GitHub, only when you ask.",
+    "Rund 9.000 Presets aus Cream of the Crop, etwa 30 MB von GitHub, nur auf Wunsch.",
+]
+full_loading = ["Loading … {0} %", "Wird geladen … {0} %"]
+full_looking = ["Looking for it …", "Wird gesucht …"]
+full_failed = ["Could not load it: {0}", "Konnte nicht geladen werden: {0}"]
+full_newer = ["Version {0} is there.", "Version {0} ist da."]
+full_version = ["Version {0}", "Version {0}"]
+load = ["Load", "Laden"]
+own = ["Presets of your own", "Eigene Presets"]
+own_hint = [
+    "Folders with .milk files or ZIP archives. infrasonic reads them where they are, without copying them.",
+    "Ordner mit .milk-Dateien oder ZIP-Archive. infrasonic liest sie dort, ohne sie zu kopieren.",
+]
+own_folder = ["Folder …", "Ordner …"]
+own_zip = ["ZIP file …", "ZIP-Datei …"]
+updates = ["Look for new collections", "Nach neuen Sammlungen suchen"]
+updates_hint = [
+    "When it starts, infrasonic asks GitHub for a newer one.",
+    "Beim Start fragt infrasonic bei GitHub nach einer neueren.",
+]
 
 [keys]
 title = ["Keyboard shortcuts", "Tastenkürzel"]

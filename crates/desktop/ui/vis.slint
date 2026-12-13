@@ -29,7 +29,13 @@ export struct PresetSource {
 
 // What the controls show and what they ask for.
 // A setting of Settings › Visualizer, which `Vis.set` changes.
-export enum VisSetting { change, blend, new-on-song, scenes-in-all, rate, hd, show-fps, delay, screen, timeout, title }
+export enum VisSetting { change, blend, new-on-song, scenes-in-all, rate, hd, show-fps, delay, screen, timeout, title, updates }
+
+// A collection of presets of one's own: a folder or a ZIP archive, and how many presets it holds.
+export struct CollectionRow {
+    path: string,
+    presets: int,
+}
 
 export global Vis {
     // The preset on screen, whether it is held, and whether the song playing has it.
@@ -88,6 +94,22 @@ export global Vis {
     callback set(VisSetting, int);
     callback remeasure;
     callback find-screens;
+    // The collections: the starter presets, the full collection (its version kept, 0 none, and its presets) and how
+    // loading it goes (0 idle, 1 looking, 2 a newer one `newer` is there, 3 loading, `progress` percent done, 4
+    // failed for `problem`), looking for newer ones, and collections of one's own.
+    in property <int> starter-presets;
+    in property <int> installed;
+    in property <int> full-presets;
+    in property <int> bundle-state;
+    in property <int> newer;
+    in property <int> progress;
+    in property <string> problem;
+    in property <bool> updates;
+    in property <[CollectionRow]> collections;
+    callback load-collection;
+    callback remove-collection;
+    callback pick-collection(bool);
+    callback remove-own-collection(int);
     // The menu on a preset, or on the list that plays, at `menu-x`, `menu-y` in the window.
     in-out property <bool> menu;
     in-out property <bool> list-menu;
@@ -1067,7 +1089,48 @@ component SettingsHeading inherits VerticalLayout {
     }
 }
 
-// Settings › Visualizer: how presets change, the picture and full screen.
+// A collection of one's own in the settings: where it is, how many presets it holds, on hover the button that
+// removes it.
+component OwnCollection inherits Rectangle {
+    in property <string> path;
+    in property <int> presets;
+    callback remove;
+    height: 44px;
+    touch := TouchArea {
+        HorizontalLayout {
+            spacing: Tokens.space * 3;
+            Icon {
+                icon: Icons.folder;
+                color: Tokens.text-3;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.path;
+                color: Tokens.text-2;
+                font-size: 14px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                text: @tr("{n} preset" | "{n} presets" % root.presets);
+                color: Tokens.text-3;
+                font-size: Tokens.size-meta;
+                vertical-alignment: center;
+            }
+            IconButton {
+                icon: Icons.remove;
+                name: @tr("Remove");
+                size: 32px;
+                opacity: touch.has-hover ? 1 : 0;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.remove(); }
+            }
+        }
+    }
+}
+
+// Settings › Visualizer: how presets change, the picture, full screen and the collections.
 export component VisualizerGroup inherits VerticalLayout {
     alignment: start;
     init => { Vis.find-screens(); }
@@ -1200,6 +1263,78 @@ export component VisualizerGroup inherits VerticalLayout {
             options: [@tr("Always"), @tr("When a song starts"), @tr("With the controls")];
             selected: Vis.title-shown;
             chosen(i) => { Vis.set(VisSetting.title, i); }
+        }
+    }
+    SettingsHeading {
+        text: @tr("Collections");
+    }
+    SettingRow {
+        name: @tr("Starter presets");
+        hint: @tr("{n} preset" | "{n} presets" % Vis.starter-presets) + ", " + @tr("built into the player.");
+        Text {
+            text: @tr("Always there");
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+    SettingRow {
+        name: @tr("Full collection");
+        hint: Vis.bundle-state == 3 ? @tr("Loading … {0} %", Vis.progress)
+            : Vis.bundle-state == 1 ? @tr("Looking for it …")
+            : Vis.bundle-state == 4 ? @tr("Could not load it: {0}", Vis.problem)
+            : Vis.bundle-state == 2 ? @tr("Version {0} is there.", Vis.newer)
+            : Vis.installed > 0 ? @tr("Version {0}", Vis.installed) + ", " + @tr("{n} preset" | "{n} presets" % Vis.full-presets) + "."
+            : @tr("About 9,000 presets of Cream of the Crop, about 30 MB from GitHub, only when you ask.");
+        HorizontalLayout {
+            spacing: Tokens.space * 2;
+            alignment: end;
+            if Vis.bundle-state == 3 || (Vis.installed > 0 && Vis.bundle-state != 2): Button {
+                y: (parent.height - self.height) / 2;
+                text: Vis.bundle-state == 3 ? @tr("Cancel") : @tr("Remove");
+                clicked => { Vis.remove-collection(); }
+            }
+            if Vis.bundle-state != 3 && Vis.bundle-state != 1 && (Vis.installed == 0 || Vis.bundle-state == 2): Button {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.download;
+                text: Vis.bundle-state == 4 ? @tr("Try again") : @tr("Load");
+                clicked => { Vis.load-collection(); }
+            }
+        }
+    }
+    SettingRow {
+        name: @tr("Presets of your own");
+        hint: @tr("Folders with .milk files or ZIP archives. infrasonic reads them where they are, without copying them.");
+        HorizontalLayout {
+            spacing: Tokens.space * 2;
+            alignment: end;
+            Button {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.folder-plus;
+                text: @tr("Folder …");
+                clicked => { Vis.pick-collection(false); }
+            }
+            Button {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.plus;
+                text: @tr("ZIP file …");
+                clicked => { Vis.pick-collection(true); }
+            }
+        }
+    }
+    for c[i] in Vis.collections: OwnCollection {
+        path: c.path;
+        presets: c.presets;
+        remove => { Vis.remove-own-collection(i); }
+    }
+    SettingRow {
+        name: @tr("Look for new collections");
+        hint: @tr("When it starts, infrasonic asks GitHub for a newer one.");
+        Switch {
+            name: @tr("Look for new collections");
+            y: (parent.height - self.height) / 2;
+            on: Vis.updates;
+            toggled(on) => { Vis.set(VisSetting.updates, on ? 1 : 0); }
         }
     }
 }

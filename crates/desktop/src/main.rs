@@ -11,6 +11,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod about;
+mod collection;
 mod covers;
 mod desktop;
 mod media;
@@ -135,10 +136,6 @@ fn main() -> anyhow::Result<()> {
         Err(e) => tracing::warn!("no starter presets in {}: {e}", starter.display()),
     }
     preset_dirs.extend(presets);
-    visualizer.set_collections(infrasonic_visualizer::Collections::new(
-        &preset_dirs,
-        Vec::new(),
-    ));
     visualizer::attach(&app, &visualizer);
 
     // The server chosen last, or the only one; none where the local library alone was chosen.
@@ -156,9 +153,13 @@ fn main() -> anyhow::Result<()> {
     desktop.borrow_mut().device = Some(device);
     desktop.borrow_mut().scope = Some(eq_scope);
     desktop.borrow_mut().journal = journal;
-    desktop
-        .borrow_mut()
-        .attach_visualizer(Arc::clone(&visualizer));
+    {
+        let mut d = desktop.borrow_mut();
+        d.attach_visualizer(Arc::clone(&visualizer));
+        d.presets.dirs = preset_dirs;
+        d.read_presets();
+        d.look_for_collection();
+    }
     desktop.borrow_mut().start(server);
     desktop.borrow_mut().scan();
     let d = Rc::clone(&desktop);
@@ -598,7 +599,7 @@ mod tests {
         visualizer::unpack_starter(&starter).expect("starter presets");
         let engine = Arc::new(Visualizer::new(Scope::new()));
         engine.set_collections(infrasonic_visualizer::Collections::new(
-            &[starter],
+            std::slice::from_ref(&starter),
             Vec::new(),
         ));
         screen
@@ -717,6 +718,72 @@ mod tests {
         screen.desktop.borrow_mut().find_screens();
         assert_eq!(vis.get_screens().row_count(), 1, "the window's screen");
         screen.shoot("settings-visualizer", 1280, 800);
+
+        // The collections: a full one kept (as if loaded), a folder and a ZIP file of one's own; and gone again.
+        let own = dir.path().join("own");
+        std::fs::create_dir_all(own.join("presets/Mine")).expect("mkdir");
+        std::fs::write(own.join("presets/Mine/a.milk"), "[preset00]\n").expect("written");
+        let zip = dir.path().join("more.zip");
+        let files: &[(&str, &[u8])] = &[
+            ("presets/More/b.milk", b"[preset00]\n"),
+            ("presets/More/c.milk", b"[preset00]\n"),
+        ];
+        std::fs::write(&zip, infrasonic_visualizer::archive::write(files)).expect("written");
+        let full: &[(&str, &[u8])] = &[("presets/Full/d.milk", b"[preset00]\n")];
+        std::fs::write(
+            dir.path().join("data/visualizer/lactea-presets-1.zip"),
+            infrasonic_visualizer::archive::write(full),
+        )
+        .expect("written");
+        {
+            let mut d = screen.desktop.borrow_mut();
+            d.presets.dirs = vec![starter.clone()];
+            d.add_collection(own.clone());
+            d.add_collection(zip.clone());
+        }
+        let rows = |v: &Vis| {
+            let c = v.get_collections();
+            (0..c.row_count())
+                .filter_map(|i| c.row_data(i))
+                .map(|r| r.presets)
+                .collect::<Vec<_>>()
+        };
+        for _ in 0..20 {
+            if rows(&vis) == [1, 2] {
+                break;
+            }
+            screen.settle(1280, 800);
+        }
+        assert_eq!(rows(&vis), [1, 2]);
+        assert_eq!((vis.get_installed(), vis.get_full_presets()), (1, 1));
+        assert_eq!(vis.get_starter_presets(), 24);
+        assert_eq!(engine.presets().len(), 24 + 1 + 3 + 2, "with the scenes");
+        assert_eq!(
+            Config::load(&config_path).expect("config").presets.own,
+            [own, zip]
+        );
+        screen.shoot("settings-visualizer-collections", 1280, 1400);
+        {
+            let mut d = screen.desktop.borrow_mut();
+            d.remove_own_collection(1);
+            d.remove_own_collection(0);
+            d.remove_collection();
+        }
+        // Only the last of the reads counts.
+        for _ in 0..20 {
+            if engine.presets().len() == 26 && vis.get_collections().row_count() == 0 {
+                break;
+            }
+            screen.settle(1280, 800);
+        }
+        assert_eq!(engine.presets().len(), 26);
+        assert_eq!(vis.get_collections().row_count(), 0);
+        assert_eq!(vis.get_installed(), 0);
+        assert!(
+            !dir.path()
+                .join("data/visualizer/lactea-presets-1.zip")
+                .exists()
+        );
         screen.desktop.borrow_mut().follow(&playing);
 
         screen.desktop.borrow_mut().open(&album.id);
