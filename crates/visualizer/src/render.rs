@@ -18,6 +18,8 @@ use web_time::Instant;
 
 use crate::auto::{BENCHMARK_SECONDS, Benchmark, Governor, Move};
 use crate::builtin::{Scene, Scenes};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::gate::Gate;
 use crate::performance::Span;
 use crate::playlist::preset_name;
 use crate::{Collections, Image, Limits, MAX_DELAY_MS, Rendering, Request, Settings, Shared};
@@ -48,17 +50,27 @@ pub(crate) fn run(
     shared: Arc<Mutex<Shared>>,
     session: u64,
     requests: Receiver<Request>,
+    gate: &Gate,
 ) {
     starting(&shared, session);
-    let result = open().and_then(|gpu| Runner::new(gpu, &scope, &shared, session, requests));
+    let result = {
+        let _pass = gate.enter();
+        open().and_then(|gpu| Runner::new(gpu, &scope, &shared, session, requests))
+    };
     let outcome = result.and_then(|mut r| {
-        while r.turn(&shared)? {
+        loop {
+            let more = {
+                let _pass = gate.enter();
+                r.turn(&shared)?
+            };
+            if !more {
+                return Ok(());
+            }
             let now = Instant::now();
             if r.next > now {
                 std::thread::sleep(r.next - now);
             }
         }
-        Ok(())
     });
     stopped(&shared, session, outcome);
 }
