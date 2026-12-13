@@ -118,7 +118,7 @@ in a side panel at the player.
 | PLAY-media | Media keys, lock screen | ✓ | ✓ | ✓ | ✓ | each platform (desktop: MPRIS, Now Playing, the media overlay) |
 | PLAY-duck | Pause while another app plays | ✓ | ✗ (browser) | ✗ (no audio focus) | ✗ (no audio focus) | Kotlin |
 | PLAY-device | Choose the output device | ✗ (system) | ✗ (browser) | ✓ | ✓ | engine |
-| PLAY-seek | Seek step of the seek keys | ~ (fixed) | ~ (fixed) | ✓ | – | each player |
+| PLAY-seek | Seek step of the seek keys | ~ (fixed) | ~ (fixed) | ✓ | ~ (config.toml) | each player |
 
 ## Offline and storage
 
@@ -167,7 +167,7 @@ in a side panel at the player.
 | UI-black | Black theme | ✓ | ✓ | – | ✓ | Kotlin |
 | UI-dyncolor | Colours from the wallpaper | ✓ | ✗ (Android only) | ✗ (Android only) | ✗ (Android only) | Kotlin |
 | UI-language | English, German | ✓ | ✓ | ✓ | ✓ | `texts/` → each player's format |
-| UI-keys | Configurable keys, command palette | ✗ (touch) | ~ (fixed shortcuts) | ✓ | – | tui |
+| UI-keys | Configurable keys, command palette | ✗ (touch) | ~ (fixed shortcuts) | ✓ | ~ (fixed shortcuts) | tui |
 | UI-report | Error report | ✓ | ✓ | ✓ | – | `core::diagnostics` |
 | UI-about | Version, build, commit | ✓ | ✓ | ~ (version) | ~ (version) | each player |
 | UI-updates | Check for updates | ✓ (GitHub build) | ✗ (always current) | – | – | Kotlin |

@@ -58,6 +58,9 @@ msgstr "Audio books and podcasts start where you stopped."
 msgid "Auto"
 msgstr "Auto"
 
+msgid "Back / forward {0} seconds"
+msgstr "Back / forward {0} seconds"
+
 msgid "Black"
 msgstr "Black"
 
@@ -79,6 +82,9 @@ msgstr "Choose server"
 msgid "Clear"
 msgstr "Clear"
 
+msgid "Close dialogs, leave a text field"
+msgstr "Close dialogs, leave a text field"
+
 msgid "Close the panel"
 msgstr "Close the panel"
 
@@ -94,11 +100,17 @@ msgstr "Crossfade"
 msgid "Dark"
 msgstr "Dark"
 
+msgid "Esc"
+msgstr "Esc"
+
 msgid "Evens out how loud songs are, by what their tags say."
 msgstr "Evens out how loud songs are, by what their tags say."
 
 msgid "Favorite"
 msgstr "Favorite"
+
+msgid "Favorite the playing song"
+msgstr "Favorite the playing song"
 
 msgid "Favorites"
 msgstr "Favorites"
@@ -123,6 +135,9 @@ msgstr "How much louder or quieter they play."
 
 msgid "Kept in the system's keyring, not in the configuration file."
 msgstr "Kept in the system's keyring, not in the configuration file."
+
+msgid "Keyboard shortcuts"
+msgstr "Keyboard shortcuts"
 
 msgid "Language"
 msgstr "Language"
@@ -220,6 +235,9 @@ msgstr "Pause"
 msgid "Play"
 msgstr "Play"
 
+msgid "Play / pause"
+msgstr "Play / pause"
+
 msgid "Play next"
 msgstr "Play next"
 
@@ -237,6 +255,9 @@ msgstr "Prevent clipping"
 
 msgid "Previous"
 msgstr "Previous"
+
+msgid "Previous / next song"
+msgstr "Previous / next song"
 
 msgid "Queue"
 msgstr "Queue"
@@ -289,6 +310,9 @@ msgstr "Repeat off"
 msgid "Repeat song"
 msgstr "Repeat song"
 
+msgid "Repeat: off, all, one"
+msgstr "Repeat: off, all, one"
+
 msgid "ReplayGain"
 msgstr "ReplayGain"
 
@@ -322,6 +346,9 @@ msgstr "Servers"
 msgid "Settings"
 msgstr "Settings"
 
+msgid "Shift"
+msgstr "Shift"
+
 msgid "Show password"
 msgstr "Show password"
 
@@ -345,6 +372,9 @@ msgstr "Songs without ReplayGain"
 
 msgid "Source code"
 msgstr "Source code"
+
+msgid "Space"
+msgstr "Space"
 
 msgid "Streaming"
 msgstr "Streaming"
@@ -375,6 +405,9 @@ msgstr "The server's certificate is not trusted. If you made it yourself, tick t
 
 msgid "Theme"
 msgstr "Theme"
+
+msgid "This help"
+msgstr "This help"
 
 msgid "Title"
 msgstr "Title"
@@ -417,6 +450,9 @@ msgstr "Visualizer"
 
 msgid "Volume"
 msgstr "Volume"
+
+msgid "Volume up / down"
+msgstr "Volume up / down"
 
 msgid "What the server is called in the sidebar."
 msgstr "What the server is called in the sidebar."

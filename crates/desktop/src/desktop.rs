@@ -1999,6 +1999,12 @@ impl Desktop {
             }));
     }
 
+    /// Back (`by` < 0) or forward by the seek step.
+    pub fn seek_by(&mut self, by: i32) {
+        let step = f64::from(self.config.playback.seek_step);
+        self.send(Command::SeekBy(f64::from(by.signum()) * step));
+    }
+
     pub fn set_volume(&mut self, volume: f32) {
         let v = (volume.clamp(0.0, 1.0) * 100.0).round() as u8;
         self.session.send(Command::SetVolume(v));
@@ -2060,8 +2066,9 @@ impl Desktop {
         )));
         s.set_songs(self.library.len() as i32);
         s.set_version(env!("CARGO_PKG_VERSION").into());
-        app.global::<Player>()
-            .set_volume(f32::from(c.playback.volume) / 100.0);
+        let player = app.global::<Player>();
+        player.set_volume(f32::from(c.playback.volume) / 100.0);
+        player.set_seek_step(c.playback.seek_step as i32);
         self.show_servers(app);
     }
 
@@ -2413,6 +2420,8 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     player.on_previous(move || with(&w, |d| d.send(Command::Previous)));
     let w = on();
     player.on_toggle(move || with(&w, |d| d.send(Command::TogglePause)));
+    let w = on();
+    player.on_seek_by(move |by| with(&w, move |d| d.seek_by(by)));
     let w = on();
     player.on_next(move || with(&w, |d| d.send(Command::Next)));
     let w = on();
