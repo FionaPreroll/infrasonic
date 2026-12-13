@@ -10,6 +10,7 @@
 // No console window beside the app on Windows; a debug build keeps it for the log.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod about;
 mod covers;
 mod desktop;
 mod media;
@@ -22,6 +23,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use infrasonic_core::diagnostics::{self, Journal};
 use infrasonic_core::engine::Error as OutputError;
 use infrasonic_core::engine::output::{
     AudioOutput, CpalOutputFactory, OutputFactory, OutputShared, Producer, output_device_names,
@@ -50,14 +52,30 @@ use ui::{App, Player};
 /// How often the player bar follows the engine.
 const TICK: Duration = Duration::from_millis(250);
 
+/// Log to the terminal and into the journal, which keeps earlier runs in a file beside the terminal player's log
+/// for Troubleshooting. The level comes from `RUST_LOG`.
+fn logging(paths: &Paths) -> Arc<Journal> {
+    use tracing_subscriber::layer::{Layer, SubscriberExt};
+    use tracing_subscriber::util::SubscriberInitExt;
+    let journal = Arc::new(Journal::with_file(
+        paths.log_file.with_file_name("infrasonic-desktop.log"),
+    ));
+    let filter = || {
+        tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+            "info,wgpu_core=warn,wgpu_hal=warn,naga=warn,symphonia=warn,zbus=warn".into()
+        })
+    };
+    let sink = Arc::clone(&journal);
+    let _ = tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer().with_filter(filter()))
+        .with(diagnostics::layer(move |l| sink.push(l)).with_filter(filter()))
+        .try_init();
+    journal
+}
+
 fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,wgpu_core=warn,wgpu_hal=warn,naga=warn".into()),
-        )
-        .init();
     let paths = Paths::platform();
+    let journal = logging(&paths);
     let mut config_path = paths.config_file.clone();
     let mut presets = None;
     let mut visualizer_on = false;
@@ -135,6 +153,7 @@ fn main() -> anyhow::Result<()> {
         to,
     );
     desktop.borrow_mut().device = Some(device);
+    desktop.borrow_mut().journal = journal;
     desktop.borrow_mut().start(server);
     desktop.borrow_mut().scan();
     let d = Rc::clone(&desktop);
@@ -228,7 +247,9 @@ mod tests {
 
     use super::*;
     use crate::desktop::Msg;
-    use crate::ui::{AlbumList, Group, Library, Panel, Queue, Settings, Theme, Tokens, View};
+    use crate::ui::{
+        AlbumList, Group, Library, Panel, Queue, Settings, Theme, Tokens, Update, View,
+    };
 
     /// Slint without a display: the window drawn by its software renderer, on a clock the test moves, so that
     /// animations (a theme's colours) have ended before a picture is taken.
@@ -609,6 +630,36 @@ mod tests {
         ui.global::<Settings>().set_group(Group::Local);
         screen.shoot("settings", 1280, 800);
         assert_eq!(ui.global::<Settings>().get_folders().row_count(), 2);
+
+        // Troubleshooting: the log, newest first, and the error report with it.
+        let journal = Arc::clone(&screen.desktop.borrow().journal);
+        let line = |level, message: &str| {
+            journal.push(diagnostics::Line::now(
+                level,
+                "infrasonic_core::http",
+                message,
+            ));
+        };
+        line(tracing::Level::INFO, "streaming Sine Studies");
+        line(tracing::Level::WARN, "cannot stream: timed out");
+        let settings = ui.global::<Settings>();
+        settings.set_group(Group::Troubleshooting);
+        screen.shoot("settings-troubleshooting", 1280, 800);
+        let log = settings.get_log();
+        assert_eq!(log.row_data(0).map(|l| l.level), Some(2));
+        screen.desktop.borrow_mut().save_report();
+        let report = settings.get_report().to_string();
+        let text = std::fs::read_to_string(&report).unwrap();
+        assert!(text.contains("(desktop player)") && text.contains("cannot stream: timed out"));
+        screen.shoot("settings-troubleshooting-saved", 1280, 800);
+
+        // About: a build of desktop-latest that found a newer one (this build is none, so it says so itself).
+        settings.set_group(Group::About);
+        settings.set_updates(true);
+        settings.set_update(Update::Newer);
+        settings.set_update_build("1234".into());
+        screen.shoot("settings-about", 1280, 800);
+        settings.set_updates(false);
 
         // With the servers of the end-to-end tests: each added through the form, its library beside the local one.
         for (name, url) in e2e_servers() {

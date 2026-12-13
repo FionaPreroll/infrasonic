@@ -4,6 +4,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "A text file for the developer: the build, the system, the settings that matter and the log"
+msgstr "A text file for the developer: the build, the system, the settings that matter and the log"
+
 msgid "API key"
 msgstr "API key"
 
@@ -64,6 +67,12 @@ msgstr "Back / forward {0} seconds"
 msgid "Black"
 msgstr "Black"
 
+msgid "Build"
+msgstr "Build"
+
+msgid "Build {0} is out."
+msgstr "Build {0} is out."
+
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -88,17 +97,35 @@ msgstr "Close dialogs, leave a text field"
 msgid "Close the panel"
 msgstr "Close the panel"
 
+msgid "Commit"
+msgstr "Commit"
+
 msgid "Connected to {0}"
 msgstr "Connected to {0}"
 
 msgid "Continue long tracks"
 msgstr "Continue long tracks"
 
+msgid "Could not look: {0}"
+msgstr "Could not look: {0}"
+
+msgid "Could not save it: {0}"
+msgstr "Could not save it: {0}"
+
 msgid "Crossfade"
 msgstr "Crossfade"
 
 msgid "Dark"
 msgstr "Dark"
+
+msgid "Date"
+msgstr "Date"
+
+msgid "Download"
+msgstr "Download"
+
+msgid "Error report"
+msgstr "Error report"
 
 msgid "Esc"
 msgstr "Esc"
@@ -163,8 +190,17 @@ msgstr "Local music"
 msgid "Local music only"
 msgstr "Local music only"
 
+msgid "Log"
+msgstr "Log"
+
 msgid "Login"
 msgstr "Login"
+
+msgid "Look for a new version now"
+msgstr "Look for a new version now"
+
+msgid "Looking …"
+msgstr "Looking …"
 
 msgid "Lower {0}"
 msgstr "Lower {0}"
@@ -328,6 +364,9 @@ msgstr "Save"
 msgid "Save the queue on the server"
 msgstr "Save the queue on the server"
 
+msgid "Saved as {0}"
+msgstr "Saved as {0}"
+
 msgid "Search"
 msgstr "Search"
 
@@ -349,8 +388,14 @@ msgstr "Settings"
 msgid "Shift"
 msgstr "Shift"
 
+msgid "Show folder"
+msgstr "Show folder"
+
 msgid "Show password"
 msgstr "Show password"
+
+msgid "Show the newest lines"
+msgstr "Show the newest lines"
 
 msgid "Shuffle"
 msgstr "Shuffle"
@@ -421,6 +466,9 @@ msgstr "Top songs"
 msgid "Track"
 msgstr "Track"
 
+msgid "Troubleshooting"
+msgstr "Troubleshooting"
+
 msgid "Trust the server's own certificate"
 msgstr "Trust the server's own certificate"
 
@@ -435,6 +483,9 @@ msgstr "Unmute"
 
 msgid "Up next"
 msgstr "Up next"
+
+msgid "Updates"
+msgstr "Updates"
 
 msgid "User name"
 msgstr "User name"
@@ -468,6 +519,9 @@ msgstr "Without server"
 
 msgid "Years"
 msgstr "Years"
+
+msgid "infrasonic is up to date."
+msgstr "infrasonic is up to date."
 
 msgid "{0} min"
 msgstr "{0} min"

@@ -5,11 +5,12 @@
 //! since are left alone.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
+use infrasonic_core::diagnostics::{self, Journal, format_time, now_ms};
 use infrasonic_core::engine::output::OutputFactory;
 use infrasonic_core::engine::{Command, PlayState, QueueEntry, RepeatMode, Snapshot, Track};
 use infrasonic_core::local::{ArtistKind, LocalLibrary, Order, artist_kind};
@@ -24,13 +25,14 @@ use rand::seq::SliceRandom;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::about;
 use crate::covers::{Covers, Pixels};
 use crate::media::{Media, MediaAction};
 use crate::server::{Checked, Field, Form};
 use crate::ui::{
     AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
-    ArtistSizes, GenreLine, GenreRow, Group, Jump, Library, NowPlaying, Panel, Player, Queue,
-    QueueRow, Repeat, ServerRow, Settings, SongRow, Theme, View,
+    ArtistSizes, GenreLine, GenreRow, Group, Jump, Library, LogLine, NowPlaying, Panel, Player,
+    Queue, QueueRow, Repeat, ServerRow, Settings, SongRow, Theme, Update, View,
 };
 
 /// The crossfades to choose from, in seconds, as the settings page lists them.
@@ -91,6 +93,8 @@ pub enum Msg {
     Checked(u64, bool, Box<Result<Checked, (Field, String)>>),
     /// The system's output devices, by name.
     Devices(Vec<String>),
+    /// The build of desktop-latest.
+    Release(u64, Result<about::Release, String>),
 }
 
 /// An artist's page: the artist with its albums, what the server says of it, its songs played most and similar
@@ -124,6 +128,7 @@ struct Asked {
     scan: u64,
     form: u64,
     lyrics: u64,
+    release: u64,
 }
 
 /// What the open list is, so that it can grow.
@@ -207,6 +212,8 @@ pub struct Desktop {
     /// The output device the player's output opens, where it can change; and the system's devices.
     pub device: Option<Device>,
     devices: Vec<String>,
+    /// What was logged, for Troubleshooting and the error report.
+    pub journal: Arc<Journal>,
 }
 
 impl std::fmt::Debug for Desktop {
@@ -288,6 +295,7 @@ impl Desktop {
             keyring: true,
             device: None,
             devices: Vec::new(),
+            journal: Arc::default(),
         };
         let lib = app.global::<Library>();
         lib.set_album_rows(ModelRc::from(Rc::clone(&d.album_lines)));
@@ -355,6 +363,7 @@ impl Desktop {
             Msg::ServerScan(n, r) if n == self.asked.scan => self.server_scanned(r),
             Msg::Checked(n, keep, r) if n == self.asked.form => self.checked(keep, *r),
             Msg::Lyrics(n, r) if n == self.asked.lyrics => self.show_lyrics(r),
+            Msg::Release(n, r) if n == self.asked.release => self.show_release(r),
             Msg::Media(MediaAction::Command(c)) => self.send(c),
             Msg::Media(MediaAction::Quit) => {
                 let _ = slint::quit_event_loop();
@@ -629,6 +638,106 @@ impl Desktop {
     pub fn set_scrobble(&mut self, on: bool) {
         self.config.playback.scrobble = on;
         self.save();
+    }
+
+    /// The recent lines of the log, newest first.
+    pub fn show_log(&self) {
+        let Some(app) = self.ui() else { return };
+        let lines = self.journal.lines().into_iter().rev().map(|l| LogLine {
+            time: format_time(l.time)[11..19].into(),
+            level: match l.level {
+                tracing::Level::ERROR => 3,
+                tracing::Level::WARN => 2,
+                tracing::Level::INFO => 1,
+                _ => 0,
+            },
+            text: l.message.into(),
+        });
+        app.global::<Settings>()
+            .set_log(ModelRc::new(VecModel::from(lines.collect::<Vec<_>>())));
+    }
+
+    /// Write the error report for the developer beside the log file: the build, the system, the server, the
+    /// playback settings and the log, of earlier runs too.
+    pub fn save_report(&mut self) {
+        let dir = self
+            .journal
+            .file()
+            .and_then(|f| f.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| self.data_dir.clone());
+        let stamp = format_time(now_ms()).replace([' ', ':'], "-");
+        let path = dir.join(format!("infrasonic-report-{}.txt", &stamp[..19]));
+        let text = diagnostics::report(&self.about(), &[("Log", &self.journal.text())]);
+        let saved = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, text));
+        let Some(app) = self.ui() else { return };
+        let s = app.global::<Settings>();
+        match saved {
+            Ok(()) => {
+                s.set_report(path.to_string_lossy().as_ref().into());
+                s.set_report_problem("".into());
+            }
+            Err(e) => {
+                s.set_report("".into());
+                s.set_report_problem(e.to_string().into());
+            }
+        }
+    }
+
+    /// What the error report is about.
+    fn about(&self) -> String {
+        let p = &self.config.playback;
+        let streaming = match p.max_bit_rate {
+            0 => "original files".into(),
+            k => format!("{k} kbit/s {}", p.format),
+        };
+        let server = self
+            .server
+            .as_ref()
+            .map_or("none (the music on the computer)", |s| {
+                if s.kind.is_empty() {
+                    "not answered"
+                } else {
+                    &s.kind
+                }
+            });
+        format!(
+            "App: infrasonic {} (desktop player), build {}, commit {}, {}\nSystem: {} {}\nServer: {server}\n\
+             Local music: {} songs in {} folders\nStreaming: {streaming}\nOutput: {}\n",
+            about::VERSION,
+            about::BUILD.unwrap_or("–"),
+            about::COMMIT.unwrap_or("–"),
+            about::DATE.unwrap_or("–"),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            self.library.len(),
+            self.config.local.folders.len(),
+            p.device.as_deref().unwrap_or("default"),
+        )
+    }
+
+    /// Ask desktop-latest for its build.
+    pub fn check_updates(&mut self) {
+        if let Some(app) = self.ui() {
+            app.global::<Settings>().set_update(Update::Checking);
+        }
+        self.asked.release = self.ask(about::latest(), Msg::Release);
+    }
+
+    fn show_release(&mut self, r: Result<about::Release, String>) {
+        let Some(app) = self.ui() else { return };
+        let s = app.global::<Settings>();
+        match r {
+            Ok(r) if about::build().is_some_and(|b| r.build > b) => {
+                s.set_update_build(r.build.to_string().into());
+                s.set_update(Update::Newer);
+            }
+            Ok(_) => s.set_update(Update::Current),
+            Err(e) => {
+                tracing::warn!("cannot look for an update: {e}");
+                s.set_update_problem(e.into());
+                s.set_update(Update::Failed);
+            }
+        }
     }
 
     /// Open the form for a new server, or for the `i`th.
@@ -2065,7 +2174,11 @@ impl Desktop {
                 .collect::<Vec<_>>(),
         )));
         s.set_songs(self.library.len() as i32);
-        s.set_version(env!("CARGO_PKG_VERSION").into());
+        s.set_version(about::VERSION.into());
+        s.set_build(about::BUILD.unwrap_or("–").into());
+        s.set_commit(about::COMMIT.map_or("–", |c| &c[..c.len().min(7)]).into());
+        s.set_date(about::DATE.unwrap_or("–").into());
+        s.set_updates(about::build().is_some());
         let player = app.global::<Player>();
         player.set_volume(f32::from(c.playback.volume) / 100.0);
         player.set_seek_step(c.playback.seek_step as i32);
@@ -2498,6 +2611,18 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     settings.on_set_sync_queue(move |on| with(&w, move |d| d.set_sync_queue(on)));
     let w = on();
     settings.on_set_scrobble(move |on| with(&w, move |d| d.set_scrobble(on)));
+    let w = on();
+    settings.on_show_log(move || with(&w, |d| d.show_log()));
+    let w = on();
+    settings.on_save_report(move || with(&w, |d| d.save_report()));
+    let w = on();
+    settings.on_check_updates(move || with(&w, |d| d.check_updates()));
+    settings.on_open_report_folder(|path| {
+        if let Some(dir) = Path::new(path.as_str()).parent() {
+            about::open(dir);
+        }
+    });
+    settings.on_download_update(|| about::open(about::RELEASE_PAGE));
     // Settings open on the group the player has most to say about while there is no music.
     let d = this.borrow();
     if d.config.local.folders.is_empty() {

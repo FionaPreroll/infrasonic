@@ -10,6 +10,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: Settings › Troubleshooting shows the log, newest first, and saves an error
+  report for the developer (the build, the system, the settings that matter and the log of
+  earlier runs too). About infrasonic shows the build, commit and date, and a build of
+  desktop-latest looks for a newer one and opens its download page.
 - Desktop player: keyboard shortcuts. Space plays and pauses, the arrows seek by the seek step
   (with Shift: previous and next song), + and - change the volume, `l` favorites the playing
   song, `r` repeats, `q` and `y` open the queue and the lyrics, `v` the visualizer and `/` the

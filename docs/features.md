@@ -21,7 +21,7 @@ in a side panel at the player.
   numbers them `1`–`9` in this order. Sections the server does not offer are hidden.
 - **NAV-player**: queue, lyrics, visualizer and equalizer belong to the player, not to the
   navigation.
-- **NAV-settings**: Settings can always be reached (`F9` in the terminal). The terminal player's
+- **NAV-settings**: Settings can always be reached (`F9` in the terminal). The terminal and desktop players'
   log is there (Troubleshooting).
 - **NAV-search**: search is always at hand: a field on top of the sidebar or the album page, `/` in
   the terminal.
@@ -168,9 +168,9 @@ in a side panel at the player.
 | UI-dyncolor | Colours from the wallpaper | ✓ | ✗ (Android only) | ✗ (Android only) | ✗ (Android only) | Kotlin |
 | UI-language | English, German | ✓ | ✓ | ✓ | ✓ | `texts/` → each player's format |
 | UI-keys | Configurable keys, command palette | ✗ (touch) | ~ (fixed shortcuts) | ✓ | ~ (fixed shortcuts) | tui |
-| UI-report | Error report | ✓ | ✓ | ✓ | – | `core::diagnostics` |
-| UI-about | Version, build, commit | ✓ | ✓ | ~ (version) | ~ (version) | each player |
-| UI-updates | Check for updates | ✓ (GitHub build) | ✗ (always current) | – | – | Kotlin |
+| UI-report | Error report | ✓ | ✓ | ✓ | ✓ | `core::diagnostics` |
+| UI-about | Version, build, commit | ✓ | ✓ | ~ (version) | ✓ | each player |
+| UI-updates | Check for updates | ✓ (GitHub build) | ✗ (always current) | – | ✓ (desktop-latest, download page) | Kotlin |
 | UI-widget | Home screen widget | ✓ | ✗ (Android only) | ✗ (Android only) | ✗ (Android only) | Kotlin |
 | REM-tv | Phone as a remote for the TV | ✓ | – | – | – | remote, ffi `tv.rs` |
 | REM-relay | Phone serves its local music to the TV | ✓ | ✗ (no folders) | – | – | remote |

@@ -6,7 +6,17 @@ import { Button, CheckBox, Field, Icon, IconButton, Icons, NavItem, Segmented, S
 import { PageTitle } from "library.slint";
 
 // The groups the desktop player has, in the order of SET-order.
-export enum Group { playback, appearance, local, servers, about }
+export enum Group { playback, appearance, local, servers, troubleshooting, about }
+
+// A line of the log: the time of day (UTC), how bad (0 debug, 1 info, 2 warning, 3 error) and what.
+export struct LogLine {
+    time: string,
+    level: int,
+    text: string,
+}
+
+// How the look for a newer build went.
+export enum Update { idle, checking, current, newer, failed }
 
 // A server profile in the list: its name, address and user, and whether the library comes from it.
 export struct ServerRow {
@@ -48,6 +58,18 @@ export global Settings {
     in property <int> scan-done;
     in property <int> scan-total;
     in property <string> version;
+    in property <string> build;
+    in property <string> commit;
+    in property <string> date;
+    // Whether this build can look for a newer one (only the builds of desktop-latest), and how that went.
+    in property <bool> updates;
+    in property <Update> update;
+    in property <string> update-build;
+    in property <string> update-problem;
+    in property <[LogLine]> log;
+    // The error report saved last, or what kept it from being saved.
+    in property <string> report;
+    in property <string> report-problem;
     in property <[ServerRow]> servers;
     // The chosen server's name and version, once it answered.
     in property <string> server-kind;
@@ -97,6 +119,11 @@ export global Settings {
     callback rescan-server;
     callback set-sync-queue(bool);
     callback set-scrobble(bool);
+    callback show-log;
+    callback save-report;
+    callback open-report-folder(string);
+    callback check-updates;
+    callback download-update;
 }
 
 component GroupItem inherits NavItem {
@@ -123,6 +150,10 @@ component Groups inherits VerticalLayout {
     GroupItem {
         group: Group.servers;
         name: @tr("Servers");
+    }
+    GroupItem {
+        group: Group.troubleshooting;
+        name: @tr("Troubleshooting");
     }
     GroupItem {
         group: Group.about;
@@ -564,6 +595,66 @@ component ServerForm inherits VerticalLayout {
     }
 }
 
+component Troubleshooting inherits VerticalLayout {
+    alignment: start;
+    spacing: Tokens.space * 2;
+    init => { Settings.show-log(); }
+    SettingRow {
+        name: @tr("Error report");
+        hint: Settings.report != "" ? @tr("Saved as {0}", Settings.report) : Settings.report-problem != "" ? @tr("Could not save it: {0}", Settings.report-problem) : @tr("A text file for the developer: the build, the system, the settings that matter and the log");
+        HorizontalLayout {
+            spacing: Tokens.space * 2;
+            alignment: end;
+            if Settings.report != "": Button {
+                y: (parent.height - self.height) / 2;
+                text: @tr("Show folder");
+                icon: Icons.folder;
+                clicked => { Settings.open-report-folder(Settings.report); }
+            }
+            Button {
+                y: (parent.height - self.height) / 2;
+                text: @tr("Save");
+                clicked => { Settings.save-report(); }
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-top: Tokens.space * 2;
+        Text {
+            horizontal-stretch: 1;
+            text: @tr("Log");
+            color: Tokens.text;
+            font-size: Tokens.size-body;
+            vertical-alignment: center;
+        }
+        IconButton {
+            icon: Icons.rescan;
+            name: @tr("Show the newest lines");
+            size: 36px;
+            clicked => { Settings.show-log(); }
+        }
+    }
+    VerticalLayout {
+        spacing: Tokens.space;
+        for line in Settings.log: HorizontalLayout {
+            spacing: Tokens.space * 3;
+            Text {
+                text: line.time;
+                color: Tokens.text-3;
+                font-size: Tokens.size-meta;
+                width: 64px;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: line.text;
+                color: line.level >= 3 ? Tokens.danger : line.level == 2 ? Tokens.text : Tokens.text-2;
+                font-size: Tokens.size-meta;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
 component About inherits VerticalLayout {
     alignment: start;
     SettingRow {
@@ -576,12 +667,55 @@ component About inherits VerticalLayout {
         }
     }
     SettingRow {
+        name: @tr("Build");
+        Text {
+            text: Settings.build;
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+    SettingRow {
+        name: @tr("Commit");
+        Text {
+            text: Settings.commit;
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+    SettingRow {
+        name: @tr("Date");
+        Text {
+            text: Settings.date;
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+    SettingRow {
         name: @tr("Licence");
         Text {
             text: "GPL-3.0-only";
             color: Tokens.text-2;
             font-size: 14px;
             vertical-alignment: center;
+        }
+    }
+    if Settings.updates: SettingRow {
+        name: @tr("Updates");
+        hint: Settings.update == Update.checking ? @tr("Looking …") : Settings.update == Update.current ? @tr("infrasonic is up to date.") : Settings.update == Update.newer ? @tr("Build {0} is out.", Settings.update-build) : Settings.update == Update.failed ? @tr("Could not look: {0}", Settings.update-problem) : "";
+        Button {
+            y: (parent.height - self.height) / 2;
+            text: Settings.update == Update.newer ? @tr("Download") : @tr("Look for a new version now");
+            main: Settings.update == Update.newer;
+            clicked => {
+                if Settings.update == Update.newer {
+                    Settings.download-update();
+                } else {
+                    Settings.check-updates();
+                }
+            }
         }
     }
     SettingRow {
@@ -602,7 +736,7 @@ export component SettingsPage inherits Rectangle {
     // Narrow: the groups as a row above the settings instead of a column beside them.
     property <bool> narrow: root.width < Tokens.layout-medium;
     property <bool> form: Settings.group == Group.servers && Settings.form-open;
-    property <string> title: root.form ? (Settings.form-new ? @tr("Add server") : @tr("Change server")) : Settings.group == Group.playback ? @tr("Playback") : Settings.group == Group.appearance ? @tr("Appearance") : Settings.group == Group.local ? @tr("Local music") : Settings.group == Group.servers ? @tr("Servers") : @tr("About infrasonic");
+    property <string> title: root.form ? (Settings.form-new ? @tr("Add server") : @tr("Change server")) : Settings.group == Group.playback ? @tr("Playback") : Settings.group == Group.appearance ? @tr("Appearance") : Settings.group == Group.local ? @tr("Local music") : Settings.group == Group.servers ? @tr("Servers") : Settings.group == Group.troubleshooting ? @tr("Troubleshooting") : @tr("About infrasonic");
     HorizontalLayout {
         if !root.narrow: Rectangle {
             width: 220px;
@@ -672,6 +806,7 @@ export component SettingsPage inherits Rectangle {
                         server-name: root.server-name;
                     }
                     if root.form: ServerForm { }
+                    if Settings.group == Group.troubleshooting: Troubleshooting { }
                     if Settings.group == Group.about: About { }
                 }
             }
