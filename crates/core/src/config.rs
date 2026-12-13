@@ -116,8 +116,8 @@ pub struct LocalFolders {
     pub without_server: bool,
 }
 
-/// The terminal player's equalizer (PLAY-eq): whether it is on, the preamp and the gain of each
-/// band from 31 Hz to 16 kHz, all in dB. The app keeps its own per output.
+/// The equalizer of the terminal and desktop players (PLAY-eq): whether it is on, the preamp and the gain of each
+/// band from 31 Hz to 16 kHz, all in dB, and presets of one's own. The app keeps its own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EqualizerConfig {
@@ -125,7 +125,30 @@ pub struct EqualizerConfig {
     pub preamp_db: f32,
     /// Missing bands are flat.
     pub gains_db: Vec<f32>,
+    /// One's own presets.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub presets: Vec<EqPreset>,
+    /// Kept for each output device: then `devices` holds each one's equalizer by its name, the system's as "".
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub per_device: bool,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub devices: BTreeMap<String, EqualizerConfig>,
+    /// The desktop player draws the spectrum of what plays behind the curve.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub spectrum: bool,
 }
+
+/// A preset of one's own: a name and the gains of the bands in dB.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EqPreset {
+    pub name: String,
+    pub gains_db: Vec<f32>,
+}
+
+/// Most presets of one's own and output devices kept.
+const MAX_EQ_PRESETS: usize = 100;
+const MAX_EQ_DEVICES: usize = 32;
 
 impl Default for EqualizerConfig {
     fn default() -> Self {
@@ -133,6 +156,10 @@ impl Default for EqualizerConfig {
             on: false,
             preamp_db: 0.0,
             gains_db: vec![0.0; crate::comfort::EQ_BANDS],
+            presets: Vec::new(),
+            per_device: false,
+            devices: BTreeMap::new(),
+            spectrum: false,
         }
     }
 }
@@ -144,19 +171,67 @@ impl EqualizerConfig {
             .then(|| infrasonic_engine::Equalizer::new(self.preamp_db, &self.gains_db))
     }
 
-    /// Ten bands, every value in range.
+    /// Ten bands, every value in range, and not more presets and devices than are kept.
     pub fn fixed(self) -> Self {
         let e = infrasonic_engine::Equalizer::new(self.preamp_db, &self.gains_db);
+        let gains = |g: &[f32]| infrasonic_engine::Equalizer::new(0.0, g).gains_db.to_vec();
         Self {
-            on: self.on,
             preamp_db: e.preamp_db,
             gains_db: e.gains_db.to_vec(),
+            presets: self
+                .presets
+                .into_iter()
+                .take(MAX_EQ_PRESETS)
+                .map(|p| EqPreset {
+                    gains_db: gains(&p.gains_db),
+                    ..p
+                })
+                .collect(),
+            devices: self
+                .devices
+                .into_iter()
+                .take(MAX_EQ_DEVICES)
+                .map(|(name, d)| {
+                    let d = Self {
+                        presets: Vec::new(),
+                        devices: BTreeMap::new(),
+                        ..d
+                    };
+                    (name, d.fixed())
+                })
+                .collect(),
+            ..self
         }
     }
 
-    /// Off and flat: not worth a section in the file.
+    /// The equalizer that plays on the output device `device`: its own while they are kept per device.
+    pub fn of(&self, device: &str) -> &Self {
+        match self.devices.get(device) {
+            Some(d) if self.per_device => d,
+            _ => self,
+        }
+    }
+
+    /// The equalizer to change for `device`; kept per device, it starts as the one for all.
+    pub fn of_mut(&mut self, device: &str) -> &mut Self {
+        if !self.per_device {
+            return self;
+        }
+        if !self.devices.contains_key(device) && self.devices.len() >= MAX_EQ_DEVICES {
+            return self;
+        }
+        let all = Self {
+            presets: Vec::new(),
+            devices: BTreeMap::new(),
+            per_device: false,
+            ..self.clone()
+        };
+        self.devices.entry(device.to_string()).or_insert(all)
+    }
+
+    /// Off and flat, without presets of one's own: not worth a section in the file.
     fn is_unused(&self) -> bool {
-        !self.on && self.preamp_db == 0.0 && self.gains_db.iter().all(|g| *g == 0.0)
+        *self == Self::default()
     }
 }
 
@@ -764,5 +839,25 @@ spinner = '|/-\'
         assert_eq!(e.gains_db.len(), 10);
         assert!(c.to_toml().contains("[equalizer]"));
         assert!(!Config::default().to_toml().contains("equalizer"));
+    }
+
+    #[test]
+    fn equalizer_per_device_and_own_presets() {
+        let mut c = Config::default();
+        c.equalizer.presets.push(EqPreset {
+            name: "Evening".into(),
+            gains_db: vec![4.0, 99.0],
+        });
+        c.equalizer.on = true;
+        c.equalizer.per_device = true;
+        c.equalizer.of_mut("USB Audio").gains_db[0] = 6.0;
+        assert_eq!(c.equalizer.of("USB Audio").gains_db[0], 6.0);
+        assert!(c.equalizer.of("USB Audio").on, "starts as the one for all");
+        assert_eq!(c.equalizer.of("").gains_db[0], 0.0);
+        let again = Config::parse(&c.to_toml(), Path::new("t")).expect("parse");
+        assert_eq!(again.equalizer.presets[0].gains_db[..2], [4.0, 12.0]);
+        assert_eq!(again.equalizer.of("USB Audio").gains_db[0], 6.0);
+        c.equalizer.per_device = false;
+        assert_eq!(c.equalizer.of("USB Audio").gains_db[0], 0.0);
     }
 }

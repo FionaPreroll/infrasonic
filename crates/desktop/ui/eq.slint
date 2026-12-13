@@ -1,0 +1,448 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The equalizer in the side panel (PLAY-eq): on or off, a preset, the ten bands as points on the curve to drag, the
+// preamp, and the spectrum of what plays behind the curve.
+
+import { Tokens } from "tokens.slint";
+import { Icon, IconButton, Icons, MenuLine, Slider, Switch } from "widgets.slint";
+
+// A preset to choose: a built-in one by its id, one's own by its name.
+export struct EqChoice {
+    id: string,
+    name: string,
+    own: bool,
+}
+
+// What the panel shows and what it changes.
+export global EqPanel {
+    in property <bool> on;
+    // The gains of the bands from 31 Hz to 16 kHz and the preamp, in dB, and how far the level is lowered.
+    in property <[float]> gains;
+    in property <float> preamp;
+    in property <float> headroom;
+    // The response of the bands as a path as wide and high as the curve's area, which the curve tells.
+    in property <string> curve;
+    in-out property <float> curve-width: 1;
+    in-out property <float> curve-height: 1;
+    callback curve-resized;
+    // One's own presets first; the preset the bands are, or -1.
+    in property <[EqChoice]> presets;
+    in property <int> preset: -1;
+    in property <bool> spectrum;
+    // The spectrum's bars, 0 to 1.
+    in property <[float]> levels;
+    in property <bool> per-device;
+    in property <string> device;
+    callback set-on(bool);
+    callback choose(int);
+    callback set-gain(int, float);
+    callback set-preamp(float);
+    callback set-spectrum(bool);
+    callback set-per-device(bool);
+    // Read the spectrum, while it is shown.
+    callback frame;
+    // Save as, rename, delete: asked in the dialog over the window.
+    callback save;
+    callback rename;
+    callback delete;
+
+    public pure function preset-name(c: EqChoice) -> string {
+        return c.own ? c.name : c.id == "flat" ? @tr("Flat") : c.id == "bass" ? @tr("Bass boost") : c.id == "less_bass" ? @tr("Less bass") : c.id == "treble" ? @tr("Treble boost") : c.id == "loudness" ? @tr("Loudness") : c.id == "vocal" ? @tr("Vocals") : c.id == "speech" ? @tr("Speech") : c.id == "rock" ? @tr("Rock") : c.id == "pop" ? @tr("Pop") : c.id == "jazz" ? @tr("Jazz") : c.id == "classical" ? @tr("Classical") : c.id == "electronic" ? @tr("Electronic") : c.id == "acoustic" ? @tr("Acoustic") : c.id;
+    }
+
+    // `+4.0 dB`, `0.0 dB`; `amount` without the sign.
+    public pure function db(v: float) -> string {
+        return (v > 0.05 ? "+" : v < -0.05 ? "−" : "") + EqPanel.amount(v);
+    }
+
+    public pure function amount(v: float) -> string {
+        return round(abs(v) * 10) / 10 + (mod(round(abs(v) * 10), 10) == 0 ? ".0" : "") + " dB";
+    }
+}
+
+// The bands' frequencies as the axis shows them.
+global Bands {
+    out property <[string]> names: ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+}
+
+// A line of the preset list, or the name of a group of them.
+component PresetLine inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    callback clicked;
+    height: 34px;
+    border-radius: 5px;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: text;
+    accessible-item-selected: current;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Rectangle {
+            width: 16px;
+            if root.current: Icon {
+                icon: Icons.check;
+                color: Tokens.accent;
+                width: 16px;
+                height: 16px;
+            }
+        }
+        Text {
+            text: root.text;
+            color: Tokens.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component GroupName inherits Text {
+    height: 26px;
+    color: Tokens.text-3;
+    font-size: 12px;
+    vertical-alignment: center;
+}
+
+// The preset the bands are, which opens the list of presets: one's own, then the built-in ones.
+component PresetSelect inherits Rectangle {
+    property <bool> own: EqPanel.presets.length > 0 && EqPanel.presets[0].own;
+    height: 36px;
+    border-radius: Tokens.radius-control;
+    border-width: 1px;
+    border-color: Tokens.line;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: combobox;
+    accessible-label: @tr("Preset");
+    accessible-value: label.text;
+    accessible-action-default => { list.show(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { list.show(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        label := Text {
+            horizontal-stretch: 1;
+            text: EqPanel.preset < 0 ? @tr("Custom") : EqPanel.preset-name(EqPanel.presets[EqPanel.preset]);
+            color: Tokens.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.chevron-down;
+            width: 16px;
+            height: 16px;
+        }
+    }
+    list := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        Rectangle {
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Tokens.line;
+            background: Tokens.raised;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000080;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 1px;
+                if root.own: HorizontalLayout {
+                    padding-left: 10px;
+                    GroupName { text: @tr("Your own"); }
+                }
+                for p[i] in EqPanel.presets: VerticalLayout {
+                    if i > 0 && !p.own && EqPanel.presets[i - 1].own: VerticalLayout {
+                        Rectangle {
+                            height: 9px;
+                            Rectangle {
+                                height: 1px;
+                                background: Tokens.line;
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            GroupName { text: @tr("Built in"); }
+                        }
+                    }
+                    PresetLine {
+                        text: EqPanel.preset-name(p);
+                        current: i == EqPanel.preset;
+                        clicked => { EqPanel.choose(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The bands as points on their curve over the spectrum, from -12 to +12 dB; a point is dragged up or down.
+component Curve inherits Rectangle {
+    property <length> plot: root.height - 22px;
+    property <int> held: -1;
+    property <int> hovered: -1;
+    accessible-role: groupbox;
+    accessible-label: @tr("Frequency response; drag a band's point up or down");
+    // The spectrum.
+    if EqPanel.spectrum: Rectangle {
+        height: root.plot;
+        y: 0;
+        for level[i] in EqPanel.levels: Rectangle {
+            x: i * parent.width / EqPanel.levels.length + 1px;
+            width: parent.width / EqPanel.levels.length - 2px;
+            height: parent.height * level;
+            y: parent.height - self.height;
+            background: Tokens.text-3.with-alpha(0.22);
+        }
+    }
+    // +12, 0 and -12 dB.
+    for line[i] in [12, 0, -12]: Rectangle {
+        y: root.plot / 2 - line / 12 * (root.plot / 2 - 8px);
+        height: 1px;
+        background: line == 0 ? Tokens.line.mix(Tokens.text-3, 0.7) : Tokens.line;
+        Text {
+            x: parent.width - self.width;
+            y: line == -12 ? -self.height - 2px : 2px;
+            text: line > 0 ? "+" + line : line;
+            color: Tokens.text-3;
+            font-size: 11px;
+        }
+    }
+    Path {
+        y: 8px;
+        width: root.width;
+        height: root.plot - 16px;
+        viewbox-width: EqPanel.curve-width;
+        viewbox-height: EqPanel.curve-height;
+        init => { self.tell(); }
+        changed width => { self.tell(); }
+        changed height => { self.tell(); }
+        function tell() {
+            EqPanel.curve-width = self.width / 1px;
+            EqPanel.curve-height = self.height / 1px;
+            EqPanel.curve-resized();
+        }
+        commands: EqPanel.curve;
+        stroke: EqPanel.on ? Tokens.accent : Tokens.text-3;
+        stroke-width: 2px;
+        accessible-role: none;
+    }
+    for gain[i] in EqPanel.gains: Rectangle {
+        property <length> cy: 8px + (root.plot - 16px) * (0.5 - gain / 24);
+        x: (i + 0.5) * root.width / 10 - 16px;
+        y: 0;
+        width: 32px;
+        height: root.plot;
+        accessible-role: slider;
+        accessible-label: Bands.names[i] + " Hz";
+        accessible-value: EqPanel.db(gain);
+        accessible-value-minimum: -12;
+        accessible-value-maximum: 12;
+        accessible-action-increment => { EqPanel.set-gain(i, min(12, gain + 1)); }
+        accessible-action-decrement => { EqPanel.set-gain(i, max(-12, gain - 1)); }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.cy - self.height / 2;
+            width: root.held == i || root.hovered == i ? 14px : 11px;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 2px;
+            border-color: EqPanel.on ? Tokens.accent : Tokens.text-3;
+            background: root.held == i ? Tokens.accent : Tokens.surface;
+        }
+        touch := TouchArea {
+            mouse-cursor: MouseCursor.ns-resize;
+            changed has-hover => { root.hovered = self.has-hover ? i : root.hovered == i ? -1 : root.hovered; }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.held = i;
+                }
+                if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                    root.held = -1;
+                }
+            }
+            moved => {
+                if self.pressed {
+                    EqPanel.set-gain(i, clamp(round((0.5 - (self.mouse-y - 8px) / (root.plot - 16px)) * 48) / 2, -12, 12));
+                }
+            }
+        }
+        if root.held == i || root.hovered == i: Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: max(0, parent.cy - self.height - 14px);
+            width: tip.preferred-width + 16px;
+            height: 24px;
+            border-radius: 5px;
+            background: Tokens.raised;
+            border-width: 1px;
+            border-color: Tokens.line;
+            tip := Text {
+                text: Bands.names[i] + " Hz  " + EqPanel.db(gain);
+                color: Tokens.text;
+                font-size: 12px;
+            }
+        }
+    }
+    for name[i] in Bands.names: Text {
+        x: (i + 0.5) * root.width / 10 - self.width / 2;
+        y: root.plot + 6px;
+        text: name;
+        color: Tokens.text-3;
+        font-size: 11px;
+    }
+}
+
+// A switch with what it does and, below, why.
+component SwitchRow inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> hint;
+    in property <bool> on;
+    callback toggled(bool);
+    spacing: 12px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        Text {
+            text: root.name;
+            color: Tokens.text;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        if root.hint != "": Text {
+            text: root.hint;
+            color: Tokens.text-2;
+            font-size: Tokens.size-meta;
+            wrap: word-wrap;
+        }
+    }
+    Switch {
+        name: root.name;
+        on: root.on;
+        y: (parent.height - self.height) / 2;
+        toggled(on) => { root.toggled(on); }
+    }
+}
+
+export component EqPage inherits Flickable {
+    Timer {
+        interval: 33ms;
+        running: EqPanel.spectrum;
+        triggered => { EqPanel.frame(); }
+    }
+    content-height: page.preferred-height;
+    page := VerticalLayout {
+        padding: 20px;
+        spacing: 16px;
+        SwitchRow {
+            name: @tr("Equalizer");
+            on: EqPanel.on;
+            toggled(on) => { EqPanel.set-on(on); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            PresetSelect {
+                horizontal-stretch: 1;
+            }
+            IconButton {
+                icon: Icons.more;
+                name: @tr("Preset menu");
+                size: 36px;
+                clicked => { menu.show(); }
+            }
+            menu := PopupWindow {
+                x: parent.width - 232px;
+                y: 42px;
+                width: 232px;
+                Rectangle {
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Tokens.line;
+                    background: Tokens.raised;
+                    drop-shadow-blur: 32px;
+                    drop-shadow-offset-y: 12px;
+                    drop-shadow-color: #00000080;
+                    VerticalLayout {
+                        padding: 6px;
+                        spacing: 1px;
+                        MenuLine {
+                            icon: Icons.plus;
+                            name: @tr("Save as preset …");
+                            clicked => { EqPanel.save(); }
+                        }
+                        if EqPanel.preset >= 0 && EqPanel.presets[EqPanel.preset].own: MenuLine {
+                            icon: Icons.edit;
+                            name: @tr("Rename …");
+                            clicked => { EqPanel.rename(); }
+                        }
+                        if EqPanel.preset >= 0 && EqPanel.presets[EqPanel.preset].own: MenuLine {
+                            icon: Icons.delete;
+                            name: @tr("Delete …");
+                            danger: true;
+                            clicked => { EqPanel.delete(); }
+                        }
+                    }
+                }
+            }
+        }
+        Curve {
+            height: 240px;
+            opacity: EqPanel.on ? 1 : 0.6;
+        }
+        VerticalLayout {
+            spacing: 10px;
+            HorizontalLayout {
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("equalizer" => "Preamp");
+                    color: Tokens.text;
+                    font-size: 14px;
+                }
+                Text {
+                    text: EqPanel.db(EqPanel.preamp);
+                    color: Tokens.text-2;
+                    font-size: 14px;
+                }
+            }
+            Slider {
+                name: @tr("equalizer" => "Preamp");
+                value: (EqPanel.preamp + 12) / 24;
+                moved(v) => { EqPanel.set-preamp(round(v * 48 - 24) / 2); }
+            }
+            if EqPanel.headroom < -0.05: Text {
+                text: @tr("The level is lowered by {0} so that boosted bands do not clip.", EqPanel.amount(EqPanel.headroom));
+                color: Tokens.text-2;
+                font-size: Tokens.size-meta;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Tokens.line;
+        }
+        SwitchRow {
+            name: @tr("Spectrum behind the curve");
+            hint: @tr("What is playing, after the equalizer");
+            on: EqPanel.spectrum;
+            toggled(on) => { EqPanel.set-spectrum(on); }
+        }
+        SwitchRow {
+            name: @tr("Separate for each output");
+            hint: EqPanel.per-device ? @tr("Now: {0}", EqPanel.device == "" ? @tr("the system's output") : EqPanel.device) : "";
+            on: EqPanel.per-device;
+            toggled(on) => { EqPanel.set-per-device(on); }
+        }
+    }
+}
