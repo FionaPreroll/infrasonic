@@ -25,6 +25,12 @@ msgstr "Füge die Ordner mit deiner Musik hinzu. infrasonic liest ihre Tags und 
 msgid "Add to favorites"
 msgstr "Zu Favoriten"
 
+msgid "Add to playlist"
+msgstr "Zur Playlist"
+
+msgid "Add to queue"
+msgstr "Zur Warteschlange"
+
 msgid "Added to what the tags say."
 msgstr "Kommt zu dem dazu, was die Tags sagen."
 
@@ -255,6 +261,9 @@ msgstr "Name der Playlist"
 
 msgid "New playlist"
 msgstr "Neue Playlist"
+
+msgid "New playlist …"
+msgstr "Neue Playlist …"
 
 msgid "New selection"
 msgstr "Neue Auswahl"
@@ -620,6 +629,11 @@ msgid "{n} playlist"
 msgid_plural "{n} playlists"
 msgstr[0] "{n} Playlist"
 msgstr[1] "{n} Playlists"
+
+msgid "{n} song selected"
+msgid_plural "{n} songs selected"
+msgstr[0] "{n} Titel ausgewählt"
+msgstr[1] "{n} Titel ausgewählt"
 
 msgid "Reading… {n} song"
 msgid_plural "Reading… {n} songs"
