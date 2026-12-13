@@ -43,8 +43,10 @@ arboard = { version = "3.7", default-features = false, features = ["image-data"]
 # The system's media controls: MPRIS over zbus (pure Rust) on Linux, Now Playing on macOS, SMTC on Windows.
 souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
 anyhow.workspace = true
-# The update check: version.json of the release desktop-latest.
+# The update check (version.json of the release desktop-latest) and the full preset collection, checked by its
+# SHA-256.
 reqwest.workspace = true
+sha2 = "0.11"
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

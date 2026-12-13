@@ -147,10 +147,10 @@ in a side panel at the player.
 
 | ID | Feature | Android | Web | Terminal | Desktop | Code |
 |---|---|---|---|---|---|---|
-| VIS-presets | MilkDrop presets, oscilloscope, waterfall | ✓ | ✓ | ✗ (no GPU) | ~ (starter presets, `--presets`) | visualizer |
+| VIS-presets | MilkDrop presets, oscilloscope, waterfall | ✓ | ✓ | ✗ (no GPU) | ✓ | visualizer |
 | VIS-auto | Automatic change, favourites, skipped, preset lists | ✓ | ✓ | ✗ (no GPU) | ✓ (Presets tab) | visualizer |
-| VIS-collection | Download the large collection | ✓ | ✓ | ✗ (no GPU) | – | visualizer |
-| VIS-zip | Add preset ZIP files | – | ✓ | ✗ (no GPU) | – | web |
+| VIS-collection | Download the large collection | ✓ | ✓ | ✗ (no GPU) | ✓ | visualizer |
+| VIS-zip | Add preset ZIP files | – | ✓ | ✗ (no GPU) | ✓ (and folders, read where they are) | web, desktop |
 | VIS-songpreset | Remember a preset per song | ✓ | – | ✗ (no GPU) | ✓ | visualizer (`song_playing`) |
 | VIS-scenes | Scenes | ✓ | – | ✗ (no GPU) | ✓ (settings in the Presets tab) | visualizer (`scenes`) |
 | VIS-full | Full screen and its controls: what opens first, how much the controls show, cover, title | ✓ | ✓ | ✗ (no GPU) | ✓ (`f`, title and cover, controls hide) | each player |

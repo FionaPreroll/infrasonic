@@ -16,6 +16,9 @@ msgstr "Eine Textdatei für die Entwicklerin: Build, System, die wichtigen Einst
 msgid "API key"
 msgstr "API-Schlüssel"
 
+msgid "About 9,000 presets of Cream of the Crop, about 30 MB from GitHub, only when you ask."
+msgstr "Rund 9.000 Presets aus Cream of the Crop, etwa 30 MB von GitHub, nur auf Wunsch."
+
 msgid "About infrasonic"
 msgstr "Über infrasonic"
 
@@ -75,6 +78,9 @@ msgstr "Alle Presets"
 
 msgid "Always"
 msgstr "Immer"
+
+msgid "Always there"
+msgstr "Immer dabei"
 
 msgid "Amber"
 msgstr "Bernstein"
@@ -205,6 +211,9 @@ msgstr "Dialoge schließen, Textfeld verlassen"
 msgid "Close the panel"
 msgstr "Seitenleiste schließen"
 
+msgid "Collections"
+msgstr "Sammlungen"
+
 msgid "Colors"
 msgstr "Farben"
 
@@ -225,6 +234,9 @@ msgstr "Kopiert"
 
 msgid "Copy"
 msgstr "Kopieren"
+
+msgid "Could not load it: {0}"
+msgstr "Konnte nicht geladen werden: {0}"
 
 msgid "Could not look: {0}"
 msgstr "Suche fehlgeschlagen: {0}"
@@ -364,8 +376,14 @@ msgstr "Passt auf {0} von {1}"
 msgid "Flat"
 msgstr "Neutral"
 
+msgid "Folder …"
+msgstr "Ordner …"
+
 msgid "Folders"
 msgstr "Ordner"
+
+msgid "Folders with .milk files or ZIP archives. infrasonic reads them where they are, without copying them."
+msgstr "Ordner mit .milk-Dateien oder ZIP-Archive. infrasonic liest sie dort, ohne sie zu kopieren."
 
 msgid "For music"
 msgstr "Für Musik"
@@ -396,6 +414,9 @@ msgstr "Aus Dateinamen …"
 
 msgid "From {0} minutes"
 msgstr "Ab {0} Minuten"
+
+msgid "Full collection"
+msgstr "Volle Sammlung"
 
 msgid "Full resolution"
 msgstr "Volle Auflösung"
@@ -499,8 +520,14 @@ msgstr "Hell"
 msgid "Lists"
 msgstr "Listen"
 
+msgid "Load"
+msgstr "Laden"
+
 msgid "Load ahead"
 msgstr "Vorladen"
+
+msgid "Loading … {0} %"
+msgstr "Wird geladen … {0} %"
 
 msgid "Local"
 msgstr "Lokal"
@@ -523,8 +550,14 @@ msgstr "Lang"
 msgid "Look for a new version now"
 msgstr "Jetzt nach einer neuen Version suchen"
 
+msgid "Look for new collections"
+msgstr "Nach neuen Sammlungen suchen"
+
 msgid "Look up on MusicBrainz"
 msgstr "Bei MusicBrainz nachschlagen"
+
+msgid "Looking for it …"
+msgstr "Wird gesucht …"
 
 msgid "Looking …"
 msgstr "Suche …"
@@ -774,6 +807,9 @@ msgstr "Preset-Menü"
 
 msgid "Presets"
 msgstr "Presets"
+
+msgid "Presets of your own"
+msgstr "Eigene Presets"
 
 msgid "Prevent clipping"
 msgstr "Übersteuern verhindern"
@@ -1051,6 +1087,9 @@ msgstr "Sprache"
 msgid "Speed"
 msgstr "Tempo"
 
+msgid "Starter presets"
+msgstr "Startpresets"
+
 msgid "Stereo"
 msgstr "Stereo"
 
@@ -1192,6 +1231,12 @@ msgstr "Verschiedene Künstler"
 msgid "Version"
 msgstr "Version"
 
+msgid "Version {0}"
+msgstr "Version {0}"
+
+msgid "Version {0} is there."
+msgstr "Version {0} ist da."
+
 msgid "View"
 msgstr "Ansicht"
 
@@ -1225,6 +1270,9 @@ msgstr "So heißt der Server in der Seitenleiste."
 msgid "When a song starts"
 msgstr "Beim Songwechsel"
 
+msgid "When it starts, infrasonic asks GitHub for a newer one."
+msgstr "Beim Start fragt infrasonic bei GitHub nach einer neueren."
+
 msgid "Whole biography"
 msgstr "Ganze Biografie"
 
@@ -1254,6 +1302,12 @@ msgstr "Gestern"
 
 msgid "Your own"
 msgstr "Eigene"
+
+msgid "ZIP file …"
+msgstr "ZIP-Datei …"
+
+msgid "built into the player."
+msgstr "im Player enthalten."
 
 msgid "empty"
 msgstr "leer"

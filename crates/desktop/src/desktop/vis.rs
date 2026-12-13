@@ -78,6 +78,12 @@ pub struct Vis {
     full_seen: bool,
 }
 
+impl Vis {
+    pub(super) fn visualizer(&self) -> Arc<Visualizer> {
+        Arc::clone(&self.visualizer)
+    }
+}
+
 impl std::fmt::Debug for Vis {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Vis")
@@ -147,6 +153,7 @@ impl Desktop {
             vis.visualizer.keep_auto_memory(dir.join("auto.json"));
         }
         self.show_vis_settings();
+        self.show_collection_state();
         if let (Some(app), Some(vis)) = (self.ui(), &self.vis) {
             app.global::<VisUi>().set_rows(ModelRc::from(
                 Rc::clone(&vis.rows) as Rc<dyn slint::Model<Data = PresetRow>>
@@ -173,6 +180,14 @@ impl Desktop {
             waterfall,
             max_side: if v.hd { 0 } else { MAX_SIDE },
         });
+    }
+
+    /// The presets changed: play from them and show them.
+    pub fn refresh_presets(&mut self) {
+        let Some(vis) = &mut self.vis else { return };
+        vis.all = vis.visualizer.presets();
+        self.send_order();
+        self.show_presets();
     }
 
     /// Let the visualizer play the list that plays now.
@@ -605,6 +620,7 @@ impl Desktop {
         });
         ui.set_hd(v.hd);
         ui.set_show_fps(v.show_fps);
+        ui.set_updates(v.collection_updates);
         ui.set_delay(index(v.delay_ms as usize));
         ui.set_timeout(i32::from(v.timeout));
         let timeouts = TIMEOUTS.map(u32::from);
@@ -666,6 +682,7 @@ impl Desktop {
             VisSetting::Delay => v.delay_ms = v.delay_ms.saturating_add_signed(i * 10),
             VisSetting::Screen => v.screen = screen.unwrap_or_default(),
             VisSetting::Timeout => v.timeout = TIMEOUTS.get(at).copied().unwrap_or(v.timeout),
+            VisSetting::Updates => v.collection_updates = i != 0,
             VisSetting::Title => {
                 v.screen_title = [Show::Always, Show::Sometimes, Show::Never]
                     .get(at)
@@ -845,6 +862,18 @@ pub(super) fn connect(weak: &std::rc::Weak<std::cell::RefCell<Desktop>>, app: &c
     vis.on_remeasure(move || with(&w, |d| d.remeasure()));
     let w = on();
     vis.on_find_screens(move || with(&w, |d| d.find_screens()));
+    let w = on();
+    vis.on_load_collection(move || with(&w, |d| d.load_newest_collection()));
+    let w = on();
+    vis.on_remove_collection(move || with(&w, |d| d.remove_collection()));
+    let w = on();
+    vis.on_pick_collection(move |zip| with(&w, move |d| d.pick_collection(zip)));
+    let w = on();
+    vis.on_remove_own_collection(move |i| {
+        with(&w, move |d| {
+            d.remove_own_collection(usize::try_from(i).unwrap_or(usize::MAX))
+        })
+    });
     let w = on();
     vis.on_set_full(move |on| with(&w, move |d| d.set_full(on)));
     let w = on();
