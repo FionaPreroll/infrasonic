@@ -202,7 +202,7 @@ export component AlbumGrid inherits Rectangle {
 }
 
 // Bars in the accent: the song that plays.
-component Playing inherits Icon {
+export component Playing inherits Icon {
     icon: "M3 10h4v11H3z M10 4h4v17h-4z M17 13h4v8h-4z";
     solid: true;
     color: Tokens.accent;
@@ -304,7 +304,7 @@ export component SongItem inherits Rectangle {
 }
 
 // The heads of the song columns.
-component SongHeads inherits Rectangle {
+export component SongHeads inherits Rectangle {
     height: 32px;
     Rectangle {
         y: parent.height - 1px;

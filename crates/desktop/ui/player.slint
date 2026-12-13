@@ -40,6 +40,9 @@ export global Queue {
     callback remove(int);
     callback move(int, int);
     callback clear;
+    // With a server: the song playing and those to come become a playlist.
+    in property <bool> can-save;
+    callback save;
     callback wants-cover(int);
     callback seek-line(int);
     callback lyrics-shown;

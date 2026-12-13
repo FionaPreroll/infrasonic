@@ -10,6 +10,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: Playlists. The section lists the server's playlists; New playlist names one
+  in the first tile, and the queue's Save as playlist keeps the queue as one. A playlist of
+  your own can be renamed, described, made public, reordered by dragging, cut song by song and
+  deleted.
 - Desktop player: Settings › Troubleshooting shows the log, newest first, and saves an error
   report for the developer (the build, the system, the settings that matter and the log of
   earlier runs too). About infrasonic shows the build, commit and date, and a build of

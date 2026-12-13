@@ -88,7 +88,7 @@ in a side panel at the player.
 | LIB-star | Favourites | ✓ | ✓ | ✓ | ✓ | subsonic |
 | LIB-rating | Ratings, 0–5 stars | ✓ | ✓ | ✓ | – | subsonic |
 | LIB-lyrics | Lyrics, synchronised where the server has them | ✓ | ✓ | ✓ | ✓ | `core::lyrics` |
-| LIB-playlists | Playlists: view and edit | ✓ | ✓ | ✓ | – | each player |
+| LIB-playlists | Playlists: view and edit | ✓ | ✓ | ✓ | ✓ | each player |
 | LIB-podcasts | Podcasts | ✓ | – | – | – | ffi, Kotlin |
 | LIB-radio | Internet radio | – | ✓ | – | – | web |
 | LIB-shares | Shares | ✓ | ✓ | – | – | each player |

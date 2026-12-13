@@ -187,6 +187,13 @@ component QueuePage inherits VerticalLayout {
             horizontal-stretch: 1;
             overflow: elide;
         }
+        if Queue.can-save: IconButton {
+            icon: Icons.playlists;
+            name: @tr("Save as playlist");
+            size: 36px;
+            y: (parent.height - self.height) / 2;
+            clicked => { Queue.save(); }
+        }
         Button {
             text: @tr("Clear");
             clicked => { Queue.clear(); }
