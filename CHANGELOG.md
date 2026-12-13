@@ -508,6 +508,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Desktop player: a song's buttons on hover (favorite, play next) sit at the end of its row, before
+  its length, where the hearts of the favorites are, instead of in the middle of the row.
 - Desktop player: resizing the window while the visualizer shows no longer leaves the window drawn
   at its old size, with errors in the log: the visualizer waits while the window takes its new size.
 - Desktop player: the play button on an album's cover, and the buttons of a song, an artist or a

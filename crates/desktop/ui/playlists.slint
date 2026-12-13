@@ -291,25 +291,28 @@ component PlaylistSong inherits Rectangle {
                 }
                 if touch.has-hover: HorizontalLayout {
                     spacing: 2px;
-                    alignment: center;
+                    horizontal-stretch: 0;
                     IconButton {
                         icon: Icons.heart;
                         name: root.song.starred ? @tr("Remove from favorites") : @tr("Add to favorites");
                         solid: root.song.starred;
                         on: root.song.starred;
                         size: 36px;
+                        y: (parent.height - self.height) / 2;
                         clicked => { root.star(); }
                     }
                     IconButton {
                         icon: Icons.play-next;
                         name: @tr("Play next");
                         size: 36px;
+                        y: (parent.height - self.height) / 2;
                         clicked => { root.play-next(); }
                     }
                     if root.own: IconButton {
                         icon: Icons.remove;
                         name: @tr("Remove from playlist");
                         size: 36px;
+                        y: (parent.height - self.height) / 2;
                         clicked => { root.remove(); }
                     }
                 }
