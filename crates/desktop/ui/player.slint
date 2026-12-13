@@ -22,7 +22,7 @@ export struct QueueRow {
     cover: image,
 }
 
-export enum Panel { closed, queue, lyrics }
+export enum Panel { closed, queue, lyrics, equalizer }
 
 // The side panel at the player: the queue or the lyrics.
 export global Queue {
@@ -215,6 +215,13 @@ export component PlayerBar inherits Rectangle {
                 on: Player.visualizer;
                 y: (parent.height - self.height) / 2;
                 clicked => { Player.visualizer = !Player.visualizer; }
+            }
+            IconButton {
+                icon: Icons.equalizer;
+                name: @tr("Equalizer");
+                on: Queue.panel == Panel.equalizer;
+                y: (parent.height - self.height) / 2;
+                clicked => { Queue.toggle(Panel.equalizer); }
             }
             IconButton {
                 icon: Icons.lyrics;

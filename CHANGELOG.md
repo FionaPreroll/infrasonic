@@ -10,6 +10,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: an equalizer in the side panel (`e`, or the button next to Lyrics). Ten bands
+  on a curve that is dragged by its points, the built-in presets and presets of your own
+  (save, rename, delete), a preamp, the spectrum of what is playing behind the curve, and on
+  request separate settings for each output. The level is lowered by itself so that boosted
+  bands do not clip.
 - Desktop player: songs can be picked several at a time (Ctrl-click adds one, Shift-click a
   range), and a right click opens a menu on them: play, play next, add to the queue, add to a
   playlist (or a new one) and add to the favorites.

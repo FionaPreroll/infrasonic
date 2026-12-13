@@ -36,7 +36,7 @@ export struct PlaylistLine {
 }
 
 // What the dialog asks: a name for the queue as a playlist, a new name or description, or whether to delete.
-export enum Ask { none, name-queue, name-songs, rename, describe, delete }
+export enum Ask { none, name-queue, name-songs, rename, describe, delete, save-preset, rename-preset, delete-preset }
 
 // The heights of a playlist's rows, which moving one counts on.
 global Rows {
@@ -568,7 +568,7 @@ export component Prompt inherits Rectangle {
             padding: 24px;
             spacing: 16px;
             title := Text {
-                text: root.ask == Ask.name-queue ? @tr("Save the queue as a playlist") : root.ask == Ask.name-songs ? @tr("New playlist") : root.ask == Ask.rename ? @tr("Rename the playlist") : root.ask == Ask.describe ? @tr("Describe the playlist") : @tr("Delete “{0}”?", root.subject);
+                text: root.ask == Ask.name-queue ? @tr("Save the queue as a playlist") : root.ask == Ask.name-songs ? @tr("New playlist") : root.ask == Ask.rename ? @tr("Rename the playlist") : root.ask == Ask.describe ? @tr("Describe the playlist") : root.ask == Ask.save-preset ? @tr("Save as preset") : root.ask == Ask.rename-preset ? @tr("Rename the preset") : @tr("Delete “{0}”?", root.subject);
                 color: Tokens.text;
                 font-size: 17px;
                 font-weight: 600;
@@ -580,9 +580,9 @@ export component Prompt inherits Rectangle {
                 font-size: 14px;
                 wrap: word-wrap;
             }
-            if root.ask != Ask.delete: NameInput {
+            if root.ask != Ask.delete && root.ask != Ask.delete-preset: NameInput {
                 text <=> root.text;
-                placeholder: root.ask == Ask.describe ? @tr("Description") : @tr("Name of the playlist");
+                placeholder: root.ask == Ask.describe ? @tr("Description") : root.ask == Ask.save-preset || root.ask == Ask.rename-preset ? @tr("Name of the preset") : @tr("Name of the playlist");
                 accepted(t) => { root.answered(root.ask, t); }
                 cancelled => { root.cancelled(); }
             }
@@ -595,7 +595,7 @@ export component Prompt inherits Rectangle {
                 }
                 Button {
                     main: true;
-                    text: root.ask == Ask.delete ? @tr("Delete") : root.ask == Ask.name-queue || root.ask == Ask.name-songs ? @tr("Create") : @tr("Save");
+                    text: root.ask == Ask.delete || root.ask == Ask.delete-preset ? @tr("Delete") : root.ask == Ask.name-queue || root.ask == Ask.name-songs ? @tr("Create") : @tr("Save");
                     clicked => { root.answered(root.ask, root.text); }
                 }
             }
