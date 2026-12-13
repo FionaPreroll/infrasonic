@@ -639,6 +639,7 @@ component KeysHelp inherits Rectangle {
             KeyLine { keys: "y"; what: @tr("Lyrics"); }
             KeyLine { keys: "e"; what: @tr("Equalizer"); }
             KeyLine { keys: "v"; what: @tr("Visualizer"); }
+            if Comfort.server: KeyLine { keys: "b"; what: @tr("Bookmark this position"); }
             KeyLine { keys: "/"; what: @tr("action" => "Search"); }
             KeyLine { keys: "?"; what: @tr("This help"); }
             KeyLine { keys: @tr("Esc"); what: @tr("Close dialogs, leave a text field"); }
@@ -740,6 +741,8 @@ export component App inherits Window {
                 Queue.toggle(Panel.equalizer);
             } else if e.text == "v" {
                 Player.visualizer = !Player.visualizer;
+            } else if e.text == "b" && Comfort.server {
+                Comfort.bookmark();
             } else if e.text == "/" {
                 if !root.expanded {
                     Player.visualizer = false;

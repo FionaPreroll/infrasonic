@@ -961,6 +961,19 @@ mod tests {
             screen.desktop.borrow_mut().remove_bookmark(0);
             screen.settle(1280, 800);
             assert_eq!(comfort.get_bookmarks().row_count(), 0, "{name}: deleted");
+            // `b` asks to bookmark the playing song (with a server only).
+            let asked = std::rc::Rc::new(std::cell::Cell::new(0));
+            comfort.on_bookmark({
+                let asked = asked.clone();
+                move || asked.set(asked.get() + 1)
+            });
+            for event in [
+                slint::platform::WindowEvent::KeyPressed { text: "b".into() },
+                slint::platform::WindowEvent::KeyReleased { text: "b".into() },
+            ] {
+                ui.window().dispatch_event(event);
+            }
+            assert_eq!(asked.get(), 1, "{name}: bookmarked by key");
             screen.desktop.borrow_mut().show_artists();
             screen.settle(1280, 800);
             assert!(lib.get_artist_count() >= 3, "{name}: artists");
