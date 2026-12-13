@@ -379,6 +379,9 @@ msgstr "Farbschema"
 msgid "Title"
 msgstr "Titel"
 
+msgid "Top rated"
+msgstr "Bestbewertet"
+
 msgid "Top songs"
 msgstr "Beliebteste Titel"
 
@@ -427,8 +430,14 @@ msgstr "Ohne Verbindung merkt sich infrasonic sie und meldet sie später."
 msgid "Without server"
 msgstr "Ohne Server"
 
+msgid "Years"
+msgstr "Jahre"
+
 msgid "{0} min"
 msgstr "{0} Min."
+
+msgid "{0}s"
+msgstr "{0}er"
 
 msgctxt "action"
 msgid "Search"

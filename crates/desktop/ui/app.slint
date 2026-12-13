@@ -23,7 +23,7 @@ export enum View { albums, album, artists, artist, songs, genres, genre, search,
 
 // The album lists (NAV-structure); recently played and most played are the server's alone, local the local
 // library's albums beside the server's.
-export enum AlbumList { all, random, favorites, recent, played, frequent, local }
+export enum AlbumList { all, random, favorites, recent, played, frequent, highest, years, local }
 
 // The library's pages: what they show and what they ask the player to do.
 export global Library {
@@ -52,6 +52,10 @@ export global Library {
     // No folders yet: the albums page says how to add one.
     in property <bool> empty;
     callback show-list(AlbumList);
+    // The decades Years offers (their first years, the newest first) and the one shown.
+    in property <[int]> decades;
+    in-out property <int> decade;
+    callback show-decade(int);
     callback show-songs;
     callback open(string);
     callback play-album(string);
@@ -112,7 +116,7 @@ export global Library {
     callback genre-shuffle;
 
     public pure function list-name(list: AlbumList) -> string {
-        return list == AlbumList.random ? @tr("Random") : list == AlbumList.favorites ? @tr("Favorites") : list == AlbumList.recent ? @tr("Recently added") : list == AlbumList.played ? @tr("Recently played") : list == AlbumList.frequent ? @tr("Most played") : list == AlbumList.local ? @tr("Local") : @tr("All");
+        return list == AlbumList.random ? @tr("Random") : list == AlbumList.favorites ? @tr("Favorites") : list == AlbumList.recent ? @tr("Recently added") : list == AlbumList.played ? @tr("Recently played") : list == AlbumList.frequent ? @tr("Most played") : list == AlbumList.highest ? @tr("Top rated") : list == AlbumList.years ? @tr("Years") : list == AlbumList.local ? @tr("Local") : @tr("All");
     }
 }
 
@@ -256,34 +260,55 @@ component ServerSwitch inherits Rectangle {
     }
 }
 
+// A chip to choose from a row of them: an album list, a decade.
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    callback clicked;
+    height: 32px;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: root.current ? Tokens.accent.with-alpha(0.45) : Tokens.line;
+    background: root.current ? Tokens.accent.with-alpha(0.10) : touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-item-selected: root.current;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.text;
+            color: root.current ? Tokens.accent : Tokens.text;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The decades of Years, the newest first.
+component DecadeChips inherits HorizontalLayout {
+    spacing: Tokens.space * 2;
+    alignment: start;
+    for decade in Library.decades: Chip {
+        text: @tr("{0}s", decade);
+        current: decade == Library.decade;
+        clicked => { Library.show-decade(decade); }
+    }
+}
+
 component ListChips inherits HorizontalLayout {
     in property <[AlbumList]> lists;
     spacing: Tokens.space * 2;
     alignment: start;
-    for list in root.lists: Rectangle {
-        height: 32px;
-        border-radius: 16px;
-        border-width: 1px;
-        border-color: list == Library.list ? Tokens.accent.with-alpha(0.45) : Tokens.line;
-        background: list == Library.list ? Tokens.accent.with-alpha(0.10) : touch.has-hover ? Tokens.hover : transparent;
-        accessible-role: button;
-        accessible-label: Library.list-name(list);
-        accessible-item-selected: list == Library.list;
-        accessible-action-default => { Library.show-list(list); }
-        touch := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { Library.show-list(list); }
-        }
-        HorizontalLayout {
-            padding-left: 14px;
-            padding-right: 14px;
-            Text {
-                text: Library.list-name(list);
-                color: list == Library.list ? Tokens.accent : Tokens.text;
-                font-size: 14px;
-                vertical-alignment: center;
-            }
-        }
+    for list in root.lists: Chip {
+        text: Library.list-name(list);
+        current: list == Library.list;
+        clicked => { Library.show-list(list); }
     }
 }
 
@@ -317,6 +342,11 @@ component AlbumsView inherits VerticalLayout {
         ListChips {
             lists: root.lists;
         }
+    }
+    if Library.list == AlbumList.years: HorizontalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        DecadeChips { }
     }
     if Library.problem: Problem {
         pad: root.pad;
@@ -491,7 +521,7 @@ export component App inherits Window {
     property <length> side: root.expanded ? 240px : root.compact ? 0 : 88px;
     property <length> pad: root.compact ? Page.padding-narrow : Page.padding;
     // The album lists there are: the server's, or the local library's.
-    property <[AlbumList]> lists: Library.server ? [AlbumList.all, AlbumList.random, AlbumList.favorites, AlbumList.recent, AlbumList.played, AlbumList.frequent] : [AlbumList.all, AlbumList.random, AlbumList.favorites, AlbumList.recent];
+    property <[AlbumList]> lists: Library.server ? [AlbumList.all, AlbumList.random, AlbumList.favorites, AlbumList.highest, AlbumList.recent, AlbumList.played, AlbumList.frequent, AlbumList.years] : [AlbumList.all, AlbumList.random, AlbumList.favorites, AlbumList.recent, AlbumList.years];
     // The album grid: as many covers side by side as fit at their least width, sharing the room.
     // The side panel at the player, beside the page where there is room.
     property <bool> beside: Queue.panel != Panel.closed && root.expanded;

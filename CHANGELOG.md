@@ -10,6 +10,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: the album lists Top rated and Years. Years shows the albums of a decade,
+  chosen by a row of chips, from the server or from the music on the computer.
 - Desktop player: more playback settings. Settings › Playback sets the quality and format songs
   from a server stream in, the ReplayGain preamp, the level of songs without ReplayGain, clipping
   prevention, from how many minutes long tracks such as audio books continue where they stopped,

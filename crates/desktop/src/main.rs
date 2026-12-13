@@ -438,6 +438,20 @@ mod tests {
         screen.desktop.borrow_mut().show_list(AlbumList::Random);
         assert_eq!(lib.get_albums_scroll(), 0.0);
         screen.shoot("random-compact", 390, 844);
+
+        // Years: the decades the albums are of, each with its albums.
+        screen.desktop.borrow_mut().show_list(AlbumList::Years);
+        let decades: Vec<i32> = lib.get_decades().iter().collect();
+        assert!(
+            !decades.is_empty() && decades.windows(2).all(|w| w[0] > w[1]),
+            "{decades:?}"
+        );
+        assert_eq!(lib.get_decade(), decades[0]);
+        assert!(lib.get_album_count() > 0);
+        let last = *decades.last().expect("a decade");
+        screen.desktop.borrow_mut().show_decade(last);
+        assert!(lib.get_album_count() > 0, "albums of the {last}s");
+        screen.shoot("years", 1280, 800);
         screen.desktop.borrow_mut().show_list(AlbumList::All);
 
         // The queue beside the page: the song playing and those after it; the lyrics of a song with a `.lrc` file,
@@ -627,6 +641,15 @@ mod tests {
             if name == "navidrome" {
                 screen.shoot("server-albums", 1280, 800);
             }
+            // Top rated and Years ask the server for their own lists.
+            for list in [AlbumList::Highest, AlbumList::Years] {
+                screen.desktop.borrow_mut().show_list(list);
+                screen.settle(1280, 800);
+                assert!(!lib.get_problem(), "{name}: {list:?}");
+            }
+            assert!(lib.get_decades().row_count() >= 8, "since the fifties");
+            screen.desktop.borrow_mut().show_list(AlbumList::All);
+            screen.settle(1280, 800);
             screen.desktop.borrow_mut().show_songs();
             screen.settle(1280, 800);
             assert_eq!(lib.get_song_count(), 9, "{name}: all songs");
