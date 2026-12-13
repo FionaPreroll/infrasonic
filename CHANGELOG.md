@@ -10,6 +10,13 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: the visualizer has controls. A bar over the picture shows the preset on
+  screen with buttons to skip it from now on (with a note to undo it) and to make it a
+  favorite (a double click does that too); arrows at the sides and the keys `,` and `.` go to
+  the previous and next preset, `h` holds it. The new Presets tab of the side panel chooses
+  what plays (all presets, the favorites, the scenes, a category or a list of your own),
+  shuffled or in order, holds the preset or gives it to the song playing, searches the
+  presets, and sets the oscilloscope's and the waterfall's view and colors.
 - Desktop player: the ⋯ button next to the heart sets the speed, separately for music and for
   podcasts and audiobooks, and a sleep timer that fades out after some minutes or stops at the end
   of the song; both show as chips in the player bar while they are on. With a server it also

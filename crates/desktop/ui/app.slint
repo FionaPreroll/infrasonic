@@ -22,6 +22,8 @@ export { Ask, PlaylistCard, PlaylistInfo, PlaylistLine }
 export { Pick, PlaylistChoice, Songs, Source }
 import { EqChoice, EqPanel } from "eq.slint";
 export { EqChoice, EqPanel }
+import { ListMenu, PresetMenu, PresetRow, PresetSource, Vis, VisOverlay } from "vis.slint";
+export { PresetRow, PresetSource, Vis }
 import { Offline, OfflineLoad, OfflinePage } from "offline.slint";
 export { Offline, OfflineLoad }
 import { BookmarkRow, BookmarksPage, Comfort, ComfortMenu } from "comfort.slint";
@@ -639,6 +641,8 @@ component KeysHelp inherits Rectangle {
             KeyLine { keys: "y"; what: @tr("Lyrics"); }
             KeyLine { keys: "e"; what: @tr("Equalizer"); }
             KeyLine { keys: "v"; what: @tr("Visualizer"); }
+            KeyLine { keys: ", ."; what: @tr("Previous / next preset"); }
+            KeyLine { keys: "h"; what: @tr("Hold the preset or let it go"); }
             KeyLine { keys: "/"; what: @tr("action" => "Search"); }
             KeyLine { keys: "?"; what: @tr("This help"); }
             KeyLine { keys: @tr("Esc"); what: @tr("Close dialogs, leave a text field"); }
@@ -673,6 +677,13 @@ export component App inherits Window {
     // The album grid: as many covers side by side as fit at their least width, sharing the room.
     // The side panel at the player, beside the page where there is room.
     property <bool> beside: Queue.panel != Panel.closed && root.expanded;
+    // The presets go with the visualizer.
+    property <bool> visualizer: Player.visualizer;
+    changed visualizer => {
+        if !root.visualizer && Queue.panel == Panel.presets {
+            Queue.panel = Panel.closed;
+        }
+    }
     property <length> grid-width: root.width - root.side - (root.beside ? 380px : 0) - 2 * root.pad - 12px;
     property <int> columns: max(1, floor((root.grid-width + Page.gap-x) / (Tokens.layout-cover-min-desktop + Page.gap-x)));
     property <length> tile: (root.grid-width - (root.columns - 1) * Page.gap-x) / root.columns;
@@ -732,6 +743,12 @@ export component App inherits Window {
                 Queue.toggle(Panel.equalizer);
             } else if e.text == "v" {
                 Player.visualizer = !Player.visualizer;
+            } else if e.text == "," && Player.visualizer {
+                Vis.previous();
+            } else if e.text == "." && Player.visualizer {
+                Vis.next();
+            } else if e.text == "h" && Player.visualizer {
+                Vis.hold(!Vis.held);
             } else if e.text == "/" {
                 if !root.expanded {
                     Player.visualizer = false;
@@ -892,6 +909,7 @@ export component App inherits Window {
                         accessible-role: image;
                         accessible-label: @tr("Visualizer");
                     }
+                    VisOverlay { }
                 }
                 if !Player.visualizer && Library.view == View.albums: AlbumsView {
                     expanded: root.expanded;
@@ -1106,6 +1124,8 @@ export component App inherits Window {
         }
     }
     if Songs.menu: SongMenu { }
+    if Vis.menu: PresetMenu { }
+    if Vis.list-menu: ListMenu { }
     if Comfort.menu: ComfortMenu { }
     if Library.ask != Ask.none: Prompt {
         ask: Library.ask;

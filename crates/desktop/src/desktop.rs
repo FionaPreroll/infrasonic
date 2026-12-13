@@ -33,6 +33,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 mod comfort;
 mod offline;
+mod vis;
 
 use crate::about;
 use crate::covers::{self, Covers, Pixels};
@@ -277,6 +278,8 @@ pub struct Desktop {
     meter: Option<Meter>,
     /// The equalizer changed since the settings were last saved.
     eq_changed: bool,
+    /// The visualizer and its presets, once attached.
+    vis: Option<vis::Vis>,
     /// What is kept offline.
     kept: offline::Kept,
     /// Speed, sleep timer and bookmarks.
@@ -379,6 +382,7 @@ impl Desktop {
             scope: None,
             meter: None,
             eq_changed: false,
+            vis: None,
             kept: offline::Kept::default(),
             comfort: comfort::Comforts::default(),
         };
@@ -2433,6 +2437,7 @@ impl Desktop {
             Ask::SavePreset | Ask::RenamePreset | Ask::DeletePreset => {
                 self.answer_preset(ask, text)
             }
+            Ask::NewList | Ask::RenameList | Ask::DeleteList => self.answer_list(ask, &text),
             Ask::Unkeep | Ask::UnkeepAll => self.answer_unkeep(ask),
             Ask::NoteBookmark => self.note_bookmark(text),
             Ask::NameSongs => {
@@ -2835,6 +2840,7 @@ impl Desktop {
     pub fn tick(&mut self) {
         let snapshot = self.session.snapshot();
         self.follow(&snapshot);
+        self.follow_visualizer();
         self.comfort_tick(&snapshot);
         self.show_position(snapshot.position);
         if std::mem::take(&mut self.eq_changed) {
@@ -2877,6 +2883,7 @@ impl Desktop {
                 cover,
             });
             app.global::<Library>().set_playing(id.as_str().into());
+            self.visualizer_song();
             if app.global::<Queue>().get_panel() == Panel::Lyrics
                 && let Some(t) = track
             {
@@ -3638,6 +3645,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     eq.on_rename(move || with(&w, |d| d.ask_preset(Ask::RenamePreset)));
     let w = on();
     eq.on_delete(move || with(&w, |d| d.ask_preset(Ask::DeletePreset)));
+    vis::connect(&on(), app);
     let songs = app.global::<Songs>();
     let w = on();
     songs.on_pick(move |source, i, how| with(&w, move |d| d.pick(source, i as usize, how)));
