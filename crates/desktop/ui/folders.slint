@@ -40,6 +40,7 @@ export global Folders {
     callback shuffle(string);
     callback enqueue(string);
     callback exclude(string);
+    callback edit-tags(string);
 }
 
 // A folder: its name and what it holds; on hover play and ⋯.
@@ -257,6 +258,18 @@ export component FolderMenu inherits Rectangle {
                 icon: Icons.add-to-queue;
                 name: @tr("Add to queue");
                 clicked => { Folders.menu = false; Folders.enqueue(Folders.menu-id); }
+            }
+            Rectangle {
+                height: 9px;
+                Rectangle {
+                    height: 1px;
+                    background: Tokens.line;
+                }
+            }
+            MenuLine {
+                icon: Icons.tag;
+                name: @tr("Edit tags …");
+                clicked => { Folders.menu = false; Folders.edit-tags(Folders.menu-id); }
             }
             Rectangle {
                 height: 9px;

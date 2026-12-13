@@ -51,6 +51,8 @@ export global Songs {
     in property <[PlaylistChoice]> playlists;
     // All the songs picked are kept offline.
     in property <bool> kept;
+    // All the songs picked are local, so their tags can be edited.
+    in property <bool> local;
     callback pick(Source, int, Pick);
     // Opens the menu at `menu-x`, `menu-y` on the song, picked alone unless it is picked already.
     callback context(Source, int);
@@ -62,6 +64,7 @@ export global Songs {
     callback new-playlist;
     callback keep;
     callback unkeep;
+    callback edit-tags;
 }
 
 export struct AlbumInfo {
@@ -499,6 +502,7 @@ component AlbumHead inherits VerticalLayout {
     callback shuffle;
     callback star;
     callback keep;
+    callback edit-tags;
     alignment: end;
     spacing: Tokens.space * 2;
     Text {
@@ -552,6 +556,12 @@ component AlbumHead inherits VerticalLayout {
             spinning: root.album.offline == 1;
             clicked => { root.keep(); }
         }
+        // The local library's albums have their tags in the files.
+        if root.album.offline < 0: IconButton {
+            icon: Icons.tag;
+            name: @tr("Edit tags");
+            clicked => { root.edit-tags(); }
+        }
     }
 }
 
@@ -572,6 +582,7 @@ export component AlbumPage inherits Rectangle {
     callback play-next(int);
     // A click on the cover shows it large.
     callback enlarge;
+    callback edit-tags;
     // The song to scroll to, a third down the page, once; then -1.
     in-out property <int> reveal: -1;
     // Narrow: the cover above the title instead of beside it.
@@ -640,6 +651,7 @@ export component AlbumPage inherits Rectangle {
                     shuffle => { root.shuffle(); }
                     star => { root.star-album(); }
                     keep => { root.keep(); }
+                    edit-tags => { root.edit-tags(); }
                 }
             }
             if root.stacked: VerticalLayout {
@@ -661,6 +673,7 @@ export component AlbumPage inherits Rectangle {
                     shuffle => { root.shuffle(); }
                     star => { root.star-album(); }
                     keep => { root.keep(); }
+                    edit-tags => { root.edit-tags(); }
                 }
             }
             Rectangle { height: 28px; }
@@ -883,6 +896,19 @@ export component SongMenu inherits Rectangle {
                 name: @tr("Keep offline");
                 changed hovered => { if self.hovered { root.sub = false; } }
                 clicked => { Songs.menu = false; Songs.keep(); }
+            }
+            if Songs.local: Rectangle {
+                height: 9px;
+                Rectangle {
+                    height: 1px;
+                    background: Tokens.line;
+                }
+            }
+            if Songs.local: MenuLine {
+                icon: Icons.tag;
+                name: @tr("Edit tags …");
+                changed hovered => { if self.hovered { root.sub = false; } }
+                clicked => { Songs.menu = false; Songs.edit-tags(); }
             }
             if Songs.server && Songs.kept: MenuLine {
                 icon: Icons.remove;

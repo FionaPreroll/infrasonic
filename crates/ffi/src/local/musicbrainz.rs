@@ -1,13 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Looking local albums up on MusicBrainz by name (`infrasonic_library::musicbrainz`): the
-//! requests, at most one a second for the whole app, and the changes for the tag editor.
+//! requests are made in the core (`infrasonic_core::local::musicbrainz`).
 
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use infrasonic_core::local::musicbrainz as mb;
 
-use infrasonic_library::musicbrainz as mb;
-
-use super::{LocalTagChange, own};
+use super::{LocalTagChange, edit::changes};
 use crate::app::Infrasonic;
 use crate::types::*;
 
@@ -33,95 +30,18 @@ pub struct MbTags {
     pub unmatched: Vec<String>,
 }
 
-/// The web service's addresses (others in tests) and when it was last asked.
-#[derive(Debug)]
-pub(crate) struct MusicBrainz {
-    api: String,
-    covers: String,
-    last: tokio::sync::Mutex<Option<Instant>>,
-    /// For its HTTP client, which trusts the system's CAs also on Android.
-    client: OnceLock<infrasonic_subsonic::Client>,
-}
-
-impl Default for MusicBrainz {
-    fn default() -> Self {
-        Self {
-            api: mb::API.into(),
-            covers: mb::COVERS.into(),
-            last: tokio::sync::Mutex::new(None),
-            client: OnceLock::new(),
+impl From<mb::Error> for FfiError {
+    fn from(e: mb::Error) -> Self {
+        match e {
+            mb::Error::Network(reason) => FfiError::Network { reason },
+            mb::Error::Invalid(e) => FfiError::Protocol {
+                reason: e.to_string(),
+            },
+            mb::Error::Client(e) => e.into(),
+            e @ mb::Error::Gone => FfiError::Other {
+                reason: e.to_string(),
+            },
         }
-    }
-}
-
-/// MusicBrainz allows one request a second.
-const PAUSE: Duration = Duration::from_millis(1100);
-/// The largest cover read.
-const MAX_COVER: u64 = 8 << 20;
-
-impl MusicBrainz {
-    /// MusicBrainz at `api` and the Cover Art Archive at `covers`, for tests.
-    #[cfg(test)]
-    pub(crate) fn at(api: String, covers: String) -> Self {
-        Self {
-            api,
-            covers,
-            ..Self::default()
-        }
-    }
-
-    /// GET `path` below `base`: the body if found, `None` for 404.
-    async fn get(
-        &self,
-        base: &str,
-        path: &str,
-        params: &[(&str, String)],
-        limit: u64,
-    ) -> Result<Option<Vec<u8>>> {
-        let mut last = self.last.lock().await;
-        if let Some(wait) = last.and_then(|l| PAUSE.checked_sub(l.elapsed())) {
-            tokio::time::sleep(wait).await;
-        }
-        *last = Some(Instant::now());
-        let client = match self.client.get() {
-            Some(c) => c.clone(),
-            None => {
-                let key = String::new();
-                let c = infrasonic_subsonic::Client::new(
-                    base,
-                    infrasonic_subsonic::Auth::ApiKey { key },
-                )?;
-                self.client.get_or_init(|| c).clone()
-            }
-        };
-        let url = format!("{base}{path}");
-        let response = client
-            .http()
-            .get(&url)
-            .query(params)
-            .header("User-Agent", mb::USER_AGENT)
-            .header("Accept", "application/json")
-            .send()
-            .await
-            .map_err(|e| FfiError::Network {
-                reason: e.without_url().to_string(),
-            })?;
-        drop(last);
-        match response.status().as_u16() {
-            404 => Ok(None),
-            200 => Ok(Some(
-                infrasonic_subsonic::read_body(response, "MusicBrainz", limit).await?,
-            )),
-            status => Err(FfiError::Network {
-                reason: format!("MusicBrainz answered HTTP {status}"),
-            }),
-        }
-    }
-}
-
-fn invalid(e: mb::Error) -> FfiError {
-    FfiError::Protocol {
-        reason: e.to_string(),
     }
 }
 
@@ -135,13 +55,7 @@ impl Infrasonic {
     ) -> Result<Vec<MbRelease>> {
         let mbz = self.musicbrainz.read().clone();
         self.run(async move {
-            let (path, params) = mb::search(&artist, &album);
-            let body = mbz
-                .get(&mbz.api, &path, &params, mb::MAX_RESPONSE as u64)
-                .await?;
-            let found = mb::parse_search(&body.unwrap_or_default()).map_err(invalid)?;
-            Ok(found
-                .into_iter()
+            Ok((mbz.search(&artist, &album).await?.into_iter())
                 .map(|r| MbRelease {
                     id: r.id,
                     title: r.title,
@@ -163,40 +77,11 @@ impl Infrasonic {
         let local = self.local.clone();
         let mbz = self.musicbrainz.read().clone();
         self.run(async move {
-            let (path, params) = mb::release(&release).ok_or_else(|| FfiError::Other {
-                reason: "no MusicBrainz release".into(),
-            })?;
-            let body = mbz
-                .get(&mbz.api, &path, &params, mb::MAX_RESPONSE as u64)
-                .await?;
-            let body = body.ok_or_else(|| FfiError::Other {
-                reason: "the release is no longer on MusicBrainz".into(),
-            })?;
-            let album = mb::parse_release(&body).map_err(invalid)?;
-            let view = local.view();
-            let songs: Vec<_> = ids.iter().map(|id| view.library.song(own(id))).collect();
-            let tags: Vec<mb::Song> = songs
-                .iter()
-                .map(|s| mb::Song {
-                    disc: s.and_then(|s| s.disc),
-                    track: s.and_then(|s| s.track),
-                    title: s.map(|s| s.title.as_str()),
-                })
-                .collect();
-            let mut out = MbTags {
-                changes: Vec::new(),
-                unmatched: Vec::new(),
-            };
-            for (id, track) in ids.iter().zip(mb::assign(&album, &tags)) {
-                match track.and_then(|t| mb::edit(&album, t)) {
-                    Some(edit) => out.changes.push(LocalTagChange {
-                        id: id.clone(),
-                        edit: edit.into(),
-                    }),
-                    None => out.unmatched.push(id.clone()),
-                }
-            }
-            Ok(out)
+            let tags = mbz.tags(&local, &release, &ids).await?;
+            Ok(MbTags {
+                changes: changes(tags.changes),
+                unmatched: tags.unmatched,
+            })
         })
         .await
     }
@@ -204,12 +89,7 @@ impl Infrasonic {
     /// The front cover of the release `release` from the Cover Art Archive, if it has one.
     pub async fn musicbrainz_cover(&self, release: String) -> Result<Option<Vec<u8>>> {
         let mbz = self.musicbrainz.read().clone();
-        self.run(async move {
-            let Some(path) = mb::cover(&release) else {
-                return Ok(None);
-            };
-            mbz.get(&mbz.covers, &path, &[], MAX_COVER).await
-        })
-        .await
+        self.run(async move { Ok(mbz.cover(&release).await?) })
+            .await
     }
 }

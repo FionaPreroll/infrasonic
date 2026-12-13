@@ -542,6 +542,59 @@ rainbow = ["Rainbow", "Regenbogen"]
 gray = ["Gray", "Grau"]
 cover = ["Cover", "Cover"]
 
+[tags]
+edit = ["Edit tags", "Tags bearbeiten"]
+edit_more = ["Edit tags …", "Tags bearbeiten …"]
+title = ["Title", "Titel"]
+artist = ["Artist", "Künstler"]
+album = ["Album", "Album"]
+album_artist = ["Album artist", "Albumkünstler"]
+track = ["Track", "Track"]
+disc = ["Disc", "CD"]
+of = ["of", "von"]
+year = ["Year", "Jahr"]
+genre = ["Genre", "Genre"]
+compilation = ["Compilation (various artists)", "Compilation (verschiedene Künstler)"]
+cover = ["Cover", "Cover"]
+cover_new = ["Cover (new)", "Cover (neu)"]
+cover_pick = ["Choose a picture", "Bild wählen"]
+cover_remove = ["Remove the cover", "Cover entfernen"]
+cover_bad = ["Choose a JPEG or PNG picture of at most 16 MB.", "Wähle ein JPEG- oder PNG-Bild bis 16 MB."]
+mixed = ["(different)", "(verschieden)"]
+from_names = ["From file names …", "Aus Dateinamen …"]
+pattern = ["Pattern", "Muster"]
+pattern_fits = ["Fits {0} of {1}", "Passt auf {0} von {1}"]
+pattern_hint = [
+    "%track%, %title%, %artist%, %album%, %disc% and %year% are read from the names; %_% skips a part.",
+    "%track%, %title%, %artist%, %album%, %disc% und %year% werden aus den Namen gelesen; %_% überspringt einen Teil.",
+]
+apply = ["Apply", "Übernehmen"]
+per_song = ["Per song", "Je Titel"]
+per_song_hint = ["The fields above apply to all {0}.", "Die Felder oben gelten für alle {0}."]
+file = ["File", "Datei"]
+reading = ["Reading the tags …", "Die Tags werden gelesen …"]
+too_many = ["Tags can be edited for at most {0} songs at once.", "Tags lassen sich für höchstens {0} Titel auf einmal bearbeiten."]
+unreadable = ["The tags could not be read: {0}", "Die Tags ließen sich nicht lesen: {0}"]
+unwritten = ["The tags could not be written: {0}", "Die Tags ließen sich nicht schreiben: {0}"]
+numbers = ["Year, disc and track take numbers.", "Jahr, CD und Track nehmen Zahlen."]
+
+musicbrainz = ["Look up on MusicBrainz", "Bei MusicBrainz nachschlagen"]
+mb_back = ["Back to the editor", "Zurück zum Editor"]
+mb_before = ["Before", "Bisher"]
+mb_empty = ["empty", "leer"]
+mb_apply = ["Fill in the editor", "In den Editor übernehmen"]
+mb_hint = ["Fills the editor. The files are written only from there.", "Füllt den Editor. Gespeichert wird erst dort."]
+mb_source = [
+    "From MusicBrainz.org and the Cover Art Archive. No MusicBrainz ids go into the files.",
+    "Von MusicBrainz.org und dem Cover Art Archive. Es kommen keine MusicBrainz-IDs in die Dateien.",
+]
+mb_failed = ["MusicBrainz could not be reached: {0}", "MusicBrainz war nicht erreichbar: {0}"]
+mb_no_match = ["None of the songs fits this release", "Keiner der Titel passt zu dieser Veröffentlichung"]
+mb_none = ["Nothing found", "Nichts gefunden"]
+mb_reading = ["Reading the release …", "Die Veröffentlichung wird gelesen …"]
+mb_cover = ["Take its cover too", "Auch das Cover übernehmen"]
+mb_matched = ["{0} of {1} songs matched", "{0} von {1} Titeln zugeordnet"]
+
 [plurals]
 albums = [{ one = "{n} album", other = "{n} albums" }, { one = "{n} Album", other = "{n} Alben" }]
 songs = [{ one = "{n} song", other = "{n} songs" }, { one = "{n} Titel", other = "{n} Titel" }]
@@ -564,4 +617,24 @@ presets = [{ one = "{n} preset", other = "{n} presets" }, { one = "{n} Preset", 
 reading_songs = [
     { one = "Reading… {n} song", other = "Reading… {n} songs" },
     { one = "Wird eingelesen… {n} Titel", other = "Wird eingelesen… {n} Titel" },
+]
+tags_changes = [
+    { one = "{n} change. Saving writes the files; undo comes right after.", other = "{n} changes. Saving writes the files; undo comes right after." },
+    { one = "{n} Änderung. Gespeichert wird in die Dateien; direkt danach geht Rückgängig.", other = "{n} Änderungen. Gespeichert wird in die Dateien; direkt danach geht Rückgängig." },
+]
+tags_not_written = [
+    { one = "{n} file could not be written, the others were saved. {0}: {1}", other = "{n} files could not be written, the others were saved. {0}: {1}" },
+    { one = "{n} Datei ließ sich nicht schreiben, die anderen sind gespeichert. {0}: {1}", other = "{n} Dateien ließen sich nicht schreiben, die anderen sind gespeichert. {0}: {1}" },
+]
+tags_saved = [
+    { one = "Tags of {n} song saved", other = "Tags of {n} songs saved" },
+    { one = "Tags von {n} Titel gespeichert", other = "Tags von {n} Titeln gespeichert" },
+]
+mb_releases = [
+    { one = "{n} release", other = "{n} releases" },
+    { one = "{n} Veröffentlichung", other = "{n} Veröffentlichungen" },
+]
+mb_changes = [
+    { one = "{n} song changes", other = "{n} songs change" },
+    { one = "{n} Titel ändert sich", other = "{n} Titel ändern sich" },
 ]

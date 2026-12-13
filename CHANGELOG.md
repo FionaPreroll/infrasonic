@@ -10,6 +10,14 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: a tag editor for local music, from an album's tag button, a folder's ⋯ menu
+  or the menu on songs picked. It shows what the songs share (album, album artist, artist, genre,
+  year, disc, compilation, cover) and each song's number, title and artist beside its file name,
+  marks what was changed, and fills fields in from the file names with a pattern such as
+  `%track% - %title%`. Saving writes the files, and a note right after undoes it.
+- Desktop player: the tag editor looks albums up on MusicBrainz. It searches by artist and
+  album, shows what the release chosen gives each song and what changes, and fills the editor in,
+  with the cover if wanted; the files are written only on Save. No MusicBrainz ids go into them.
 - Desktop player: local music by folder. Beside a server, Local has the tabs Albums, Artists and
   Folders; without one, Folders is a section of its own. A folder shows the way back up, its folders
   with what they hold and its songs; its ⋯ menu plays, shuffles, queues or leaves it out of the

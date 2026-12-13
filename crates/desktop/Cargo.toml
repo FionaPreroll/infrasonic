@@ -66,6 +66,7 @@ slint-build = "~1.19"
 
 [dev-dependencies]
 tempfile.workspace = true
+wiremock.workspace = true
 
 # The workspace's lints, but `unsafe_code` denied instead of forbidden: the code Slint generates from `ui/` allows it
 # for its own vtables, and a forbid cannot be lifted there. The crate's own code has none.

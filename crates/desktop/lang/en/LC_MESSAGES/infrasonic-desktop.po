@@ -4,6 +4,12 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "%track%, %title%, %artist%, %album%, %disc% and %year% are read from the names; %_% skips a part."
+msgstr "%track%, %title%, %artist%, %album%, %disc% and %year% are read from the names; %_% skips a part."
+
+msgid "(different)"
+msgstr "(different)"
+
 msgid "A text file for the developer: the build, the system, the settings that matter and the log"
 msgstr "A text file for the developer: the build, the system, the settings that matter and the log"
 
@@ -52,6 +58,9 @@ msgstr "Afterglow"
 msgid "Album"
 msgstr "Album"
 
+msgid "Album artist"
+msgstr "Album artist"
+
 msgid "Albums"
 msgstr "Albums"
 
@@ -79,8 +88,14 @@ msgstr "Amber"
 msgid "Appearance"
 msgstr "Appearance"
 
+msgid "Apply"
+msgstr "Apply"
+
 msgid "Apr"
 msgstr "Apr"
+
+msgid "Artist"
+msgstr "Artist"
 
 msgid "Artists"
 msgstr "Artists"
@@ -112,8 +127,14 @@ msgstr "Auto measures how fast each preset runs here."
 msgid "Back / forward {0} seconds"
 msgstr "Back / forward {0} seconds"
 
+msgid "Back to the editor"
+msgstr "Back to the editor"
+
 msgid "Bass boost"
 msgstr "Bass boost"
+
+msgid "Before"
+msgstr "Before"
 
 msgid "Black"
 msgstr "Black"
@@ -166,6 +187,12 @@ msgstr "Changing presets"
 msgid "Check connection"
 msgstr "Check connection"
 
+msgid "Choose a JPEG or PNG picture of at most 16 MB."
+msgstr "Choose a JPEG or PNG picture of at most 16 MB."
+
+msgid "Choose a picture"
+msgstr "Choose a picture"
+
 msgid "Choose server"
 msgstr "Choose server"
 
@@ -193,6 +220,9 @@ msgstr "Colors"
 msgid "Commit"
 msgstr "Commit"
 
+msgid "Compilation (various artists)"
+msgstr "Compilation (various artists)"
+
 msgid "Connected to {0}"
 msgstr "Connected to {0}"
 
@@ -216,6 +246,9 @@ msgstr "Could not save it: {0}"
 
 msgid "Cover"
 msgstr "Cover"
+
+msgid "Cover (new)"
+msgstr "Cover (new)"
 
 msgid "Create"
 msgstr "Create"
@@ -253,6 +286,9 @@ msgstr "Describe the playlist"
 msgid "Description"
 msgstr "Description"
 
+msgid "Disc"
+msgstr "Disc"
+
 msgid "Download"
 msgstr "Download"
 
@@ -264,6 +300,12 @@ msgstr "Downloading · {0} of {1}"
 
 msgid "Edit description"
 msgstr "Edit description"
+
+msgid "Edit tags"
+msgstr "Edit tags"
+
+msgid "Edit tags …"
+msgstr "Edit tags …"
 
 msgid "Electronic"
 msgstr "Electronic"
@@ -316,8 +358,20 @@ msgstr "Favorites stay offline by themselves."
 msgid "Feb"
 msgstr "Feb"
 
+msgid "File"
+msgstr "File"
+
+msgid "Fill in the editor"
+msgstr "Fill in the editor"
+
+msgid "Fills the editor. The files are written only from there."
+msgstr "Fills the editor. The files are written only from there."
+
 msgid "Fire"
 msgstr "Fire"
+
+msgid "Fits {0} of {1}"
+msgstr "Fits {0} of {1}"
 
 msgid "Flat"
 msgstr "Flat"
@@ -352,6 +406,12 @@ msgstr "Frame rate"
 msgid "Frequency response; drag a band's point up or down"
 msgstr "Frequency response; drag a band's point up or down"
 
+msgid "From MusicBrainz.org and the Cover Art Archive. No MusicBrainz ids go into the files."
+msgstr "From MusicBrainz.org and the Cover Art Archive. No MusicBrainz ids go into the files."
+
+msgid "From file names …"
+msgstr "From file names …"
+
 msgid "From {0} minutes"
 msgstr "From {0} minutes"
 
@@ -366,6 +426,9 @@ msgstr "Full screen"
 
 msgid "Full screen opens there."
 msgstr "Full screen opens there."
+
+msgid "Genre"
+msgstr "Genre"
 
 msgid "Genres"
 msgstr "Genres"
@@ -490,6 +553,9 @@ msgstr "Look for a new version now"
 msgid "Look for new collections"
 msgstr "Look for new collections"
 
+msgid "Look up on MusicBrainz"
+msgstr "Look up on MusicBrainz"
+
 msgid "Looking for it …"
 msgstr "Looking for it …"
 
@@ -537,6 +603,9 @@ msgstr "Moving the pointer brings them back."
 
 msgid "Music has a speed of its own."
 msgstr "Music has a speed of its own."
+
+msgid "MusicBrainz could not be reached: {0}"
+msgstr "MusicBrainz could not be reached: {0}"
 
 msgid "Mute"
 msgstr "Mute"
@@ -598,11 +667,17 @@ msgstr "No presets found"
 msgid "No songs yet."
 msgstr "No songs yet."
 
+msgid "None of the songs fits this release"
+msgstr "None of the songs fits this release"
+
 msgid "Note"
 msgstr "Note"
 
 msgid "Note on the bookmark"
 msgstr "Note on the bookmark"
+
+msgid "Nothing found"
+msgstr "Nothing found"
 
 msgid "Nothing found for “{0}”"
 msgstr "Nothing found for “{0}”"
@@ -658,11 +733,17 @@ msgstr "Output device"
 msgid "Password"
 msgstr "Password"
 
+msgid "Pattern"
+msgstr "Pattern"
+
 msgid "Pause"
 msgstr "Pause"
 
 msgid "Paused"
 msgstr "Paused"
+
+msgid "Per song"
+msgstr "Per song"
 
 msgid "Phosphor"
 msgstr "Phosphor"
@@ -772,6 +853,12 @@ msgstr "Read again"
 msgid "Read the library on the server again"
 msgstr "Read the library on the server again"
 
+msgid "Reading the release …"
+msgstr "Reading the release …"
+
+msgid "Reading the tags …"
+msgstr "Reading the tags …"
+
 msgid "Reading {0} of {1} files…"
 msgstr "Reading {0} of {1} files…"
 
@@ -807,6 +894,9 @@ msgstr "Remove from queue"
 
 msgid "Remove from this list"
 msgstr "Remove from this list"
+
+msgid "Remove the cover"
+msgstr "Remove the cover"
 
 msgid "Remove {0}"
 msgstr "Remove {0}"
@@ -1009,6 +1099,15 @@ msgstr "Streaming"
 msgid "System"
 msgstr "System"
 
+msgid "Tags can be edited for at most {0} songs at once."
+msgstr "Tags can be edited for at most {0} songs at once."
+
+msgid "Take its cover too"
+msgstr "Take its cover too"
+
+msgid "The fields above apply to all {0}."
+msgstr "The fields above apply to all {0}."
+
 msgid "The files go from this computer; the songs stay on the server."
 msgstr "The files go from this computer; the songs stay on the server."
 
@@ -1053,6 +1152,12 @@ msgstr "The server does not take this user name and password."
 
 msgid "The server's certificate is not trusted. If you made it yourself, tick this."
 msgstr "The server's certificate is not trusted. If you made it yourself, tick this."
+
+msgid "The tags could not be read: {0}"
+msgstr "The tags could not be read: {0}"
+
+msgid "The tags could not be written: {0}"
+msgstr "The tags could not be written: {0}"
 
 msgid "The window's screen"
 msgstr "The window's screen"
@@ -1183,6 +1288,12 @@ msgstr "Without server"
 msgid "X-Y"
 msgstr "X-Y"
 
+msgid "Year"
+msgstr "Year"
+
+msgid "Year, disc and track take numbers."
+msgstr "Year, disc and track take numbers."
+
 msgid "Years"
 msgstr "Years"
 
@@ -1198,8 +1309,14 @@ msgstr "ZIP file …"
 msgid "built into the player."
 msgstr "built into the player."
 
+msgid "empty"
+msgstr "empty"
+
 msgid "infrasonic is up to date."
 msgstr "infrasonic is up to date."
+
+msgid "of"
+msgstr "of"
 
 msgid "of {0}"
 msgstr "of {0}"
@@ -1227,6 +1344,9 @@ msgstr "{0} of {1}"
 
 msgid "{0} of {1} songs"
 msgstr "{0} of {1} songs"
+
+msgid "{0} of {1} songs matched"
+msgstr "{0} of {1} songs matched"
 
 msgid "{0} s"
 msgstr "{0} s"
@@ -1321,3 +1441,28 @@ msgid "Reading… {n} song"
 msgid_plural "Reading… {n} songs"
 msgstr[0] "Reading… {n} song"
 msgstr[1] "Reading… {n} songs"
+
+msgid "{n} change. Saving writes the files; undo comes right after."
+msgid_plural "{n} changes. Saving writes the files; undo comes right after."
+msgstr[0] "{n} change. Saving writes the files; undo comes right after."
+msgstr[1] "{n} changes. Saving writes the files; undo comes right after."
+
+msgid "{n} file could not be written, the others were saved. {0}: {1}"
+msgid_plural "{n} files could not be written, the others were saved. {0}: {1}"
+msgstr[0] "{n} file could not be written, the others were saved. {0}: {1}"
+msgstr[1] "{n} files could not be written, the others were saved. {0}: {1}"
+
+msgid "Tags of {n} song saved"
+msgid_plural "Tags of {n} songs saved"
+msgstr[0] "Tags of {n} song saved"
+msgstr[1] "Tags of {n} songs saved"
+
+msgid "{n} release"
+msgid_plural "{n} releases"
+msgstr[0] "{n} release"
+msgstr[1] "{n} releases"
+
+msgid "{n} song changes"
+msgid_plural "{n} songs change"
+msgstr[0] "{n} song changes"
+msgstr[1] "{n} songs change"

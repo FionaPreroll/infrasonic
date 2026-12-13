@@ -254,9 +254,11 @@ mod tests {
     use super::*;
     use crate::desktop::Msg;
     use crate::ui::{
-        AlbumList, Ask, Comfort, EqPanel, Folders, Group, Library, Offline, Panel, Pick, Queue,
-        Settings, Songs, Source, Theme, Tokens, Update, View, Vis, VisSetting,
+        AlbumList, Ask, Comfort, EqPanel, Folders, Group, Library, MbState, Offline, Panel, Pick,
+        Queue, Settings, Songs, Source, TagProblem, Tags, Theme, Tokens, Update, View, Vis,
+        VisSetting,
     };
+    use infrasonic_core::local::musicbrainz::MusicBrainz;
 
     /// Slint without a display: the window drawn by its software renderer, on a clock the test moves, so that
     /// animations (a theme's colours) have ended before a picture is taken.
@@ -315,6 +317,15 @@ mod tests {
             pixels
         }
 
+        /// Settle until `done`: the threads may take longer than the window to settle, on slow runners.
+        fn until(&mut self, what: &str, done: impl Fn() -> bool) {
+            let deadline = std::time::Instant::now() + Duration::from_secs(60);
+            while !done() {
+                assert!(std::time::Instant::now() < deadline, "{what}");
+                self.settle(1280, 800);
+            }
+        }
+
         /// Draw dark and light, check each is more than its ground, and save it as `desktop-{name}-{theme}.png`
         /// where screenshots are wanted.
         fn shoot(&mut self, name: &str, width: u32, height: u32) {
@@ -352,6 +363,18 @@ mod tests {
         }
     }
 
+    fn copy_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).expect("folder");
+        for e in std::fs::read_dir(from).expect("test data").flatten() {
+            let target = to.join(e.file_name());
+            if e.path().is_dir() {
+                copy_dir(&e.path(), &target);
+            } else {
+                std::fs::copy(e.path(), target).expect("copy");
+            }
+        }
+    }
+
     /// The player with the test music: the library read from its folders, the album grid with covers, an album, all
     /// songs, artists, genres and the settings, at the three widths of docs/design.md, dark and light. With `INFRASONIC_SCREENSHOTS`
     /// set, they are saved there as PNG, for pull requests.
@@ -373,7 +396,10 @@ mod tests {
             .canonicalize()
             .expect("test data");
         let mut config = Config::default();
-        config.local.folders = vec![testdata.join("music"), testdata.join("local")];
+        // The tag editor writes into the files: a copy of them.
+        let local = dir.path().join("files/local");
+        copy_dir(&testdata.join("local"), &local);
+        config.local.folders = vec![testdata.join("music"), local];
         let library = local_library(&dir.path().join("local")).expect("library");
         let output: desktop::Output = Box::new(|| {
             Box::new(NullOutputFactory::new(
@@ -1002,6 +1028,123 @@ mod tests {
         screen.desktop.borrow_mut().include_folder(0);
         screen.settle(1280, 800);
         assert_eq!(library.len(), before);
+
+        // The tags of a local album: what its songs share, each song, the pattern of the file names. Saving writes
+        // the files and the album page shows them anew; undoing puts them back.
+        let waves = library
+            .albums(infrasonic_core::local::Order::Name)
+            .into_iter()
+            .find(|a| a.name == "Waves")
+            .expect("Waves");
+        let first = library.album(&waves.id).expect("album").song[0]
+            .title
+            .clone();
+        screen.desktop.borrow_mut().open(&waves.id);
+        screen.desktop.borrow_mut().edit_album_tags();
+        let tags = ui.global::<Tags>();
+        assert!(tags.get_open());
+        screen.until("the tags are read", || tags.get_lines().row_count() == 3);
+        let shared = |i| tags.get_common().row_data(i).expect("field");
+        assert_eq!(shared(0).text, "Waves");
+        assert!(tags.get_cover().size().width > 0, "the album's cover");
+        tags.invoke_set(3, "Ambient".into());
+        tags.invoke_set_line(0, 1, "Erste Welle".into());
+        assert_eq!(tags.get_changes(), 2);
+        assert!(shared(3).changed);
+        let year = shared(4).text;
+        tags.invoke_set(4, "MMXXI".into());
+        tags.invoke_save();
+        assert_eq!(tags.get_problem(), TagProblem::Numbers);
+        tags.invoke_set(4, year);
+        screen.shoot("tags", 1280, 800);
+        tags.set_naming(true);
+        tags.invoke_name();
+        assert!(
+            tags.get_pattern().contains("%title%"),
+            "{}",
+            tags.get_pattern()
+        );
+        assert_eq!(tags.get_fitting(), 3);
+        screen.shoot("tags-names", 1280, 800);
+        tags.set_naming(false);
+        tags.invoke_save();
+        screen.until("the tags are written", || !tags.get_open());
+        let titles = || -> Vec<String> {
+            lib.get_album_songs()
+                .iter()
+                .map(|s| s.title.to_string())
+                .collect()
+        };
+        assert_eq!(titles()[0], "Erste Welle");
+        let genre = |id: &str| library.song(id).expect("song").genre;
+        let id = library.album(&waves.id).expect("album").song[0].id.clone();
+        assert_eq!(genre(&id).as_deref(), Some("Ambient"));
+        // The note offers to undo for a while; the pictures take longer.
+        tags.set_saved(3);
+        screen.shoot("tags-saved", 1280, 800);
+        tags.invoke_undo();
+        screen.until("the tags are put back", || titles()[0] == first);
+        assert_ne!(genre(&id).as_deref(), Some("Ambient"));
+
+        // Looked up on MusicBrainz (here a server of the test's): the releases found, what the first gives the songs
+        // and its cover. It fills the editor, which writes nothing before Save.
+        const RELEASE: &str = "1c7b1f9d-2e20-4b6f-8d3c-4a6e8f9bac21";
+        let mb = rt.block_on(wiremock::MockServer::start());
+        let search =
+            std::fs::read(testdata.join("../crates/library/tests/musicbrainz/search.json"))
+                .expect("search");
+        let release = r#"{"id":"1c7b1f9d-2e20-4b6f-8d3c-4a6e8f9bac21","title":"Waves","date":"2021-05-07",
+            "artist-credit":[{"name":"Ada Sine","artist":{"id":"a"}}],
+            "media":[{"position":1,"tracks":[{"position":1,"title":"First Wave"}]},
+                     {"position":2,"tracks":[{"position":1,"title":"Second Wave"},{"position":2,"title":"Third Wave (Remix)"}]}]}"#;
+        let cover =
+            std::fs::read(testdata.join("local/Collection/Ada Sine/Waves (2021)/cover.jpg"))
+                .expect("cover");
+        rt.block_on(async {
+            use wiremock::matchers::{method, path};
+            use wiremock::{Mock, ResponseTemplate};
+            let ok =
+                |body: Vec<u8>, kind: &str| ResponseTemplate::new(200).set_body_raw(body, kind);
+            Mock::given(method("GET"))
+                .and(path("/ws/2/release"))
+                .respond_with(ok(search, "application/json"))
+                .mount(&mb)
+                .await;
+            Mock::given(method("GET"))
+                .and(path(format!("/ws/2/release/{RELEASE}")))
+                .respond_with(ok(release.as_bytes().to_vec(), "application/json"))
+                .mount(&mb)
+                .await;
+            Mock::given(method("GET"))
+                .and(path(format!("/covers/release/{RELEASE}/front-500")))
+                .respond_with(ok(cover, "image/jpeg"))
+                .mount(&mb)
+                .await;
+        });
+        screen.desktop.borrow_mut().musicbrainz = Arc::new(MusicBrainz::at(
+            format!("{}/ws/2/", mb.uri()),
+            format!("{}/covers/", mb.uri()),
+        ));
+        screen.desktop.borrow_mut().edit_album_tags();
+        screen.until("the tags are read", || tags.get_lines().row_count() == 3);
+        tags.invoke_mb_open();
+        screen.until("the release is read", || {
+            tags.get_mb_lines().row_count() > 0 && tags.get_mb_state() == MbState::Idle
+        });
+        assert!(tags.get_mb_releases().row_count() > 0);
+        assert_eq!((tags.get_mb_matched(), tags.get_mb_changed()), (3, 1));
+        assert!(tags.get_mb_cover().size().width > 0, "the release's cover");
+        screen.shoot("tags-musicbrainz", 1280, 800);
+        tags.invoke_mb_apply();
+        assert!(!tags.get_mb());
+        let third = tags.get_lines().row_data(2).expect("third");
+        assert_eq!(third.title, "Third Wave (Remix)");
+        assert!(third.title_changed && tags.get_cover_changed());
+        tags.invoke_cancel();
+        screen.settle(1280, 800);
+        assert!(!tags.get_open());
+        assert_ne!(titles()[2], "Third Wave (Remix)", "nothing written");
+        lib.set_view(View::Settings);
 
         // Troubleshooting: the log, newest first, and the error report with it.
         let journal = Arc::clone(&screen.desktop.borrow().journal);

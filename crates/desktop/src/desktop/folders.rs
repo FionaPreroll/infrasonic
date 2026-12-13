@@ -152,7 +152,7 @@ impl Desktop {
     }
 
     /// All songs below the folder `id`, or of all library folders for "".
-    fn songs_below(&self, id: &str) -> Vec<ss::Child> {
+    pub(super) fn songs_below(&self, id: &str) -> Vec<ss::Child> {
         let ids = if id.is_empty() {
             self.folder_roots()
         } else {

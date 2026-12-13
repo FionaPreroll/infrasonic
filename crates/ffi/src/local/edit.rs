@@ -2,16 +2,10 @@
 //! The tag editor of the local library: reading the values to edit, writing changes, undoing
 //! the last one, and changes made from the view's filled-in values or from the file names.
 
-use std::io::Seek as _;
-use std::path::PathBuf;
+use infrasonic_core::local;
+use infrasonic_library::Edit;
 
-use infrasonic_library::{Edit, Fields, edit, pattern, tags};
-use serde::{Deserialize, Serialize};
-
-use infrasonic_core::local::{self, LocalLibrary};
-
-use super::other;
-use crate::app::{Infrasonic, read_json, write_json};
+use crate::app::Infrasonic;
 use crate::types::*;
 
 /// The values of a song's tags in the editor. Several artists or genres are joined by `; `.
@@ -116,103 +110,25 @@ impl From<Edit> for LocalTagEdit {
     }
 }
 
-/// How to bring one song back after a change: its old values, and its old cover in a file
-/// beside the list when the change had a cover.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct UndoStep {
-    id: String,
-    edit: Edit,
-    cover: Option<String>,
-}
-
-fn file_name(path: &str) -> String {
-    path.rsplit('/').next().unwrap_or(path).to_string()
-}
-
-fn undo_dir(local: &LocalLibrary) -> PathBuf {
-    local.dir().join("undo")
-}
-
-/// Write `changes` and keep how to undo them (unless this is the undo).
-fn write_changes(
-    local: &LocalLibrary,
-    changes: Vec<(String, Edit)>,
-    keep_undo: bool,
-) -> Result<LocalWriteReport> {
-    let view = local.view();
-    let scratch = local.dir().join("scratch");
-    let undo_dir = undo_dir(local);
-    if keep_undo {
-        let _ = std::fs::remove_dir_all(&undo_dir);
-    }
-    let mut report = LocalWriteReport {
-        written: 0,
-        failed: Vec::new(),
-    };
-    let mut undo = Vec::new();
-    let mut written = Vec::new();
-    for (id, change) in changes {
-        if change.is_empty() {
-            continue;
-        }
-        let Some(song) = view.library.song(&id) else {
-            report.failed.push(LocalWriteFailure {
-                id: id.clone(),
-                name: String::new(),
-                reason: "no longer in the library".into(),
-            });
-            continue;
-        };
-        let name = file_name(&song.path);
-        let result = (|| -> Result<(UndoStep, tags::Tags, u64)> {
-            let mut file = local.open_write(&song.location).map_err(other)?;
-            let mut step = UndoStep {
-                id: id.clone(),
-                edit: edit::fields(&mut file, &name).map_err(other)?.restore(),
-                cover: None,
-            };
-            if change.cover.is_some() {
-                file.rewind().map_err(other)?;
-                let old = tags::picture(&mut file, &name).map_err(other)?;
-                let path = undo_dir.join(format!("{}.cover", undo.len()));
-                std::fs::create_dir_all(&undo_dir).map_err(other)?;
-                std::fs::write(&path, old.map(|p| p.data).unwrap_or_default()).map_err(other)?;
-                step.cover = Some(path.to_string_lossy().into_owned());
-            }
-            edit::write(&mut file, &name, &change, &scratch).map_err(other)?;
-            let tags = tags::read(&mut file, &name).map_err(other)?;
-            let size = file.metadata().map_err(other)?.len();
-            Ok((step, tags, size))
-        })();
-        match result {
-            Ok((step, tags, size)) => {
-                report.written += 1;
-                undo.push(step);
-                written.push((id, tags, size));
-            }
-            Err(e) => {
-                tracing::warn!("cannot write the tags of {}: {e}", song.location);
-                report.failed.push(LocalWriteFailure {
-                    id,
-                    name,
-                    reason: match e {
-                        FfiError::Other { reason } => reason,
-                        e => e.to_string(),
-                    },
-                });
-            }
+impl From<local::edit::WriteReport> for LocalWriteReport {
+    fn from(r: local::edit::WriteReport) -> Self {
+        LocalWriteReport {
+            written: r.written,
+            failed: (r.failed.into_iter())
+                .map(|f| LocalWriteFailure {
+                    id: f.id,
+                    name: f.name,
+                    reason: f.reason,
+                })
+                .collect(),
         }
     }
-    if keep_undo {
-        write_json(&local.dir().join("undo.json"), &undo)?;
-    }
-    local.update(|index| {
-        for (id, tags, size) in written {
-            index.retag(&id, tags, size)?;
-        }
-        Ok(())
-    })?;
-    Ok(report)
+}
+
+pub(crate) fn changes(changes: Vec<(String, Edit)>) -> Vec<LocalTagChange> {
+    (changes.into_iter())
+        .map(|(id, e)| LocalTagChange { id, edit: e.into() })
+        .collect()
 }
 
 #[uniffi::export]
@@ -221,17 +137,12 @@ impl Infrasonic {
     pub async fn local_tags(&self, ids: Vec<String>) -> Result<Vec<LocalTags>> {
         let local = self.local.clone();
         self.blocking(move || {
-            let view = local.view();
-            ids.iter()
-                .map(|id| {
-                    let song = (view.library.song(id))
-                        .ok_or_else(|| local::Error::NotFound(id.clone()))?;
-                    let name = file_name(&song.path);
-                    let file = local.open(&song.location).map_err(other)?;
-                    let f: Fields = edit::fields(file, &name).map_err(other)?;
-                    Ok(LocalTags {
-                        id: id.clone(),
-                        name,
+            Ok((local.tags(&ids)?.into_iter())
+                .map(|t| {
+                    let f = t.fields;
+                    LocalTags {
+                        id: t.id,
+                        name: t.name,
                         title: f.title,
                         artist: f.artist,
                         album: f.album,
@@ -245,9 +156,9 @@ impl Infrasonic {
                         compilation: f.compilation,
                         comment: f.comment,
                         cover: f.cover,
-                    })
+                    }
                 })
-                .collect()
+                .collect())
         })
         .await
     }
@@ -258,7 +169,7 @@ impl Infrasonic {
         let local = self.local.clone();
         self.blocking(move || {
             let changes = changes.into_iter().map(|c| (c.id, c.edit.into())).collect();
-            write_changes(&local, changes, true)
+            Ok(local.write_tags(changes)?.into())
         })
         .await
     }
@@ -275,79 +186,29 @@ impl Infrasonic {
 
     /// Whether there is a change to undo.
     pub fn local_can_undo(&self) -> bool {
-        self.local.dir().join("undo.json").is_file()
+        self.local.can_undo()
     }
 
     /// Undo the last change of tags.
     pub async fn local_undo(&self) -> Result<LocalWriteReport> {
         let local = self.local.clone();
-        self.blocking(move || {
-            let path = local.dir().join("undo.json");
-            let steps: Vec<UndoStep> = read_json(&path).unwrap_or_default();
-            let changes = steps
-                .into_iter()
-                .map(|s| {
-                    let cover = s.cover.and_then(|c| std::fs::read(c).ok());
-                    (s.id, Edit { cover, ..s.edit })
-                })
-                .collect();
-            let report = write_changes(&local, changes, false)?;
-            let _ = std::fs::remove_file(&path);
-            let _ = std::fs::remove_dir_all(undo_dir(&local));
-            Ok(report)
-        })
-        .await
+        self.blocking(move || Ok(local.undo()?.into())).await
     }
 
     /// "Save tags": the values the library filled in from folder and file names for `ids`
     /// (title, artist, album, track, disc, year), as changes to write.
     pub fn local_filled_in(&self, ids: Vec<String>) -> Vec<LocalTagChange> {
-        let view = self.local.view();
-        ids.iter()
-            .filter_map(|id| view.library.song(id))
-            .filter(|s| s.inferred.any())
-            .map(|s| {
-                let i = &s.inferred;
-                LocalTagChange {
-                    id: s.id.clone(),
-                    edit: LocalTagEdit {
-                        title: i.title.then(|| s.title.clone()),
-                        artist: i.artist.then(|| s.artist.clone()).flatten(),
-                        album: i.album.then(|| s.album.clone()).flatten(),
-                        track: i.track.then_some(s.track).flatten(),
-                        disc: i.disc.then_some(s.disc).flatten(),
-                        year: i.year.then_some(s.year).flatten(),
-                        ..LocalTagEdit::default()
-                    },
-                }
-            })
-            .filter(|c| c.edit != LocalTagEdit::default())
-            .collect()
+        changes(self.local.filled_in(&ids))
     }
 
     /// The file-name pattern that fits all of `ids`, such as `%track% - %title%`.
     pub fn local_name_pattern(&self, ids: Vec<String>) -> String {
-        let view = self.local.view();
-        let names: Vec<String> = ids
-            .iter()
-            .filter_map(|id| view.library.song(id))
-            .map(|s| file_name(&s.path))
-            .collect();
-        pattern::suggest(names.iter().map(String::as_str)).to_string()
+        self.local.name_pattern(&ids).to_string()
     }
 
     /// The changes `pattern` reads from the file names of `ids`; songs whose names do not fit
     /// are left out.
     pub fn local_from_names(&self, pattern: String, ids: Vec<String>) -> Vec<LocalTagChange> {
-        let view = self.local.view();
-        ids.iter()
-            .filter_map(|id| view.library.song(id))
-            .filter_map(|s| {
-                pattern::parse(&pattern, &file_name(&s.path)).map(|e| LocalTagChange {
-                    id: s.id.clone(),
-                    edit: e.into(),
-                })
-            })
-            .collect()
+        changes(self.local.from_names(&pattern, &ids))
     }
 }
