@@ -13,6 +13,9 @@ msgstr "API key"
 msgid "About infrasonic"
 msgstr "About infrasonic"
 
+msgid "Acoustic"
+msgstr "Acoustic"
+
 msgid "Add folder"
 msgstr "Add folder"
 
@@ -70,6 +73,9 @@ msgstr "Auto"
 msgid "Back / forward {0} seconds"
 msgstr "Back / forward {0} seconds"
 
+msgid "Bass boost"
+msgstr "Bass boost"
+
 msgid "Black"
 msgstr "Black"
 
@@ -78,6 +84,9 @@ msgstr "Build"
 
 msgid "Build {0} is out."
 msgstr "Build {0} is out."
+
+msgid "Built in"
+msgstr "Built in"
 
 msgid "Cancel"
 msgstr "Cancel"
@@ -93,6 +102,9 @@ msgstr "Check connection"
 
 msgid "Choose server"
 msgstr "Choose server"
+
+msgid "Classical"
+msgstr "Classical"
 
 msgid "Clear"
 msgstr "Clear"
@@ -133,6 +145,9 @@ msgstr "Create"
 msgid "Crossfade"
 msgstr "Crossfade"
 
+msgid "Custom"
+msgstr "Custom"
+
 msgid "Dark"
 msgstr "Dark"
 
@@ -160,8 +175,14 @@ msgstr "Download"
 msgid "Edit description"
 msgstr "Edit description"
 
+msgid "Electronic"
+msgstr "Electronic"
+
 msgid "Enter creates it, Esc cancels"
 msgstr "Enter creates it, Esc cancels"
+
+msgid "Equalizer"
+msgstr "Equalizer"
 
 msgid "Error report"
 msgstr "Error report"
@@ -181,11 +202,17 @@ msgstr "Favorite the playing song"
 msgid "Favorites"
 msgstr "Favorites"
 
+msgid "Flat"
+msgstr "Flat"
+
 msgid "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
 msgstr "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
 
 msgid "Format when converting"
 msgstr "Format when converting"
+
+msgid "Frequency response; drag a band's point up or down"
+msgstr "Frequency response; drag a band's point up or down"
 
 msgid "From {0} minutes"
 msgstr "From {0} minutes"
@@ -198,6 +225,9 @@ msgstr "Hide password"
 
 msgid "How much louder or quieter they play."
 msgstr "How much louder or quieter they play."
+
+msgid "Jazz"
+msgstr "Jazz"
 
 msgid "Kept in the system's keyring, not in the configuration file."
 msgstr "Kept in the system's keyring, not in the configuration file."
@@ -213,6 +243,9 @@ msgstr "Length"
 
 msgid "Less"
 msgstr "Less"
+
+msgid "Less bass"
+msgstr "Less bass"
 
 msgid "Licence"
 msgstr "Licence"
@@ -241,6 +274,9 @@ msgstr "Look for a new version now"
 msgid "Looking …"
 msgstr "Looking …"
 
+msgid "Loudness"
+msgstr "Loudness"
+
 msgid "Lower {0}"
 msgstr "Lower {0}"
 
@@ -267,6 +303,9 @@ msgstr "Name"
 
 msgid "Name of the playlist"
 msgstr "Name of the playlist"
+
+msgid "Name of the preset"
+msgstr "Name of the preset"
 
 msgid "New playlist"
 msgstr "New playlist"
@@ -297,6 +336,9 @@ msgstr "Nothing is playing."
 
 msgid "Now"
 msgstr "Now"
+
+msgid "Now: {0}"
+msgstr "Now: {0}"
 
 msgid "Off"
 msgstr "Off"
@@ -343,8 +385,17 @@ msgstr "Playlist menu"
 msgid "Playlists"
 msgstr "Playlists"
 
+msgid "Pop"
+msgstr "Pop"
+
 msgid "Position"
 msgstr "Position"
+
+msgid "Preset"
+msgstr "Preset"
+
+msgid "Preset menu"
+msgstr "Preset menu"
 
 msgid "Prevent clipping"
 msgstr "Prevent clipping"
@@ -409,6 +460,12 @@ msgstr "Rename"
 msgid "Rename the playlist"
 msgstr "Rename the playlist"
 
+msgid "Rename the preset"
+msgstr "Rename the preset"
+
+msgid "Rename …"
+msgstr "Rename …"
+
 msgid "Repeat all"
 msgstr "Repeat all"
 
@@ -430,11 +487,20 @@ msgstr "ReplayGain preamp"
 msgid "Report plays"
 msgstr "Report plays"
 
+msgid "Rock"
+msgstr "Rock"
+
 msgid "Save"
 msgstr "Save"
 
 msgid "Save as playlist"
 msgstr "Save as playlist"
+
+msgid "Save as preset"
+msgstr "Save as preset"
+
+msgid "Save as preset …"
+msgstr "Save as preset …"
 
 msgid "Save the queue as a playlist"
 msgstr "Save the queue as a playlist"
@@ -453,6 +519,9 @@ msgstr "Search"
 
 msgid "Send the password without a token"
 msgstr "Send the password without a token"
+
+msgid "Separate for each output"
+msgstr "Separate for each output"
 
 msgid "Server address"
 msgstr "Server address"
@@ -502,11 +571,20 @@ msgstr "Source code"
 msgid "Space"
 msgstr "Space"
 
+msgid "Spectrum behind the curve"
+msgstr "Spectrum behind the curve"
+
+msgid "Speech"
+msgstr "Speech"
+
 msgid "Streaming"
 msgstr "Streaming"
 
 msgid "System"
 msgstr "System"
+
+msgid "The level is lowered by {0} so that boosted bands do not clip."
+msgstr "The level is lowered by {0} so that boosted bands do not clip."
 
 msgid "The playlist goes from the server; its songs stay."
 msgstr "The playlist goes from the server; its songs stay."
@@ -550,6 +628,9 @@ msgstr "Top songs"
 msgid "Track"
 msgstr "Track"
 
+msgid "Treble boost"
+msgstr "Treble boost"
+
 msgid "Troubleshooting"
 msgstr "Troubleshooting"
 
@@ -583,11 +664,17 @@ msgstr "Version"
 msgid "Visualizer"
 msgstr "Visualizer"
 
+msgid "Vocals"
+msgstr "Vocals"
+
 msgid "Volume"
 msgstr "Volume"
 
 msgid "Volume up / down"
 msgstr "Volume up / down"
+
+msgid "What is playing, after the equalizer"
+msgstr "What is playing, after the equalizer"
 
 msgid "What the server is called in the sidebar."
 msgstr "What the server is called in the sidebar."
@@ -604,8 +691,14 @@ msgstr "Without server"
 msgid "Years"
 msgstr "Years"
 
+msgid "Your own"
+msgstr "Your own"
+
 msgid "infrasonic is up to date."
 msgstr "infrasonic is up to date."
+
+msgid "the system's output"
+msgstr "the system's output"
 
 msgid "{0} min"
 msgstr "{0} min"
@@ -616,6 +709,10 @@ msgstr "{0}s"
 msgctxt "action"
 msgid "Search"
 msgstr "Search"
+
+msgctxt "equalizer"
+msgid "Preamp"
+msgstr "Preamp"
 
 msgid "{n} album"
 msgid_plural "{n} albums"

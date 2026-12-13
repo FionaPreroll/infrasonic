@@ -126,6 +126,7 @@ fn main() -> anyhow::Result<()> {
             Arc::clone(&output_scope),
         ))
     });
+    let eq_scope = Arc::clone(&scope);
     let visualizer = Arc::new(Visualizer::new(scope));
     let starter = paths.data_dir.join("visualizer").join("starter");
     let mut preset_dirs = Vec::new();
@@ -161,6 +162,7 @@ fn main() -> anyhow::Result<()> {
         to,
     );
     desktop.borrow_mut().device = Some(device);
+    desktop.borrow_mut().scope = Some(eq_scope);
     desktop.borrow_mut().journal = journal;
     desktop.borrow_mut().start(server);
     desktop.borrow_mut().scan();
@@ -250,14 +252,14 @@ mod tests {
     use infrasonic_core::engine::output::{NullOutputFactory, OutputSpec};
     use infrasonic_core::engine::{PlayState, QueueEntry, Snapshot};
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-    use slint::{Model, Rgb8Pixel};
+    use slint::{Model, ModelRc, Rgb8Pixel, VecModel};
     use tokio::sync::mpsc::UnboundedReceiver;
 
     use super::*;
     use crate::desktop::Msg;
     use crate::ui::{
-        AlbumList, Ask, Group, Library, Panel, Pick, Queue, Settings, Songs, Source, Theme, Tokens,
-        Update, View,
+        AlbumList, Ask, EqPanel, Group, Library, Panel, Pick, Queue, Settings, Songs, Source,
+        Theme, Tokens, Update, View,
     };
 
     /// Slint without a display: the window drawn by its software renderer, on a clock the test moves, so that
@@ -522,6 +524,46 @@ mod tests {
         assert_eq!(queue.get_line(), 1, "the line sung at 0.7 s");
         screen.shoot("lyrics", 1280, 800);
         screen.shoot("lyrics-compact", 390, 844);
+
+        // The equalizer: a built-in preset, a band moved by hand, saved as one's own, kept per output device.
+        queue.set_panel(Panel::Equalizer);
+        let eq = ui.global::<EqPanel>();
+        {
+            let mut d = screen.desktop.borrow_mut();
+            d.set_eq_on(true);
+            d.choose_eq(1);
+        }
+        assert_eq!(
+            eq.get_presets().row_data(1).map(|c| c.id),
+            Some("bass".into())
+        );
+        assert_eq!(
+            (eq.get_preset(), eq.get_gains().row_data(0)),
+            (1, Some(6.0))
+        );
+        assert!(eq.get_headroom() < -5.9, "lowered by the boost");
+        screen.desktop.borrow_mut().set_eq_gain(3, 4.0);
+        assert_eq!(eq.get_preset(), -1, "by hand");
+        screen.desktop.borrow_mut().ask_preset(Ask::SavePreset);
+        assert_eq!(lib.get_ask(), Ask::SavePreset);
+        screen
+            .desktop
+            .borrow_mut()
+            .answer_ask(Ask::SavePreset, "Headphones at night");
+        assert_eq!(eq.get_preset(), 0, "one's own first");
+        assert!(eq.get_presets().row_data(0).is_some_and(|c| c.own));
+        screen.desktop.borrow_mut().set_eq_spectrum(true);
+        screen.desktop.borrow_mut().set_eq_per_device(true);
+        eq.set_levels(ModelRc::new(VecModel::from(
+            (0..40).map(|i| 0.75 - i as f32 / 80.0).collect::<Vec<_>>(),
+        )));
+        screen.desktop.borrow_mut().tick();
+        let kept = Config::load(&config_path).expect("config").equalizer;
+        assert_eq!(kept.presets[0].name, "Headphones at night");
+        assert!(kept.per_device && kept.of("").on && kept.of("").gains_db[3] == 4.0);
+        screen.shoot("equalizer", 1280, 800);
+        screen.desktop.borrow_mut().set_eq_per_device(false);
+        screen.desktop.borrow_mut().set_eq_on(false);
         queue.set_panel(Panel::Closed);
         screen.desktop.borrow_mut().follow(&playing);
 

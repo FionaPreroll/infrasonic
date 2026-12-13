@@ -20,6 +20,8 @@ export { Group, LogLine, ServerRow, Settings, Theme, Update }
 import { Ask, PlaylistCard, PlaylistInfo, PlaylistLine, PlaylistPage, PlaylistsPage, Prompt } from "playlists.slint";
 export { Ask, PlaylistCard, PlaylistInfo, PlaylistLine }
 export { Pick, PlaylistChoice, Songs, Source }
+import { EqChoice, EqPanel } from "eq.slint";
+export { EqChoice, EqPanel }
 
 // `more` holds, in the compact layout, the sections the tabs have no room for.
 export enum View { albums, album, artists, artist, songs, genres, genre, playlists, playlist, search, settings, more }
@@ -618,6 +620,7 @@ component KeysHelp inherits Rectangle {
             KeyLine { keys: "r"; what: @tr("Repeat: off, all, one"); }
             KeyLine { keys: "q"; what: @tr("Queue"); }
             KeyLine { keys: "y"; what: @tr("Lyrics"); }
+            KeyLine { keys: "e"; what: @tr("Equalizer"); }
             KeyLine { keys: "v"; what: @tr("Visualizer"); }
             KeyLine { keys: "/"; what: @tr("action" => "Search"); }
             KeyLine { keys: "?"; what: @tr("This help"); }
@@ -708,6 +711,8 @@ export component App inherits Window {
                 Queue.toggle(Panel.queue);
             } else if e.text == "y" {
                 Queue.toggle(Panel.lyrics);
+            } else if e.text == "e" {
+                Queue.toggle(Panel.equalizer);
             } else if e.text == "v" {
                 Player.visualizer = !Player.visualizer;
             } else if e.text == "/" {

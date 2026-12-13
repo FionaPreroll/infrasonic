@@ -6,6 +6,7 @@ import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
 import { Button, Cover, Icon, IconButton, Icons } from "widgets.slint";
 import { Panel, Player, Queue, QueueRow } from "player.slint";
+import { EqPage } from "eq.slint";
 export { Panel, Queue, QueueRow }
 
 // The heights the queue's rows have, which moving one counts on.
@@ -307,6 +308,11 @@ export component SidePanel inherits Rectangle {
                 current: Queue.panel == Panel.lyrics;
                 clicked => { Queue.toggle(Panel.lyrics); }
             }
+            PanelTab {
+                name: @tr("Equalizer");
+                current: Queue.panel == Panel.equalizer;
+                clicked => { Queue.panel = Panel.equalizer; }
+            }
             Rectangle { horizontal-stretch: 1; }
             IconButton {
                 icon: Icons.remove;
@@ -323,6 +329,9 @@ export component SidePanel inherits Rectangle {
             vertical-stretch: 1;
         }
         if Queue.panel == Panel.lyrics: LyricsPage {
+            vertical-stretch: 1;
+        }
+        if Queue.panel == Panel.equalizer: EqPage {
             vertical-stretch: 1;
         }
     }
