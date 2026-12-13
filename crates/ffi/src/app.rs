@@ -169,7 +169,7 @@ pub struct Infrasonic {
     /// The music files on the device.
     pub(crate) local: Arc<infrasonic_core::local::LocalLibrary>,
     /// Where the tag editor looks albums up (others in tests).
-    pub(crate) musicbrainz: RwLock<Arc<crate::local::MusicBrainz>>,
+    pub(crate) musicbrainz: RwLock<Arc<infrasonic_core::local::musicbrainz::MusicBrainz>>,
 }
 
 /// A reader of the scope and the analysis of what it read.

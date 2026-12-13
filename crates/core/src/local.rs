@@ -31,6 +31,9 @@ use parking_lot::{Mutex, RwLock};
 use crate::lyrics::Lyrics;
 use crate::phone_item;
 
+pub mod edit;
+pub mod musicbrainz;
+
 /// Ids of local folders start like this; those of albums with `local-album:`, of artists
 /// with `local-artist:` (crates/library), of songs with `local:`.
 const FOLDER_PREFIX: &str = "local-folder:";

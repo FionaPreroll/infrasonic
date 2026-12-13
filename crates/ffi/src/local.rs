@@ -704,7 +704,7 @@ mod tests {
         });
         let dir = tempfile::tempdir().unwrap();
         let app = app(&dir);
-        *app.musicbrainz.write() = Arc::new(musicbrainz::MusicBrainz::at(
+        *app.musicbrainz.write() = Arc::new(infrasonic_core::local::musicbrainz::MusicBrainz::at(
             format!("{}/ws/2/", server.uri()),
             format!("{}/covers/", server.uri()),
         ));
