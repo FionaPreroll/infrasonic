@@ -355,19 +355,21 @@ export component SongItem inherits Rectangle {
             }
             if touch.has-hover: HorizontalLayout {
                 spacing: 2px;
-                alignment: center;
+                horizontal-stretch: 0;
                 IconButton {
                     icon: Icons.heart;
                     name: root.song.starred ? @tr("Remove from favorites") : @tr("Add to favorites");
                     solid: root.song.starred;
                     on: root.song.starred;
                     size: 36px;
+                    y: (parent.height - self.height) / 2;
                     clicked => { root.star(); }
                 }
                 IconButton {
                     icon: Icons.play-next;
                     name: @tr("Play next");
                     size: 36px;
+                    y: (parent.height - self.height) / 2;
                     clicked => { root.play-next(); }
                 }
             }
@@ -568,9 +570,22 @@ export component AlbumPage inherits Rectangle {
     callback keep;
     callback star(int);
     callback play-next(int);
+    // A click on the cover shows it large.
+    callback enlarge;
+    // The song to scroll to, a third down the page, once; then -1.
+    in-out property <int> reveal: -1;
     // Narrow: the cover above the title instead of beside it.
     property <bool> stacked: root.width < Tokens.layout-medium;
-    Flickable {
+    init => { root.scroll-to-reveal(); }
+    changed reveal => { root.scroll-to-reveal(); }
+    function scroll-to-reveal() {
+        if root.reveal >= 0 {
+            // The album's songs are rows of 48 px under the heads.
+            flick.content-y = -max(0px, min(heads.y + heads.height + root.reveal * 48px - flick.height / 3, flick.content-height - flick.height));
+            root.reveal = -1;
+        }
+    }
+    flick := Flickable {
         VerticalLayout {
             padding-left: root.pad;
             padding-right: root.pad;
@@ -614,6 +629,10 @@ export component AlbumPage inherits Rectangle {
                     height: 220px;
                     source: root.album.cover;
                     name: root.album.title;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.enlarge(); }
+                    }
                 }
                 AlbumHead {
                     album: root.album;
@@ -630,6 +649,10 @@ export component AlbumPage inherits Rectangle {
                     height: 160px;
                     source: root.album.cover;
                     name: root.album.title;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.enlarge(); }
+                    }
                 }
                 AlbumHead {
                     album: root.album;
@@ -641,7 +664,7 @@ export component AlbumPage inherits Rectangle {
                 }
             }
             Rectangle { height: 28px; }
-            SongHeads { }
+            heads := SongHeads { }
             for song[i] in root.songs: SongItem {
                 song: song;
                 source: Source.album;
@@ -652,6 +675,61 @@ export component AlbumPage inherits Rectangle {
                 play-next => { root.play-next(i); }
             }
         }
+    }
+}
+
+// An album's cover over the window, as large as the window allows, to copy or save. A click beside the buttons, or
+// Escape, closes it.
+export component CoverView inherits Rectangle {
+    in property <image> source;
+    in property <string> name;
+    in property <bool> copied;
+    callback copy;
+    callback save;
+    callback closed;
+    property <length> side: max(120px, min(root.width - 128px, root.height - 224px));
+    background: Tokens.ground.with-alpha(0.94);
+    accessible-role: groupbox;
+    accessible-label: name;
+    TouchArea {
+        clicked => { root.closed(); }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 24px;
+        HorizontalLayout {
+            alignment: center;
+            Cover {
+                width: root.side;
+                height: root.side;
+                source: root.source;
+                name: root.name;
+                drop-shadow-blur: 32px;
+                drop-shadow-offset-y: 12px;
+                drop-shadow-color: #00000066;
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: Tokens.space * 2;
+            Button {
+                text: root.copied ? @tr("Copied") : @tr("Copy");
+                icon: root.copied ? Icons.check : Icons.copy;
+                clicked => { root.copy(); }
+            }
+            Button {
+                text: @tr("Save …");
+                icon: Icons.download;
+                clicked => { root.save(); }
+            }
+        }
+    }
+    IconButton {
+        x: parent.width - self.width - 16px;
+        y: 16px;
+        icon: Icons.remove;
+        name: @tr("Close");
+        clicked => { root.closed(); }
     }
 }
 

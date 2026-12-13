@@ -34,7 +34,7 @@ use tokio::sync::mpsc::UnboundedSender;
 mod offline;
 
 use crate::about;
-use crate::covers::{Covers, Pixels};
+use crate::covers::{self, Covers, Pixels};
 use crate::media::{Media, MediaAction};
 use crate::server::{Checked, Field, Form};
 use crate::ui::{
@@ -64,6 +64,8 @@ const TOP_SONGS: u32 = 5;
 const SCAN_POLL: Duration = Duration::from_secs(2);
 /// How long the position shown stays where it was moved to while the engine seeks.
 const SEEK_HOLD: Duration = Duration::from_secs(2);
+/// The largest side of a cover shown over the window, and copied.
+const ZOOM_SIDE: u32 = 2048;
 
 /// What the player's threads and the server's answers send to the UI thread. `asked` is the number of the
 /// question.
@@ -111,6 +113,8 @@ pub enum Msg {
     Playlist(u64, Result<ss::Playlist, String>),
     /// A playlist changed on the server, and what to show then.
     Changed(Result<Then, String>),
+    /// The open album's cover as it came, and made as large as the screen shows it.
+    Zoom(u64, Result<(Vec<u8>, Pixels), String>),
     /// The downloads moved on.
     Downloads,
     /// The downloads stopped: all done, or the server is away.
@@ -163,6 +167,7 @@ struct Asked {
     release: u64,
     playlist: u64,
     choices: u64,
+    zoom: u64,
 }
 
 /// What the open list is, so that it can grow.
@@ -203,9 +208,14 @@ pub struct Desktop {
     album_rows: Vec<Rc<VecModel<AlbumCard>>>,
     album_lines: Rc<VecModel<AlbumRow>>,
     columns: usize,
-    /// The open album.
+    /// The open album, and the song to pick in it once it is there.
     album: Option<ss::Album>,
     album_songs: Rc<VecModel<SongRow>>,
+    reveal: Option<String>,
+    /// The open album's cover shown large: as it came, to save, and its pixels, to copy.
+    zoomed: Option<(Vec<u8>, Pixels)>,
+    /// The system's clipboard, kept: on X11 what was copied lasts as long as it.
+    clipboard: Option<arboard::Clipboard>,
     /// All songs, once Songs was opened.
     songs: Vec<ss::Child>,
     songs_model: Rc<VecModel<SongRow>>,
@@ -335,6 +345,9 @@ impl Desktop {
             playlist_lines: Rc::default(),
             playlist: None,
             playlist_songs: Rc::default(),
+            reveal: None,
+            zoomed: None,
+            clipboard: None,
             changing: None,
             picked: None,
             query: String::new(),
@@ -408,6 +421,7 @@ impl Desktop {
                 let page = self.page(offset, r);
                 self.append_songs(page);
             }
+            Msg::Zoom(n, r) if n == self.asked.zoom => self.zoomed(r),
             Msg::Album(n, r) if n == self.asked.album => match r {
                 Ok(album) => self.show_album(album),
                 Err(e) => tracing::warn!("cannot open the album: {e}"),
@@ -1353,6 +1367,17 @@ impl Desktop {
 
     /// Open the album `id`: of the local library now, of the server once it answers.
     pub fn open(&mut self, id: &str) {
+        self.reveal = None;
+        self.load_album(id);
+    }
+
+    /// Open the album `id` with the song `song` picked, and scrolled to.
+    pub fn open_at(&mut self, id: &str, song: &str) {
+        self.reveal = Some(song.to_string());
+        self.load_album(id);
+    }
+
+    fn load_album(&mut self, id: &str) {
         if is_local_item(id) {
             match self.library.album(id) {
                 Ok(a) => self.show_album(a),
@@ -1400,13 +1425,125 @@ impl Desktop {
                 })
                 .collect::<Vec<_>>(),
         );
+        let reveal = self
+            .reveal
+            .take()
+            .and_then(|id| album.song.iter().position(|s| s.id == id));
         self.album = Some(album);
         self.show_offline();
+        if let Some(i) = reveal {
+            self.pick(Source::Album, i, Pick::One);
+            lib.set_album_reveal(i as i32);
+        }
         if lib.get_view() != View::Album {
             lib.set_album_from(lib.get_view());
         }
         lib.set_view(View::Album);
         app.global::<Player>().set_visualizer(false);
+    }
+
+    /// Show the open album's cover large: the one of the page at once, the whole one once it is read.
+    pub fn enlarge(&mut self) {
+        let Some(app) = self.ui() else { return };
+        let Some(cover) = self.album.as_ref().map(|a| cover_id(a).to_string()) else {
+            return;
+        };
+        let lib = app.global::<Library>();
+        lib.set_zoom_cover(Image::default());
+        lib.set_copied(false);
+        lib.set_zoom(true);
+        self.zoomed = None;
+        let library = Arc::clone(&self.library);
+        let client = self.client();
+        self.asked.zoom = self.ask(
+            async move {
+                let bytes = if is_local_item(&cover) {
+                    library.cover(&cover).map_err(|e| e.to_string())?
+                } else {
+                    let c = client.ok_or("no server")?;
+                    c.get_cover_art(&cover, None)
+                        .await
+                        .map_err(|e| e.to_string())?
+                };
+                tokio::task::spawn_blocking(move || -> Result<_, String> {
+                    let pixels = covers::small(&bytes, ZOOM_SIDE).ok_or("no picture")?;
+                    Ok((bytes, pixels))
+                })
+                .await
+                .map_err(|e| e.to_string())?
+            },
+            Msg::Zoom,
+        );
+    }
+
+    fn zoomed(&mut self, r: Result<(Vec<u8>, Pixels), String>) {
+        let Some(app) = self.ui() else { return };
+        match r {
+            Ok((bytes, pixels)) => {
+                app.global::<Library>()
+                    .set_zoom_cover(Image::from_rgba8(pixels.clone()));
+                self.zoomed = Some((bytes, pixels));
+            }
+            Err(e) => tracing::warn!("cannot read the cover: {e}"),
+        }
+    }
+
+    /// Put the cover shown large on the clipboard, as a picture.
+    pub fn copy_cover(&mut self) {
+        let Some((_, pixels)) = &self.zoomed else {
+            return;
+        };
+        let picture = arboard::ImageData {
+            width: pixels.width() as usize,
+            height: pixels.height() as usize,
+            bytes: pixels.as_bytes().into(),
+        };
+        if self.clipboard.is_none() {
+            self.clipboard = arboard::Clipboard::new()
+                .inspect_err(|e| tracing::warn!("no clipboard: {e}"))
+                .ok();
+        }
+        let Some(clipboard) = &mut self.clipboard else {
+            return;
+        };
+        match clipboard.set_image(picture) {
+            Ok(()) => {
+                if let Some(app) = self.ui() {
+                    app.global::<Library>().set_copied(true);
+                }
+            }
+            Err(e) => tracing::warn!("cannot copy the cover: {e}"),
+        }
+    }
+
+    /// Save the cover shown large as it came, where the system's dialog says, named after the album.
+    pub fn save_cover(&self) {
+        let Some((bytes, _)) = self.zoomed.clone() else {
+            return;
+        };
+        let ext = image::guess_format(&bytes)
+            .ok()
+            .and_then(|f| f.extensions_str().first().copied())
+            .unwrap_or("jpg");
+        let album = self.album.as_ref().map_or("cover", |a| a.name.as_str());
+        let name: String = album
+            .chars()
+            .map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c })
+            .collect();
+        let name = format!("{name}.{ext}");
+        let saved = std::thread::Builder::new()
+            .name("save-cover".into())
+            .spawn(move || {
+                let Some(path) = rfd::FileDialog::new().set_file_name(name).save_file() else {
+                    return;
+                };
+                if let Err(e) = std::fs::write(&path, bytes) {
+                    tracing::warn!("cannot save the cover to {}: {e}", path.display());
+                }
+            });
+        if let Err(e) = saved {
+            tracing::warn!("no save dialog: {e}");
+        }
     }
 
     pub fn play_album(&mut self, id: &str) {
@@ -2712,13 +2849,16 @@ impl Desktop {
                 .clone()
                 .and_then(|c| self.covers.get(&c))
                 .unwrap_or_default();
+            let text = |f: fn(&Track) -> Option<&str>| {
+                SharedString::from(track.and_then(f).unwrap_or_default())
+            };
             player.set_now(NowPlaying {
                 id: id.as_str().into(),
-                title: track.map(|t| t.title.as_str()).unwrap_or_default().into(),
-                meta: track
-                    .map(|t| join(&[t.artist.clone(), t.album.clone()]))
-                    .unwrap_or_default()
-                    .into(),
+                title: text(|t| Some(&t.title)),
+                artist: text(|t| Some(&t.artist)),
+                album: text(|t| Some(&t.album)),
+                artist_id: text(|t| t.artist_id.as_deref()),
+                album_id: text(|t| t.album_id.as_deref()),
                 starred,
                 cover,
             });
@@ -3437,6 +3577,18 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     player.on_set_volume(move |v| with(&w, move |d| d.set_volume(v)));
     let w = on();
     player.on_star(move || with(&w, |d| d.star_now()));
+    let w = on();
+    player.on_open_album(move |id| with(&w, move |d| d.open(&id)));
+    let w = on();
+    player.on_open_artist(move |id| with(&w, move |d| d.open_artist(&id)));
+    let w = on();
+    player.on_show_song(move |album, song| with(&w, move |d| d.open_at(&album, &song)));
+    let w = on();
+    lib.on_enlarge(move || with(&w, |d| d.enlarge()));
+    let w = on();
+    lib.on_copy_cover(move || with(&w, |d| d.copy_cover()));
+    let w = on();
+    lib.on_save_cover(move || with(&w, |d| d.save_cover()));
 
     let queue = app.global::<Queue>();
     let w = on();
