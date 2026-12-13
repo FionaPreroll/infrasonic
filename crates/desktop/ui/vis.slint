@@ -1,0 +1,860 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The visualizer's controls (VIS-presets, VIS-auto, VIS-songpreset, VIS-scenes): the bar over the picture with the
+// preset on screen, the arrows beside it, and the Presets tab of the side panel with the list that plays, the
+// presets to choose from and the scene's settings.
+
+import { ListView } from "std-widgets.slint";
+import { Tokens } from "tokens.slint";
+import { Icon, IconButton, Icons, MenuLine, SearchField, Segmented, Stepper, Switch } from "widgets.slint";
+import { Panel, Player, Queue } from "player.slint";
+
+// A preset: its id, its file's name and its folders, or one of the scenes (1 the oscilloscope, 2 the waterfall).
+export struct PresetRow {
+    id: string,
+    name: string,
+    category: string,
+    scene: int,
+    favorite: bool,
+    skipped: bool,
+}
+
+// A list to play from: all presets (kind 1), the favorites (2), the scenes (3), a category or one's own list (0, by
+// its name). `first` starts a group.
+export struct PresetSource {
+    key: string,
+    name: string,
+    kind: int,
+    first: bool,
+}
+
+// What the controls show and what they ask for.
+export global Vis {
+    // The preset on screen, whether it is held, and whether the song playing has it.
+    in property <PresetRow> now;
+    in property <bool> held;
+    in property <bool> for-song;
+    // The lists to play from, the one that plays and whether it is shuffled; whether it is one's own.
+    in property <[PresetSource]> sources;
+    in property <int> source;
+    in property <bool> shuffled;
+    in property <bool> own;
+    // The presets of the list that plays, as many as `query` finds, how many it holds and how many are skipped.
+    in property <[PresetRow]> rows;
+    in property <int> total;
+    in property <int> skipped;
+    in-out property <string> query;
+    // One's own lists, to add a preset to.
+    in property <[PresetSource]> lists;
+    // The preset just skipped, while the note offers to undo it.
+    in property <PresetRow> noted;
+    in-out property <bool> note;
+    // The scenes' settings: the oscilloscope's view (wave, stereo, XY), afterglow (off, short, long), grid and bold
+    // trace; the waterfall's seconds; each scene's colours, as `schemes` shows them.
+    in property <int> scope-view;
+    in property <int> afterglow;
+    in property <bool> grid;
+    in property <bool> bold;
+    in property <int> scope-scheme;
+    in property <int> fall-seconds;
+    in property <int> fall-scheme;
+    in property <[image]> schemes;
+    // The menu on a preset, or on the list that plays, at `menu-x`, `menu-y` in the window.
+    in-out property <bool> menu;
+    in-out property <bool> list-menu;
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    in-out property <PresetRow> menu-preset;
+    callback previous;
+    callback next;
+    callback show(string);
+    callback favorite(string, bool);
+    callback skip(string, bool);
+    callback undo-skip;
+    callback hold(bool);
+    callback set-for-song(string, bool);
+    callback play-from(int);
+    callback shuffle(bool);
+    callback search(string);
+    // Asked in the dialog over the window; a new list gets the preset of the menu, if there is one.
+    callback new-list(string);
+    callback rename-list;
+    callback delete-list;
+    callback add-to(string, string);
+    callback remove-from-list(string);
+    callback set-scope-view(int);
+    callback set-afterglow(int);
+    callback set-grid(bool);
+    callback set-bold(bool);
+    callback set-scheme(int);
+    callback step-fall-seconds(int);
+
+    public pure function name(p: PresetRow) -> string {
+        return p.scene == 1 ? @tr("Oscilloscope") : p.scene == 2 ? @tr("Spectrum waterfall") : p.name;
+    }
+
+    public pure function category(p: PresetRow) -> string {
+        return p.scene > 0 ? @tr("Scene") : p.category;
+    }
+
+    public pure function source-name(s: PresetSource) -> string {
+        return s.kind == 1 ? @tr("All presets") : s.kind == 2 ? @tr("Favorites") : s.kind == 3 ? @tr("Scenes") : s.name;
+    }
+
+    // The presets' menu on `p`, where the pointer is.
+    public function open-menu(p: PresetRow, x: length, y: length) {
+        Vis.menu-preset = p;
+        Vis.menu-x = x;
+        Vis.menu-y = y;
+        Vis.menu = true;
+    }
+}
+
+// A button over the picture: light on a dark glass, whatever the theme.
+component GlassButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    in property <bool> solid;
+    in property <bool> on;
+    in property <length> size: 36px;
+    callback clicked;
+    width: size;
+    height: size;
+    border-radius: Tokens.radius-control;
+    background: touch.has-hover ? #ffffff1f : transparent;
+    accessible-role: button;
+    accessible-label: name;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Icon {
+        icon: root.icon;
+        solid: root.solid;
+        color: root.on ? #C8B6FF : #ffffffd9;
+        width: 18px;
+        height: 18px;
+    }
+}
+
+// An arrow at the side of the picture, to the preset before or the next one.
+component Arrow inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    callback clicked;
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    background: touch.has-hover ? #000000b3 : #00000073;
+    accessible-role: button;
+    accessible-label: name;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Icon {
+        icon: root.icon;
+        color: #ffffffd9;
+        width: 20px;
+        height: 20px;
+    }
+}
+
+// Over the picture: the arrows and, at the bottom, the bar with the preset on screen; they show while the pointer
+// moves and fade a few seconds after. A double click makes the preset a favorite, or no longer.
+export component VisOverlay inherits Rectangle {
+    property <bool> awake: true;
+    property <int> moves;
+    property <int> seen;
+    property <bool> on-controls: bar-touch.has-hover || left.has-hover || right.has-hover;
+    property <bool> shown: root.awake || root.on-controls || Vis.note;
+    Timer {
+        interval: 2500ms;
+        running: root.awake;
+        triggered => {
+            if root.moves == root.seen && !root.on-controls {
+                root.awake = false;
+            }
+            root.seen = root.moves;
+        }
+    }
+    Timer {
+        interval: 6s;
+        running: Vis.note;
+        triggered => { Vis.note = false; }
+    }
+    touch := TouchArea {
+        mouse-cursor: root.shown ? default : none;
+        changed mouse-x => { root.wake(); }
+        changed mouse-y => { root.wake(); }
+        double-clicked => {
+            if Vis.now.id != "" {
+                Vis.favorite(Vis.now.id, !Vis.now.favorite);
+            }
+        }
+    }
+    function wake() {
+        root.moves += 1;
+        root.awake = true;
+    }
+    left := TouchArea {
+        x: 20px;
+        y: (root.height - 44px) / 2;
+        width: 44px;
+        height: 44px;
+        Arrow {
+            opacity: root.shown ? 1 : 0;
+            animate opacity { duration: 300ms; }
+            icon: Icons.back;
+            name: @tr("Previous preset");
+            clicked => { Vis.previous(); }
+        }
+    }
+    right := TouchArea {
+        x: root.width - 64px;
+        y: (root.height - 44px) / 2;
+        width: 44px;
+        height: 44px;
+        Arrow {
+            opacity: root.shown ? 1 : 0;
+            animate opacity { duration: 300ms; }
+            icon: Icons.chevron-right;
+            name: @tr("Next preset");
+            clicked => { Vis.next(); }
+        }
+    }
+    if Vis.note: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: bar.y - self.height - 10px;
+        width: note.preferred-width;
+        height: 38px;
+        border-radius: 19px;
+        background: #16161ae6;
+        border-width: 1px;
+        border-color: #ffffff1a;
+        note := HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 6px;
+            spacing: 8px;
+            Text {
+                text: @tr("“{0}” is skipped", Vis.name(Vis.noted));
+                color: #ffffffd9;
+                font-size: Tokens.size-meta;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: undo.preferred-width + 20px;
+                border-radius: 15px;
+                y: 4px;
+                height: 30px;
+                background: undo-touch.has-hover ? #ffffff1f : transparent;
+                accessible-role: button;
+                accessible-label: undo.text;
+                accessible-action-default => { Vis.undo-skip(); }
+                undo-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Vis.undo-skip(); }
+                }
+                undo := Text {
+                    text: @tr("Undo");
+                    color: #C8B6FF;
+                    font-size: Tokens.size-meta;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    bar := Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 24px;
+        width: min(line.preferred-width, root.width - 32px);
+        height: 50px;
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: 300ms; }
+        border-radius: Tokens.radius-sheet;
+        background: #16161ae6;
+        border-width: 1px;
+        border-color: #ffffff1a;
+        bar-touch := TouchArea {
+            line := HorizontalLayout {
+                padding: 7px;
+                spacing: 4px;
+                GlassButton {
+                    icon: Icons.skip;
+                    name: @tr("Skip this preset from now on");
+                    clicked => { Vis.skip(Vis.now.id, true); }
+                }
+                Rectangle {
+                    min-width: 0;
+                    preferred-width: name-line.preferred-width;
+                    horizontal-stretch: 1;
+                    border-radius: Tokens.radius-control;
+                    background: name-touch.has-hover ? #ffffff1f : transparent;
+                    accessible-role: button;
+                    accessible-label: @tr("Presets");
+                    accessible-value: Vis.name(Vis.now);
+                    accessible-action-default => { Queue.panel = Panel.presets; }
+                    name-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Queue.panel = Queue.panel == Panel.presets ? Panel.closed : Panel.presets; }
+                    }
+                    name-line := HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        if Vis.held: Icon {
+                            y: (parent.height - self.height) / 2;
+                            icon: Icons.lock;
+                            color: #C8B6FF;
+                            width: 14px;
+                            height: 14px;
+                        }
+                        Text {
+                            text: Vis.name(Vis.now);
+                            color: #ffffff;
+                            font-size: 14px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            icon: Icons.chevron-down;
+                            color: #ffffffb3;
+                            width: 14px;
+                            height: 14px;
+                        }
+                    }
+                }
+                GlassButton {
+                    icon: Icons.star;
+                    name: Vis.now.favorite ? @tr("Remove from favorites") : @tr("Add to favorites");
+                    solid: Vis.now.favorite;
+                    on: Vis.now.favorite;
+                    clicked => { Vis.favorite(Vis.now.id, !Vis.now.favorite); }
+                }
+            }
+        }
+    }
+}
+
+// A switch shown as a chip: a lock or a note and its name, outlined in the accent while on.
+component Chip inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> on;
+    callback clicked;
+    width: line.preferred-width;
+    height: 30px;
+    border-radius: 15px;
+    border-width: 1px;
+    border-color: root.on ? Tokens.accent : Tokens.line;
+    background: root.on ? Tokens.accent.with-alpha(0.12) : touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    line := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 14px;
+        spacing: 6px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: root.icon;
+            color: root.on ? Tokens.accent : Tokens.text-2;
+            width: 14px;
+            height: 14px;
+        }
+        Text {
+            text: root.text;
+            color: root.on ? Tokens.accent : Tokens.text-2;
+            font-size: Tokens.size-meta;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The list that plays, which opens the lists to choose from: all presets, the favorites, the scenes, the
+// categories, one's own lists.
+component SourceSelect inherits Rectangle {
+    height: 36px;
+    border-radius: Tokens.radius-control;
+    border-width: 1px;
+    border-color: Tokens.line;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: combobox;
+    accessible-label: @tr("Plays from");
+    accessible-value: label.text;
+    accessible-action-default => { menu.show(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { menu.show(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 8px;
+        label := Text {
+            horizontal-stretch: 1;
+            text: Vis.sources.length > Vis.source ? Vis.source-name(Vis.sources[Vis.source]) : "";
+            color: Tokens.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.chevron-down;
+            width: 16px;
+            height: 16px;
+        }
+    }
+    menu := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        height: min(choices.preferred-height, 420px);
+        Rectangle {
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Tokens.line;
+            background: Tokens.raised;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-color: #00000080;
+            Flickable {
+                content-height: choices.preferred-height;
+                choices := VerticalLayout {
+                    padding: 6px;
+                    for s[i] in Vis.sources: VerticalLayout {
+                        if s.first && i > 0: Rectangle {
+                            height: 9px;
+                            Rectangle {
+                                height: 1px;
+                                background: Tokens.line;
+                            }
+                        }
+                        MenuLine {
+                            icon: i == Vis.source ? Icons.check : "";
+                            name: Vis.source-name(s);
+                            clicked => { Vis.play-from(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The settings of the scene on screen, above the list.
+component SceneSettings inherits VerticalLayout {
+    spacing: 4px;
+    Text {
+        text: Vis.name(Vis.now);
+        color: Tokens.text;
+        font-size: 15px;
+        font-weight: 600;
+        height: 32px;
+        vertical-alignment: center;
+    }
+    if Vis.now.scene == 1: HorizontalLayout {
+        height: 44px;
+        Text {
+            text: @tr("View");
+            color: Tokens.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Segmented {
+            y: (parent.height - self.height) / 2;
+            name: @tr("View");
+            options: [@tr("Wave"), @tr("Stereo"), @tr("X-Y")];
+            selected: Vis.scope-view;
+            chosen(i) => { Vis.set-scope-view(i); }
+        }
+    }
+    if Vis.now.scene == 1: HorizontalLayout {
+        height: 44px;
+        Text {
+            text: @tr("Afterglow");
+            color: Tokens.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Segmented {
+            y: (parent.height - self.height) / 2;
+            name: @tr("Afterglow");
+            options: [@tr("Off"), @tr("Short"), @tr("Long")];
+            selected: Vis.afterglow;
+            chosen(i) => { Vis.set-afterglow(i); }
+        }
+    }
+    if Vis.now.scene == 1: HorizontalLayout {
+        height: 44px;
+        Text {
+            text: @tr("Grid");
+            color: Tokens.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Switch {
+            y: (parent.height - self.height) / 2;
+            name: @tr("Grid");
+            on: Vis.grid;
+            toggled(on) => { Vis.set-grid(on); }
+        }
+    }
+    if Vis.now.scene == 1: HorizontalLayout {
+        height: 44px;
+        Text {
+            text: @tr("Bold line");
+            color: Tokens.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Switch {
+            y: (parent.height - self.height) / 2;
+            name: @tr("Bold line");
+            on: Vis.bold;
+            toggled(on) => { Vis.set-bold(on); }
+        }
+    }
+    if Vis.now.scene == 2: HorizontalLayout {
+        height: 44px;
+        Text {
+            text: @tr("Time shown");
+            color: Tokens.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Stepper {
+            name: @tr("Time shown");
+            value: @tr("{0} s", Vis.fall-seconds);
+            step(by) => { Vis.step-fall-seconds(by); }
+        }
+    }
+    Text {
+        text: @tr("Colors");
+        color: Tokens.text;
+        font-size: 14px;
+        height: 32px;
+        vertical-alignment: center;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        for scheme[i] in Vis.schemes: Rectangle {
+            property <bool> chosen: i == (Vis.now.scene == 1 ? Vis.scope-scheme : Vis.fall-scheme);
+            width: 28px;
+            height: 28px;
+            border-radius: 14px;
+            border-width: 2px;
+            border-color: self.chosen ? Tokens.accent : transparent;
+            accessible-role: radio-button;
+            accessible-label: i == 0 ? @tr("Phosphor") : i == 1 ? @tr("Amber") : i == 2 ? @tr("Ice") : i == 3 ? @tr("Fire") : i == 4 ? @tr("Magma") : i == 5 ? @tr("Viridis") : i == 6 ? @tr("Rainbow") : i == 7 ? @tr("Gray") : @tr("Cover");
+            accessible-checked: self.chosen;
+            accessible-action-default => { Vis.set-scheme(i); }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Vis.set-scheme(i); }
+            }
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: scheme;
+                    image-fit: fill;
+                }
+            }
+        }
+    }
+    Rectangle {
+        height: 17px;
+        Rectangle {
+            y: 12px;
+            height: 1px;
+            background: Tokens.line;
+        }
+    }
+}
+
+// A preset of the list: its name, the one on screen in the accent, a skipped one dimmed; its category; the star; on
+// hover the menu.
+component PresetItem inherits Rectangle {
+    in property <PresetRow> preset;
+    property <bool> now: preset.id == Vis.now.id;
+    height: 44px;
+    border-radius: Tokens.radius-control;
+    background: root.now ? Tokens.accent.with-alpha(0.08) : touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: Vis.name(root.preset);
+    accessible-item-selected: root.now;
+    accessible-action-default => { Vis.show(root.preset.id); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Vis.show(root.preset.id); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                Vis.open-menu(root.preset, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 8px;
+            if root.preset.skipped: Icon {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.skip;
+                color: Tokens.text-3;
+                width: 14px;
+                height: 14px;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: Vis.name(root.preset);
+                color: root.preset.skipped ? Tokens.text-3 : root.now ? Tokens.accent : Tokens.text;
+                font-size: 14px;
+                font-weight: root.now ? 600 : 400;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                horizontal-stretch: 0;
+                max-width: 140px;
+                text: Vis.category(root.preset);
+                color: Tokens.text-3;
+                font-size: 12px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.preset.favorite || touch.has-hover: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.star;
+                name: root.preset.favorite ? @tr("Remove from favorites") : @tr("Add to favorites");
+                solid: root.preset.favorite;
+                on: root.preset.favorite;
+                size: 28px;
+                clicked => { Vis.favorite(root.preset.id, !root.preset.favorite); }
+            }
+            if touch.has-hover: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.more;
+                name: @tr("More");
+                size: 28px;
+                clicked => { Vis.open-menu(root.preset, self.absolute-position.x, self.absolute-position.y + self.height); }
+            }
+        }
+    }
+}
+
+// The Presets tab: the list that plays, shuffled or in order; hold and the song's preset; the search; the scene's
+// settings; the presets.
+export component PresetsPage inherits VerticalLayout {
+    padding-top: 16px;
+    padding-left: 16px;
+    padding-right: 16px;
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 6px;
+        SourceSelect {
+            horizontal-stretch: 1;
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.shuffle;
+            name: @tr("Shuffle");
+            on: Vis.shuffled;
+            size: 36px;
+            clicked => { Vis.shuffle(!Vis.shuffled); }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.more;
+            name: @tr("Lists");
+            size: 36px;
+            clicked => {
+                Vis.menu-x = self.absolute-position.x + self.width;
+                Vis.menu-y = self.absolute-position.y + self.height + 4px;
+                Vis.list-menu = true;
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Chip {
+            icon: Icons.lock;
+            text: @tr("Hold");
+            on: Vis.held;
+            clicked => { Vis.hold(!Vis.held); }
+        }
+        if Player.now.id != "": Chip {
+            icon: Icons.songs;
+            text: @tr("For this song");
+            on: Vis.for-song;
+            clicked => { Vis.set-for-song(Vis.now.id, !Vis.for-song); }
+        }
+    }
+    SearchField {
+        text <=> Vis.query;
+        placeholder: @tr("Search presets");
+        edited(q) => { Vis.search(q); }
+    }
+    Text {
+        text: @tr("{n} preset" | "{n} presets" % Vis.total) + (Vis.skipped > 0 ? ", " + @tr("{0} skipped", Vis.skipped) : "");
+        color: Tokens.text-3;
+        font-size: 12px;
+    }
+    if Vis.now.scene > 0 && Vis.query == "": SceneSettings { }
+    Rectangle {
+        vertical-stretch: 1;
+        ListView {
+            for preset in Vis.rows: PresetItem {
+                preset: preset;
+            }
+        }
+        if Vis.rows.length == 0 && Vis.query != "": Text {
+            y: 20px;
+            height: 40px;
+            text: @tr("No presets found");
+            color: Tokens.text-2;
+            font-size: 14px;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+// A menu over the window, at `Vis.menu-x`, `Vis.menu-y`, closed by a click beside it.
+component Menu inherits Rectangle {
+    in property <length> menu-width: 240px;
+    callback closed;
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.closed();
+            }
+        }
+    }
+    box := Rectangle {
+        x: max(8px, min(Vis.menu-x, root.width - self.width - 8px));
+        y: max(8px, min(Vis.menu-y, root.height - self.height - 8px));
+        width: root.menu-width;
+        height: min(lines.preferred-height, root.height - 16px);
+        background: Tokens.raised;
+        border-radius: Tokens.radius-sheet;
+        border-width: 1px;
+        border-color: Tokens.line;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000060;
+        TouchArea { }
+        Flickable {
+            content-height: lines.preferred-height;
+            lines := VerticalLayout {
+                padding: 6px;
+                @children
+            }
+        }
+    }
+}
+
+component Divider inherits Rectangle {
+    height: 9px;
+    Rectangle {
+        height: 1px;
+        background: Tokens.line;
+    }
+}
+
+// The menu on a preset: favorite, add to a list, the song's preset, skip.
+export component PresetMenu inherits Rectangle {
+    property <bool> lists;
+    property <PresetRow> p: Vis.menu-preset;
+    Menu {
+        closed => { Vis.menu = false; }
+        if !root.lists: MenuLine {
+            icon: Icons.star;
+            name: root.p.favorite ? @tr("Remove from favorites") : @tr("Add to favorites");
+            clicked => { Vis.menu = false; Vis.favorite(root.p.id, !root.p.favorite); }
+        }
+        if !root.lists: MenuLine {
+            icon: Icons.list-plus;
+            name: @tr("Add to list");
+            more: true;
+            clicked => { root.lists = true; }
+        }
+        if !root.lists && Vis.own: MenuLine {
+            icon: Icons.remove;
+            name: @tr("Remove from this list");
+            clicked => { Vis.menu = false; Vis.remove-from-list(root.p.id); }
+        }
+        if !root.lists && Player.now.id != "": MenuLine {
+            icon: Icons.songs;
+            name: root.p.id == Vis.now.id && Vis.for-song ? @tr("No longer for this song") : @tr("For this song");
+            clicked => { Vis.menu = false; Vis.set-for-song(root.p.id, !(root.p.id == Vis.now.id && Vis.for-song)); }
+        }
+        if !root.lists: Divider { }
+        if !root.lists: MenuLine {
+            icon: Icons.skip;
+            name: root.p.skipped ? @tr("Play again") : @tr("Skip");
+            clicked => { Vis.menu = false; Vis.skip(root.p.id, !root.p.skipped); }
+        }
+        if root.lists: MenuLine {
+            icon: Icons.back;
+            name: @tr("Add to list");
+            clicked => { root.lists = false; }
+        }
+        if root.lists: Divider { }
+        if root.lists: MenuLine {
+            icon: Icons.plus;
+            name: @tr("New list …");
+            clicked => { Vis.menu = false; Vis.new-list(root.p.id); }
+        }
+        if root.lists: VerticalLayout {
+            for l in Vis.lists: MenuLine {
+                icon: Icons.playlists;
+                name: l.name;
+                clicked => { Vis.menu = false; Vis.add-to(l.key, root.p.id); }
+            }
+        }
+    }
+}
+
+// The menu on the lists: a new one; the one that plays, if it is one's own, renamed or deleted.
+export component ListMenu inherits Rectangle {
+    Menu {
+        menu-width: 220px;
+        closed => { Vis.list-menu = false; }
+        MenuLine {
+            icon: Icons.plus;
+            name: @tr("New list …");
+            clicked => { Vis.list-menu = false; Vis.new-list(""); }
+        }
+        if Vis.own: MenuLine {
+            icon: Icons.edit;
+            name: @tr("Rename the list …");
+            clicked => { Vis.list-menu = false; Vis.rename-list(); }
+        }
+        if Vis.own: MenuLine {
+            icon: Icons.delete;
+            name: @tr("Delete the list");
+            danger: true;
+            clicked => { Vis.list-menu = false; Vis.delete-list(); }
+        }
+    }
+}

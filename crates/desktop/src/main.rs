@@ -164,6 +164,9 @@ fn main() -> anyhow::Result<()> {
     desktop.borrow_mut().device = Some(device);
     desktop.borrow_mut().scope = Some(eq_scope);
     desktop.borrow_mut().journal = journal;
+    desktop
+        .borrow_mut()
+        .attach_visualizer(Arc::clone(&visualizer));
     desktop.borrow_mut().start(server);
     desktop.borrow_mut().scan();
     let d = Rc::clone(&desktop);
@@ -259,7 +262,7 @@ mod tests {
     use crate::desktop::Msg;
     use crate::ui::{
         AlbumList, Ask, EqPanel, Group, Library, Panel, Pick, Queue, Settings, Songs, Source,
-        Theme, Tokens, Update, View,
+        Theme, Tokens, Update, View, Vis,
     };
 
     /// Slint without a display: the window drawn by its software renderer, on a clock the test moves, so that
@@ -565,6 +568,76 @@ mod tests {
         screen.desktop.borrow_mut().set_eq_per_device(false);
         screen.desktop.borrow_mut().set_eq_on(false);
         queue.set_panel(Panel::Closed);
+        screen.desktop.borrow_mut().follow(&playing);
+
+        // The visualizer's presets (it draws nothing here, without a GPU): the starter presets and the scenes, a
+        // favorite, one skipped and taken back, a list of one's own, the song's preset, the favorites played, the
+        // oscilloscope's view kept.
+        let starter = dir.path().join("starter");
+        visualizer::unpack_starter(&starter).expect("starter presets");
+        let engine = Arc::new(Visualizer::new(Scope::new()));
+        engine.set_collections(infrasonic_visualizer::Collections::new(
+            &[starter],
+            Vec::new(),
+        ));
+        screen
+            .desktop
+            .borrow_mut()
+            .attach_visualizer(Arc::clone(&engine));
+        ui.global::<Player>().set_visualizer(true);
+        queue.set_panel(Panel::Presets);
+        let vis = ui.global::<Vis>();
+        assert_eq!(vis.get_total(), 26, "24 starter presets and 2 scenes");
+        let id = |i: usize| vis.get_rows().row_data(i).expect("a preset").id.to_string();
+        let (first, second) = (id(0), id(1));
+        {
+            let mut d = screen.desktop.borrow_mut();
+            d.favorite_preset(&first, true);
+            d.skip_preset(&second, true);
+        }
+        assert!(vis.get_rows().row_data(0).is_some_and(|p| p.favorite));
+        assert!(vis.get_note() && vis.get_noted().id == second.as_str());
+        assert_eq!(vis.get_skipped(), 1);
+        screen.desktop.borrow_mut().undo_skip();
+        assert_eq!(vis.get_skipped(), 0);
+        {
+            let mut d = screen.desktop.borrow_mut();
+            d.ask_list(Ask::NewList, &second);
+            d.answer_ask(Ask::NewList, "Calm");
+            d.set_song_preset(&second, true);
+        }
+        assert_eq!(vis.get_lists().row_count(), 1);
+        let kept = std::fs::read_to_string(dir.path().join("data/visualizer/presets.json"))
+            .expect("the presets kept");
+        let kept = infrasonic_visualizer::library::PresetLibrary::from_json(&kept);
+        assert!(kept.favorites.contains(&first) && kept.skipped.is_empty());
+        assert_eq!(kept.lists[0].presets, std::slice::from_ref(&second));
+        assert_eq!(kept.songs.get(song.id.as_str()), Some(&second));
+        screen.desktop.borrow_mut().search_presets("oscillo");
+        assert_eq!(vis.get_rows().row_count(), 1);
+        screen.desktop.borrow_mut().search_presets("");
+        screen.desktop.borrow_mut().play_presets_from(1);
+        assert_eq!((vis.get_source(), vis.get_total()), (1, 1), "the favorites");
+        screen.desktop.borrow_mut().play_presets_from(0);
+        screen
+            .desktop
+            .borrow_mut()
+            .set_scene(|v, _| v.scope_view = infrasonic_core::settings::ScopeView::Stereo);
+        let kept = Config::load(&config_path).expect("config").visualizer;
+        assert_eq!(
+            kept.scope_view,
+            infrasonic_core::settings::ScopeView::Stereo
+        );
+        assert_eq!(vis.get_scope_view(), 1);
+        screen.shoot("visualizer", 1280, 800);
+        // The oscilloscope on screen, as the renderer would report it.
+        let mut scene = vis.get_rows().row_data(24).expect("the oscilloscope");
+        assert_eq!(scene.scene, 1);
+        scene.favorite = true;
+        vis.set_now(scene);
+        screen.shoot("visualizer-scene", 1280, 800);
+        queue.set_panel(Panel::Closed);
+        ui.global::<Player>().set_visualizer(false);
         screen.desktop.borrow_mut().follow(&playing);
 
         screen.desktop.borrow_mut().open(&album.id);

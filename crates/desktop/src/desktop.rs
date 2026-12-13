@@ -30,6 +30,8 @@ use rand::seq::SliceRandom;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc::UnboundedSender;
 
+mod vis;
+
 use crate::about;
 use crate::covers::{Covers, Pixels};
 use crate::media::{Media, MediaAction};
@@ -251,6 +253,8 @@ pub struct Desktop {
     meter: Option<Meter>,
     /// The equalizer changed since the settings were last saved.
     eq_changed: bool,
+    /// The visualizer and its presets, once attached.
+    vis: Option<vis::Vis>,
 }
 
 impl std::fmt::Debug for Desktop {
@@ -343,6 +347,7 @@ impl Desktop {
             scope: None,
             meter: None,
             eq_changed: false,
+            vis: None,
         };
         let lib = app.global::<Library>();
         lib.set_album_rows(ModelRc::from(Rc::clone(&d.album_lines)));
@@ -2240,6 +2245,7 @@ impl Desktop {
             Ask::SavePreset | Ask::RenamePreset | Ask::DeletePreset => {
                 self.answer_preset(ask, text)
             }
+            Ask::NewList | Ask::RenameList | Ask::DeleteList => self.answer_list(ask, &text),
             Ask::NameSongs => {
                 let ids = self
                     .picked_songs()
@@ -2638,6 +2644,7 @@ impl Desktop {
     pub fn tick(&mut self) {
         let snapshot = self.session.snapshot();
         self.follow(&snapshot);
+        self.follow_visualizer();
         if std::mem::take(&mut self.eq_changed) {
             self.save();
         }
@@ -2675,6 +2682,7 @@ impl Desktop {
                 cover,
             });
             app.global::<Library>().set_playing(id.as_str().into());
+            self.visualizer_song();
             if app.global::<Queue>().get_panel() == Panel::Lyrics
                 && let Some(t) = track
             {
@@ -3421,6 +3429,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     eq.on_rename(move || with(&w, |d| d.ask_preset(Ask::RenamePreset)));
     let w = on();
     eq.on_delete(move || with(&w, |d| d.ask_preset(Ask::DeletePreset)));
+    vis::connect(&on(), app);
     let songs = app.global::<Songs>();
     let w = on();
     songs.on_pick(move |source, i, how| with(&w, move |d| d.pick(source, i as usize, how)));

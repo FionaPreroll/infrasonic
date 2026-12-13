@@ -28,6 +28,9 @@ msgstr "Add the folders that hold your music. infrasonic reads their tags and co
 msgid "Add to favorites"
 msgstr "Add to favorites"
 
+msgid "Add to list"
+msgstr "Add to list"
+
 msgid "Add to playlist"
 msgstr "Add to playlist"
 
@@ -40,6 +43,9 @@ msgstr "Added to what the tags say."
 msgid "Advanced"
 msgstr "Advanced"
 
+msgid "Afterglow"
+msgstr "Afterglow"
+
 msgid "Album"
 msgstr "Album"
 
@@ -51,6 +57,12 @@ msgstr "Albums and songs come from the server chosen. The folders under Local mu
 
 msgid "All"
 msgstr "All"
+
+msgid "All presets"
+msgstr "All presets"
+
+msgid "Amber"
+msgstr "Amber"
 
 msgid "Appearance"
 msgstr "Appearance"
@@ -78,6 +90,9 @@ msgstr "Bass boost"
 
 msgid "Black"
 msgstr "Black"
+
+msgid "Bold line"
+msgstr "Bold line"
 
 msgid "Build"
 msgstr "Build"
@@ -115,6 +130,9 @@ msgstr "Close dialogs, leave a text field"
 msgid "Close the panel"
 msgstr "Close the panel"
 
+msgid "Colors"
+msgstr "Colors"
+
 msgid "Commit"
 msgstr "Commit"
 
@@ -129,6 +147,9 @@ msgstr "Could not look: {0}"
 
 msgid "Could not save it: {0}"
 msgstr "Could not save it: {0}"
+
+msgid "Cover"
+msgstr "Cover"
 
 msgid "Create"
 msgstr "Create"
@@ -147,6 +168,9 @@ msgstr "Date"
 
 msgid "Delete"
 msgstr "Delete"
+
+msgid "Delete the list"
+msgstr "Delete the list"
 
 msgid "Delete “{0}”?"
 msgstr "Delete “{0}”?"
@@ -193,11 +217,17 @@ msgstr "Favorite the playing song"
 msgid "Favorites"
 msgstr "Favorites"
 
+msgid "Fire"
+msgstr "Fire"
+
 msgid "Flat"
 msgstr "Flat"
 
 msgid "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
 msgstr "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
+
+msgid "For this song"
+msgstr "For this song"
 
 msgid "Format when converting"
 msgstr "Format when converting"
@@ -211,11 +241,26 @@ msgstr "From {0} minutes"
 msgid "Genres"
 msgstr "Genres"
 
+msgid "Gray"
+msgstr "Gray"
+
+msgid "Grid"
+msgstr "Grid"
+
 msgid "Hide password"
 msgstr "Hide password"
 
+msgid "Hold"
+msgstr "Hold"
+
+msgid "Hold the preset or let it go"
+msgstr "Hold the preset or let it go"
+
 msgid "How much louder or quieter they play."
 msgstr "How much louder or quieter they play."
+
+msgid "Ice"
+msgstr "Ice"
 
 msgid "Jazz"
 msgstr "Jazz"
@@ -244,6 +289,9 @@ msgstr "Licence"
 msgid "Light"
 msgstr "Light"
 
+msgid "Lists"
+msgstr "Lists"
+
 msgid "Local"
 msgstr "Local"
 
@@ -259,6 +307,9 @@ msgstr "Log"
 msgid "Login"
 msgstr "Login"
 
+msgid "Long"
+msgstr "Long"
+
 msgid "Look for a new version now"
 msgstr "Look for a new version now"
 
@@ -273,6 +324,9 @@ msgstr "Lower {0}"
 
 msgid "Lyrics"
 msgstr "Lyrics"
+
+msgid "Magma"
+msgstr "Magma"
 
 msgid "Manage servers"
 msgstr "Manage servers"
@@ -292,11 +346,17 @@ msgstr "Mute"
 msgid "Name"
 msgstr "Name"
 
+msgid "Name of the list"
+msgstr "Name of the list"
+
 msgid "Name of the playlist"
 msgstr "Name of the playlist"
 
 msgid "Name of the preset"
 msgstr "Name of the preset"
+
+msgid "New list …"
+msgstr "New list …"
 
 msgid "New playlist"
 msgstr "New playlist"
@@ -304,17 +364,29 @@ msgstr "New playlist"
 msgid "New playlist …"
 msgstr "New playlist …"
 
+msgid "New preset list"
+msgstr "New preset list"
+
 msgid "New selection"
 msgstr "New selection"
 
 msgid "Next"
 msgstr "Next"
 
+msgid "Next preset"
+msgstr "Next preset"
+
+msgid "No longer for this song"
+msgstr "No longer for this song"
+
 msgid "No lyrics for this song."
 msgstr "No lyrics for this song."
 
 msgid "No playlists yet."
 msgstr "No playlists yet."
+
+msgid "No presets found"
+msgstr "No presets found"
 
 msgid "No songs yet."
 msgstr "No songs yet."
@@ -343,6 +415,9 @@ msgstr "Order"
 msgid "Original file"
 msgstr "Original file"
 
+msgid "Oscilloscope"
+msgstr "Oscilloscope"
+
 msgid "Other players carry on where you stopped."
 msgstr "Other players carry on where you stopped."
 
@@ -355,11 +430,17 @@ msgstr "Password"
 msgid "Pause"
 msgstr "Pause"
 
+msgid "Phosphor"
+msgstr "Phosphor"
+
 msgid "Play"
 msgstr "Play"
 
 msgid "Play / pause"
 msgstr "Play / pause"
+
+msgid "Play again"
+msgstr "Play again"
 
 msgid "Play next"
 msgstr "Play next"
@@ -376,6 +457,9 @@ msgstr "Playlist menu"
 msgid "Playlists"
 msgstr "Playlists"
 
+msgid "Plays from"
+msgstr "Plays from"
+
 msgid "Pop"
 msgstr "Pop"
 
@@ -388,20 +472,32 @@ msgstr "Preset"
 msgid "Preset menu"
 msgstr "Preset menu"
 
+msgid "Presets"
+msgstr "Presets"
+
 msgid "Prevent clipping"
 msgstr "Prevent clipping"
 
 msgid "Previous"
 msgstr "Previous"
 
+msgid "Previous / next preset"
+msgstr "Previous / next preset"
+
 msgid "Previous / next song"
 msgstr "Previous / next song"
+
+msgid "Previous preset"
+msgstr "Previous preset"
 
 msgid "Public"
 msgstr "Public"
 
 msgid "Queue"
 msgstr "Queue"
+
+msgid "Rainbow"
+msgstr "Rainbow"
 
 msgid "Raise {0}"
 msgstr "Raise {0}"
@@ -442,11 +538,20 @@ msgstr "Remove from playlist"
 msgid "Remove from queue"
 msgstr "Remove from queue"
 
+msgid "Remove from this list"
+msgstr "Remove from this list"
+
 msgid "Remove {0}"
 msgstr "Remove {0}"
 
 msgid "Rename"
 msgstr "Rename"
+
+msgid "Rename the list"
+msgstr "Rename the list"
+
+msgid "Rename the list …"
+msgstr "Rename the list …"
 
 msgid "Rename the playlist"
 msgstr "Rename the playlist"
@@ -502,8 +607,17 @@ msgstr "Save the queue on the server"
 msgid "Saved as {0}"
 msgstr "Saved as {0}"
 
+msgid "Scene"
+msgstr "Scene"
+
+msgid "Scenes"
+msgstr "Scenes"
+
 msgid "Search"
 msgstr "Search"
+
+msgid "Search presets"
+msgstr "Search presets"
 
 msgid "Send the password without a token"
 msgstr "Send the password without a token"
@@ -526,6 +640,9 @@ msgstr "Settings"
 msgid "Shift"
 msgstr "Shift"
 
+msgid "Short"
+msgstr "Short"
+
 msgid "Show folder"
 msgstr "Show folder"
 
@@ -547,6 +664,12 @@ msgstr "Shuffle the queue"
 msgid "Similar artists"
 msgstr "Similar artists"
 
+msgid "Skip"
+msgstr "Skip"
+
+msgid "Skip this preset from now on"
+msgstr "Skip this preset from now on"
+
 msgid "Songs"
 msgstr "Songs"
 
@@ -562,8 +685,14 @@ msgstr "Space"
 msgid "Spectrum behind the curve"
 msgstr "Spectrum behind the curve"
 
+msgid "Spectrum waterfall"
+msgstr "Spectrum waterfall"
+
 msgid "Speech"
 msgstr "Speech"
+
+msgid "Stereo"
+msgstr "Stereo"
 
 msgid "Streaming"
 msgstr "Streaming"
@@ -576,6 +705,9 @@ msgstr "The level is lowered by {0} so that boosted bands do not clip."
 
 msgid "The playlist goes from the server; its songs stay."
 msgstr "The playlist goes from the server; its songs stay."
+
+msgid "The presets in it stay."
+msgstr "The presets in it stay."
 
 msgid "The quality songs from the server play in."
 msgstr "The quality songs from the server play in."
@@ -604,6 +736,9 @@ msgstr "Theme"
 msgid "This help"
 msgstr "This help"
 
+msgid "Time shown"
+msgstr "Time shown"
+
 msgid "Title"
 msgstr "Title"
 
@@ -628,6 +763,9 @@ msgstr "Trust the server's own certificate"
 msgid "Try again"
 msgstr "Try again"
 
+msgid "Undo"
+msgstr "Undo"
+
 msgid "Unknown artist"
 msgstr "Unknown artist"
 
@@ -649,6 +787,12 @@ msgstr "Various artists"
 msgid "Version"
 msgstr "Version"
 
+msgid "View"
+msgstr "View"
+
+msgid "Viridis"
+msgstr "Viridis"
+
 msgid "Visualizer"
 msgstr "Visualizer"
 
@@ -660,6 +804,9 @@ msgstr "Volume"
 
 msgid "Volume up / down"
 msgstr "Volume up / down"
+
+msgid "Wave"
+msgstr "Wave"
 
 msgid "What is playing, after the equalizer"
 msgstr "What is playing, after the equalizer"
@@ -676,6 +823,9 @@ msgstr "Without a connection infrasonic keeps them and reports them later."
 msgid "Without server"
 msgstr "Without server"
 
+msgid "X-Y"
+msgstr "X-Y"
+
 msgid "Years"
 msgstr "Years"
 
@@ -691,8 +841,17 @@ msgstr "the system's output"
 msgid "{0} min"
 msgstr "{0} min"
 
+msgid "{0} s"
+msgstr "{0} s"
+
+msgid "{0} skipped"
+msgstr "{0} skipped"
+
 msgid "{0}s"
 msgstr "{0}s"
+
+msgid "“{0}” is skipped"
+msgstr "“{0}” is skipped"
 
 msgctxt "action"
 msgid "Search"
@@ -731,6 +890,11 @@ msgid "{n} song selected"
 msgid_plural "{n} songs selected"
 msgstr[0] "{n} song selected"
 msgstr[1] "{n} songs selected"
+
+msgid "{n} preset"
+msgid_plural "{n} presets"
+msgstr[0] "{n} preset"
+msgstr[1] "{n} presets"
 
 msgid "Reading… {n} song"
 msgid_plural "Reading… {n} songs"

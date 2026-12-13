@@ -7,6 +7,7 @@ import { Tokens } from "tokens.slint";
 import { Button, Cover, Icon, IconButton, Icons } from "widgets.slint";
 import { Panel, Player, Queue, QueueRow } from "player.slint";
 import { EqPage } from "eq.slint";
+import { PresetsPage } from "vis.slint";
 export { Panel, Queue, QueueRow }
 
 // The heights the queue's rows have, which moving one counts on.
@@ -272,7 +273,7 @@ component LyricsPage inherits Rectangle {
     }
 }
 
-// The panel: its tabs, the queue or the lyrics.
+// The panel: its tabs, the queue, the lyrics, the equalizer or the presets.
 export component SidePanel inherits Rectangle {
     background: Tokens.surface;
     Rectangle {
@@ -303,6 +304,12 @@ export component SidePanel inherits Rectangle {
                 current: Queue.panel == Panel.equalizer;
                 clicked => { Queue.panel = Panel.equalizer; }
             }
+            // The presets while the visualizer shows.
+            if Player.visualizer: PanelTab {
+                name: @tr("Presets");
+                current: Queue.panel == Panel.presets;
+                clicked => { Queue.panel = Panel.presets; }
+            }
             Rectangle { horizontal-stretch: 1; }
             IconButton {
                 icon: Icons.remove;
@@ -322,6 +329,9 @@ export component SidePanel inherits Rectangle {
             vertical-stretch: 1;
         }
         if Queue.panel == Panel.equalizer: EqPage {
+            vertical-stretch: 1;
+        }
+        if Queue.panel == Panel.presets: PresetsPage {
             vertical-stretch: 1;
         }
     }
