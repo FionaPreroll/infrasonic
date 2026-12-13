@@ -55,6 +55,9 @@ msgstr "Alle"
 msgid "Appearance"
 msgstr "Darstellung"
 
+msgid "Apr"
+msgstr "Apr."
+
 msgid "Artists"
 msgstr "Künstler"
 
@@ -67,8 +70,14 @@ msgstr "Wie beim Streaming"
 msgid "Asking the server…"
 msgstr "Frage den Server…"
 
+msgid "At the end of the song"
+msgstr "Am Ende des Songs"
+
 msgid "Audio books and podcasts start where you stopped."
 msgstr "Hörbücher und Podcasts beginnen dort, wo du aufgehört hast."
+
+msgid "Aug"
+msgstr "Aug."
 
 msgid "Auto"
 msgstr "Auto"
@@ -81,6 +90,12 @@ msgstr "Mehr Bass"
 
 msgid "Black"
 msgstr "Schwarz"
+
+msgid "Bookmark this position"
+msgstr "Position merken"
+
+msgid "Bookmarks"
+msgstr "Lesezeichen"
 
 msgid "Build"
 msgstr "Build"
@@ -160,6 +175,9 @@ msgstr "Dunkel"
 msgid "Date"
 msgstr "Datum"
 
+msgid "Dec"
+msgstr "Dez."
+
 msgid "Delete"
 msgstr "Löschen"
 
@@ -220,8 +238,17 @@ msgstr "Favoriten können von selbst offline bleiben."
 msgid "Favorites stay offline by themselves."
 msgstr "Favoriten bleiben von selbst offline."
 
+msgid "Feb"
+msgstr "Feb."
+
 msgid "Flat"
 msgstr "Neutral"
+
+msgid "For music"
+msgstr "Für Musik"
+
+msgid "For podcasts and audio books"
+msgstr "Für Podcasts und Hörbücher"
 
 msgid "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
 msgstr "Für selbst signierte Server, die du selbst betreibst. Nur das Zertifikat vom ersten Verbinden wird akzeptiert."
@@ -238,14 +265,29 @@ msgstr "Ab {0} Minuten"
 msgid "Genres"
 msgstr "Genres"
 
+msgid "Go to album"
+msgstr "Zum Album"
+
+msgid "Go to artist"
+msgstr "Zum Künstler"
+
 msgid "Hide password"
 msgstr "Passwort verbergen"
 
 msgid "How much louder or quieter they play."
 msgstr "Wie viel lauter oder leiser sie spielen."
 
+msgid "Jan"
+msgstr "Jan."
+
 msgid "Jazz"
 msgstr "Jazz"
+
+msgid "Jul"
+msgstr "Juli"
+
+msgid "Jun"
+msgstr "Juni"
 
 msgid "Keep favorites offline"
 msgstr "Favoriten offline behalten"
@@ -316,6 +358,12 @@ msgstr "Songtext"
 msgid "Manage servers"
 msgstr "Server verwalten"
 
+msgid "Mar"
+msgstr "März"
+
+msgid "May"
+msgstr "Mai"
+
 msgid "More"
 msgstr "Mehr"
 
@@ -324,6 +372,9 @@ msgstr "Meiste Alben"
 
 msgid "Most played"
 msgstr "Meistgespielt"
+
+msgid "Music has a speed of its own."
+msgstr "Musik hat ein eigenes Tempo."
 
 msgid "Mute"
 msgstr "Stumm schalten"
@@ -352,6 +403,9 @@ msgstr "Neue Auswahl"
 msgid "Next"
 msgstr "Weiter"
 
+msgid "No bookmarks yet. Bookmark this position, in the ⋯ menu beside the song, keeps where you are."
+msgstr "Noch keine Lesezeichen. Position merken im ⋯-Menü neben dem Titel hält fest, wo du bist."
+
 msgid "No lyrics for this song."
 msgstr "Kein Songtext für diesen Titel."
 
@@ -360,6 +414,12 @@ msgstr "Noch keine Playlists."
 
 msgid "No songs yet."
 msgstr "Noch keine Titel."
+
+msgid "Note"
+msgstr "Notiz"
+
+msgid "Note on the bookmark"
+msgstr "Notiz zum Lesezeichen"
 
 msgid "Nothing found for “{0}”"
 msgstr "Nichts gefunden für „{0}“"
@@ -370,11 +430,17 @@ msgstr "Noch ist nichts offline. Ein Album behältst du auf seiner Seite offline
 msgid "Nothing is playing."
 msgstr "Es läuft nichts."
 
+msgid "Nov"
+msgstr "Nov."
+
 msgid "Now"
 msgstr "Jetzt"
 
 msgid "Now: {0}"
 msgstr "Gerade: {0}"
+
+msgid "Oct"
+msgstr "Okt."
 
 msgid "Off"
 msgstr "Aus"
@@ -432,6 +498,9 @@ msgstr "Playlist-Menü"
 
 msgid "Playlists"
 msgstr "Playlists"
+
+msgid "Podcasts and audio books have a speed of their own."
+msgstr "Podcasts und Hörbücher haben ein eigenes Tempo."
 
 msgid "Pop"
 msgstr "Pop"
@@ -586,6 +655,9 @@ msgstr "Suche"
 msgid "Send the password without a token"
 msgstr "Passwort ohne Token senden"
 
+msgid "Sep"
+msgstr "Sept."
+
 msgid "Separate for each output"
 msgstr "Getrennt je Ausgabegerät"
 
@@ -628,8 +700,14 @@ msgstr "Ähnliche Künstler"
 msgid "Single songs"
 msgstr "Einzelne Titel"
 
+msgid "Sleep timer"
+msgstr "Sleep-Timer"
+
 msgid "Song cache"
 msgstr "Titel-Cache"
+
+msgid "Song end"
+msgstr "Songende"
 
 msgid "Songs"
 msgstr "Titel"
@@ -652,6 +730,9 @@ msgstr "Spektrum hinter der Kurve"
 msgid "Speech"
 msgstr "Sprache"
 
+msgid "Speed"
+msgstr "Tempo"
+
 msgid "Streaming"
 msgstr "Streaming"
 
@@ -663,6 +744,9 @@ msgstr "Die Dateien gehen von diesem Computer; die Titel bleiben auf dem Server.
 
 msgid "The level is lowered by {0} so that boosted bands do not clip."
 msgstr "Der Pegel wird um {0} gesenkt, damit angehobene Bänder nicht übersteuern."
+
+msgid "The music gets quieter in the last 20 seconds."
+msgstr "Die Musik wird in den letzten 20 Sekunden leiser."
 
 msgid "The next songs are ready before their turn."
 msgstr "Die nächsten Titel liegen bereit, bevor sie dran sind."
@@ -703,6 +787,9 @@ msgstr "Diese Hilfe"
 msgid "Title"
 msgstr "Titel"
 
+msgid "Today"
+msgstr "Heute"
+
 msgid "Top rated"
 msgstr "Bestbewertet"
 
@@ -723,6 +810,9 @@ msgstr "Eigenem Zertifikat des Servers vertrauen"
 
 msgid "Try again"
 msgstr "Erneut versuchen"
+
+msgid "Turn off"
+msgstr "Ausschalten"
 
 msgid "Unknown artist"
 msgstr "Unbekannter Künstler"
@@ -778,11 +868,17 @@ msgstr "Ohne Server"
 msgid "Years"
 msgstr "Jahre"
 
+msgid "Yesterday"
+msgstr "Gestern"
+
 msgid "Your own"
 msgstr "Eigene"
 
 msgid "infrasonic is up to date."
 msgstr "infrasonic ist aktuell."
+
+msgid "of {0}"
+msgstr "von {0}"
 
 msgid "the system's output"
 msgstr "die Ausgabe des Systems"
@@ -792,6 +888,12 @@ msgstr "{0} MB"
 
 msgid "{0} min"
 msgstr "{0} Min."
+
+msgid "{0} min left"
+msgstr "noch {0} Min."
+
+msgid "{0} minutes"
+msgstr "{0} Minuten"
 
 msgid "{0} of {1}"
 msgstr "{0} von {1}"
@@ -804,6 +906,12 @@ msgstr "{0},{1} GB"
 
 msgid "{0}s"
 msgstr "{0}er"
+
+msgid "{1} {0}"
+msgstr "{0}. {1}"
+
+msgid "“{0}”"
+msgstr "„{0}“"
 
 msgctxt "action"
 msgid "Search"
@@ -837,6 +945,11 @@ msgid "{n} playlist"
 msgid_plural "{n} playlists"
 msgstr[0] "{n} Playlist"
 msgstr[1] "{n} Playlists"
+
+msgid "{n} bookmark"
+msgid_plural "{n} bookmarks"
+msgstr[0] "{n} Lesezeichen"
+msgstr[1] "{n} Lesezeichen"
 
 msgid "{n} single song"
 msgid_plural "{n} single songs"
