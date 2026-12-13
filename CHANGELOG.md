@@ -10,6 +10,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: local music by folder. Beside a server, Local has the tabs Albums, Artists and
+  Folders; without one, Folders is a section of its own. A folder shows the way back up, its folders
+  with what they hold and its songs; its ⋯ menu plays, shuffles, queues or leaves it out of the
+  library. Settings › Local music lists the folders left out, says when a library folder cannot be
+  read, and leaves out or takes back a folder.
 - Desktop player: the visualizer has controls. A bar over the picture shows the preset on
   screen with buttons to skip it from now on (with a note to undo it) and to make it a
   favorite (a double click does that too); arrows at the sides and the keys `,` and `.` go to

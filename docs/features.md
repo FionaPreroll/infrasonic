@@ -137,8 +137,8 @@ in a side panel at the player.
 
 | ID | Feature | Android | Web | Terminal | Desktop | Code |
 |---|---|---|---|---|---|---|
-| LOC-folders | Choose, exclude and scan folders | ✓ | ✗ (no folders) | ✓ | ~ (excluding in config.toml) | `core::local`, library; choosing and excluding in Kotlin and tui |
-| LOC-browse | Local music by artist, album, folder | ✓ | ✗ (no folders) | ✓ | ~ (by album) | `core::local`, `library::group` |
+| LOC-folders | Choose, exclude and scan folders | ✓ | ✗ (no folders) | ✓ | ✓ | `core::local`, library; choosing and excluding in Kotlin and tui |
+| LOC-browse | Local music by artist, album, folder | ✓ | ✗ (no folders) | ✓ | ✓ | `core::local`, `library::group` |
 | LOC-mixed | One queue of local and server songs | ✓ | ✗ (no folders) | ✓ | ✓ | core |
 | LOC-tags | Tag editor, several songs at once, file name patterns | ✓ | ✗ (no folders) | – | – | `library::edit`, ffi |
 | LOC-mb | Look albums up on MusicBrainz | ✓ | ✗ (no folders) | – | – | `library::musicbrainz` |

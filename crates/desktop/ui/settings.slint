@@ -54,6 +54,10 @@ export global Settings {
     in property <[string]> devices: [""];
     in-out property <int> device;
     in property <[string]> folders;
+    // Which of them cannot be read now (a drive that is not there).
+    in property <[bool]> folders-gone;
+    // The folders left out when reading (LOC-folders).
+    in property <[string]> excluded;
     // How many songs the library holds, and how far a scan is.
     in property <int> songs;
     in property <bool> scanning;
@@ -126,6 +130,8 @@ export global Settings {
     callback unkeep-all;
     callback add-folder;
     callback remove-folder(int);
+    callback exclude-folder;
+    callback include-folder(int);
     callback rescan;
     // The `i`th server, or with -1 none: the local library alone.
     callback choose-server(int);
@@ -313,8 +319,10 @@ component Appearance inherits VerticalLayout {
 // A library folder: its path, on hover the button that removes it.
 component Folder inherits Rectangle {
     in property <string> path;
+    in property <bool> gone;
+    in property <bool> excluded;
     callback remove;
-    height: 48px;
+    height: root.gone ? 56px : 48px;
     Rectangle {
         y: parent.height - 1px;
         height: 1px;
@@ -324,17 +332,24 @@ component Folder inherits Rectangle {
         HorizontalLayout {
             spacing: Tokens.space * 3;
             Icon {
-                icon: Icons.folder;
+                icon: root.excluded ? Icons.folder-x : Icons.folder;
                 color: Tokens.text-3;
                 y: (parent.height - self.height) / 2;
             }
-            Text {
+            VerticalLayout {
                 horizontal-stretch: 1;
-                text: root.path;
-                color: Tokens.text;
-                font-size: 14px;
-                vertical-alignment: center;
-                overflow: elide;
+                alignment: center;
+                Text {
+                    text: root.path;
+                    color: Tokens.text;
+                    font-size: 14px;
+                    overflow: elide;
+                }
+                if root.gone: Text {
+                    text: @tr("Cannot be read: choose it again.");
+                    color: Tokens.danger;
+                    font-size: Tokens.size-meta;
+                }
             }
             if touch.has-hover: IconButton {
                 icon: Icons.remove;
@@ -413,34 +428,78 @@ component OfflineGroup inherits VerticalLayout {
     }
 }
 
+// A heading inside a group.
+component GroupHead inherits Text {
+    color: Tokens.text;
+    font-size: Tokens.size-group;
+    font-weight: 600;
+    accessible-role: text;
+}
+
 component Local inherits VerticalLayout {
     alignment: start;
     spacing: Tokens.space * 2;
-    Text {
-        text: Settings.folders.length == 0 ? @tr("Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are.") : Settings.scanning ? @tr("Reading {0} of {1} files…", Settings.scan-done, Settings.scan-total) : @tr("{n} song" | "{n} songs" % Settings.songs);
-        color: Tokens.text-2;
-        font-size: 14px;
-        wrap: word-wrap;
+    HorizontalLayout {
+        spacing: Tokens.space * 4;
+        Text {
+            horizontal-stretch: 1;
+            text: Settings.folders.length == 0 ? @tr("Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are.") : Settings.scanning ? @tr("Reading {0} of {1} files…", Settings.scan-done, Settings.scan-total) : @tr("{n} song" | "{n} songs" % Settings.songs);
+            color: Tokens.text-2;
+            font-size: 14px;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        if Settings.folders.length > 0: Button {
+            text: Settings.scanning ? @tr("Reading…") : @tr("Read again");
+            icon: Icons.rescan;
+            spinning: Settings.scanning;
+            clicked => { Settings.rescan(); }
+        }
+    }
+    if Settings.folders.length > 0: GroupHead {
+        text: @tr("Library folders");
     }
     VerticalLayout {
         for path[i] in Settings.folders: Folder {
             path: path;
+            gone: Settings.folders-gone[i];
             remove => { Settings.remove-folder(i); }
         }
     }
     HorizontalLayout {
-        padding-top: Tokens.space * 2;
-        spacing: Tokens.space * 2;
         alignment: start;
         Button {
             text: @tr("Add folder");
             icon: Icons.folder-plus;
             clicked => { Settings.add-folder(); }
         }
-        if Settings.folders.length > 0: Button {
-            text: Settings.scanning ? @tr("Reading…") : @tr("Read again");
-            icon: Icons.rescan;
-            clicked => { Settings.rescan(); }
+    }
+    if Settings.folders.length > 0: VerticalLayout {
+        padding-top: Tokens.space * 6;
+        spacing: Tokens.space;
+        GroupHead {
+            text: @tr("Excluded folders");
+        }
+        Text {
+            text: @tr("Left out when reading. The files stay where they are.");
+            color: Tokens.text-3;
+            font-size: Tokens.size-meta;
+            wrap: word-wrap;
+        }
+    }
+    if Settings.folders.length > 0: VerticalLayout {
+        for path[i] in Settings.excluded: Folder {
+            path: path;
+            excluded: true;
+            remove => { Settings.include-folder(i); }
+        }
+    }
+    if Settings.folders.length > 0: HorizontalLayout {
+        alignment: start;
+        Button {
+            text: @tr("Exclude a folder");
+            icon: Icons.folder-x;
+            clicked => { Settings.exclude-folder(); }
         }
     }
 }

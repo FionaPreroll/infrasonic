@@ -28,9 +28,11 @@ import { Offline, OfflineLoad, OfflinePage } from "offline.slint";
 export { Offline, OfflineLoad }
 import { BookmarkRow, BookmarksPage, Comfort, ComfortMenu } from "comfort.slint";
 export { BookmarkRow, Comfort }
+import { Crumb, FolderLine, FolderList, FolderMenu, Folders } from "folders.slint";
+export { Crumb, FolderLine, Folders }
 
 // `more` holds, in the compact layout, the sections the tabs have no room for.
-export enum View { albums, album, artists, artist, songs, genres, genre, playlists, playlist, offline, bookmarks, search, settings, more }
+export enum View { albums, album, artists, artist, songs, genres, genre, playlists, playlist, folders, offline, bookmarks, search, settings, more }
 
 // The album lists (NAV-structure); recently played and most played are the server's alone, local the local
 // library's albums beside the server's.
@@ -133,6 +135,13 @@ export global Library {
     in property <int> genre-song-count;
     in-out property <bool> genre-songs;
     callback show-genres;
+    // Local music beside a server: its albums, artists or folders (LOC-browse). The artists shown are the
+    // local library's.
+    in-out property <bool> artists-local;
+    callback show-local-artists;
+    callback show-folders;
+    // Back from an artist: to the artists it was opened from.
+    callback artists-back;
     callback sort-genres(int);
     callback open-genre(string);
     callback genre-tab(bool);
@@ -359,6 +368,75 @@ component ListChips inherits HorizontalLayout {
     }
 }
 
+// Local music beside a server: its albums, artists and folders.
+component LocalTabs inherits HorizontalLayout {
+    in property <int> selected;
+    alignment: start;
+    Segmented {
+        name: @tr("Local");
+        options: [@tr("Albums"), @tr("Artists"), @tr("Folders")];
+        selected: root.selected;
+        chosen(i) => {
+            if i == 0 {
+                Library.show-list(AlbumList.local);
+            } else if i == 1 {
+                Library.show-local-artists();
+            } else {
+                Library.show-folders();
+            }
+        }
+    }
+}
+
+// The library's folders, or beside a server the local ones under Local.
+component FoldersView inherits VerticalLayout {
+    in property <length> pad;
+    padding-top: 28px;
+    spacing: 16px;
+    VerticalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        spacing: 16px;
+        PageTitle {
+            title: Library.server ? @tr("Local") : @tr("Folders");
+            count: @tr("{n} song" | "{n} songs" % Folders.songs);
+        }
+        if Library.server: LocalTabs {
+            selected: 2;
+        }
+    }
+    if Library.empty: VerticalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        spacing: Tokens.space * 4;
+        alignment: start;
+        Text {
+            text: @tr("Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are.");
+            color: Tokens.text-2;
+            font-size: Tokens.size-body;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                main: true;
+                text: @tr("Add folder");
+                icon: Icons.folder-plus;
+                clicked => { Settings.add-folder(); }
+            }
+        }
+    }
+    FolderList {
+        vertical-stretch: 1;
+        songs: Library.songs;
+        playing: Library.playing;
+        pad: root.pad;
+        play-song(i) => { Library.songs-play(i); }
+        star(i) => { Library.songs-star(i); }
+        play-next(i) => { Library.songs-next(i); }
+    }
+}
+
 component AlbumsView inherits VerticalLayout {
     in property <bool> expanded;
     in property <[AlbumList]> lists;
@@ -382,6 +460,12 @@ component AlbumsView inherits VerticalLayout {
                 icon: Icons.shuffle;
                 clicked => { Library.shuffle-all(); }
             }
+        }
+    }
+    if Library.list == AlbumList.local && Library.server: HorizontalLayout {
+        padding-left: root.pad;
+        LocalTabs {
+            selected: 0;
         }
     }
     if !root.expanded: HorizontalLayout {
@@ -546,6 +630,11 @@ component MoreView inherits VerticalLayout {
         icon: Icons.folder;
         name: @tr("Local");
         clicked => { Library.show-list(AlbumList.local); }
+    }
+    if !Library.server: NavItem {
+        icon: Icons.folder;
+        name: @tr("Folders");
+        clicked => { Library.show-folders(); }
     }
     if Library.server: NavItem {
         icon: Icons.download;
@@ -855,7 +944,7 @@ export component App inherits Window {
                                 icon: Icons.artists;
                                 name: root.expanded ? @tr("Artists") : "";
                                 label: @tr("Artists");
-                                current: Library.view == View.artists || Library.view == View.artist;
+                                current: (Library.view == View.artists || Library.view == View.artist) && !Library.artists-local;
                                 clicked => { Library.show-artists(); }
                             }
                             NavItem {
@@ -883,8 +972,15 @@ export component App inherits Window {
                                 icon: Icons.folder;
                                 name: root.expanded ? @tr("Local") : "";
                                 label: @tr("Local");
-                                current: Library.view == View.albums && Library.list == AlbumList.local;
+                                current: (Library.view == View.albums && Library.list == AlbumList.local) || Library.view == View.folders || ((Library.view == View.artists || Library.view == View.artist) && Library.artists-local);
                                 clicked => { Library.show-list(AlbumList.local); }
+                            }
+                            if !Library.server: NavItem {
+                                icon: Icons.folder;
+                                name: root.expanded ? @tr("Folders") : "";
+                                label: @tr("Folders");
+                                current: Library.view == View.folders;
+                                clicked => { Library.show-folders(); }
                             }
                             if Library.server: NavItem {
                                 icon: Icons.download;
@@ -955,7 +1051,11 @@ export component App inherits Window {
                 if !Player.visualizer && Library.view == View.songs: SongsView {
                     pad: root.pad;
                 }
+                if !Player.visualizer && Library.view == View.folders: FoldersView {
+                    pad: root.pad;
+                }
                 if !Player.visualizer && Library.view == View.artists: ArtistsPage {
+                    local: Library.artists-local && Library.server;
                     lines: Library.artist-lines;
                     jumps: Library.artist-jumps;
                     count: Library.artist-count;
@@ -966,6 +1066,13 @@ export component App inherits Window {
                     play(id) => { Library.play-artist(id); }
                     wants-cover(id) => { Library.wants-artist-cover(id); }
                     shuffle => { Library.shuffle-artists(); }
+                    tab(i) => {
+                        if i == 0 {
+                            Library.show-list(AlbumList.local);
+                        } else if i == 2 {
+                            Library.show-folders();
+                        }
+                    }
                 }
                 if !Player.visualizer && Library.view == View.artist: ArtistPage {
                     artist: Library.artist;
@@ -975,7 +1082,7 @@ export component App inherits Window {
                     playing: Library.playing;
                     pad: root.pad;
                     tile: root.tile;
-                    back => { Library.show-artists(); }
+                    back => { Library.artists-back(); }
                     play => { Library.artist-play(); }
                     shuffle => { Library.artist-shuffle(); }
                     star => { Library.artist-star(); }
@@ -1107,7 +1214,7 @@ export component App inherits Window {
                 Tab {
                     icon: Icons.artists;
                     name: @tr("Artists");
-                    current: Library.view == View.artists || Library.view == View.artist;
+                    current: (Library.view == View.artists || Library.view == View.artist) && !Library.artists-local;
                     clicked => { Player.visualizer = false; Library.show-artists(); }
                 }
                 Tab {
@@ -1125,7 +1232,7 @@ export component App inherits Window {
                 Tab {
                     icon: Icons.more;
                     name: @tr("More");
-                    current: Library.view == View.more || Library.view == View.settings || Library.view == View.genres || Library.view == View.genre || Library.view == View.playlists || Library.view == View.playlist || Library.view == View.offline || Library.view == View.bookmarks || (Library.view == View.albums && Library.list == AlbumList.local);
+                    current: Library.view == View.more || Library.view == View.settings || Library.view == View.genres || Library.view == View.genre || Library.view == View.playlists || Library.view == View.playlist || Library.view == View.offline || Library.view == View.bookmarks || Library.view == View.folders || Library.artists-local || (Library.view == View.albums && Library.list == AlbumList.local);
                     clicked => { Player.visualizer = false; Library.view = View.more; }
                 }
             }
@@ -1161,6 +1268,7 @@ export component App inherits Window {
     if Vis.menu: PresetMenu { }
     if Vis.list-menu: ListMenu { }
     if Comfort.menu: ComfortMenu { }
+    if Folders.menu: FolderMenu { }
     if Library.ask != Ask.none: Prompt {
         ask: Library.ask;
         subject: Library.ask-subject;

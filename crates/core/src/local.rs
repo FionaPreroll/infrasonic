@@ -570,6 +570,12 @@ impl LocalLibrary {
         })
     }
 
+    /// The library folder the folder `id` is in, and its path there (`/` between folders,
+    /// empty for the library folder itself).
+    pub fn folder_place(&self, id: &str) -> Option<(String, String)> {
+        self.view().folders.get(id).cloned()
+    }
+
     /// All songs below the folder `id`.
     pub fn folder_songs(&self, id: &str) -> Result<Vec<ss::Child>> {
         let view = self.view();
@@ -748,6 +754,10 @@ mod tests {
             .iter()
             .find(|c| c.is_dir && c.title == "Various")
             .unwrap();
+        assert_eq!(
+            library.folder_place(&various.id),
+            Some(("Collection".into(), "Various".into()))
+        );
         let various = library.folder(&various.id).unwrap();
         assert_eq!(various.parent.as_deref(), Some(root.id.as_str()));
         let under = library.folder_songs(&various.id).unwrap();

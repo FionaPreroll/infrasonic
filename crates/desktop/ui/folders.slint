@@ -1,0 +1,275 @@
+// Local music by folder (LOC-browse): the way down from the library folders, a folder's folders, then its songs.
+// Each folder plays, shuffles, queues or is left out of the library (LOC-folders) from its ⋯ menu.
+
+import { ListView } from "std-widgets.slint";
+import { Tokens } from "tokens.slint";
+import { Button, Icon, IconButton, Icons, MenuLine } from "widgets.slint";
+import { SongItem, SongRow, Source } from "library.slint";
+
+// A step of the way down: all library folders (id "", without a name), a library folder, a folder in it.
+export struct Crumb {
+    id: string,
+    name: string,
+}
+
+// A line of the folder page: a folder with what it holds, the head of the songs, or a song.
+export struct FolderLine {
+    // 0 a folder, 1 the head of the songs, 2 a song.
+    kind: int,
+    id: string,
+    name: string,
+    folders: int,
+    songs: int,
+    // A song: its place among the folder's songs.
+    index: int,
+}
+
+export global Folders {
+    in property <[Crumb]> crumbs;
+    in property <[FolderLine]> lines;
+    // All songs below the folder shown, for its title.
+    in property <int> songs;
+    // The ⋯ menu of a folder: where it opens and for which.
+    in-out property <bool> menu;
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    in-out property <string> menu-id;
+    in-out property <length> scroll;
+    callback open(string);
+    callback play(string);
+    callback shuffle(string);
+    callback enqueue(string);
+    callback exclude(string);
+}
+
+// A folder: its name and what it holds; on hover play and ⋯.
+component FolderItem inherits Rectangle {
+    in property <FolderLine> line;
+    height: 52px;
+    border-radius: Tokens.radius-control;
+    background: touch.has-hover || (Folders.menu && Folders.menu-id == line.id) ? Tokens.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: line.name;
+    accessible-action-default => { Folders.open(line.id); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Folders.open(line.id); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                Folders.menu-x = self.absolute-position.x + self.mouse-x;
+                Folders.menu-y = self.absolute-position.y + self.mouse-y;
+                Folders.menu-id = line.id;
+                Folders.menu = true;
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        padding-right: Tokens.space * 2;
+        spacing: Tokens.space * 4;
+        Icon {
+            icon: Icons.folder;
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: line.name;
+            color: Tokens.text;
+            font-size: Tokens.size-body;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            width: 200px;
+            text: (line.folders > 0 ? @tr("{n} folder" | "{n} folders" % line.folders) + " · " : "") + @tr("{n} song" | "{n} songs" % line.songs);
+            color: Tokens.text-3;
+            font-size: Tokens.size-meta;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            width: 76px;
+            alignment: end;
+            spacing: 2px;
+            if touch.has-hover || (Folders.menu && Folders.menu-id == line.id): IconButton {
+                icon: Icons.play;
+                solid: true;
+                name: @tr("Play {0}", line.name);
+                size: 36px;
+                y: (parent.height - self.height) / 2;
+                clicked => { Folders.play(line.id); }
+            }
+            if touch.has-hover || (Folders.menu && Folders.menu-id == line.id): IconButton {
+                icon: Icons.more;
+                name: @tr("More on {0}", line.name);
+                size: 36px;
+                y: (parent.height - self.height) / 2;
+                clicked => {
+                    Folders.menu-x = self.absolute-position.x + self.width;
+                    Folders.menu-y = self.absolute-position.y + self.height;
+                    Folders.menu-id = line.id;
+                    Folders.menu = true;
+                }
+            }
+        }
+    }
+}
+
+// The way down: each step leads back up, the last is where we are.
+component Trail inherits HorizontalLayout {
+    alignment: start;
+    spacing: 6px;
+    for crumb[i] in Folders.crumbs: HorizontalLayout {
+        spacing: 6px;
+        if i > 0: Icon {
+            icon: Icons.chevron-right;
+            color: Tokens.text-3;
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+        }
+        Rectangle {
+            height: 28px;
+            accessible-role: button;
+            accessible-label: crumb.id == "" ? @tr("All folders") : crumb.name;
+            accessible-action-default => { Folders.open(crumb.id); }
+            HorizontalLayout {
+                Text {
+                    text: crumb.id == "" ? @tr("All folders") : crumb.name;
+                    color: i + 1 == Folders.crumbs.length || touch.has-hover ? Tokens.text : Tokens.text-2;
+                    font-size: 14px;
+                    font-weight: i + 1 == Folders.crumbs.length ? 600 : 400;
+                    vertical-alignment: center;
+                }
+            }
+            touch := TouchArea {
+                enabled: i + 1 < Folders.crumbs.length;
+                mouse-cursor: self.enabled ? pointer : default;
+                clicked => { Folders.open(crumb.id); }
+            }
+        }
+    }
+}
+
+// A folder's page below its title: the way down, play and shuffle, the folders, the songs.
+export component FolderList inherits VerticalLayout {
+    // The folder's songs, the lines of the songs point into.
+    in property <[SongRow]> songs;
+    in property <string> playing;
+    in property <length> pad;
+    callback play-song(int);
+    callback star(int);
+    callback play-next(int);
+    property <string> here: Folders.crumbs.length > 0 ? Folders.crumbs[Folders.crumbs.length - 1].id : "";
+    spacing: 12px;
+    VerticalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        spacing: 12px;
+        if Folders.crumbs.length > 0: Trail { }
+        if Folders.songs > 0 && root.here != "": HorizontalLayout {
+            alignment: start;
+            spacing: Tokens.space * 2;
+            Button {
+                main: true;
+                text: @tr("Play folder");
+                icon: Icons.play;
+                clicked => { Folders.play(root.here); }
+            }
+            Button {
+                text: @tr("Shuffle");
+                icon: Icons.shuffle;
+                clicked => { Folders.shuffle(root.here); }
+            }
+        }
+    }
+    list := ListView {
+        vertical-stretch: 1;
+        changed content-y => { Folders.scroll = self.content-y; }
+        for line in Folders.lines: VerticalLayout {
+            padding-left: root.pad - Tokens.space * 3;
+            padding-right: root.pad - Tokens.space * 3;
+            if line.kind == 0: FolderItem {
+                line: line;
+            }
+            if line.kind == 1: HorizontalLayout {
+                padding-left: Tokens.space * 3;
+                padding-top: 20px;
+                padding-bottom: 6px;
+                Text {
+                    text: @tr("{n} song in this folder" | "{n} songs in this folder" % line.songs);
+                    color: Tokens.text-2;
+                    font-size: 15px;
+                    font-weight: 600;
+                }
+            }
+            if line.kind == 2: SongItem {
+                song: root.songs[line.index];
+                source: Source.songs;
+                index: line.index;
+                with-artist: true;
+                playing: root.songs[line.index].id == root.playing;
+                play => { root.play-song(line.index); }
+                star => { root.star(line.index); }
+                play-next => { root.play-next(line.index); }
+            }
+        }
+    }
+}
+
+// A folder's ⋯ menu.
+export component FolderMenu inherits Rectangle {
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                Folders.menu = false;
+            }
+        }
+    }
+    box := Rectangle {
+        x: min(Folders.menu-x - self.width, root.width - self.width - 8px).max(8px);
+        y: min(Folders.menu-y, root.height - self.height - 8px);
+        width: 232px;
+        height: lines.preferred-height;
+        background: Tokens.raised;
+        border-radius: Tokens.radius-sheet;
+        border-width: 1px;
+        border-color: Tokens.line;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000060;
+        TouchArea { }
+        lines := VerticalLayout {
+            padding: 6px;
+            MenuLine {
+                icon: Icons.play;
+                name: @tr("Play");
+                clicked => { Folders.menu = false; Folders.play(Folders.menu-id); }
+            }
+            MenuLine {
+                icon: Icons.shuffle;
+                name: @tr("Shuffle");
+                clicked => { Folders.menu = false; Folders.shuffle(Folders.menu-id); }
+            }
+            MenuLine {
+                icon: Icons.add-to-queue;
+                name: @tr("Add to queue");
+                clicked => { Folders.menu = false; Folders.enqueue(Folders.menu-id); }
+            }
+            Rectangle {
+                height: 9px;
+                Rectangle {
+                    height: 1px;
+                    background: Tokens.line;
+                }
+            }
+            MenuLine {
+                icon: Icons.folder-x;
+                name: @tr("Exclude folder");
+                clicked => { Folders.menu = false; Folders.exclude(Folders.menu-id); }
+            }
+        }
+    }
+}
