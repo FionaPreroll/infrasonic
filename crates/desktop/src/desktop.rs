@@ -31,6 +31,7 @@ use rand::seq::SliceRandom;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc::UnboundedSender;
 
+mod comfort;
 mod offline;
 mod vis;
 
@@ -40,8 +41,8 @@ use crate::media::{Media, MediaAction};
 use crate::server::{Checked, Field, Form};
 use crate::ui::{
     AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
-    ArtistSizes, Ask, EqChoice, EqPanel, GenreLine, GenreRow, Group, Jump, Library, LogLine,
-    NowPlaying, Offline, Panel, Pick, Player, PlaylistCard, PlaylistChoice, PlaylistInfo,
+    ArtistSizes, Ask, Comfort, EqChoice, EqPanel, GenreLine, GenreRow, Group, Jump, Library,
+    LogLine, NowPlaying, Offline, Panel, Pick, Player, PlaylistCard, PlaylistChoice, PlaylistInfo,
     PlaylistLine, Queue, QueueRow, Repeat, ServerRow, Settings, SongRow, Songs, Source, Theme,
     Update, View,
 };
@@ -124,6 +125,8 @@ pub enum Msg {
     Favorites(Vec<ss::Child>),
     /// The server keeps a favorite more or less.
     Starred,
+    /// The bookmarks on the server.
+    Bookmarks(u64, Result<Vec<ss::Bookmark>, String>),
 }
 
 /// What to show once a playlist changed on the server.
@@ -279,6 +282,8 @@ pub struct Desktop {
     vis: Option<vis::Vis>,
     /// What is kept offline.
     kept: offline::Kept,
+    /// Speed, sleep timer and bookmarks.
+    comfort: comfort::Comforts,
 }
 
 impl std::fmt::Debug for Desktop {
@@ -379,6 +384,7 @@ impl Desktop {
             eq_changed: false,
             vis: None,
             kept: offline::Kept::default(),
+            comfort: comfort::Comforts::default(),
         };
         let lib = app.global::<Library>();
         lib.set_album_rows(ModelRc::from(Rc::clone(&d.album_lines)));
@@ -475,6 +481,7 @@ impl Desktop {
             Msg::Downloaded(run) => self.downloaded(run),
             Msg::Favorites(songs) => self.favorites(songs),
             Msg::Starred => self.keep_favorites(),
+            Msg::Bookmarks(n, r) if n == self.asked.list => self.bookmarks(r),
             Msg::Media(MediaAction::Command(c)) => self.send(c),
             Msg::Media(MediaAction::Quit) => {
                 let _ = slint::quit_event_loop();
@@ -579,6 +586,7 @@ impl Desktop {
         self.covers.set_server(client.clone());
         self.send_eq();
         self.open_offline();
+        self.show_comfort();
         self.server_scanning = false;
         self.playlists.clear();
         self.playlist = None;
@@ -602,6 +610,8 @@ impl Desktop {
             View::Genres | View::Genre => self.show_genres(),
             View::Playlists | View::Playlist if self.server.is_some() => self.show_playlists(),
             View::Playlists | View::Playlist => lib.set_view(View::Albums),
+            View::Bookmarks if self.server.is_some() => self.show_bookmarks(),
+            View::Bookmarks | View::Offline => lib.set_view(View::Albums),
             View::Albums | View::Album => {}
             other => lib.set_view(other),
         }
@@ -1264,6 +1274,7 @@ impl Desktop {
     fn set_cover(&mut self, id: &str, image: &Image) {
         self.set_card_cover(id, image);
         self.offline_cover(id, image);
+        self.bookmark_cover(id, image);
         let Some(app) = self.ui() else { return };
         if let Some(a) = self.album.as_ref().filter(|a| cover_id(a) == id) {
             let lib = app.global::<Library>();
@@ -2428,6 +2439,7 @@ impl Desktop {
             }
             Ask::NewList | Ask::RenameList | Ask::DeleteList => self.answer_list(ask, &text),
             Ask::Unkeep | Ask::UnkeepAll => self.answer_unkeep(ask),
+            Ask::NoteBookmark => self.note_bookmark(text),
             Ask::NameSongs => {
                 let ids = self
                     .picked_songs()
@@ -2829,6 +2841,8 @@ impl Desktop {
         let snapshot = self.session.snapshot();
         self.follow(&snapshot);
         self.follow_visualizer();
+        self.comfort_tick(&snapshot);
+        self.show_position(snapshot.position);
         if std::mem::take(&mut self.eq_changed) {
             self.save();
         }
@@ -3653,6 +3667,27 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     songs.on_keep(move || with(&w, |d| d.keep_picked()));
     let w = on();
     songs.on_unkeep(move || with(&w, |d| d.unkeep_picked()));
+    let comfort = app.global::<Comfort>();
+    let w = on();
+    comfort.on_set_speed(move |i| with(&w, move |d| d.set_speed(i as usize)));
+    let w = on();
+    comfort.on_set_sleep(move |m| with(&w, move |d| d.set_sleep(m)));
+    let w = on();
+    comfort.on_bookmark(move || with(&w, |d| d.bookmark_now()));
+    let w = on();
+    comfort.on_open_album(move || with(&w, |d| d.open_playing(false)));
+    let w = on();
+    comfort.on_open_artist(move || with(&w, |d| d.open_playing(true)));
+    let w = on();
+    comfort.on_play_bookmark(move |i| with(&w, move |d| d.play_bookmark(i as usize)));
+    let w = on();
+    comfort.on_edit_bookmark(move |i| with(&w, move |d| d.edit_bookmark(i as usize)));
+    let w = on();
+    comfort.on_remove_bookmark(move |i| with(&w, move |d| d.remove_bookmark(i as usize)));
+    let w = on();
+    comfort.on_wants_cover(move |i| with(&w, move |d| d.bookmark_wants_cover(i as usize)));
+    let w = on();
+    lib.on_show_bookmarks(move || with(&w, |d| d.show_bookmarks()));
     let kept = app.global::<Offline>();
     let w = on();
     kept.on_set_mode(move |on| with(&w, move |d| d.set_offline_mode(on)));
@@ -4066,16 +4101,21 @@ pub fn crossfade_index(secs: f32) -> usize {
         .map_or(0, |(i, _)| i)
 }
 
-/// Show the texts in `language`; for the system's, German where the system speaks German, else English.
-pub fn select_language(language: Language) {
-    let code = match language {
+/// The language texts are shown in: for the system's, German where the system speaks German, else English.
+fn language_code(language: Language) -> &'static str {
+    match language {
         Language::En => "en",
         Language::De => "de",
         Language::Auto => match sys_locale::get_locale() {
             Some(l) if l.starts_with("de") => "de",
             _ => "en",
         },
-    };
+    }
+}
+
+/// Show the texts in `language`.
+pub fn select_language(language: Language) {
+    let code = language_code(language);
     if let Err(e) = slint::select_bundled_translation(code) {
         tracing::warn!("no texts in {code}: {e}");
     }

@@ -36,7 +36,7 @@ export struct PlaylistLine {
 }
 
 // What the dialog asks: a name for the queue as a playlist, a new name or description, or whether to delete.
-export enum Ask { none, name-queue, name-songs, rename, describe, delete, save-preset, rename-preset, delete-preset, new-list, rename-list, delete-list, unkeep, unkeep-all }
+export enum Ask { none, name-queue, name-songs, rename, describe, delete, save-preset, rename-preset, delete-preset, new-list, rename-list, delete-list, unkeep, unkeep-all, note-bookmark }
 
 // The heights of a playlist's rows, which moving one counts on.
 global Rows {
@@ -571,7 +571,7 @@ export component Prompt inherits Rectangle {
             padding: 24px;
             spacing: 16px;
             title := Text {
-                text: root.ask == Ask.name-queue ? @tr("Save the queue as a playlist") : root.ask == Ask.name-songs ? @tr("New playlist") : root.ask == Ask.rename ? @tr("Rename the playlist") : root.ask == Ask.describe ? @tr("Describe the playlist") : root.ask == Ask.save-preset ? @tr("Save as preset") : root.ask == Ask.rename-preset ? @tr("Rename the preset") : root.ask == Ask.new-list ? @tr("New preset list") : root.ask == Ask.rename-list ? @tr("Rename the list") : root.ask == Ask.unkeep ? @tr("Remove “{0}” from offline?", root.subject) : root.ask == Ask.unkeep-all ? @tr("Remove all songs kept offline?") : @tr("Delete “{0}”?", root.subject);
+                text: root.ask == Ask.name-queue ? @tr("Save the queue as a playlist") : root.ask == Ask.name-songs ? @tr("New playlist") : root.ask == Ask.rename ? @tr("Rename the playlist") : root.ask == Ask.describe ? @tr("Describe the playlist") : root.ask == Ask.save-preset ? @tr("Save as preset") : root.ask == Ask.rename-preset ? @tr("Rename the preset") : root.ask == Ask.new-list ? @tr("New preset list") : root.ask == Ask.rename-list ? @tr("Rename the list") : root.ask == Ask.unkeep ? @tr("Remove “{0}” from offline?", root.subject) : root.ask == Ask.unkeep-all ? @tr("Remove all songs kept offline?") : root.ask == Ask.note-bookmark ? @tr("Note on the bookmark") : @tr("Delete “{0}”?", root.subject);
                 color: Tokens.text;
                 font-size: 17px;
                 font-weight: 600;
@@ -597,7 +597,7 @@ export component Prompt inherits Rectangle {
             }
             if root.ask != Ask.delete && root.ask != Ask.delete-preset && root.ask != Ask.delete-list && root.ask != Ask.unkeep && root.ask != Ask.unkeep-all: NameInput {
                 text <=> root.text;
-                placeholder: root.ask == Ask.describe ? @tr("Description") : root.ask == Ask.save-preset || root.ask == Ask.rename-preset ? @tr("Name of the preset") : root.ask == Ask.new-list || root.ask == Ask.rename-list ? @tr("Name of the list") : @tr("Name of the playlist");
+                placeholder: root.ask == Ask.describe || root.ask == Ask.note-bookmark ? @tr("Description") : root.ask == Ask.save-preset || root.ask == Ask.rename-preset ? @tr("Name of the preset") : root.ask == Ask.new-list || root.ask == Ask.rename-list ? @tr("Name of the list") : @tr("Name of the playlist");
                 accepted(t) => { root.answered(root.ask, t); }
                 cancelled => { root.cancelled(); }
             }

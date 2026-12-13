@@ -1,0 +1,486 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Speed, sleep timer and bookmarks (PLAY-speed, PLAY-sleep, LIB-bookmarks): the ⋯ menu beside the song playing, the
+// chips in the player bar while one is set, and the Bookmarks section.
+
+import { Tokens } from "tokens.slint";
+import { Cover, Icon, IconButton, Icons, MenuLine } from "widgets.slint";
+import { PageTitle } from "library.slint";
+
+// A position kept on the server in a song.
+export struct BookmarkRow {
+    id: string,
+    title: string,
+    artist: string,
+    comment: string,
+    album: string,
+    cover: image,
+    position: string,
+    duration: string,
+    progress: float,
+    // Days since it was kept (0 today, 1 yesterday, -1 not known), else its day and month.
+    days: int,
+    day: int,
+    month: int,
+}
+
+export global Comfort {
+    // The menu over the window, where the ⋯ button is, and the list open beside it (0 none, 1 speed, 2 sleep).
+    in-out property <bool> menu;
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    in-out property <int> sub;
+    // The speeds to choose from, as "1.25×", and the one of the song playing; whether it is spoken word, which
+    // has a speed of its own.
+    in property <[string]> speeds;
+    in property <int> speed: 1;
+    in property <bool> spoken;
+    // Minutes left of the sleep timer (-1 off), or it pauses at the end of the song.
+    in property <int> sleep: -1;
+    in property <bool> sleep-end;
+    // Where the song playing is, for Keep position.
+    in property <string> position;
+    // With a server: bookmarks.
+    in property <bool> server;
+    in property <[BookmarkRow]> bookmarks;
+    in property <bool> bookmarks-loaded;
+    callback set-speed(int);
+    // Minutes; 0 off, -1 at the end of the song.
+    callback set-sleep(int);
+    callback bookmark;
+    callback open-album;
+    callback open-artist;
+    callback play-bookmark(int);
+    callback edit-bookmark(int);
+    callback remove-bookmark(int);
+    callback wants-cover(int);
+    pure public function speed-label() -> string {
+        return root.speed >= 0 && root.speed < root.speeds.length ? root.speeds[root.speed] : "";
+    }
+    pure public function sleep-label() -> string {
+        return root.sleep-end ? @tr("Song end") : @tr("{0} min", root.sleep);
+    }
+}
+
+// A chip in the player bar while a speed or the sleep timer is set; a click opens its list.
+export component Chip inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    callback clicked;
+    height: 28px;
+    width: row.preferred-width;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Tokens.line;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    row := HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 6px;
+        Icon {
+            icon: root.icon;
+            color: Tokens.text-2;
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.text;
+            color: Tokens.text;
+            font-size: Tokens.size-meta;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Note inherits Text {
+    color: Tokens.text-3;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+component Line inherits Rectangle {
+    height: 9px;
+    Rectangle {
+        height: 1px;
+        background: Tokens.line;
+    }
+}
+
+// The ⋯ menu: speed and sleep timer with their lists, keep the position, go to the album or the artist.
+export component ComfortMenu inherits Rectangle {
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                Comfort.menu = false;
+                Comfort.sub = 0;
+            }
+        }
+    }
+    box := Rectangle {
+        x: min(Comfort.menu-x, root.width - self.width - 8px);
+        y: max(8px, Comfort.menu-y - self.height - 8px);
+        width: 240px;
+        height: lines.preferred-height;
+        background: Tokens.raised;
+        border-radius: Tokens.radius-sheet;
+        border-width: 1px;
+        border-color: Tokens.line;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000060;
+        TouchArea { }
+        lines := VerticalLayout {
+            padding: 6px;
+            speed-line := MenuLine {
+                icon: Icons.speed;
+                name: @tr("Speed");
+                more: true;
+                background: Comfort.sub == 1 || self.hovered ? Tokens.hover : transparent;
+                changed hovered => { if self.hovered { Comfort.sub = 1; } }
+                clicked => { Comfort.sub = 1; }
+                Text {
+                    text: Comfort.speed-label();
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    vertical-alignment: center;
+                }
+            }
+            MenuLine {
+                icon: Icons.sleep;
+                name: @tr("Sleep timer");
+                more: true;
+                background: Comfort.sub == 2 || self.hovered ? Tokens.hover : transparent;
+                changed hovered => { if self.hovered { Comfort.sub = 2; } }
+                clicked => { Comfort.sub = 2; }
+                Text {
+                    text: Comfort.sleep >= 0 || Comfort.sleep-end ? Comfort.sleep-label() : @tr("Off");
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    vertical-alignment: center;
+                }
+            }
+            if Comfort.server: Line { }
+            if Comfort.server: MenuLine {
+                icon: Icons.bookmark;
+                name: @tr("Bookmark this position");
+                changed hovered => { if self.hovered { Comfort.sub = 0; } }
+                clicked => {
+                    Comfort.menu = false;
+                    Comfort.bookmark();
+                }
+                Text {
+                    text: Comfort.position;
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    vertical-alignment: center;
+                }
+            }
+            Line { }
+            MenuLine {
+                icon: Icons.albums;
+                name: @tr("Go to album");
+                changed hovered => { if self.hovered { Comfort.sub = 0; } }
+                clicked => {
+                    Comfort.menu = false;
+                    Comfort.open-album();
+                }
+            }
+            MenuLine {
+                icon: Icons.artists;
+                name: @tr("Go to artist");
+                changed hovered => { if self.hovered { Comfort.sub = 0; } }
+                clicked => {
+                    Comfort.menu = false;
+                    Comfort.open-artist();
+                }
+            }
+        }
+    }
+    if Comfort.sub == 1: Rectangle {
+        width: 200px;
+        height: speeds.preferred-height;
+        x: box.x + box.width + 4px;
+        y: max(8px, min(box.y, root.height - self.height - 8px));
+        background: Tokens.raised;
+        border-radius: Tokens.radius-sheet;
+        border-width: 1px;
+        border-color: Tokens.line;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000060;
+        TouchArea { }
+        speeds := VerticalLayout {
+            padding: 6px;
+            HorizontalLayout {
+                height: 28px;
+                padding-left: 10px;
+                Text {
+                    text: Comfort.spoken ? @tr("For podcasts and audio books") : @tr("For music");
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    vertical-alignment: center;
+                }
+            }
+            for label[i] in Comfort.speeds: MenuLine {
+                icon: i == Comfort.speed ? Icons.check : "";
+                name: label;
+                clicked => {
+                    Comfort.menu = false;
+                    Comfort.sub = 0;
+                    Comfort.set-speed(i);
+                }
+            }
+            Line { }
+            HorizontalLayout {
+                padding: 10px;
+                padding-top: 4px;
+                Note {
+                    text: Comfort.spoken ? @tr("Music has a speed of its own.") : @tr("Podcasts and audio books have a speed of their own.");
+                }
+            }
+        }
+    }
+    if Comfort.sub == 2: Rectangle {
+        width: 240px;
+        height: sleeps.preferred-height;
+        x: box.x + box.width + 4px;
+        y: max(8px, min(box.y, root.height - self.height - 8px));
+        background: Tokens.raised;
+        border-radius: Tokens.radius-sheet;
+        border-width: 1px;
+        border-color: Tokens.line;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000060;
+        TouchArea { }
+        sleeps := VerticalLayout {
+            padding: 6px;
+            if Comfort.sleep >= 0 || Comfort.sleep-end: MenuLine {
+                icon: Icons.remove;
+                name: @tr("Turn off");
+                clicked => {
+                    Comfort.menu = false;
+                    Comfort.sub = 0;
+                    Comfort.set-sleep(0);
+                }
+                Text {
+                    text: Comfort.sleep-end ? @tr("Song end") : @tr("{0} min left", Comfort.sleep);
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    vertical-alignment: center;
+                }
+            }
+            if Comfort.sleep >= 0 || Comfort.sleep-end: Line { }
+            for minutes in [15, 30, 45, 60, 90]: MenuLine {
+                name: @tr("{0} minutes", minutes);
+                clicked => {
+                    Comfort.menu = false;
+                    Comfort.sub = 0;
+                    Comfort.set-sleep(minutes);
+                }
+            }
+            MenuLine {
+                name: @tr("At the end of the song");
+                clicked => {
+                    Comfort.menu = false;
+                    Comfort.sub = 0;
+                    Comfort.set-sleep(-1);
+                }
+            }
+            Line { }
+            HorizontalLayout {
+                padding: 10px;
+                padding-top: 4px;
+                Note {
+                    text: @tr("The music gets quieter in the last 20 seconds.");
+                }
+            }
+        }
+    }
+}
+
+component BookmarkLine inherits Rectangle {
+    in property <BookmarkRow> mark;
+    in property <bool> wide;
+    callback play;
+    callback edit;
+    callback remove;
+    callback wants-cover;
+    height: 80px;
+    border-radius: Tokens.radius-control;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: root.mark.title;
+    accessible-action-default => { root.play(); }
+    init => {
+        if root.mark.cover.width == 0 {
+            root.wants-cover();
+        }
+    }
+    touch := TouchArea {
+        double-clicked => { root.play(); }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: Tokens.space * 4;
+            Rectangle {
+                width: 44px;
+                Cover {
+                    y: (parent.height - self.height) / 2;
+                    width: 44px;
+                    height: 44px;
+                    source: root.mark.cover;
+                    name: root.mark.title;
+                }
+                if touch.has-hover: Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 44px;
+                    height: 44px;
+                    background: #00000080;
+                    accessible-role: button;
+                    accessible-label: @tr("Play");
+                    Icon {
+                        icon: Icons.play;
+                        solid: true;
+                        color: white;
+                        width: 16px;
+                        height: 16px;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.play(); }
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 2;
+                spacing: 2px;
+                Text {
+                    text: root.mark.title;
+                    color: Tokens.text;
+                    font-size: Tokens.size-body;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.mark.artist;
+                    color: Tokens.text-2;
+                    font-size: Tokens.size-meta;
+                    overflow: elide;
+                }
+                if root.mark.comment != "": Text {
+                    text: @tr("“{0}”", root.mark.comment);
+                    color: Tokens.text-2;
+                    font-size: Tokens.size-meta;
+                    overflow: elide;
+                }
+            }
+            if root.wide: Text {
+                horizontal-stretch: 1;
+                text: root.mark.album;
+                color: Tokens.text-2;
+                font-size: 14px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            VerticalLayout {
+                width: 160px;
+                alignment: center;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 4px;
+                    alignment: start;
+                    Text {
+                        text: root.mark.position;
+                        color: Tokens.text;
+                        font-size: 14px;
+                    }
+                    Text {
+                        text: @tr("of {0}", root.mark.duration);
+                        color: Tokens.text-2;
+                        font-size: 14px;
+                    }
+                }
+                Rectangle {
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: Tokens.line;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * root.mark.progress;
+                        border-radius: 1.5px;
+                        background: Tokens.text-2;
+                    }
+                }
+            }
+            Rectangle {
+                width: 88px;
+                if touch.has-hover: HorizontalLayout {
+                    alignment: end;
+                    spacing: 2px;
+                    IconButton {
+                        icon: Icons.edit;
+                        name: @tr("Note");
+                        size: 36px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.edit(); }
+                    }
+                    IconButton {
+                        icon: Icons.remove;
+                        name: @tr("Delete");
+                        size: 36px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.remove(); }
+                    }
+                }
+                if !touch.has-hover: Text {
+                    width: parent.width;
+                    text: root.mark.days == 0 ? @tr("Today") : root.mark.days == 1 ? @tr("Yesterday") : root.mark.days < 0 ? "" : @tr("{1} {0}", root.mark.day, [@tr("Jan"), @tr("Feb"), @tr("Mar"), @tr("Apr"), @tr("May"), @tr("Jun"), @tr("Jul"), @tr("Aug"), @tr("Sep"), @tr("Oct"), @tr("Nov"), @tr("Dec")][root.mark.month - 1]);
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+export component BookmarksPage inherits Rectangle {
+    in property <length> pad;
+    property <bool> wide: root.width >= Tokens.layout-medium;
+    Flickable {
+        VerticalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            padding-top: 28px;
+            padding-bottom: 40px;
+            spacing: 4px;
+            alignment: start;
+            PageTitle {
+                title: @tr("Bookmarks");
+                count: Comfort.bookmarks.length == 0 ? "" : @tr("{n} bookmark" | "{n} bookmarks" % Comfort.bookmarks.length);
+            }
+            Rectangle { height: 20px; }
+            if Comfort.bookmarks-loaded && Comfort.bookmarks.length == 0: Text {
+                text: @tr("No bookmarks yet. Bookmark this position, in the ⋯ menu beside the song, keeps where you are.");
+                color: Tokens.text-2;
+                font-size: Tokens.size-body;
+                wrap: word-wrap;
+            }
+            for mark[i] in Comfort.bookmarks: BookmarkLine {
+                mark: mark;
+                wide: root.wide;
+                play => { Comfort.play-bookmark(i); }
+                edit => { Comfort.edit-bookmark(i); }
+                remove => { Comfort.remove-bookmark(i); }
+                wants-cover => { Comfort.wants-cover(i); }
+            }
+        }
+    }
+}

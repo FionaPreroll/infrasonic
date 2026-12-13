@@ -17,6 +17,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   what plays (all presets, the favorites, the scenes, a category or a list of your own),
   shuffled or in order, holds the preset or gives it to the song playing, searches the
   presets, and sets the oscilloscope's and the waterfall's view and colors.
+- Desktop player: the ⋯ button next to the heart sets the speed, separately for music and for
+  podcasts and audiobooks, and a sleep timer that fades out after some minutes or stops at the end
+  of the song; both show as chips in the player bar while they are on. With a server it also
+  bookmarks the position in the song, and the Bookmarks section lists them with a note of your own
+  and plays on from where you left.
 - Desktop player: Offline. An album's page and the songs' menu keep music on the computer; the songs download
   one after the other (pause, cancel, try again) and show a mark in every list. The Offline section lists the
   albums and single songs kept and what is downloading, and Play only offline music leaves out the rest.
