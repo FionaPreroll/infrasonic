@@ -7,8 +7,11 @@ import { Cover, Icon, IconButton, Icons, Slider } from "widgets.slint";
 export struct NowPlaying {
     id: string,
     title: string,
-    // Artist and album.
-    meta: string,
+    artist: string,
+    album: string,
+    // Empty where the song does not say.
+    artist-id: string,
+    album-id: string,
     starred: bool,
     cover: image,
 }
@@ -27,6 +30,8 @@ export enum Panel { closed, queue, lyrics, equalizer }
 // The side panel at the player: the queue or the lyrics.
 export global Queue {
     in-out property <Panel> panel;
+    // The song playing lights up a moment, where the player's title opened the queue.
+    in-out property <bool> flash;
     // The songs after the one playing, how many and how long they are.
     in property <[QueueRow]> next;
     in property <int> minutes;
@@ -76,8 +81,40 @@ export global Player {
     callback seek-by(int);
     callback set-volume(float);
     callback star;
+    // The player's cover and names open the album, the artist, and the album with the song picked.
+    callback open-album(string);
+    callback open-artist(string);
+    callback show-song(string, string);
 }
 
+// A name in the player that opens what it names, underlined on hover; without anything to open, plain text.
+component Link inherits Text {
+    in property <bool> enabled: true;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked;
+    max-width: self.preferred-width;
+    overflow: elide;
+    accessible-role: button;
+    accessible-enabled: enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    if touch.has-hover: Rectangle {
+        y: parent.height - 2px;
+        height: 1px;
+        background: root.color;
+    }
+}
+
+// The song playing: its cover opens the album, its title the queue, its artist the artist, its album the album with
+// the song picked.
 component Song inherits HorizontalLayout {
     in property <length> cover: 52px;
     spacing: Tokens.space * 3;
@@ -87,23 +124,53 @@ component Song inherits HorizontalLayout {
         y: (parent.height - self.height) / 2;
         border-radius: 4px;
         source: Player.now.cover;
-        name: Player.now.title;
+        name: Player.now.album;
+        TouchArea {
+            enabled: Player.now.album-id != "";
+            mouse-cursor: pointer;
+            clicked => { Player.open-album(Player.now.album-id); }
+        }
     }
     VerticalLayout {
         alignment: center;
         horizontal-stretch: 1;
-        Text {
-            text: Player.now.title;
-            color: Tokens.text;
-            font-size: 14px;
-            font-weight: 600;
-            overflow: elide;
+        HorizontalLayout {
+            Link {
+                text: Player.now.title;
+                color: Tokens.text;
+                font-size: 14px;
+                font-weight: 600;
+                horizontal-stretch: 1;
+                clicked => {
+                    Queue.panel = Panel.queue;
+                    Queue.flash = true;
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
         }
-        Text {
-            text: Player.now.meta;
-            color: Tokens.text-2;
-            font-size: Tokens.size-meta;
-            overflow: elide;
+        HorizontalLayout {
+            Link {
+                text: Player.now.artist;
+                enabled: Player.now.artist-id != "";
+                color: self.hovered ? Tokens.text : Tokens.text-2;
+                font-size: Tokens.size-meta;
+                horizontal-stretch: 1;
+                clicked => { Player.open-artist(Player.now.artist-id); }
+            }
+            if Player.now.artist != "" && Player.now.album != "": Text {
+                text: " · ";
+                color: Tokens.text-2;
+                font-size: Tokens.size-meta;
+            }
+            Link {
+                text: Player.now.album;
+                enabled: Player.now.album-id != "";
+                color: self.hovered ? Tokens.text : Tokens.text-2;
+                font-size: Tokens.size-meta;
+                horizontal-stretch: 1;
+                clicked => { Player.show-song(Player.now.album-id, Player.now.id); }
+            }
+            Rectangle { horizontal-stretch: 1; }
         }
     }
 }
@@ -237,19 +304,33 @@ export component PlayerBar inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 clicked => { Queue.toggle(Panel.queue); }
             }
-            IconButton {
-                icon: Player.volume == 0 ? Icons.muted : Icons.volume;
-                name: Player.volume == 0 ? @tr("Unmute") : @tr("Mute");
-                y: (parent.height - self.height) / 2;
-                clicked => { Player.set-volume(Player.volume == 0 ? 1 : 0); }
-            }
-            Slider {
-                width: 96px;
-                y: (parent.height - self.height) / 2;
-                name: @tr("Volume");
-                value: Player.volume;
-                fill: Tokens.text-2;
-                moved(v) => { Player.set-volume(v); }
+            // Over the mute button and the slider, the mouse wheel sets the volume: a twentieth a notch (60 px).
+            TouchArea {
+                width: volume.preferred-width;
+                scroll-event(e) => {
+                    if e.delta-y == 0 {
+                        return reject;
+                    }
+                    Player.set-volume(clamp(Player.volume + e.delta-y / 1200px, 0, 1));
+                    accept
+                }
+                volume := HorizontalLayout {
+                    spacing: Tokens.space;
+                    IconButton {
+                        icon: Player.volume == 0 ? Icons.muted : Icons.volume;
+                        name: Player.volume == 0 ? @tr("Unmute") : @tr("Mute");
+                        y: (parent.height - self.height) / 2;
+                        clicked => { Player.set-volume(Player.volume == 0 ? 1 : 0); }
+                    }
+                    Slider {
+                        width: 96px;
+                        y: (parent.height - self.height) / 2;
+                        name: @tr("Volume");
+                        value: Player.volume;
+                        fill: Tokens.text-2;
+                        moved(v) => { Player.set-volume(v); }
+                    }
+                }
             }
         }
     }

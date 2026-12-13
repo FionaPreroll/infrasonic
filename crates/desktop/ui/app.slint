@@ -7,7 +7,7 @@ import { Tokens } from "tokens.slint";
 export { Tokens }
 import "../../../android/app/src/main/res/font/figtree.ttf";
 import { Button, Icon, Icons, NavItem, SearchField, Segmented, SubItem, Tab } from "widgets.slint";
-import { AlbumCard, AlbumGrid, AlbumInfo, AlbumPage, AlbumRow, Page, PageTitle, Pick, PlaylistChoice, SearchPage, SongList, SongMenu, SongRow, Songs, Source } from "library.slint";
+import { AlbumCard, AlbumGrid, AlbumInfo, AlbumPage, CoverView, AlbumRow, Page, PageTitle, Pick, PlaylistChoice, SearchPage, SongList, SongMenu, SongRow, Songs, Source } from "library.slint";
 export { AlbumCard, AlbumInfo, AlbumRow, SongRow }
 import { MiniPlayer, NowPlaying, Player, PlayerBar, Repeat } from "player.slint";
 export { NowPlaying, Player, Repeat }
@@ -70,6 +70,15 @@ export global Library {
     callback columns(int);
     callback album-play(int);
     callback album-shuffle;
+    // The song of the album to scroll to, once (-1: none).
+    in-out property <int> album-reveal: -1;
+    // The album's cover large over the window, as large as it comes, and whether it was copied.
+    in-out property <bool> zoom;
+    in property <image> zoom-cover;
+    in property <bool> copied;
+    callback enlarge;
+    callback copy-cover;
+    callback save-cover;
     callback album-star;
     callback album-song-star(int);
     callback album-song-next(int);
@@ -716,6 +725,8 @@ export component App inherits Window {
                 root.keys-shown = !root.keys-shown;
             } else if e.text == Key.Escape && root.keys-shown {
                 root.keys-shown = false;
+            } else if e.text == Key.Escape && Library.zoom {
+                Library.zoom = false;
             } else {
                 return reject;
             }
@@ -855,13 +866,15 @@ export component App inherits Window {
                     songs: Library.album-songs;
                     playing: Library.playing;
                     pad: root.pad;
-                    back-to: Library.album-from == View.search ? @tr("Search") : Library.album-from == View.songs ? @tr("Songs") : Library.album-from == View.artist ? Names.artist(Library.artist.name, Library.artist.kind) : Library.album-from == View.genre ? Library.genre : Library.list-name(Library.list);
+                    back-to: Library.album-from == View.search ? @tr("Search") : Library.album-from == View.songs ? @tr("Songs") : Library.album-from == View.artist ? Names.artist(Library.artist.name, Library.artist.kind) : Library.album-from == View.genre ? Library.genre : Library.album-from == View.artists ? @tr("Artists") : Library.album-from == View.genres ? @tr("Genres") : Library.album-from == View.playlists ? @tr("Playlists") : Library.album-from == View.playlist ? Library.playlist.name : Library.album-from == View.settings ? @tr("Settings") : Library.list-name(Library.list);
                     back => { Library.view = Library.album-from; }
                     play(i) => { Library.album-play(i); }
                     shuffle => { Library.album-shuffle(); }
                     star-album => { Library.album-star(); }
                     star(i) => { Library.album-song-star(i); }
                     play-next(i) => { Library.album-song-next(i); }
+                    enlarge => { Library.enlarge(); }
+                    reveal <=> Library.album-reveal;
                 }
                 if !Player.visualizer && Library.view == View.songs: SongsView {
                     pad: root.pad;
@@ -1032,6 +1045,17 @@ export component App inherits Window {
                     clicked => { Player.visualizer = false; Library.view = View.more; }
                 }
             }
+        }
+    }
+    if Library.zoom: CoverView {
+        source: Library.zoom-cover.width > 0 ? Library.zoom-cover : Library.album.cover;
+        name: Library.album.title;
+        copied: Library.copied;
+        copy => { Library.copy-cover(); }
+        save => { Library.save-cover(); }
+        closed => {
+            Library.zoom = false;
+            keys.focus();
         }
     }
     if Songs.menu: SongMenu { }
