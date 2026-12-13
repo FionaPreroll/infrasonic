@@ -61,6 +61,9 @@ msgstr "Alle"
 msgid "All presets"
 msgstr "Alle Presets"
 
+msgid "Always"
+msgstr "Immer"
+
 msgid "Amber"
 msgstr "Bernstein"
 
@@ -94,6 +97,9 @@ msgstr "Aug."
 msgid "Auto"
 msgstr "Auto"
 
+msgid "Auto measures how fast each preset runs here."
+msgstr "Auto misst, wie schnell jedes Preset hier läuft."
+
 msgid "Back / forward {0} seconds"
 msgstr "{0} Sekunden zurück / vor"
 
@@ -102,6 +108,9 @@ msgstr "Mehr Bass"
 
 msgid "Black"
 msgstr "Schwarz"
+
+msgid "Blend"
+msgstr "Überblendung"
 
 msgid "Bold line"
 msgstr "Kräftige Linie"
@@ -121,17 +130,26 @@ msgstr "Build {0} ist erschienen."
 msgid "Built in"
 msgstr "Mitgeliefert"
 
+msgid "By hand"
+msgstr "Von Hand"
+
 msgid "Cancel"
 msgstr "Abbrechen"
 
 msgid "Cancel all"
 msgstr "Alle abbrechen"
 
+msgid "Change preset"
+msgstr "Preset wechseln"
+
 msgid "Change server"
 msgstr "Server ändern"
 
 msgid "Change {0}"
 msgstr "{0} ändern"
+
+msgid "Changing presets"
+msgstr "Wechsel"
 
 msgid "Check connection"
 msgstr "Verbindung prüfen"
@@ -247,6 +265,12 @@ msgstr "Esc"
 msgid "Evens out how loud songs are, by what their tags say."
 msgstr "Gleicht die Lautstärke der Titel an, nach dem, was ihre Tags sagen."
 
+msgid "Every {0} min"
+msgstr "Alle {0} min"
+
+msgid "Every {0} s"
+msgstr "Alle {0} s"
+
 msgid "Favorite"
 msgstr "Favorit"
 
@@ -286,11 +310,23 @@ msgstr "Für diesen Song"
 msgid "Format when converting"
 msgstr "Format beim Umwandeln"
 
+msgid "Frame rate"
+msgstr "Bildrate"
+
 msgid "Frequency response; drag a band's point up or down"
 msgstr "Frequenzgang; den Punkt eines Bands nach oben oder unten ziehen"
 
 msgid "From {0} minutes"
 msgstr "Ab {0} Minuten"
+
+msgid "Full resolution"
+msgstr "Volle Auflösung"
+
+msgid "Full screen"
+msgstr "Vollbild"
+
+msgid "Full screen opens there."
+msgstr "Dort geht das Vollbild auf."
 
 msgid "Genres"
 msgstr "Genres"
@@ -309,6 +345,9 @@ msgstr "Raster"
 
 msgid "Hide password"
 msgstr "Passwort verbergen"
+
+msgid "Hide the controls after"
+msgstr "Bedienelemente ausblenden nach"
 
 msgid "Hold"
 msgstr "Festhalten"
@@ -351,6 +390,9 @@ msgstr "Tastenkürzel"
 
 msgid "Language"
 msgstr "Sprache"
+
+msgid "Leave full screen"
+msgstr "Vollbild verlassen"
 
 msgid "Length"
 msgstr "Dauer"
@@ -418,6 +460,9 @@ msgstr "März"
 msgid "May"
 msgstr "Mai"
 
+msgid "Measure this device again"
+msgstr "Gerät neu messen"
+
 msgid "More"
 msgstr "Mehr"
 
@@ -426,6 +471,9 @@ msgstr "Meiste Alben"
 
 msgid "Most played"
 msgstr "Meistgespielt"
+
+msgid "Moving the pointer brings them back."
+msgstr "Die Maus holt sie zurück."
 
 msgid "Music has a speed of its own."
 msgstr "Musik hat ein eigenes Tempo."
@@ -459,6 +507,9 @@ msgstr "Neue Playlist …"
 
 msgid "New preset list"
 msgstr "Neue Preset-Liste"
+
+msgid "New preset with every song"
+msgstr "Neues Preset bei neuem Song"
 
 msgid "New selection"
 msgstr "Neue Auswahl"
@@ -538,6 +589,9 @@ msgstr "Oszilloskop"
 msgid "Other players carry on where you stopped."
 msgstr "Andere Player machen dort weiter, wo du aufgehört hast."
 
+msgid "Otherwise at most 1,280 pixels, scaled up. Saves graphics power."
+msgstr "Sonst höchstens 1.280 Pixel, hochskaliert. Spart Grafikleistung."
+
 msgid "Output device"
 msgstr "Ausgabegerät"
 
@@ -552,6 +606,12 @@ msgstr "Pausiert"
 
 msgid "Phosphor"
 msgstr "Phosphor"
+
+msgid "Picture"
+msgstr "Bild"
+
+msgid "Picture delay"
+msgstr "Bildverzögerung"
 
 msgid "Play"
 msgstr "Abspielen"
@@ -760,6 +820,12 @@ msgstr "Szene"
 msgid "Scenes"
 msgstr "Szenen"
 
+msgid "Scenes among all presets"
+msgstr "Szenen unter allen Presets"
+
+msgid "Screen"
+msgstr "Bildschirm"
+
 msgid "Search"
 msgstr "Suche"
 
@@ -798,6 +864,9 @@ msgstr "Ordner zeigen"
 
 msgid "Show password"
 msgstr "Passwort zeigen"
+
+msgid "Show the frame rate"
+msgstr "Bildrate anzeigen"
 
 msgid "Show the newest lines"
 msgstr "Neueste Zeilen zeigen"
@@ -880,6 +949,12 @@ msgstr "Die Musik wird in den letzten 20 Sekunden leiser."
 msgid "The next songs are ready before their turn."
 msgstr "Die nächsten Titel liegen bereit, bevor sie dran sind."
 
+msgid "The oscilloscope and the waterfall come up in All presets too."
+msgstr "Oszilloskop und Wasserfall kommen auch in „Alle Presets“ dran."
+
+msgid "The picture waits for the sound, such as with Bluetooth headphones."
+msgstr "Das Bild wartet auf den Ton, etwa bei Bluetooth-Kopfhörern."
+
 msgid "The playlist goes from the server; its songs stay."
 msgstr "Die Playlist verschwindet vom Server, ihre Titel bleiben."
 
@@ -907,6 +982,9 @@ msgstr "Der Server nimmt diesen Benutzernamen und dieses Passwort nicht an."
 msgid "The server's certificate is not trusted. If you made it yourself, tick this."
 msgstr "Dem Zertifikat des Servers wird nicht vertraut. Wenn du es selbst ausgestellt hast, setz hier den Haken."
 
+msgid "The window's screen"
+msgstr "Bildschirm des Fensters"
+
 msgid "Theme"
 msgstr "Farbschema"
 
@@ -921,6 +999,9 @@ msgstr "Gezeigte Zeit"
 
 msgid "Title"
 msgstr "Titel"
+
+msgid "Title and cover"
+msgstr "Titel und Cover"
 
 msgid "Today"
 msgstr "Heute"
@@ -1003,8 +1084,14 @@ msgstr "Was gerade spielt, nach dem Equalizer"
 msgid "What the server is called in the sidebar."
 msgstr "So heißt der Server in der Seitenleiste."
 
+msgid "When a song starts"
+msgstr "Beim Songwechsel"
+
 msgid "Whole biography"
 msgstr "Ganze Biografie"
+
+msgid "With the controls"
+msgstr "Mit den Bedienelementen"
 
 msgid "Without a connection infrasonic keeps them and reports them later."
 msgstr "Ohne Verbindung merkt sich infrasonic sie und meldet sie später."
@@ -1044,6 +1131,9 @@ msgstr "noch {0} Min."
 
 msgid "{0} minutes"
 msgstr "{0} Minuten"
+
+msgid "{0} ms"
+msgstr "{0} ms"
 
 msgid "{0} of {1}"
 msgstr "{0} von {1}"

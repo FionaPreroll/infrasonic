@@ -254,7 +254,7 @@ mod tests {
     use crate::desktop::Msg;
     use crate::ui::{
         AlbumList, Ask, Comfort, EqPanel, Group, Library, Offline, Panel, Pick, Queue, Settings,
-        Songs, Source, Theme, Tokens, Update, View, Vis,
+        Songs, Source, Theme, Tokens, Update, View, Vis, VisSetting,
     };
 
     /// Slint without a display: the window drawn by its software renderer, on a clock the test moves, so that
@@ -658,7 +658,65 @@ mod tests {
         vis.set_now(scene);
         screen.shoot("visualizer-scene", 1280, 800);
         queue.set_panel(Panel::Closed);
+
+        // Full screen: the picture fills the window, the bar has the player's controls; leaving the visualizer
+        // leaves it.
+        vis.set_timeout(60);
+        screen.desktop.borrow_mut().set_full(true);
+        assert!(vis.get_full() && vis.get_song_new());
+        screen.settle(1280, 800);
+        assert_eq!(
+            (ui.get_picture_width(), ui.get_picture_height()),
+            (1280.0, 800.0)
+        );
+        screen.shoot("visualizer-full", 1280, 800);
         ui.global::<Player>().set_visualizer(false);
+        screen.settle(1280, 800);
+        assert!(!vis.get_full());
+
+        // Settings › Visualizer: what is chosen is kept and shown.
+        {
+            let mut d = screen.desktop.borrow_mut();
+            d.set_vis(VisSetting::Rate, 4);
+            d.set_vis(VisSetting::Blend, 1);
+            d.set_vis(VisSetting::Delay, -1);
+            d.set_vis(VisSetting::Delay, 3);
+            d.set_vis(VisSetting::Timeout, 0);
+            d.set_vis(VisSetting::Title, 0);
+            d.set_vis(VisSetting::Change, 0);
+            d.set_vis(VisSetting::ScenesInAll, 0);
+        }
+        let kept = Config::load(&config_path).expect("config").visualizer;
+        assert_eq!(
+            (
+                kept.fps,
+                kept.blend,
+                kept.delay_ms,
+                kept.timeout,
+                kept.seconds
+            ),
+            (60, 30, 30, 2, 0)
+        );
+        assert_eq!(kept.screen_title, infrasonic_core::settings::Show::Always);
+        assert_eq!(
+            (vis.get_rate(), vis.get_timeout(), vis.get_title_shown()),
+            (4, 2, 0)
+        );
+        assert_eq!(
+            vis.get_total(),
+            24,
+            "the scenes no longer among all presets"
+        );
+        screen.desktop.borrow_mut().set_vis(VisSetting::Rate, 0);
+        assert_eq!(
+            Config::load(&config_path).expect("config").visualizer.fps,
+            0
+        );
+        lib.set_view(View::Settings);
+        ui.global::<Settings>().set_group(Group::Visualizer);
+        screen.desktop.borrow_mut().find_screens();
+        assert_eq!(vis.get_screens().row_count(), 1, "the window's screen");
+        screen.shoot("settings-visualizer", 1280, 800);
         screen.desktop.borrow_mut().follow(&playing);
 
         screen.desktop.borrow_mut().open(&album.id);

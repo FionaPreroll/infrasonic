@@ -386,6 +386,47 @@ save = ["Save", "Speichern"]
 log = ["Log", "Protokoll"]
 newest = ["Show the newest lines", "Neueste Zeilen zeigen"]
 
+[settings.visualizer]
+changing = ["Changing presets", "Wechsel"]
+change = ["Change preset", "Preset wechseln"]
+by_hand = ["By hand", "Von Hand"]
+every_s = ["Every {0} s", "Alle {0} s"]
+every_min = ["Every {0} min", "Alle {0} min"]
+blend = ["Blend", "Überblendung"]
+new_on_song = ["New preset with every song", "Neues Preset bei neuem Song"]
+scenes_in_all = ["Scenes among all presets", "Szenen unter allen Presets"]
+scenes_in_all_hint = [
+    "The oscilloscope and the waterfall come up in All presets too.",
+    "Oszilloskop und Wasserfall kommen auch in „Alle Presets“ dran.",
+]
+picture = ["Picture", "Bild"]
+fps = ["Frame rate", "Bildrate"]
+fps_hint = ["Auto measures how fast each preset runs here.", "Auto misst, wie schnell jedes Preset hier läuft."]
+remeasure = ["Measure this device again", "Gerät neu messen"]
+hd = ["Full resolution", "Volle Auflösung"]
+hd_hint = [
+    "Otherwise at most 1,280 pixels, scaled up. Saves graphics power.",
+    "Sonst höchstens 1.280 Pixel, hochskaliert. Spart Grafikleistung.",
+]
+show_fps = ["Show the frame rate", "Bildrate anzeigen"]
+delay = ["Picture delay", "Bildverzögerung"]
+delay_hint = [
+    "The picture waits for the sound, such as with Bluetooth headphones.",
+    "Das Bild wartet auf den Ton, etwa bei Bluetooth-Kopfhörern.",
+]
+milliseconds = ["{0} ms", "{0} ms"]
+full = ["Full screen", "Vollbild"]
+leave_full = ["Leave full screen", "Vollbild verlassen"]
+screen = ["Screen", "Bildschirm"]
+screen_hint = ["Full screen opens there.", "Dort geht das Vollbild auf."]
+window_screen = ["The window's screen", "Bildschirm des Fensters"]
+timeout = ["Hide the controls after", "Bedienelemente ausblenden nach"]
+timeout_hint = ["Moving the pointer brings them back.", "Die Maus holt sie zurück."]
+title = ["Title and cover", "Titel und Cover"]
+always = ["Always", "Immer"]
+song_starts = ["When a song starts", "Beim Songwechsel"]
+with_controls = ["With the controls", "Mit den Bedienelementen"]
+
 [keys]
 title = ["Keyboard shortcuts", "Tastenkürzel"]
 space = ["Space", "Leertaste"]

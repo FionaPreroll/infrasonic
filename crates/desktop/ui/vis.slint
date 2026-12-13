@@ -5,7 +5,7 @@
 
 import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
-import { Icon, IconButton, Icons, MenuLine, SearchField, Segmented, Stepper, Switch } from "widgets.slint";
+import { Button, Cover, Icon, IconButton, Icons, MenuLine, SearchField, Segmented, Select, SettingRow, Stepper, Switch } from "widgets.slint";
 import { Panel, Player, Queue } from "player.slint";
 
 // A preset: its id, its file's name and its folders, or one of the scenes (1 the oscilloscope, 2 the waterfall).
@@ -28,6 +28,9 @@ export struct PresetSource {
 }
 
 // What the controls show and what they ask for.
+// A setting of Settings › Visualizer, which `Vis.set` changes.
+export enum VisSetting { change, blend, new-on-song, scenes-in-all, rate, hd, show-fps, delay, screen, timeout, title }
+
 export global Vis {
     // The preset on screen, whether it is held, and whether the song playing has it.
     in property <PresetRow> now;
@@ -58,6 +61,33 @@ export global Vis {
     in property <int> fall-seconds;
     in property <int> fall-scheme;
     in property <[image]> schemes;
+    // Full screen, and when it shows the song's title and cover: always (0), a while after a song starts (1) or only
+    // with the controls (2); the song started a moment ago.
+    in property <bool> full;
+    in property <int> title-shown: 1;
+    in-out property <bool> song-new;
+    // Seconds the controls stay after the pointer stops; the frame rate, where it is shown.
+    in property <int> timeout: 4;
+    in property <string> fps;
+    callback set-full(bool);
+    // Settings › Visualizer: how presets change (an index: by hand, then `vis::CHANGE`), the blend in tenths of a
+    // second, the frame rate (Auto, then `vis::RATES`), the delay, the screens there are (the first "" for the
+    // window's own) and the one chosen, the controls' timeout (`vis::TIMEOUTS`) and when the title shows.
+    in property <int> change;
+    in property <int> blend;
+    in property <bool> new-on-song;
+    in property <bool> scenes-in-all;
+    in property <int> rate;
+    in property <bool> hd;
+    in property <bool> show-fps;
+    in property <int> delay;
+    in property <[string]> screens: [""];
+    in property <int> screen;
+    in property <int> timeout-choice;
+    // Choices by index, switches as 0 and 1, steppers by the step.
+    callback set(VisSetting, int);
+    callback remeasure;
+    callback find-screens;
     // The menu on a preset, or on the list that plays, at `menu-x`, `menu-y` in the window.
     in-out property <bool> menu;
     in-out property <bool> list-menu;
@@ -161,23 +191,69 @@ component Arrow inherits Rectangle {
     }
 }
 
+// A line between groups of the bar.
+component GlassDivider inherits Rectangle {
+    width: 9px;
+    Rectangle {
+        x: 4px;
+        y: 8px;
+        width: 1px;
+        height: parent.height - 16px;
+        background: #ffffff26;
+    }
+}
+
+// Where the song is, on the dark glass; a click moves there.
+component GlassSlider inherits Rectangle {
+    property <float> shown: touch.pressed ? clamp(touch.mouse-x / root.width, 0, 1) : Player.progress;
+    accessible-role: slider;
+    accessible-label: @tr("Position");
+    accessible-value: Player.position;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: #ffffff33;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.shown;
+            border-radius: 2px;
+            background: touch.has-hover || touch.pressed ? #C8B6FF : #ffffffd9;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                Player.seek(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+    }
+}
+
 // Over the picture: the arrows and, at the bottom, the bar with the preset on screen; they show while the pointer
 // moves and fade a few seconds after. A double click makes the preset a favorite, or no longer.
 export component VisOverlay inherits Rectangle {
+    // Over the whole screen: the song's title and cover at the top, the player's controls in the bar.
+    in property <bool> full;
     property <bool> awake: true;
-    property <int> moves;
-    property <int> seen;
+    property <duration> moved-at;
     property <bool> on-controls: bar-touch.has-hover || left.has-hover || right.has-hover;
     property <bool> shown: root.awake || root.on-controls || Vis.note;
+    init => { root.moved-at = animation-tick(); }
     Timer {
-        interval: 2500ms;
+        interval: 250ms;
         running: root.awake;
         triggered => {
-            if root.moves == root.seen && !root.on-controls {
+            if !root.on-controls && animation-tick() - root.moved-at > Vis.timeout * 1s {
                 root.awake = false;
             }
-            root.seen = root.moves;
         }
+    }
+    Timer {
+        interval: 8s;
+        running: Vis.song-new;
+        triggered => { Vis.song-new = false; }
     }
     Timer {
         interval: 6s;
@@ -195,8 +271,61 @@ export component VisOverlay inherits Rectangle {
         }
     }
     function wake() {
-        root.moves += 1;
+        root.moved-at = animation-tick();
         root.awake = true;
+    }
+    property <bool> title: root.full && Player.now.id != "" && (Vis.title-shown == 0 || root.shown || (Vis.title-shown == 1 && Vis.song-new));
+    // In full screen, shades behind the title and the bar.
+    if root.full: Rectangle {
+        y: 0;
+        height: 160px;
+        background: @linear-gradient(180deg, #00000073 0%, #00000000 100%);
+        opacity: root.title ? 1 : 0;
+        animate opacity { duration: 300ms; }
+    }
+    if root.full: Rectangle {
+        y: root.height - self.height;
+        height: 200px;
+        background: @linear-gradient(180deg, #00000000 0%, #00000080 100%);
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: 300ms; }
+    }
+    if root.title: HorizontalLayout {
+        x: 32px;
+        y: 28px;
+        width: min(self.preferred-width, root.width / 2);
+        height: 44px;
+        spacing: 14px;
+        Cover {
+            width: 44px;
+            height: 44px;
+            border-radius: 4px;
+            source: Player.now.cover;
+            name: Player.now.title;
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: Player.now.title;
+                color: #ffffff;
+                font-size: 17px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: Player.now.album == "" ? Player.now.artist : Player.now.artist + " · " + Player.now.album;
+                color: #ffffffb3;
+                font-size: Tokens.size-meta;
+                overflow: elide;
+            }
+        }
+    }
+    if Vis.fps != "": Text {
+        x: root.width - self.width - 20px;
+        y: 16px;
+        text: Vis.fps;
+        color: #ffffffb3;
+        font-size: 12px;
     }
     left := TouchArea {
         x: 20px;
@@ -282,6 +411,55 @@ export component VisOverlay inherits Rectangle {
             line := HorizontalLayout {
                 padding: 7px;
                 spacing: 4px;
+                if root.full: GlassButton {
+                    icon: Icons.previous;
+                    name: @tr("Previous");
+                    clicked => { Player.previous(); }
+                }
+                if root.full: Rectangle {
+                    width: 36px;
+                    accessible-role: button;
+                    accessible-label: Player.playing ? @tr("Pause") : @tr("Play");
+                    accessible-action-default => { Player.toggle(); }
+                    Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        border-radius: 18px;
+                        background: #ffffff;
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Player.toggle(); }
+                        }
+                        Icon {
+                            icon: Player.playing ? Icons.pause : Icons.play;
+                            solid: true;
+                            color: #111113;
+                            width: 16px;
+                            height: 16px;
+                        }
+                    }
+                }
+                if root.full: GlassButton {
+                    icon: Icons.next;
+                    name: @tr("Next");
+                    clicked => { Player.next(); }
+                }
+                if root.full: Text {
+                    text: Player.position;
+                    color: #ffffffb3;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                if root.full: GlassSlider {
+                    width: 160px;
+                }
+                if root.full: Text {
+                    text: Player.duration;
+                    color: #ffffffb3;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                if root.full: GlassDivider { }
                 GlassButton {
                     icon: Icons.skip;
                     name: @tr("Skip this preset from now on");
@@ -296,10 +474,10 @@ export component VisOverlay inherits Rectangle {
                     accessible-role: button;
                     accessible-label: @tr("Presets");
                     accessible-value: Vis.name(Vis.now);
-                    accessible-action-default => { Queue.panel = Panel.presets; }
+                    accessible-action-default => { root.presets(); }
                     name-touch := TouchArea {
                         mouse-cursor: pointer;
-                        clicked => { Queue.panel = Queue.panel == Panel.presets ? Panel.closed : Panel.presets; }
+                        clicked => { root.presets(); }
                     }
                     name-line := HorizontalLayout {
                         padding-left: 12px;
@@ -336,7 +514,22 @@ export component VisOverlay inherits Rectangle {
                     on: Vis.now.favorite;
                     clicked => { Vis.favorite(Vis.now.id, !Vis.now.favorite); }
                 }
+                GlassDivider { }
+                GlassButton {
+                    icon: Vis.full ? Icons.minimize : Icons.maximize;
+                    name: Vis.full ? @tr("Leave full screen") : @tr("Full screen");
+                    clicked => { Vis.set-full(!Vis.full); }
+                }
             }
+        }
+    }
+    // The presets in the side panel, which full screen leaves for.
+    function presets() {
+        if Vis.full {
+            Vis.set-full(false);
+            Queue.panel = Panel.presets;
+        } else {
+            Queue.panel = Queue.panel == Panel.presets ? Panel.closed : Panel.presets;
         }
     }
 }
@@ -855,6 +1048,158 @@ export component ListMenu inherits Rectangle {
             name: @tr("Delete the list");
             danger: true;
             clicked => { Vis.list-menu = false; Vis.delete-list(); }
+        }
+    }
+}
+
+// A part of Settings › Visualizer.
+component SettingsHeading inherits VerticalLayout {
+    in property <string> text;
+    in property <bool> first;
+    padding-top: root.first ? 0 : 32px;
+    padding-bottom: 4px;
+    Text {
+        text: root.text;
+        color: Tokens.text;
+        font-size: Tokens.size-group;
+        font-weight: 600;
+        accessible-role: AccessibleRole.text;
+    }
+}
+
+// Settings › Visualizer: how presets change, the picture and full screen.
+export component VisualizerGroup inherits VerticalLayout {
+    alignment: start;
+    init => { Vis.find-screens(); }
+    SettingsHeading {
+        text: @tr("Changing presets");
+        first: true;
+    }
+    SettingRow {
+        name: @tr("Change preset");
+        Select {
+            name: @tr("Change preset");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("By hand"), @tr("Every {0} s", 15), @tr("Every {0} s", 30), @tr("Every {0} s", 60), @tr("Every {0} min", 2), @tr("Every {0} min", 5)];
+            selected: Vis.change;
+            chosen(i) => { Vis.set(VisSetting.change, i); }
+        }
+    }
+    SettingRow {
+        name: @tr("Blend");
+        Stepper {
+            name: @tr("Blend");
+            value: @tr("{0} s", Vis.blend / 10);
+            step(by) => { Vis.set(VisSetting.blend, by); }
+        }
+    }
+    SettingRow {
+        name: @tr("New preset with every song");
+        Switch {
+            name: @tr("New preset with every song");
+            y: (parent.height - self.height) / 2;
+            on: Vis.new-on-song;
+            toggled(on) => { Vis.set(VisSetting.new-on-song, on ? 1 : 0); }
+        }
+    }
+    SettingRow {
+        name: @tr("Scenes among all presets");
+        hint: @tr("The oscilloscope and the waterfall come up in All presets too.");
+        Switch {
+            name: @tr("Scenes among all presets");
+            y: (parent.height - self.height) / 2;
+            on: Vis.scenes-in-all;
+            toggled(on) => { Vis.set(VisSetting.scenes-in-all, on ? 1 : 0); }
+        }
+    }
+    SettingsHeading {
+        text: @tr("Picture");
+    }
+    SettingRow {
+        name: @tr("Frame rate");
+        hint: @tr("Auto measures how fast each preset runs here.");
+        HorizontalLayout {
+            spacing: Tokens.space * 2;
+            alignment: end;
+            if Vis.rate == 0: Button {
+                y: (parent.height - self.height) / 2;
+                text: @tr("Measure this device again");
+                clicked => { Vis.remeasure(); }
+            }
+            Select {
+                name: @tr("Frame rate");
+                y: (parent.height - self.height) / 2;
+                width: 120px;
+                options: [@tr("Auto"), "15 fps", "20 fps", "30 fps", "60 fps"];
+                selected: Vis.rate;
+                chosen(i) => { Vis.set(VisSetting.rate, i); }
+            }
+        }
+    }
+    SettingRow {
+        name: @tr("Full resolution");
+        hint: @tr("Otherwise at most 1,280 pixels, scaled up. Saves graphics power.");
+        Switch {
+            name: @tr("Full resolution");
+            y: (parent.height - self.height) / 2;
+            on: Vis.hd;
+            toggled(on) => { Vis.set(VisSetting.hd, on ? 1 : 0); }
+        }
+    }
+    SettingRow {
+        name: @tr("Show the frame rate");
+        Switch {
+            name: @tr("Show the frame rate");
+            y: (parent.height - self.height) / 2;
+            on: Vis.show-fps;
+            toggled(on) => { Vis.set(VisSetting.show-fps, on ? 1 : 0); }
+        }
+    }
+    SettingRow {
+        name: @tr("Picture delay");
+        hint: @tr("The picture waits for the sound, such as with Bluetooth headphones.");
+        Stepper {
+            name: @tr("Picture delay");
+            value: @tr("{0} ms", Vis.delay);
+            step(by) => { Vis.set(VisSetting.delay, by); }
+        }
+    }
+    SettingsHeading {
+        text: @tr("Full screen");
+    }
+    SettingRow {
+        name: @tr("Screen");
+        hint: @tr("Full screen opens there.");
+        Select {
+            name: @tr("Screen");
+            y: (parent.height - self.height) / 2;
+            width: 260px;
+            blank: @tr("The window's screen");
+            options: Vis.screens;
+            selected: Vis.screen;
+            chosen(i) => { Vis.set(VisSetting.screen, i); }
+        }
+    }
+    SettingRow {
+        name: @tr("Hide the controls after");
+        hint: @tr("Moving the pointer brings them back.");
+        Select {
+            name: @tr("Hide the controls after");
+            y: (parent.height - self.height) / 2;
+            width: 160px;
+            options: [@tr("{0} s", 2), @tr("{0} s", 4), @tr("{0} s", 8), @tr("{0} s", 15), @tr("{0} s", 30)];
+            selected: Vis.timeout-choice;
+            chosen(i) => { Vis.set(VisSetting.timeout, i); }
+        }
+    }
+    SettingRow {
+        name: @tr("Title and cover");
+        Select {
+            name: @tr("Title and cover");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("Always"), @tr("When a song starts"), @tr("With the controls")];
+            selected: Vis.title-shown;
+            chosen(i) => { Vis.set(VisSetting.title, i); }
         }
     }
 }

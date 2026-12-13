@@ -100,6 +100,7 @@ pub struct Visualizer {
     pub keep_on: bool,
     pub hide_bars: bool,
     pub second_screen: bool,
+    pub screen: String,
     pub screen_title: Show,
     pub rest: u8,
     pub touch: u8,

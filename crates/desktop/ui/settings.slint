@@ -5,9 +5,10 @@ import { Tokens } from "tokens.slint";
 import { Button, CheckBox, Field, Icon, IconButton, Icons, NavItem, Segmented, Select, SettingRow, Stepper, Switch } from "widgets.slint";
 import { PageTitle } from "library.slint";
 import { Offline } from "offline.slint";
+import { VisualizerGroup } from "vis.slint";
 
 // The groups the desktop player has, in the order of SET-order.
-export enum Group { playback, appearance, offline, local, servers, troubleshooting, about }
+export enum Group { playback, visualizer, appearance, offline, local, servers, troubleshooting, about }
 
 // A line of the log: the time of day (UTC), how bad (0 debug, 1 info, 2 warning, 3 error) and what.
 export struct LogLine {
@@ -155,6 +156,10 @@ component Groups inherits VerticalLayout {
     GroupItem {
         group: Group.playback;
         name: @tr("Playback");
+    }
+    GroupItem {
+        group: Group.visualizer;
+        name: @tr("Visualizer");
     }
     GroupItem {
         group: Group.appearance;
@@ -823,7 +828,7 @@ export component SettingsPage inherits Rectangle {
     // Narrow: the groups as a row above the settings instead of a column beside them.
     property <bool> narrow: root.width < Tokens.layout-medium;
     property <bool> form: Settings.group == Group.servers && Settings.form-open;
-    property <string> title: root.form ? (Settings.form-new ? @tr("Add server") : @tr("Change server")) : Settings.group == Group.playback ? @tr("Playback") : Settings.group == Group.appearance ? @tr("Appearance") : Settings.group == Group.offline ? @tr("Offline and storage") : Settings.group == Group.local ? @tr("Local music") : Settings.group == Group.servers ? @tr("Servers") : Settings.group == Group.troubleshooting ? @tr("Troubleshooting") : @tr("About infrasonic");
+    property <string> title: root.form ? (Settings.form-new ? @tr("Add server") : @tr("Change server")) : Settings.group == Group.playback ? @tr("Playback") : Settings.group == Group.visualizer ? @tr("Visualizer") : Settings.group == Group.appearance ? @tr("Appearance") : Settings.group == Group.offline ? @tr("Offline and storage") : Settings.group == Group.local ? @tr("Local music") : Settings.group == Group.servers ? @tr("Servers") : Settings.group == Group.troubleshooting ? @tr("Troubleshooting") : @tr("About infrasonic");
     HorizontalLayout {
         if !root.narrow: Rectangle {
             width: 220px;
@@ -886,6 +891,7 @@ export component SettingsPage inherits Rectangle {
                 VerticalLayout {
                     max-width: 760px;
                     if Settings.group == Group.playback: Playback { }
+                    if Settings.group == Group.visualizer: VisualizerGroup { }
                     if Settings.group == Group.appearance: Appearance { }
                     if Settings.group == Group.offline: OfflineGroup { }
                     if Settings.group == Group.local: Local { }

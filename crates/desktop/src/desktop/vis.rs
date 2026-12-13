@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use infrasonic_core::settings::{self as shared, Afterglow, ScopeView};
+use infrasonic_core::settings::{self as shared, Afterglow, ScopeView, Show};
 use infrasonic_visualizer::library::{
     ALL, BUILTIN, CATEGORY, FAVORITES, LIST, PresetLibrary, preset_category, top_category,
 };
@@ -16,15 +16,25 @@ use infrasonic_visualizer::{
     OSCILLOSCOPE, Scheme, Settings as VisSettings, Visualizer, WATERFALL, cover_colours,
     preset_name, scenes, scheme_colours,
 };
+use slint::winit_030::{WinitWindowAccessor, winit};
 use slint::{
-    ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
+    ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
 };
 
 use super::Desktop;
-use crate::ui::{Ask, Library, Player, PresetRow, PresetSource, Vis as VisUi};
+use crate::ui::{Ask, Library, Player, PresetRow, PresetSource, Vis as VisUi, VisSetting};
 
 /// The longest library file read.
 const MAX_LIBRARY_FILE: u64 = 8 << 20;
+
+/// Seconds a preset stays, as Settings › Visualizer offers them: by hand, then every so many seconds.
+const CHANGE: [u32; 6] = [0, 15, 30, 60, 120, 300];
+/// Frames a second to choose besides Auto.
+const RATES: [u32; 4] = [15, 20, 30, 60];
+/// Seconds the controls stay after the pointer stops.
+const TIMEOUTS: [u8; 5] = [2, 4, 8, 15, 30];
+/// The longest side of the picture unless at full resolution.
+const MAX_SIDE: u32 = 1280;
 
 /// The colours to choose for a scene, in the order the swatches show them.
 const SCHEMES: [shared::Scheme; 9] = [
@@ -62,6 +72,10 @@ pub struct Vis {
     /// The cover the scenes take their colours from, by song.
     cover_of: Option<String>,
     cover: Option<([u8; 3], [u8; 3])>,
+    /// The refresh rate of the window's screen, for Auto; whether the window was seen in full screen since it was
+    /// asked to go there.
+    display_hz: f32,
+    full_seen: bool,
 }
 
 impl std::fmt::Debug for Vis {
@@ -122,7 +136,17 @@ impl Desktop {
             adding: None,
             cover_of: None,
             cover: None,
+            display_hz: 0.0,
+            full_seen: false,
         });
+        if let Some(vis) = &self.vis {
+            let dir = self.data_dir.join("visualizer");
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                tracing::warn!("cannot keep what Auto measures in {}: {e}", dir.display());
+            }
+            vis.visualizer.keep_auto_memory(dir.join("auto.json"));
+        }
+        self.show_vis_settings();
         if let (Some(app), Some(vis)) = (self.ui(), &self.vis) {
             app.global::<VisUi>().set_rows(ModelRc::from(
                 Rc::clone(&vis.rows) as Rc<dyn slint::Model<Data = PresetRow>>
@@ -133,18 +157,21 @@ impl Desktop {
         self.show_presets();
     }
 
-    /// The visualizer's settings: how long a preset stays and blends, the delay, the scenes.
+    /// The visualizer's settings: the frame rate, how long a preset stays and blends, the delay, the resolution and
+    /// the scenes.
     fn send_vis_settings(&self) {
         let Some(vis) = &self.vis else { return };
         let v = &self.config.visualizer;
         let (oscilloscope, waterfall) = scenes(v, vis.cover);
         vis.visualizer.set_settings(VisSettings {
+            fps: v.fps,
+            display_hz: vis.display_hz,
             preset_seconds: v.seconds as f32,
             transition_seconds: v.blend as f32 / 10.0,
             delay_ms: v.delay_ms,
             oscilloscope,
             waterfall,
-            ..VisSettings::default()
+            max_side: if v.hd { 0 } else { MAX_SIDE },
         });
     }
 
@@ -334,13 +361,22 @@ impl Desktop {
         let song = self.song_playing_id();
         let cover = app.global::<Player>().get_now().cover;
         let Some(vis) = &mut self.vis else { return };
-        if showing && !vis.showing {
+        let started = showing && !vis.showing;
+        if started {
             vis.all = vis.visualizer.presets();
             vis.visualizer
                 .song_playing(song.as_deref(), &vis.library, false);
             vis.song.clone_from(&song);
+            if let Some(hz) = window_hz(&app) {
+                vis.display_hz = hz;
+            }
         }
         vis.showing = showing;
+        if started {
+            self.send_vis_settings();
+        }
+        self.follow_full(&app, showing);
+        let Some(vis) = &mut self.vis else { return };
         // The scenes' cover colours, once the cover is there.
         let covered = song.clone().filter(|_| cover.size().width > 0);
         if covered != vis.cover_of {
@@ -377,6 +413,10 @@ impl Desktop {
             return;
         }
         vis.song.clone_from(&song);
+        if let Some(app) = self.ui() {
+            app.global::<VisUi>().set_song_new(song.is_some());
+        }
+        let Some(vis) = &mut self.vis else { return };
         vis.visualizer
             .song_playing(song.as_deref(), &vis.library, next);
         self.show_presets();
@@ -547,6 +587,170 @@ impl Desktop {
     }
 }
 
+impl Desktop {
+    /// Settings › Visualizer as the config has them.
+    pub fn show_vis_settings(&self) {
+        let Some(app) = self.ui() else { return };
+        let ui = app.global::<VisUi>();
+        let v = &self.config.visualizer;
+        let index = |i: usize| i32::try_from(i).unwrap_or(0);
+        ui.set_change(index(super::nearest(&CHANGE, v.seconds)));
+        ui.set_blend(index(v.blend as usize));
+        ui.set_new_on_song(v.new_on_song);
+        ui.set_scenes_in_all(v.scenes_in_all);
+        ui.set_rate(if v.fps == 0 {
+            0
+        } else {
+            index(super::nearest(&RATES, v.fps) + 1)
+        });
+        ui.set_hd(v.hd);
+        ui.set_show_fps(v.show_fps);
+        ui.set_delay(index(v.delay_ms as usize));
+        ui.set_timeout(i32::from(v.timeout));
+        let timeouts = TIMEOUTS.map(u32::from);
+        ui.set_timeout_choice(index(super::nearest(&timeouts, u32::from(v.timeout))));
+        ui.set_title_shown(match v.screen_title {
+            Show::Always => 0,
+            Show::Sometimes => 1,
+            Show::Never => 2,
+        });
+    }
+
+    /// The screens there are now, to choose the one for full screen; the one chosen stays among them while it is
+    /// away.
+    pub fn find_screens(&self) {
+        let Some(app) = self.ui() else { return };
+        let mut names: Vec<String> = app
+            .window()
+            .with_winit_window(|w| w.available_monitors().filter_map(|m| m.name()).collect())
+            .unwrap_or_default();
+        let chosen = &self.config.visualizer.screen;
+        if !chosen.is_empty() && !names.contains(chosen) {
+            names.push(chosen.clone());
+        }
+        names.insert(0, String::new());
+        let screen = names.iter().position(|n| n == chosen).unwrap_or(0);
+        let ui = app.global::<VisUi>();
+        ui.set_screens(ModelRc::new(VecModel::from(
+            names
+                .into_iter()
+                .map(SharedString::from)
+                .collect::<Vec<_>>(),
+        )));
+        ui.set_screen(i32::try_from(screen).unwrap_or(0));
+    }
+
+    /// Change a setting of Settings › Visualizer: a choice by its index, a switch by 0 or 1, a stepper by its step.
+    pub fn set_vis(&mut self, setting: VisSetting, i: i32) {
+        let at = usize::try_from(i).unwrap_or(0);
+        let screen = (setting == VisSetting::Screen)
+            .then(|| self.ui())
+            .flatten()
+            .and_then(|app| app.global::<VisUi>().get_screens().row_data(at))
+            .map(|s| s.to_string());
+        let v = &mut self.config.visualizer;
+        match setting {
+            VisSetting::Change => v.seconds = CHANGE.get(at).copied().unwrap_or(v.seconds),
+            VisSetting::Blend => v.blend = v.blend.saturating_add_signed(i * 5),
+            VisSetting::NewOnSong => v.new_on_song = i != 0,
+            VisSetting::ScenesInAll => v.scenes_in_all = i != 0,
+            VisSetting::Rate => {
+                v.fps = at
+                    .checked_sub(1)
+                    .and_then(|r| RATES.get(r))
+                    .copied()
+                    .unwrap_or(0)
+            }
+            VisSetting::Hd => v.hd = i != 0,
+            VisSetting::ShowFps => v.show_fps = i != 0,
+            VisSetting::Delay => v.delay_ms = v.delay_ms.saturating_add_signed(i * 10),
+            VisSetting::Screen => v.screen = screen.unwrap_or_default(),
+            VisSetting::Timeout => v.timeout = TIMEOUTS.get(at).copied().unwrap_or(v.timeout),
+            VisSetting::Title => {
+                v.screen_title = [Show::Always, Show::Sometimes, Show::Never]
+                    .get(at)
+                    .copied()
+                    .unwrap_or(Show::Sometimes);
+            }
+        }
+        self.config.visualizer = self.config.visualizer.clone().fixed();
+        self.save();
+        self.send_vis_settings();
+        self.show_vis_settings();
+        match setting {
+            VisSetting::ScenesInAll => {
+                self.send_order();
+                self.show_presets();
+            }
+            VisSetting::Screen => self.find_screens(),
+            _ => {}
+        }
+    }
+
+    /// Forget how fast presets ran and measure again.
+    pub fn remeasure(&self) {
+        if let Some(vis) = &self.vis {
+            vis.visualizer.remeasure();
+        }
+    }
+
+    /// Show the visualizer over the whole screen chosen, or the window's own; or back in the window.
+    pub fn set_full(&mut self, on: bool) {
+        let Some(app) = self.ui() else { return };
+        let chosen = &self.config.visualizer.screen;
+        let hz = app.window().with_winit_window(|w| {
+            let screen = w
+                .available_monitors()
+                .find(|m| !chosen.is_empty() && m.name().as_ref() == Some(chosen))
+                .or_else(|| w.current_monitor());
+            let hz = screen.as_ref().and_then(|m| m.refresh_rate_millihertz());
+            w.set_fullscreen(on.then(|| winit::window::Fullscreen::Borderless(screen)));
+            hz
+        });
+        let ui = app.global::<VisUi>();
+        ui.set_full(on);
+        // The title shows a while, as when a song starts.
+        ui.set_song_new(on);
+        let Some(vis) = &mut self.vis else { return };
+        vis.full_seen = false;
+        if let Some(Some(mhz)) = hz {
+            vis.display_hz = mhz as f32 / 1000.0;
+        }
+        self.send_vis_settings();
+    }
+
+    /// Follow full screen, which the system may leave too, and show the frame rate where it is asked for.
+    fn follow_full(&mut self, app: &crate::ui::App, showing: bool) {
+        let ui = app.global::<VisUi>();
+        let show_fps = self.config.visualizer.show_fps;
+        let Some(vis) = &mut self.vis else { return };
+        if ui.get_full() {
+            if app.window().is_fullscreen() {
+                vis.full_seen = true;
+            } else if vis.full_seen {
+                vis.full_seen = false;
+                ui.set_full(false);
+            }
+        }
+        let fps = if show_fps && showing {
+            format!("{:.0} fps", vis.visualizer.fps())
+        } else {
+            String::new()
+        };
+        if ui.get_fps() != fps.as_str() {
+            ui.set_fps(fps.into());
+        }
+    }
+}
+
+/// The refresh rate of the screen the window is on, where the system says.
+fn window_hz(app: &crate::ui::App) -> Option<f32> {
+    app.window()
+        .with_winit_window(|w| w.current_monitor()?.refresh_rate_millihertz())
+        .flatten()
+        .map(|mhz| mhz as f32 / 1000.0)
+}
+
 /// The scheme of swatch `i`.
 pub fn scheme_at(i: i32) -> shared::Scheme {
     SCHEMES
@@ -635,6 +839,14 @@ pub(super) fn connect(weak: &std::rc::Weak<std::cell::RefCell<Desktop>>, app: &c
             });
         });
     });
+    let w = on();
+    vis.on_set(move |setting, i| with(&w, move |d| d.set_vis(setting, i)));
+    let w = on();
+    vis.on_remeasure(move || with(&w, |d| d.remeasure()));
+    let w = on();
+    vis.on_find_screens(move || with(&w, |d| d.find_screens()));
+    let w = on();
+    vis.on_set_full(move |on| with(&w, move |d| d.set_full(on)));
     let w = on();
     vis.on_step_fall_seconds(move |by| {
         with(&w, move |d| {

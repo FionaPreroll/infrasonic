@@ -17,6 +17,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   what plays (all presets, the favorites, the scenes, a category or a list of your own),
   shuffled or in order, holds the preset or gives it to the song playing, searches the
   presets, and sets the oscilloscope's and the waterfall's view and colors.
+- Desktop player: the visualizer goes full screen (`f` or the button in its bar, `Esc` leaves),
+  with the song's title and cover at the top and the player's controls in the bar; they hide
+  when the mouse rests. Settings › Visualizer sets how presets change and blend, the frame rate
+  (Auto measures what each preset manages on this computer), full resolution, the picture
+  delay, the screen full screen opens on, how soon the controls hide and when the title shows.
 - Desktop player: the ⋯ button next to the heart sets the speed, separately for music and for
   podcasts and audiobooks, and a sleep timer that fades out after some minutes or stops at the end
   of the song; both show as chips in the player bar while they are on. With a server it also
