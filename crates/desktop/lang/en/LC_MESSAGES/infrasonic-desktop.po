@@ -22,6 +22,9 @@ msgstr "Add the folders that hold your music. infrasonic reads their tags and co
 msgid "Add to favorites"
 msgstr "Add to favorites"
 
+msgid "Added to what the tags say."
+msgstr "Added to what the tags say."
+
 msgid "Advanced"
 msgstr "Advanced"
 
@@ -48,6 +51,9 @@ msgstr "As before"
 
 msgid "Asking the server…"
 msgstr "Asking the server…"
+
+msgid "Audio books and podcasts start where you stopped."
+msgstr "Audio books and podcasts start where you stopped."
 
 msgid "Auto"
 msgstr "Auto"
@@ -79,6 +85,9 @@ msgstr "Close the panel"
 msgid "Connected to {0}"
 msgstr "Connected to {0}"
 
+msgid "Continue long tracks"
+msgstr "Continue long tracks"
+
 msgid "Crossfade"
 msgstr "Crossfade"
 
@@ -97,11 +106,20 @@ msgstr "Favorites"
 msgid "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
 msgstr "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
 
+msgid "Format when converting"
+msgstr "Format when converting"
+
+msgid "From {0} minutes"
+msgstr "From {0} minutes"
+
 msgid "Genres"
 msgstr "Genres"
 
 msgid "Hide password"
 msgstr "Hide password"
+
+msgid "How much louder or quieter they play."
+msgstr "How much louder or quieter they play."
 
 msgid "Kept in the system's keyring, not in the configuration file."
 msgstr "Kept in the system's keyring, not in the configuration file."
@@ -132,6 +150,9 @@ msgstr "Local music only"
 
 msgid "Login"
 msgstr "Login"
+
+msgid "Lower {0}"
+msgstr "Lower {0}"
 
 msgid "Lyrics"
 msgstr "Lyrics"
@@ -181,8 +202,14 @@ msgstr "Only for old servers that know no tokens."
 msgid "Order"
 msgstr "Order"
 
+msgid "Original file"
+msgstr "Original file"
+
 msgid "Other players carry on where you stopped."
 msgstr "Other players carry on where you stopped."
+
+msgid "Output device"
+msgstr "Output device"
 
 msgid "Password"
 msgstr "Password"
@@ -205,11 +232,20 @@ msgstr "Playing"
 msgid "Position"
 msgstr "Position"
 
+msgid "Prevent clipping"
+msgstr "Prevent clipping"
+
 msgid "Previous"
 msgstr "Previous"
 
 msgid "Queue"
 msgstr "Queue"
+
+msgid "Raise {0}"
+msgstr "Raise {0}"
+
+msgid "Raises a song only as far as it does not distort."
+msgstr "Raises a song only as far as it does not distort."
 
 msgid "Random"
 msgstr "Random"
@@ -256,6 +292,9 @@ msgstr "Repeat song"
 msgid "ReplayGain"
 msgstr "ReplayGain"
 
+msgid "ReplayGain preamp"
+msgstr "ReplayGain preamp"
+
 msgid "Report plays"
 msgstr "Report plays"
 
@@ -273,6 +312,9 @@ msgstr "Send the password without a token"
 
 msgid "Server address"
 msgstr "Server address"
+
+msgid "Server default"
+msgstr "Server default"
 
 msgid "Servers"
 msgstr "Servers"
@@ -298,11 +340,20 @@ msgstr "Similar artists"
 msgid "Songs"
 msgstr "Songs"
 
+msgid "Songs without ReplayGain"
+msgstr "Songs without ReplayGain"
+
 msgid "Source code"
 msgstr "Source code"
 
+msgid "Streaming"
+msgstr "Streaming"
+
 msgid "System"
 msgstr "System"
+
+msgid "The quality songs from the server play in."
+msgstr "The quality songs from the server play in."
 
 msgid "The server answered, but not as a Subsonic server does."
 msgstr "The server answered, but not as a Subsonic server does."

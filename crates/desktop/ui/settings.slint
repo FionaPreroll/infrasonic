@@ -2,7 +2,7 @@
 // Settings (docs/features.md, SET-order): the groups at the left, the open one's settings beside them.
 
 import { Tokens } from "tokens.slint";
-import { Button, CheckBox, Field, Icon, IconButton, Icons, NavItem, Segmented, SettingRow, Switch } from "widgets.slint";
+import { Button, CheckBox, Field, Icon, IconButton, Icons, NavItem, Segmented, Select, SettingRow, Stepper, Switch } from "widgets.slint";
 import { PageTitle } from "library.slint";
 
 // The groups the desktop player has, in the order of SET-order.
@@ -27,6 +27,20 @@ export global Settings {
     in-out property <int> replay-gain;
     // The index of the crossfade: off, 2, 4, 6, 8 or 12 seconds.
     in-out property <int> crossfade;
+    // Whether songs come from a server, which streams them in the bit rate and format chosen (indexes into the
+    // lists of the page, as `desktop::BIT_RATES` and `FORMATS`).
+    in property <bool> with-server;
+    in-out property <int> bit-rate;
+    in-out property <int> format;
+    // The ReplayGain preamp and the gain of songs without ReplayGain, as the page shows them.
+    in property <string> preamp;
+    in property <string> fallback;
+    in-out property <bool> prevent-clipping;
+    // From how many minutes long tracks start where they were left: an index into `desktop::RESUME`.
+    in-out property <int> resume;
+    // The output devices, the first one "" for the system's, and the one chosen.
+    in property <[string]> devices: [""];
+    in-out property <int> device;
     in property <[string]> folders;
     // How many songs the library holds, and how far a scan is.
     in property <int> songs;
@@ -63,6 +77,13 @@ export global Settings {
     callback set-language(int);
     callback set-replay-gain(int);
     callback set-crossfade(int);
+    callback set-bit-rate(int);
+    callback set-format(int);
+    callback step-preamp(int);
+    callback step-fallback(int);
+    callback set-prevent-clipping(bool);
+    callback set-resume(int);
+    callback set-device(int);
     callback add-folder;
     callback remove-folder(int);
     callback rescan;
@@ -111,6 +132,29 @@ component Groups inherits VerticalLayout {
 
 component Playback inherits VerticalLayout {
     alignment: start;
+    if Settings.with-server: SettingRow {
+        name: @tr("Streaming");
+        hint: @tr("The quality songs from the server play in.");
+        Select {
+            name: @tr("Streaming");
+            y: (parent.height - self.height) / 2;
+            blank: @tr("Original file");
+            options: ["", "320 kbit/s", "256 kbit/s", "192 kbit/s", "160 kbit/s", "128 kbit/s", "96 kbit/s", "64 kbit/s"];
+            selected: Settings.bit-rate;
+            chosen(i) => { Settings.set-bit-rate(i); }
+        }
+    }
+    if Settings.with-server && Settings.bit-rate > 0: SettingRow {
+        name: @tr("Format when converting");
+        Select {
+            name: @tr("Format when converting");
+            y: (parent.height - self.height) / 2;
+            blank: @tr("Server default");
+            options: ["Opus", "MP3", "AAC", ""];
+            selected: Settings.format;
+            chosen(i) => { Settings.set-format(i); }
+        }
+    }
     SettingRow {
         name: @tr("ReplayGain");
         hint: @tr("Evens out how loud songs are, by what their tags say.");
@@ -123,6 +167,34 @@ component Playback inherits VerticalLayout {
         }
     }
     SettingRow {
+        name: @tr("ReplayGain preamp");
+        hint: @tr("Added to what the tags say.");
+        Stepper {
+            name: @tr("ReplayGain preamp");
+            value: Settings.preamp;
+            step(by) => { Settings.step-preamp(by); }
+        }
+    }
+    SettingRow {
+        name: @tr("Songs without ReplayGain");
+        hint: @tr("How much louder or quieter they play.");
+        Stepper {
+            name: @tr("Songs without ReplayGain");
+            value: Settings.fallback;
+            step(by) => { Settings.step-fallback(by); }
+        }
+    }
+    SettingRow {
+        name: @tr("Prevent clipping");
+        hint: @tr("Raises a song only as far as it does not distort.");
+        Switch {
+            name: @tr("Prevent clipping");
+            y: (parent.height - self.height) / 2;
+            on: Settings.prevent-clipping;
+            toggled(on) => { Settings.set-prevent-clipping(on); }
+        }
+    }
+    SettingRow {
         name: @tr("Crossfade");
         Segmented {
             name: @tr("Crossfade");
@@ -130,6 +202,29 @@ component Playback inherits VerticalLayout {
             options: [@tr("Off"), "2 s", "4 s", "6 s", "8 s", "12 s"];
             selected: Settings.crossfade;
             chosen(i) => { Settings.set-crossfade(i); }
+        }
+    }
+    SettingRow {
+        name: @tr("Continue long tracks");
+        hint: @tr("Audio books and podcasts start where you stopped.");
+        Select {
+            name: @tr("Continue long tracks");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("Off"), @tr("From {0} minutes", 5), @tr("From {0} minutes", 10), @tr("From {0} minutes", 15), @tr("From {0} minutes", 30), @tr("From {0} minutes", 60)];
+            selected: Settings.resume;
+            chosen(i) => { Settings.set-resume(i); }
+        }
+    }
+    SettingRow {
+        name: @tr("Output device");
+        Select {
+            name: @tr("Output device");
+            y: (parent.height - self.height) / 2;
+            width: 300px;
+            blank: @tr("System");
+            options: Settings.devices;
+            selected: Settings.device;
+            chosen(i) => { Settings.set-device(i); }
         }
     }
 }

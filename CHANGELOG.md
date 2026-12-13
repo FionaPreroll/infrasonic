@@ -10,6 +10,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: more playback settings. Settings › Playback sets the quality and format songs
+  from a server stream in, the ReplayGain preamp, the level of songs without ReplayGain, clipping
+  prevention, from how many minutes long tracks such as audio books continue where they stopped,
+  and the output device, which takes over at once while a song plays.
 - Desktop player: the media keys, the headset's buttons and the system's media controls play,
   pause, skip and seek, and show the song playing with its cover: MPRIS on Linux, Now Playing on
   macOS and the media overlay on Windows.

@@ -101,15 +101,15 @@ in a side panel at the player.
 |---|---|---|---|---|---|---|
 | PLAY-gapless | Gapless playback | ✓ | ~ (engine backend only) | ✓ | ✓ | engine |
 | PLAY-rg | ReplayGain off, track, album, auto | ✓ | ~ (no auto) | ✓ | ✓ | core, engine |
-| PLAY-rg-preamp | ReplayGain preamp | ✓ | ✓ | ✓ | – | engine |
-| PLAY-rg-clip | Prevent clipping | ✓ | ✓ | ✓ | – | engine |
-| PLAY-rg-fallback | Level for songs without ReplayGain | – | – | ✓ | – | engine |
-| PLAY-bitrate | Bit rate and format | ✓ (Wi-Fi, mobile, download) | ✓ | ✓ | – | core |
+| PLAY-rg-preamp | ReplayGain preamp | ✓ | ✓ | ✓ | ✓ | engine |
+| PLAY-rg-clip | Prevent clipping | ✓ | ✓ | ✓ | ✓ | engine |
+| PLAY-rg-fallback | Level for songs without ReplayGain | – | – | ✓ | ✓ | engine |
+| PLAY-bitrate | Bit rate and format | ✓ (Wi-Fi, mobile, download) | ✓ | ✓ | ✓ | core |
 | PLAY-crossfade | Crossfade | ✓ | ✓ (engine) | ✓ | ✓ | engine |
 | PLAY-eq | Equalizer, 10 bands, presets | ✓ (per output) | ~ (engine, no presets) | ✓ (`E`) | – | engine; presets in `core::comfort` |
 | PLAY-speed | Speed, separate for music and spoken word | ✓ | ~ (engine, music only) | – | – | engine; spoken-word detection and speeds in `core::comfort` |
 | PLAY-sleep | Sleep timer | ✓ | – | – | – | `core::comfort` (the player keeps the time) |
-| PLAY-resume | Long tracks resume where they stopped | ✓ | – | ✓ | – | `core::resume`, session |
+| PLAY-resume | Long tracks resume where they stopped | ✓ | – | ✓ | ✓ | `core::resume`, session |
 | PLAY-preload | Preload the next songs | ✓ | ~ (browser) | ✓ | – | core |
 | PLAY-queue-sync | Queue saved on the server | ✓ | ✓ | ✓ | ✓ | core |
 | PLAY-scrobble | Scrobbling, sent later when offline | ✓ | ~ (not later) | ✓ | ✓ | `core::scrobbles` |
@@ -117,7 +117,7 @@ in a side panel at the player.
 | PLAY-repeat | Repeat and shuffle | ✓ | ✓ | ✓ | ✓ | engine |
 | PLAY-media | Media keys, lock screen | ✓ | ✓ | ✓ | ✓ | each platform (desktop: MPRIS, Now Playing, the media overlay) |
 | PLAY-duck | Pause while another app plays | ✓ | ✗ (browser) | ✗ (no audio focus) | ✗ (no audio focus) | Kotlin |
-| PLAY-device | Choose the output device | ✗ (system) | ✗ (browser) | ✓ | ~ (config.toml) | engine |
+| PLAY-device | Choose the output device | ✗ (system) | ✗ (browser) | ✓ | ✓ | engine |
 | PLAY-seek | Seek step of the seek keys | ~ (fixed) | ~ (fixed) | ✓ | – | each player |
 
 ## Offline and storage

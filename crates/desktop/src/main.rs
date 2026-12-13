@@ -22,7 +22,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
-use infrasonic_core::engine::output::CpalOutputFactory;
+use infrasonic_core::engine::Error as OutputError;
+use infrasonic_core::engine::output::{
+    AudioOutput, CpalOutputFactory, OutputFactory, OutputShared, Producer, output_device_names,
+};
 use infrasonic_core::engine::scope::{Scope, ScopedOutputFactory};
 use infrasonic_core::local::LocalLibrary;
 use infrasonic_core::{Config, Paths};
@@ -96,13 +99,12 @@ fn main() -> anyhow::Result<()> {
     let _rt = rt.enter();
     let library = local_library(&paths.data_dir.join("local"))?;
     let scope = Scope::new();
-    let device = config.playback.device.clone();
+    let device: desktop::Device = Arc::new(parking_lot::Mutex::new(config.playback.device.clone()));
     let output_scope = Arc::clone(&scope);
+    let output_device = Arc::clone(&device);
     let output: desktop::Output = Box::new(move || {
         Box::new(ScopedOutputFactory::new(
-            CpalOutputFactory {
-                device: device.clone(),
-            },
+            ChosenDevice(Arc::clone(&output_device)),
             Arc::clone(&output_scope),
         ))
     });
@@ -118,6 +120,11 @@ fn main() -> anyhow::Result<()> {
         .flatten();
     let (to, mut from) = tokio::sync::mpsc::unbounded_channel();
     let to_media = to.clone();
+    // Asking the system for its devices can take a while.
+    let to_devices = to.clone();
+    std::thread::spawn(move || {
+        let _ = to_devices.send(desktop::Msg::Devices(output_device_names()));
+    });
     let desktop = Desktop::new(
         &app,
         library,
@@ -127,6 +134,7 @@ fn main() -> anyhow::Result<()> {
         config_path,
         to,
     );
+    desktop.borrow_mut().device = Some(device);
     desktop.borrow_mut().start(server);
     desktop.borrow_mut().scan();
     let d = Rc::clone(&desktop);
@@ -191,6 +199,20 @@ fn local_library(dir: &std::path::Path) -> anyhow::Result<Arc<LocalLibrary>> {
         tracing::warn!("the library is read again: {e}");
     }
     Ok(library)
+}
+
+/// The system's output on the device chosen in the settings when it opens.
+struct ChosenDevice(desktop::Device);
+
+impl OutputFactory for ChosenDevice {
+    fn open(
+        &self,
+        shared: Arc<OutputShared>,
+        buffer: Duration,
+    ) -> Result<(Box<dyn AudioOutput>, Producer<f32>), OutputError> {
+        let device = self.0.lock().clone();
+        CpalOutputFactory { device }.open(shared, buffer)
+    }
 }
 
 #[cfg(test)]
@@ -512,7 +534,42 @@ mod tests {
         assert!(lib.get_found_songs().row_count() > 0);
         screen.shoot("search-compact", 390, 844);
 
+        // Settings › Playback: the gains step by half a dB, a long track's minutes and a device are kept.
         lib.set_view(View::Settings);
+        let settings = ui.global::<Settings>();
+        settings.set_group(Group::Playback);
+        screen
+            .desktop
+            .borrow_mut()
+            .handle(desktop::Msg::Devices(vec![
+                "Built-in Audio Analog Stereo".into(),
+                "USB Audio".into(),
+            ]));
+        assert_eq!(settings.get_devices().row_count(), 3);
+        {
+            let mut d = screen.desktop.borrow_mut();
+            for _ in 0..3 {
+                d.step_preamp(1);
+            }
+            d.step_fallback(-1);
+            d.set_resume(2);
+            d.set_device(2);
+        }
+        assert_eq!(settings.get_preamp(), "+1.5 dB");
+        assert_eq!(settings.get_fallback(), "-0.5 dB");
+        assert_eq!(settings.get_device(), 2);
+        assert_eq!(settings.get_resume(), 2);
+        let kept = Config::load(&config_path).expect("config");
+        assert_eq!(kept.playback.replay_gain_preamp, 1.5);
+        assert_eq!(kept.playback.resume_after_minutes, 10);
+        assert_eq!(kept.playback.device.as_deref(), Some("USB Audio"));
+        screen.shoot("settings-playback", 1280, 800);
+        screen.desktop.borrow_mut().set_device(0);
+        assert_eq!(
+            Config::load(&config_path).expect("config").playback.device,
+            None
+        );
+
         ui.global::<Settings>().set_group(Group::Local);
         screen.shoot("settings", 1280, 800);
         assert_eq!(ui.global::<Settings>().get_folders().row_count(), 2);
@@ -544,6 +601,19 @@ mod tests {
             assert!(settings.get_server_kind() != "", "{name}: answered");
             if name == "navidrome" {
                 screen.shoot("settings-servers", 1280, 800);
+                // A server streams in the quality chosen, and in the format chosen for it.
+                assert!(settings.get_with_server());
+                screen.desktop.borrow_mut().set_bit_rate(5);
+                screen.desktop.borrow_mut().set_format(0);
+                let kept = Config::load(&config_path).expect("config");
+                assert_eq!(
+                    (kept.playback.max_bit_rate, kept.playback.format.as_str()),
+                    (128, "opus")
+                );
+                settings.set_group(Group::Playback);
+                screen.shoot("settings-playback-server", 1280, 800);
+                screen.desktop.borrow_mut().set_bit_rate(0);
+                settings.set_group(Group::Servers);
             }
 
             screen.desktop.borrow_mut().show_list(AlbumList::All);

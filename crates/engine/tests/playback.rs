@@ -739,6 +739,39 @@ fn lost_device_is_opened_again() {
     assert_eq!(opened.load(Ordering::SeqCst), 6);
 }
 
+#[test]
+fn output_opens_again_on_request() {
+    let opened = Arc::new(AtomicUsize::new(0));
+    let out = FlakyOutput {
+        inner: NullOutputFactory::new(SPEC, 1.0),
+        last: Arc::default(),
+        opened: opened.clone(),
+    };
+    let e = Engine::new(EngineConfig::default(), file_provider(), Box::new(out));
+    e.send(Command::SetQueue {
+        tracks: sine_album(),
+        start: 1,
+        position: 0.0,
+        play: true,
+    });
+    wait_for(
+        &e,
+        Duration::from_secs(5),
+        |ev| matches!(ev, Event::Position { position, .. } if *position > 1.0),
+    );
+    // Another device was chosen: the song plays on there, from about where it was.
+    e.send(Command::ReopenOutput);
+    wait_for(
+        &e,
+        Duration::from_secs(5),
+        |ev| matches!(ev, Event::Position { position, .. } if *position > 2.0),
+    );
+    let snap = e.snapshot();
+    assert_eq!(snap.state, PlayState::Playing);
+    assert_eq!(snap.current_index, Some(1));
+    assert_eq!(opened.load(Ordering::SeqCst), 2);
+}
+
 /// While Android moves the output (a call ends, headphones take over), a new output fails at
 /// once a few times in a row. The engine waits longer before each try and plays on once the
 /// device is back.

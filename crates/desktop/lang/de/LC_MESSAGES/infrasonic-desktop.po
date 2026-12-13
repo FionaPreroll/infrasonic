@@ -22,6 +22,9 @@ msgstr "Füge die Ordner mit deiner Musik hinzu. infrasonic liest ihre Tags und 
 msgid "Add to favorites"
 msgstr "Zu Favoriten"
 
+msgid "Added to what the tags say."
+msgstr "Kommt zu dem dazu, was die Tags sagen."
+
 msgid "Advanced"
 msgstr "Erweitert"
 
@@ -48,6 +51,9 @@ msgstr "Wie bisher"
 
 msgid "Asking the server…"
 msgstr "Frage den Server…"
+
+msgid "Audio books and podcasts start where you stopped."
+msgstr "Hörbücher und Podcasts beginnen dort, wo du aufgehört hast."
 
 msgid "Auto"
 msgstr "Auto"
@@ -79,6 +85,9 @@ msgstr "Seitenleiste schließen"
 msgid "Connected to {0}"
 msgstr "Verbunden mit {0}"
 
+msgid "Continue long tracks"
+msgstr "Lange Titel fortsetzen"
+
 msgid "Crossfade"
 msgstr "Überblenden"
 
@@ -97,11 +106,20 @@ msgstr "Favoriten"
 msgid "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
 msgstr "Für selbst signierte Server, die du selbst betreibst. Nur das Zertifikat vom ersten Verbinden wird akzeptiert."
 
+msgid "Format when converting"
+msgstr "Format beim Umwandeln"
+
+msgid "From {0} minutes"
+msgstr "Ab {0} Minuten"
+
 msgid "Genres"
 msgstr "Genres"
 
 msgid "Hide password"
 msgstr "Passwort verbergen"
+
+msgid "How much louder or quieter they play."
+msgstr "Wie viel lauter oder leiser sie spielen."
 
 msgid "Kept in the system's keyring, not in the configuration file."
 msgstr "Liegt im Schlüsselbund des Systems, nicht in der Konfigurationsdatei."
@@ -132,6 +150,9 @@ msgstr "Nur lokale Musik"
 
 msgid "Login"
 msgstr "Anmeldung"
+
+msgid "Lower {0}"
+msgstr "{0} senken"
 
 msgid "Lyrics"
 msgstr "Songtext"
@@ -181,8 +202,14 @@ msgstr "Nur für ältere Server, die keine Token kennen."
 msgid "Order"
 msgstr "Reihenfolge"
 
+msgid "Original file"
+msgstr "Originaldatei"
+
 msgid "Other players carry on where you stopped."
 msgstr "Andere Player machen dort weiter, wo du aufgehört hast."
+
+msgid "Output device"
+msgstr "Ausgabegerät"
 
 msgid "Password"
 msgstr "Passwort"
@@ -205,11 +232,20 @@ msgstr "Läuft"
 msgid "Position"
 msgstr "Position"
 
+msgid "Prevent clipping"
+msgstr "Übersteuern verhindern"
+
 msgid "Previous"
 msgstr "Zurück"
 
 msgid "Queue"
 msgstr "Warteschlange"
+
+msgid "Raise {0}"
+msgstr "{0} erhöhen"
+
+msgid "Raises a song only as far as it does not distort."
+msgstr "Hebt einen Titel nur so weit an, dass er nicht verzerrt."
 
 msgid "Random"
 msgstr "Zufällig"
@@ -256,6 +292,9 @@ msgstr "Titel wiederholen"
 msgid "ReplayGain"
 msgstr "ReplayGain"
 
+msgid "ReplayGain preamp"
+msgstr "ReplayGain-Vorverstärkung"
+
 msgid "Report plays"
 msgstr "Gehörte Titel melden"
 
@@ -273,6 +312,9 @@ msgstr "Passwort ohne Token senden"
 
 msgid "Server address"
 msgstr "Server-Adresse"
+
+msgid "Server default"
+msgstr "Wie der Server will"
 
 msgid "Servers"
 msgstr "Server"
@@ -298,11 +340,20 @@ msgstr "Ähnliche Künstler"
 msgid "Songs"
 msgstr "Titel"
 
+msgid "Songs without ReplayGain"
+msgstr "Titel ohne ReplayGain"
+
 msgid "Source code"
 msgstr "Quellcode"
 
+msgid "Streaming"
+msgstr "Streaming"
+
 msgid "System"
 msgstr "System"
+
+msgid "The quality songs from the server play in."
+msgstr "In welcher Qualität Titel vom Server spielen."
 
 msgid "The server answered, but not as a Subsonic server does."
 msgstr "Der Server hat geantwortet, aber nicht wie ein Subsonic-Server."
