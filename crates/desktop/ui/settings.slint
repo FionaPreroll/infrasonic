@@ -4,9 +4,10 @@
 import { Tokens } from "tokens.slint";
 import { Button, CheckBox, Field, Icon, IconButton, Icons, NavItem, Segmented, Select, SettingRow, Stepper, Switch } from "widgets.slint";
 import { PageTitle } from "library.slint";
+import { Offline } from "offline.slint";
 
 // The groups the desktop player has, in the order of SET-order.
-export enum Group { playback, appearance, local, servers, troubleshooting, about }
+export enum Group { playback, appearance, offline, local, servers, troubleshooting, about }
 
 // A line of the log: the time of day (UTC), how bad (0 debug, 1 info, 2 warning, 3 error) and what.
 export struct LogLine {
@@ -66,6 +67,16 @@ export global Settings {
     in property <Update> update;
     in property <string> update-build;
     in property <string> update-problem;
+    // Offline and storage: favorites kept offline by themselves, the quality songs are kept in (an index:
+    // as streaming, then `desktop::BIT_RATES`), songs loaded ahead (`desktop::PRELOAD`), the song cache
+    // (`desktop::CACHE_MB`) and how much it holds, and the songs kept offline.
+    in-out property <bool> auto-favorites;
+    in-out property <int> keep-quality;
+    in-out property <int> preload;
+    in-out property <int> cache;
+    in property <int> cache-megabytes;
+    in property <int> kept-songs;
+    in property <int> kept-megabytes;
     in property <[LogLine]> log;
     // The error report saved last, or what kept it from being saved.
     in property <string> report;
@@ -106,6 +117,12 @@ export global Settings {
     callback set-prevent-clipping(bool);
     callback set-resume(int);
     callback set-device(int);
+    callback set-auto-favorites(bool);
+    callback set-keep-quality(int);
+    callback set-preload(int);
+    callback set-cache(int);
+    callback clear-cache;
+    callback unkeep-all;
     callback add-folder;
     callback remove-folder(int);
     callback rescan;
@@ -142,6 +159,10 @@ component Groups inherits VerticalLayout {
     GroupItem {
         group: Group.appearance;
         name: @tr("Appearance");
+    }
+    if Settings.with-server: GroupItem {
+        group: Group.offline;
+        name: @tr("Offline and storage");
     }
     GroupItem {
         group: Group.local;
@@ -317,6 +338,72 @@ component Folder inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 clicked => { root.remove(); }
             }
+        }
+    }
+}
+
+component OfflineGroup inherits VerticalLayout {
+    alignment: start;
+    SettingRow {
+        name: @tr("Keep favorites offline");
+        hint: @tr("New favorites are downloaded by themselves.");
+        Switch {
+            name: @tr("Keep favorites offline");
+            y: (parent.height - self.height) / 2;
+            on: Settings.auto-favorites;
+            toggled(on) => { Settings.set-auto-favorites(on); }
+        }
+    }
+    SettingRow {
+        name: @tr("Quality when downloading");
+        Select {
+            name: @tr("Quality when downloading");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("As when streaming"), @tr("Original file"), "320 kbit/s", "256 kbit/s", "192 kbit/s", "160 kbit/s", "128 kbit/s", "96 kbit/s", "64 kbit/s"];
+            selected: Settings.keep-quality;
+            chosen(i) => { Settings.set-keep-quality(i); }
+        }
+    }
+    SettingRow {
+        name: @tr("Load ahead");
+        hint: @tr("The next songs are ready before their turn.");
+        Select {
+            name: @tr("Load ahead");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("Off"), @tr("{n} song" | "{n} songs" % 1), @tr("{n} song" | "{n} songs" % 2), @tr("{n} song" | "{n} songs" % 3), @tr("{n} song" | "{n} songs" % 5)];
+            selected: Settings.preload;
+            chosen(i) => { Settings.set-preload(i); }
+        }
+    }
+    SettingRow {
+        name: @tr("Song cache");
+        hint: @tr("Songs streamed, to play them again. In use: {0}.", Offline.size(Settings.cache-megabytes));
+        HorizontalLayout {
+            spacing: Tokens.space * 2;
+            alignment: end;
+            Select {
+                name: @tr("Song cache");
+                y: (parent.height - self.height) / 2;
+                width: 120px;
+                options: [@tr("Off"), "512 MB", "1 GB", "2 GB", "4 GB", "8 GB", "16 GB"];
+                selected: Settings.cache;
+                chosen(i) => { Settings.set-cache(i); }
+            }
+            Button {
+                y: (parent.height - self.height) / 2;
+                text: @tr("Clear");
+                clicked => { Settings.clear-cache(); }
+            }
+        }
+    }
+    SettingRow {
+        name: @tr("Kept offline");
+        hint: @tr("{n} song" | "{n} songs" % Settings.kept-songs) + ", " + Offline.size(Settings.kept-megabytes) + ". " + @tr("They are never deleted by themselves.");
+        if Settings.kept-songs > 0: Button {
+            y: (parent.height - self.height) / 2;
+            text: @tr("Remove all …");
+            danger: true;
+            clicked => { Settings.unkeep-all(); }
         }
     }
 }
@@ -736,7 +823,7 @@ export component SettingsPage inherits Rectangle {
     // Narrow: the groups as a row above the settings instead of a column beside them.
     property <bool> narrow: root.width < Tokens.layout-medium;
     property <bool> form: Settings.group == Group.servers && Settings.form-open;
-    property <string> title: root.form ? (Settings.form-new ? @tr("Add server") : @tr("Change server")) : Settings.group == Group.playback ? @tr("Playback") : Settings.group == Group.appearance ? @tr("Appearance") : Settings.group == Group.local ? @tr("Local music") : Settings.group == Group.servers ? @tr("Servers") : Settings.group == Group.troubleshooting ? @tr("Troubleshooting") : @tr("About infrasonic");
+    property <string> title: root.form ? (Settings.form-new ? @tr("Add server") : @tr("Change server")) : Settings.group == Group.playback ? @tr("Playback") : Settings.group == Group.appearance ? @tr("Appearance") : Settings.group == Group.offline ? @tr("Offline and storage") : Settings.group == Group.local ? @tr("Local music") : Settings.group == Group.servers ? @tr("Servers") : Settings.group == Group.troubleshooting ? @tr("Troubleshooting") : @tr("About infrasonic");
     HorizontalLayout {
         if !root.narrow: Rectangle {
             width: 220px;
@@ -800,6 +887,7 @@ export component SettingsPage inherits Rectangle {
                     max-width: 760px;
                     if Settings.group == Group.playback: Playback { }
                     if Settings.group == Group.appearance: Appearance { }
+                    if Settings.group == Group.offline: OfflineGroup { }
                     if Settings.group == Group.local: Local { }
                     if Settings.group == Group.servers && !Settings.form-open: Servers {
                         server: root.server;

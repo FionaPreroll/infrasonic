@@ -27,10 +27,12 @@ export struct SongRow {
     time: string,
     starred: bool,
     selected: bool,
+    // Offline (OFF-pin): 0 not, 1 downloading now, 2 kept.
+    offline: int,
 }
 
 // The lists songs are picked in, and how a click picks: the song alone, it besides those picked, or all up to it.
-export enum Source { album, songs, found, artist, playlist }
+export enum Source { album, songs, found, artist, playlist, offline }
 export enum Pick { one, toggle, range }
 
 // A playlist the picked songs can go to.
@@ -47,6 +49,8 @@ export global Songs {
     in property <int> count;
     in property <bool> server;
     in property <[PlaylistChoice]> playlists;
+    // All the songs picked are kept offline.
+    in property <bool> kept;
     callback pick(Source, int, Pick);
     // Opens the menu at `menu-x`, `menu-y` on the song, picked alone unless it is picked already.
     callback context(Source, int);
@@ -56,6 +60,8 @@ export global Songs {
     callback favor;
     callback add-to(string);
     callback new-playlist;
+    callback keep;
+    callback unkeep;
 }
 
 export struct AlbumInfo {
@@ -68,6 +74,10 @@ export struct AlbumInfo {
     minutes: int,
     starred: bool,
     cover: image,
+    // Offline (OFF-pin): -1 cannot be (the local library), 0 not, 1 downloading, 2 kept; and how many of its
+    // songs are kept.
+    offline: int,
+    kept: int,
 }
 
 // The space around a page's content.
@@ -106,8 +116,11 @@ export component PageTitle inherits HorizontalLayout {
 export component AlbumTile inherits VerticalLayout {
     in property <AlbumCard> card;
     in property <length> size;
+    // On hover, a button that takes it away (from what is kept offline).
+    in property <bool> removable;
     callback open;
     callback play;
+    callback remove;
     // The cover is wanted: the tile is on screen and has none yet.
     callback wants-cover;
     property <string> id: card.id;
@@ -157,6 +170,26 @@ export component AlbumTile inherits VerticalLayout {
                 TouchArea {
                     mouse-cursor: pointer;
                     clicked => { root.play(); }
+                }
+            }
+            if open-area.has-hover && root.removable: Rectangle {
+                x: parent.width - self.width - 10px;
+                y: 10px;
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: remove-area.has-hover ? #000000cc : #00000099;
+                accessible-role: button;
+                accessible-label: @tr("Remove from offline");
+                Icon {
+                    icon: Icons.remove;
+                    color: white;
+                    width: 16px;
+                    height: 16px;
+                }
+                remove-area := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.remove(); }
                 }
             }
         }
@@ -242,6 +275,20 @@ export component Playing inherits Icon {
     accessible-label: @tr("Playing");
 }
 
+// A song kept offline, or downloading now.
+export component OfflineMark inherits Rectangle {
+    in property <bool> loading;
+    width: 16px;
+    height: 16px;
+    accessible-role: image;
+    accessible-label: root.loading ? @tr("Downloading") : @tr("Offline");
+    Icon {
+        icon: root.loading ? Icons.loading : Icons.kept;
+        color: Tokens.text-3;
+        transform-rotation: root.loading ? mod(animation-tick() / 1ms * 0.36, 360) * 1deg : 0deg;
+    }
+}
+
 // A song in a list: number, title (and artist), on hover its actions, the time. A double click plays it.
 export component SongItem inherits Rectangle {
     in property <SongRow> song;
@@ -323,6 +370,10 @@ export component SongItem inherits Rectangle {
                     size: 36px;
                     clicked => { root.play-next(); }
                 }
+            }
+            if !touch.has-hover && root.song.offline > 0: OfflineMark {
+                loading: root.song.offline == 1;
+                y: (parent.height - self.height) / 2;
             }
             if !touch.has-hover && root.song.starred: Icon {
                 icon: Icons.heart;
@@ -445,6 +496,7 @@ component AlbumHead inherits VerticalLayout {
     callback play;
     callback shuffle;
     callback star;
+    callback keep;
     alignment: end;
     spacing: Tokens.space * 2;
     Text {
@@ -492,6 +544,12 @@ component AlbumHead inherits VerticalLayout {
             on: root.album.starred;
             clicked => { root.star(); }
         }
+        if root.album.offline >= 0: Button {
+            text: root.album.offline == 2 ? @tr("Offline") : root.album.offline == 1 ? @tr("Downloading · {0} of {1}", root.album.kept, root.album.songs) : @tr("Keep offline");
+            icon: root.album.offline == 2 ? Icons.kept : root.album.offline == 1 ? Icons.loading : Icons.download;
+            spinning: root.album.offline == 1;
+            clicked => { root.keep(); }
+        }
     }
 }
 
@@ -507,6 +565,7 @@ export component AlbumPage inherits Rectangle {
     callback play(int);
     callback shuffle;
     callback star-album;
+    callback keep;
     callback star(int);
     callback play-next(int);
     // Narrow: the cover above the title instead of beside it.
@@ -561,6 +620,7 @@ export component AlbumPage inherits Rectangle {
                     play => { root.play(0); }
                     shuffle => { root.shuffle(); }
                     star => { root.star-album(); }
+                    keep => { root.keep(); }
                 }
             }
             if root.stacked: VerticalLayout {
@@ -577,6 +637,7 @@ export component AlbumPage inherits Rectangle {
                     play => { root.play(0); }
                     shuffle => { root.shuffle(); }
                     star => { root.star-album(); }
+                    keep => { root.keep(); }
                 }
             }
             Rectangle { height: 28px; }
@@ -738,6 +799,18 @@ export component SongMenu inherits Rectangle {
                 name: @tr("Add to favorites");
                 changed hovered => { if self.hovered { root.sub = false; } }
                 clicked => { Songs.menu = false; Songs.favor(); }
+            }
+            if Songs.server && !Songs.kept: MenuLine {
+                icon: Icons.download;
+                name: @tr("Keep offline");
+                changed hovered => { if self.hovered { root.sub = false; } }
+                clicked => { Songs.menu = false; Songs.keep(); }
+            }
+            if Songs.server && Songs.kept: MenuLine {
+                icon: Icons.remove;
+                name: @tr("Remove from offline");
+                changed hovered => { if self.hovered { root.sub = false; } }
+                clicked => { Songs.menu = false; Songs.unkeep(); }
             }
         }
     }

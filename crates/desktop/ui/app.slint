@@ -22,9 +22,11 @@ export { Ask, PlaylistCard, PlaylistInfo, PlaylistLine }
 export { Pick, PlaylistChoice, Songs, Source }
 import { EqChoice, EqPanel } from "eq.slint";
 export { EqChoice, EqPanel }
+import { Offline, OfflineLoad, OfflinePage } from "offline.slint";
+export { Offline, OfflineLoad }
 
 // `more` holds, in the compact layout, the sections the tabs have no room for.
-export enum View { albums, album, artists, artist, songs, genres, genre, playlists, playlist, search, settings, more }
+export enum View { albums, album, artists, artist, songs, genres, genre, playlists, playlist, offline, search, settings, more }
 
 // The album lists (NAV-structure); recently played and most played are the server's alone, local the local
 // library's albums beside the server's.
@@ -71,6 +73,8 @@ export global Library {
     callback album-play(int);
     callback album-shuffle;
     callback album-star;
+    // Keep the open album offline, or ask whether it goes from there.
+    callback album-keep;
     callback album-song-star(int);
     callback album-song-next(int);
     callback songs-play(int);
@@ -529,6 +533,11 @@ component MoreView inherits VerticalLayout {
         name: @tr("Local");
         clicked => { Library.show-list(AlbumList.local); }
     }
+    if Library.server: NavItem {
+        icon: Icons.download;
+        name: @tr("Offline");
+        clicked => { Library.view = View.offline; }
+    }
     NavItem {
         icon: Icons.settings;
         name: @tr("Settings");
@@ -816,6 +825,13 @@ export component App inherits Window {
                         current: Library.view == View.albums && Library.list == AlbumList.local;
                         clicked => { Library.show-list(AlbumList.local); }
                     }
+                    if Library.server: NavItem {
+                        icon: Icons.download;
+                        name: root.expanded ? @tr("Offline") : "";
+                        label: @tr("Offline");
+                        current: Library.view == View.offline;
+                        clicked => { Library.view = View.offline; }
+                    }
                     Rectangle { vertical-stretch: 1; }
                     if Settings.servers.length > 0: ServerSwitch {
                         expanded: root.expanded;
@@ -855,11 +871,12 @@ export component App inherits Window {
                     songs: Library.album-songs;
                     playing: Library.playing;
                     pad: root.pad;
-                    back-to: Library.album-from == View.search ? @tr("Search") : Library.album-from == View.songs ? @tr("Songs") : Library.album-from == View.artist ? Names.artist(Library.artist.name, Library.artist.kind) : Library.album-from == View.genre ? Library.genre : Library.list-name(Library.list);
+                    back-to: Library.album-from == View.search ? @tr("Search") : Library.album-from == View.offline ? @tr("Offline") : Library.album-from == View.songs ? @tr("Songs") : Library.album-from == View.artist ? Names.artist(Library.artist.name, Library.artist.kind) : Library.album-from == View.genre ? Library.genre : Library.list-name(Library.list);
                     back => { Library.view = Library.album-from; }
                     play(i) => { Library.album-play(i); }
                     shuffle => { Library.album-shuffle(); }
                     star-album => { Library.album-star(); }
+                    keep => { Library.album-keep(); }
                     star(i) => { Library.album-song-star(i); }
                     play-next(i) => { Library.album-song-next(i); }
                 }
@@ -943,6 +960,11 @@ export component App inherits Window {
                     play-next(i) => { Library.playlist-song-next(i); }
                     remove(i) => { Library.playlist-remove(i); }
                     move(i, to) => { Library.playlist-move(i, to); }
+                }
+                if !Player.visualizer && Library.view == View.offline: OfflinePage {
+                    pad: root.pad;
+                    tile: root.tile;
+                    playing: Library.playing;
                 }
                 if !Player.visualizer && Library.view == View.more: MoreView {
                     pad: root.pad;
@@ -1028,7 +1050,7 @@ export component App inherits Window {
                 Tab {
                     icon: Icons.more;
                     name: @tr("More");
-                    current: Library.view == View.more || Library.view == View.settings || Library.view == View.genres || Library.view == View.genre || Library.view == View.playlists || Library.view == View.playlist || (Library.view == View.albums && Library.list == AlbumList.local);
+                    current: Library.view == View.more || Library.view == View.settings || Library.view == View.genres || Library.view == View.genre || Library.view == View.playlists || Library.view == View.playlist || Library.view == View.offline || (Library.view == View.albums && Library.list == AlbumList.local);
                     clicked => { Player.visualizer = false; Library.view = View.more; }
                 }
             }

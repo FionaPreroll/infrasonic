@@ -61,6 +61,9 @@ msgstr "Artists"
 msgid "As before"
 msgstr "As before"
 
+msgid "As when streaming"
+msgstr "As when streaming"
+
 msgid "Asking the server…"
 msgstr "Asking the server…"
 
@@ -90,6 +93,9 @@ msgstr "Built in"
 
 msgid "Cancel"
 msgstr "Cancel"
+
+msgid "Cancel all"
+msgstr "Cancel all"
 
 msgid "Change server"
 msgstr "Change server"
@@ -163,6 +169,12 @@ msgstr "Description"
 msgid "Download"
 msgstr "Download"
 
+msgid "Downloading"
+msgstr "Downloading"
+
+msgid "Downloading · {0} of {1}"
+msgstr "Downloading · {0} of {1}"
+
 msgid "Edit description"
 msgstr "Edit description"
 
@@ -193,6 +205,12 @@ msgstr "Favorite the playing song"
 msgid "Favorites"
 msgstr "Favorites"
 
+msgid "Favorites can stay offline by themselves."
+msgstr "Favorites can stay offline by themselves."
+
+msgid "Favorites stay offline by themselves."
+msgstr "Favorites stay offline by themselves."
+
 msgid "Flat"
 msgstr "Flat"
 
@@ -220,8 +238,17 @@ msgstr "How much louder or quieter they play."
 msgid "Jazz"
 msgstr "Jazz"
 
+msgid "Keep favorites offline"
+msgstr "Keep favorites offline"
+
+msgid "Keep offline"
+msgstr "Keep offline"
+
 msgid "Kept in the system's keyring, not in the configuration file."
 msgstr "Kept in the system's keyring, not in the configuration file."
+
+msgid "Kept offline"
+msgstr "Kept offline"
 
 msgid "Keyboard shortcuts"
 msgstr "Keyboard shortcuts"
@@ -243,6 +270,9 @@ msgstr "Licence"
 
 msgid "Light"
 msgstr "Light"
+
+msgid "Load ahead"
+msgstr "Load ahead"
 
 msgid "Local"
 msgstr "Local"
@@ -298,6 +328,9 @@ msgstr "Name of the playlist"
 msgid "Name of the preset"
 msgstr "Name of the preset"
 
+msgid "New favorites are downloaded by themselves."
+msgstr "New favorites are downloaded by themselves."
+
 msgid "New playlist"
 msgstr "New playlist"
 
@@ -322,6 +355,9 @@ msgstr "No songs yet."
 msgid "Nothing found for “{0}”"
 msgstr "Nothing found for “{0}”"
 
+msgid "Nothing is kept offline yet. Keep an album from its page, or songs from their menu (right click)."
+msgstr "Nothing is kept offline yet. Keep an album from its page, or songs from their menu (right click)."
+
 msgid "Nothing is playing."
 msgstr "Nothing is playing."
 
@@ -333,6 +369,12 @@ msgstr "Now: {0}"
 
 msgid "Off"
 msgstr "Off"
+
+msgid "Offline"
+msgstr "Offline"
+
+msgid "Offline and storage"
+msgstr "Offline and storage"
 
 msgid "Only for old servers that know no tokens."
 msgstr "Only for old servers that know no tokens."
@@ -355,6 +397,9 @@ msgstr "Password"
 msgid "Pause"
 msgstr "Pause"
 
+msgid "Paused"
+msgstr "Paused"
+
 msgid "Play"
 msgstr "Play"
 
@@ -363,6 +408,9 @@ msgstr "Play / pause"
 
 msgid "Play next"
 msgstr "Play next"
+
+msgid "Play only offline music"
+msgstr "Play only offline music"
 
 msgid "Playback"
 msgstr "Playback"
@@ -400,6 +448,9 @@ msgstr "Previous / next song"
 msgid "Public"
 msgstr "Public"
 
+msgid "Quality when downloading"
+msgstr "Quality when downloading"
+
 msgid "Queue"
 msgstr "Queue"
 
@@ -433,8 +484,17 @@ msgstr "Recently played"
 msgid "Remove"
 msgstr "Remove"
 
+msgid "Remove all songs kept offline?"
+msgstr "Remove all songs kept offline?"
+
+msgid "Remove all …"
+msgstr "Remove all …"
+
 msgid "Remove from favorites"
 msgstr "Remove from favorites"
+
+msgid "Remove from offline"
+msgstr "Remove from offline"
 
 msgid "Remove from playlist"
 msgstr "Remove from playlist"
@@ -444,6 +504,9 @@ msgstr "Remove from queue"
 
 msgid "Remove {0}"
 msgstr "Remove {0}"
+
+msgid "Remove “{0}” from offline?"
+msgstr "Remove “{0}” from offline?"
 
 msgid "Rename"
 msgstr "Rename"
@@ -477,6 +540,9 @@ msgstr "ReplayGain preamp"
 
 msgid "Report plays"
 msgstr "Report plays"
+
+msgid "Resume"
+msgstr "Resume"
 
 msgid "Rock"
 msgstr "Rock"
@@ -547,8 +613,17 @@ msgstr "Shuffle the queue"
 msgid "Similar artists"
 msgstr "Similar artists"
 
+msgid "Single songs"
+msgstr "Single songs"
+
+msgid "Song cache"
+msgstr "Song cache"
+
 msgid "Songs"
 msgstr "Songs"
+
+msgid "Songs streamed, to play them again. In use: {0}."
+msgstr "Songs streamed, to play them again. In use: {0}."
 
 msgid "Songs without ReplayGain"
 msgstr "Songs without ReplayGain"
@@ -571,8 +646,14 @@ msgstr "Streaming"
 msgid "System"
 msgstr "System"
 
+msgid "The files go from this computer; the songs stay on the server."
+msgstr "The files go from this computer; the songs stay on the server."
+
 msgid "The level is lowered by {0} so that boosted bands do not clip."
 msgstr "The level is lowered by {0} so that boosted bands do not clip."
+
+msgid "The next songs are ready before their turn."
+msgstr "The next songs are ready before their turn."
 
 msgid "The playlist goes from the server; its songs stay."
 msgstr "The playlist goes from the server; its songs stay."
@@ -600,6 +681,9 @@ msgstr "The server's certificate is not trusted. If you made it yourself, tick t
 
 msgid "Theme"
 msgstr "Theme"
+
+msgid "They are never deleted by themselves."
+msgstr "They are never deleted by themselves."
 
 msgid "This help"
 msgstr "This help"
@@ -661,6 +745,9 @@ msgstr "Volume"
 msgid "Volume up / down"
 msgstr "Volume up / down"
 
+msgid "Waiting"
+msgstr "Waiting"
+
 msgid "What is playing, after the equalizer"
 msgstr "What is playing, after the equalizer"
 
@@ -688,8 +775,20 @@ msgstr "infrasonic is up to date."
 msgid "the system's output"
 msgstr "the system's output"
 
+msgid "{0} MB"
+msgstr "{0} MB"
+
 msgid "{0} min"
 msgstr "{0} min"
+
+msgid "{0} of {1}"
+msgstr "{0} of {1}"
+
+msgid "{0} of {1} songs"
+msgstr "{0} of {1} songs"
+
+msgid "{0}.{1} GB"
+msgstr "{0}.{1} GB"
 
 msgid "{0}s"
 msgstr "{0}s"
@@ -726,6 +825,16 @@ msgid "{n} playlist"
 msgid_plural "{n} playlists"
 msgstr[0] "{n} playlist"
 msgstr[1] "{n} playlists"
+
+msgid "{n} single song"
+msgid_plural "{n} single songs"
+msgstr[0] "{n} single song"
+msgstr[1] "{n} single songs"
+
+msgid "{n} song could not be downloaded."
+msgid_plural "{n} songs could not be downloaded."
+msgstr[0] "{n} song could not be downloaded."
+msgstr[1] "{n} songs could not be downloaded."
 
 msgid "{n} song selected"
 msgid_plural "{n} songs selected"

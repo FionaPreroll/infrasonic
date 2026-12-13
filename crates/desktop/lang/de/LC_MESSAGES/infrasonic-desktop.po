@@ -61,6 +61,9 @@ msgstr "Künstler"
 msgid "As before"
 msgstr "Wie bisher"
 
+msgid "As when streaming"
+msgstr "Wie beim Streaming"
+
 msgid "Asking the server…"
 msgstr "Frage den Server…"
 
@@ -90,6 +93,9 @@ msgstr "Mitgeliefert"
 
 msgid "Cancel"
 msgstr "Abbrechen"
+
+msgid "Cancel all"
+msgstr "Alle abbrechen"
 
 msgid "Change server"
 msgstr "Server ändern"
@@ -163,6 +169,12 @@ msgstr "Beschreibung"
 msgid "Download"
 msgstr "Herunterladen"
 
+msgid "Downloading"
+msgstr "Wird geladen"
+
+msgid "Downloading · {0} of {1}"
+msgstr "Wird geladen · {0} von {1}"
+
 msgid "Edit description"
 msgstr "Beschreibung bearbeiten"
 
@@ -193,6 +205,12 @@ msgstr "Laufenden Titel als Favorit"
 msgid "Favorites"
 msgstr "Favoriten"
 
+msgid "Favorites can stay offline by themselves."
+msgstr "Favoriten können von selbst offline bleiben."
+
+msgid "Favorites stay offline by themselves."
+msgstr "Favoriten bleiben von selbst offline."
+
 msgid "Flat"
 msgstr "Neutral"
 
@@ -220,8 +238,17 @@ msgstr "Wie viel lauter oder leiser sie spielen."
 msgid "Jazz"
 msgstr "Jazz"
 
+msgid "Keep favorites offline"
+msgstr "Favoriten offline behalten"
+
+msgid "Keep offline"
+msgstr "Offline behalten"
+
 msgid "Kept in the system's keyring, not in the configuration file."
 msgstr "Liegt im Schlüsselbund des Systems, nicht in der Konfigurationsdatei."
+
+msgid "Kept offline"
+msgstr "Offline behalten"
 
 msgid "Keyboard shortcuts"
 msgstr "Tastenkürzel"
@@ -243,6 +270,9 @@ msgstr "Lizenz"
 
 msgid "Light"
 msgstr "Hell"
+
+msgid "Load ahead"
+msgstr "Vorladen"
 
 msgid "Local"
 msgstr "Lokal"
@@ -298,6 +328,9 @@ msgstr "Name der Playlist"
 msgid "Name of the preset"
 msgstr "Name des Presets"
 
+msgid "New favorites are downloaded by themselves."
+msgstr "Neue Favoriten werden von selbst geladen."
+
 msgid "New playlist"
 msgstr "Neue Playlist"
 
@@ -322,6 +355,9 @@ msgstr "Noch keine Titel."
 msgid "Nothing found for “{0}”"
 msgstr "Nichts gefunden für „{0}“"
 
+msgid "Nothing is kept offline yet. Keep an album from its page, or songs from their menu (right click)."
+msgstr "Noch ist nichts offline. Ein Album behältst du auf seiner Seite offline, Titel über ihr Menü (Rechtsklick)."
+
 msgid "Nothing is playing."
 msgstr "Es läuft nichts."
 
@@ -333,6 +369,12 @@ msgstr "Gerade: {0}"
 
 msgid "Off"
 msgstr "Aus"
+
+msgid "Offline"
+msgstr "Offline"
+
+msgid "Offline and storage"
+msgstr "Offline und Speicher"
 
 msgid "Only for old servers that know no tokens."
 msgstr "Nur für ältere Server, die keine Token kennen."
@@ -355,6 +397,9 @@ msgstr "Passwort"
 msgid "Pause"
 msgstr "Pause"
 
+msgid "Paused"
+msgstr "Pausiert"
+
 msgid "Play"
 msgstr "Abspielen"
 
@@ -363,6 +408,9 @@ msgstr "Abspielen / Pause"
 
 msgid "Play next"
 msgstr "Als Nächstes"
+
+msgid "Play only offline music"
+msgstr "Nur Offline-Musik spielen"
 
 msgid "Playback"
 msgstr "Wiedergabe"
@@ -400,6 +448,9 @@ msgstr "Voriger / nächster Titel"
 msgid "Public"
 msgstr "Öffentlich"
 
+msgid "Quality when downloading"
+msgstr "Qualität beim Laden"
+
 msgid "Queue"
 msgstr "Warteschlange"
 
@@ -433,8 +484,17 @@ msgstr "Zuletzt gespielt"
 msgid "Remove"
 msgstr "Entfernen"
 
+msgid "Remove all songs kept offline?"
+msgstr "Alle Offline-Titel entfernen?"
+
+msgid "Remove all …"
+msgstr "Alle entfernen …"
+
 msgid "Remove from favorites"
 msgstr "Aus Favoriten entfernen"
+
+msgid "Remove from offline"
+msgstr "Nicht mehr offline"
 
 msgid "Remove from playlist"
 msgstr "Aus Playlist entfernen"
@@ -444,6 +504,9 @@ msgstr "Aus der Warteschlange entfernen"
 
 msgid "Remove {0}"
 msgstr "{0} entfernen"
+
+msgid "Remove “{0}” from offline?"
+msgstr "„{0}“ nicht mehr offline behalten?"
 
 msgid "Rename"
 msgstr "Umbenennen"
@@ -477,6 +540,9 @@ msgstr "ReplayGain-Vorverstärkung"
 
 msgid "Report plays"
 msgstr "Gehörte Titel melden"
+
+msgid "Resume"
+msgstr "Fortsetzen"
 
 msgid "Rock"
 msgstr "Rock"
@@ -547,8 +613,17 @@ msgstr "Warteschlange mischen"
 msgid "Similar artists"
 msgstr "Ähnliche Künstler"
 
+msgid "Single songs"
+msgstr "Einzelne Titel"
+
+msgid "Song cache"
+msgstr "Titel-Cache"
+
 msgid "Songs"
 msgstr "Titel"
+
+msgid "Songs streamed, to play them again. In use: {0}."
+msgstr "Gestreamte Titel, zum erneuten Abspielen. Belegt: {0}."
 
 msgid "Songs without ReplayGain"
 msgstr "Titel ohne ReplayGain"
@@ -571,8 +646,14 @@ msgstr "Streaming"
 msgid "System"
 msgstr "System"
 
+msgid "The files go from this computer; the songs stay on the server."
+msgstr "Die Dateien gehen von diesem Computer; die Titel bleiben auf dem Server."
+
 msgid "The level is lowered by {0} so that boosted bands do not clip."
 msgstr "Der Pegel wird um {0} gesenkt, damit angehobene Bänder nicht übersteuern."
+
+msgid "The next songs are ready before their turn."
+msgstr "Die nächsten Titel liegen bereit, bevor sie dran sind."
 
 msgid "The playlist goes from the server; its songs stay."
 msgstr "Die Playlist verschwindet vom Server, ihre Titel bleiben."
@@ -600,6 +681,9 @@ msgstr "Dem Zertifikat des Servers wird nicht vertraut. Wenn du es selbst ausges
 
 msgid "Theme"
 msgstr "Farbschema"
+
+msgid "They are never deleted by themselves."
+msgstr "Sie werden nie von selbst gelöscht."
 
 msgid "This help"
 msgstr "Diese Hilfe"
@@ -661,6 +745,9 @@ msgstr "Lautstärke"
 msgid "Volume up / down"
 msgstr "Lauter / leiser"
 
+msgid "Waiting"
+msgstr "Wartet"
+
 msgid "What is playing, after the equalizer"
 msgstr "Was gerade spielt, nach dem Equalizer"
 
@@ -688,8 +775,20 @@ msgstr "infrasonic ist aktuell."
 msgid "the system's output"
 msgstr "die Ausgabe des Systems"
 
+msgid "{0} MB"
+msgstr "{0} MB"
+
 msgid "{0} min"
 msgstr "{0} Min."
+
+msgid "{0} of {1}"
+msgstr "{0} von {1}"
+
+msgid "{0} of {1} songs"
+msgstr "{0} von {1} Titeln"
+
+msgid "{0}.{1} GB"
+msgstr "{0},{1} GB"
 
 msgid "{0}s"
 msgstr "{0}er"
@@ -726,6 +825,16 @@ msgid "{n} playlist"
 msgid_plural "{n} playlists"
 msgstr[0] "{n} Playlist"
 msgstr[1] "{n} Playlists"
+
+msgid "{n} single song"
+msgid_plural "{n} single songs"
+msgstr[0] "{n} einzelner Titel"
+msgstr[1] "{n} einzelne Titel"
+
+msgid "{n} song could not be downloaded."
+msgid_plural "{n} songs could not be downloaded."
+msgstr[0] "{n} Titel ließ sich nicht laden."
+msgstr[1] "{n} Titel ließen sich nicht laden."
 
 msgid "{n} song selected"
 msgid_plural "{n} songs selected"

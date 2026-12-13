@@ -20,15 +20,18 @@ use infrasonic_core::engine::spectrum::{Ballistics, Spectrum};
 use infrasonic_core::engine::{Command, PlayState, QueueEntry, RepeatMode, Snapshot, Track};
 use infrasonic_core::local::{ArtistKind, LocalLibrary, Order, artist_kind};
 use infrasonic_core::lyrics::Lyrics;
+use infrasonic_core::offline::Run;
 use infrasonic_core::resume::ResumeStore;
 use infrasonic_core::scrobbles::ScrobbleStore;
 use infrasonic_core::settings::{GAIN_DB, Language, ReplayGainSetting};
-use infrasonic_core::{Config, Session, SessionEvent, is_local_item};
+use infrasonic_core::{Config, Paths, Session, SessionEvent, is_local_item};
 use infrasonic_subsonic as ss;
 use parking_lot::Mutex;
 use rand::seq::SliceRandom;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc::UnboundedSender;
+
+mod offline;
 
 use crate::about;
 use crate::covers::{Covers, Pixels};
@@ -37,8 +40,9 @@ use crate::server::{Checked, Field, Form};
 use crate::ui::{
     AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
     ArtistSizes, Ask, EqChoice, EqPanel, GenreLine, GenreRow, Group, Jump, Library, LogLine,
-    NowPlaying, Panel, Pick, Player, PlaylistCard, PlaylistChoice, PlaylistInfo, PlaylistLine,
-    Queue, QueueRow, Repeat, ServerRow, Settings, SongRow, Songs, Source, Theme, Update, View,
+    NowPlaying, Offline, Panel, Pick, Player, PlaylistCard, PlaylistChoice, PlaylistInfo,
+    PlaylistLine, Queue, QueueRow, Repeat, ServerRow, Settings, SongRow, Songs, Source, Theme,
+    Update, View,
 };
 
 /// The crossfades to choose from, in seconds, as the settings page lists them.
@@ -107,6 +111,14 @@ pub enum Msg {
     Playlist(u64, Result<ss::Playlist, String>),
     /// A playlist changed on the server, and what to show then.
     Changed(Result<Then, String>),
+    /// The downloads moved on.
+    Downloads,
+    /// The downloads stopped: all done, or the server is away.
+    Downloaded(Run),
+    /// The server's favorite songs, to keep offline.
+    Favorites(Vec<ss::Child>),
+    /// The server keeps a favorite more or less.
+    Starred,
 }
 
 /// What to show once a playlist changed on the server.
@@ -172,6 +184,7 @@ pub struct Desktop {
     session: Arc<Session>,
     output: Output,
     data_dir: PathBuf,
+    cache_dir: PathBuf,
     config: Config,
     config_path: PathBuf,
     covers: Covers,
@@ -251,6 +264,8 @@ pub struct Desktop {
     meter: Option<Meter>,
     /// The equalizer changed since the settings were last saved.
     eq_changed: bool,
+    /// What is kept offline.
+    kept: offline::Kept,
 }
 
 impl std::fmt::Debug for Desktop {
@@ -266,18 +281,20 @@ impl std::fmt::Debug for Desktop {
 
 impl Desktop {
     /// The player on the local library alone, until [`Desktop::start`] picks a server. Its data (the plays kept
-    /// for the server) is in `data_dir`.
+    /// for the server, the songs kept offline) is in the data directory of `paths`, the song cache in its cache
+    /// directory.
     pub fn new(
         app: &App,
         library: Arc<LocalLibrary>,
         output: Output,
-        data_dir: PathBuf,
+        paths: &Paths,
         config: Config,
         config_path: PathBuf,
         to: UnboundedSender<Msg>,
     ) -> Rc<RefCell<Self>> {
         let side = (256.0 * app.window().scale_factor()).ceil() as u32;
         let covers = Covers::new(Arc::clone(&library), side, to.clone());
+        let data_dir = paths.data_dir.clone();
         let session = session(None, &config, output(), &library, &data_dir);
         let d = Self {
             app: app.as_weak(),
@@ -285,6 +302,7 @@ impl Desktop {
             session,
             output,
             data_dir,
+            cache_dir: paths.cache_dir.clone(),
             config,
             config_path,
             covers,
@@ -343,6 +361,7 @@ impl Desktop {
             scope: None,
             meter: None,
             eq_changed: false,
+            kept: offline::Kept::default(),
         };
         let lib = app.global::<Library>();
         lib.set_album_rows(ModelRc::from(Rc::clone(&d.album_lines)));
@@ -409,7 +428,7 @@ impl Desktop {
                 Ok(found) => self.show_found(found),
                 Err(e) => tracing::warn!("the server's search failed: {e}"),
             },
-            Msg::Play(Ok(songs)) => self.session.play_songs(&songs, 0),
+            Msg::Play(Ok(songs)) => self.play(&songs, 0),
             Msg::Play(Err(e)) => tracing::warn!("cannot play: {e}"),
             Msg::ServerScan(n, r) if n == self.asked.scan => self.server_scanned(r),
             Msg::Checked(n, keep, r) if n == self.asked.form => self.checked(keep, *r),
@@ -431,6 +450,13 @@ impl Desktop {
                 Err(e) => tracing::warn!("cannot open the playlist: {e}"),
             },
             Msg::Changed(r) => self.changed(r),
+            Msg::Downloads => {
+                self.download();
+                self.show_offline();
+            }
+            Msg::Downloaded(run) => self.downloaded(run),
+            Msg::Favorites(songs) => self.favorites(songs),
+            Msg::Starred => self.keep_favorites(),
             Msg::Media(MediaAction::Command(c)) => self.send(c),
             Msg::Media(MediaAction::Quit) => {
                 let _ = slint::quit_event_loop();
@@ -534,6 +560,7 @@ impl Desktop {
         );
         self.covers.set_server(client.clone());
         self.send_eq();
+        self.open_offline();
         self.server_scanning = false;
         self.playlists.clear();
         self.playlist = None;
@@ -1146,9 +1173,10 @@ impl Desktop {
 
     fn append_songs(&mut self, page: Vec<ss::Child>) {
         let first = self.songs.len();
+        let marks = self.marks();
         for (i, s) in page.iter().enumerate() {
             self.songs_model
-                .push(song_row(s, (first + i + 1).to_string()));
+                .push(song_row(s, (first + i + 1).to_string(), marks.of(&s.id)));
         }
         self.songs.extend(page);
         self.show_count();
@@ -1171,6 +1199,7 @@ impl Desktop {
         self.found_lines.set_vec(lines(&self.found_rows));
         self.artist_albums.set_vec(lines(&self.artist_album_rows));
         self.lay_out_playlists();
+        self.show_offline();
     }
 
     fn rows(&self, albums: &[ss::Album]) -> Vec<Rc<VecModel<AlbumCard>>> {
@@ -1202,6 +1231,7 @@ impl Desktop {
             .iter()
             .chain(&self.found.album)
             .chain(&self.artist.artist.album)
+            .chain(self.kept_album(id))
             .find(|a| a.id == id)
             .map(|a| cover_id(a).to_string())
         else {
@@ -1215,6 +1245,7 @@ impl Desktop {
     /// Show the cover `id` wherever it belongs.
     fn set_cover(&mut self, id: &str, image: &Image) {
         self.set_card_cover(id, image);
+        self.offline_cover(id, image);
         let Some(app) = self.ui() else { return };
         if let Some(a) = self.album.as_ref().filter(|a| cover_id(a) == id) {
             let lib = app.global::<Library>();
@@ -1354,16 +1385,23 @@ impl Desktop {
             minutes: seconds.div_ceil(60) as i32,
             starred: album.starred.is_some(),
             cover,
+            offline: -1,
+            kept: 0,
         });
+        let marks = self.marks();
         self.album_songs.set_vec(
             album
                 .song
                 .iter()
                 .enumerate()
-                .map(|(i, s)| song_row(s, s.track.unwrap_or(i as u32 + 1).to_string()))
+                .map(|(i, s)| {
+                    let number = s.track.unwrap_or(i as u32 + 1).to_string();
+                    song_row(s, number, marks.of(&s.id))
+                })
                 .collect::<Vec<_>>(),
         );
         self.album = Some(album);
+        self.show_offline();
         if lib.get_view() != View::Album {
             lib.set_album_from(lib.get_view());
         }
@@ -1374,7 +1412,7 @@ impl Desktop {
     pub fn play_album(&mut self, id: &str) {
         if is_local_item(id) {
             match self.library.album(id) {
-                Ok(a) => self.session.play_songs(&a.song, 0),
+                Ok(a) => self.play(&a.song, 0),
                 Err(e) => tracing::warn!("cannot play the album {id}: {e}"),
             }
         } else if let Some(c) = self.client() {
@@ -1405,14 +1443,14 @@ impl Desktop {
                 let mut songs = self.library.songs(Order::Name);
                 songs.shuffle(&mut rand::rng());
                 songs.truncate(n as usize);
-                self.session.play_songs(&songs, 0);
+                self.play(&songs, 0);
             }
         }
     }
 
     pub fn album_play(&mut self, i: usize) {
         if let Some(a) = &self.album {
-            self.session.play_songs(&a.song, i);
+            self.play(&a.song, i);
         }
     }
 
@@ -1420,7 +1458,7 @@ impl Desktop {
         if let Some(a) = &self.album {
             let mut songs = a.song.clone();
             songs.shuffle(&mut rand::rng());
-            self.session.play_songs(&songs, 0);
+            self.play(&songs, 0);
         }
     }
 
@@ -1434,14 +1472,18 @@ impl Desktop {
                 .is_ok();
         }
         let Some(c) = self.client() else { return false };
+        let to = self.to.clone();
         tokio::spawn(async move {
             let r = if on {
                 c.star(&target).await
             } else {
                 c.unstar(&target).await
             };
-            if let Err(e) = r {
-                tracing::warn!("the server keeps no favorite: {e}");
+            match r {
+                Ok(()) => {
+                    let _ = to.send(Msg::Starred);
+                }
+                Err(e) => tracing::warn!("the server keeps no favorite: {e}"),
             }
         });
         true
@@ -1465,16 +1507,16 @@ impl Desktop {
     }
 
     pub fn play_songs(&mut self, i: usize) {
-        self.session.play_songs(&self.songs, i);
+        self.play(&self.songs, i);
     }
 
     pub fn play_found(&mut self, i: usize) {
-        self.session.play_songs(&self.found.song, i);
+        self.play(&self.found.song, i);
     }
 
     pub fn play_next(&mut self, song: Option<ss::Child>) {
         if let Some(song) = song {
-            self.session.enqueue_next(&[song]);
+            self.enqueue(&[song], true);
         }
     }
 
@@ -1554,12 +1596,13 @@ impl Desktop {
             found.song.extend(local.song);
         }
         self.found = found;
+        let marks = self.marks();
         self.found_songs.set_vec(
             self.found
                 .song
                 .iter()
                 .enumerate()
-                .map(|(i, s)| song_row(s, (i + 1).to_string()))
+                .map(|(i, s)| song_row(s, (i + 1).to_string(), marks.of(&s.id)))
                 .collect::<Vec<_>>(),
         );
         self.found_rows = self.rows(&self.found.album);
@@ -1736,11 +1779,12 @@ impl Desktop {
             starred: a.starred.is_some(),
             cover: self.covers.get(artist_cover(a)).unwrap_or_default(),
         });
+        let marks = self.marks();
         self.artist_songs.set_vec(
             view.top
                 .iter()
                 .enumerate()
-                .map(|(i, s)| song_row(s, (i + 1).to_string()))
+                .map(|(i, s)| song_row(s, (i + 1).to_string(), marks.of(&s.id)))
                 .collect::<Vec<_>>(),
         );
         self.similar.set_vec(
@@ -1766,7 +1810,7 @@ impl Desktop {
         };
         if is_local_item(id) {
             match self.library.artist_songs(id) {
-                Ok(songs) => self.session.play_songs(&order(songs), 0),
+                Ok(songs) => self.play(&order(songs), 0),
                 Err(e) => tracing::warn!("cannot play the artist {id}: {e}"),
             }
         } else {
@@ -1805,7 +1849,7 @@ impl Desktop {
     }
 
     pub fn artist_song_play(&mut self, i: usize) {
-        self.session.play_songs(&self.artist.top, i);
+        self.play(&self.artist.top, i);
     }
 
     /// All genres: of the server, or of the local library's albums.
@@ -1937,7 +1981,7 @@ impl Desktop {
                 songs.retain(|s| s.genre.as_deref() == Some(genre.as_str()));
                 songs.shuffle(&mut rand::rng());
                 songs.truncate(n as usize);
-                self.session.play_songs(&songs, 0);
+                self.play(&songs, 0);
             }
         }
     }
@@ -2098,12 +2142,13 @@ impl Desktop {
     fn show_playlist(&mut self, playlist: ss::Playlist) {
         let Some(app) = self.ui() else { return };
         let lib = app.global::<Library>();
+        let marks = self.marks();
         self.playlist_songs.set_vec(
             playlist
                 .entry
                 .iter()
                 .enumerate()
-                .map(|(i, s)| song_row(s, (i + 1).to_string()))
+                .map(|(i, s)| song_row(s, (i + 1).to_string(), marks.of(&s.id)))
                 .collect::<Vec<_>>(),
         );
         let user = self
@@ -2155,7 +2200,7 @@ impl Desktop {
 
     pub fn playlist_play(&mut self, i: usize) {
         if let Some(p) = &self.playlist {
-            self.session.play_songs(&p.entry, i);
+            self.play(&p.entry, i);
         }
     }
 
@@ -2163,7 +2208,7 @@ impl Desktop {
         if let Some(p) = &self.playlist {
             let mut songs = p.entry.clone();
             songs.shuffle(&mut rand::rng());
-            self.session.play_songs(&songs, 0);
+            self.play(&songs, 0);
         }
     }
 
@@ -2240,6 +2285,7 @@ impl Desktop {
             Ask::SavePreset | Ask::RenamePreset | Ask::DeletePreset => {
                 self.answer_preset(ask, text)
             }
+            Ask::Unkeep | Ask::UnkeepAll => self.answer_unkeep(ask),
             Ask::NameSongs => {
                 let ids = self
                     .picked_songs()
@@ -2305,6 +2351,7 @@ impl Desktop {
                 self.playlist.as_ref().map_or(&[][..], |p| &p.entry),
                 &self.playlist_songs,
             ),
+            Source::Offline => self.singles(),
         }
     }
 
@@ -2368,6 +2415,7 @@ impl Desktop {
         let songs = app.global::<Songs>();
         songs.set_count(self.picked_songs().len() as i32);
         self.show_choices();
+        self.show_picked_kept();
         songs.set_menu(true);
         if let Some(c) = self.client() {
             self.asked.choices = self.ask(
@@ -2401,15 +2449,15 @@ impl Desktop {
     }
 
     pub fn play_picked(&mut self) {
-        self.session.play_songs(&self.picked_songs(), 0);
+        self.play(&self.picked_songs(), 0);
     }
 
     pub fn picked_next(&mut self) {
-        self.session.enqueue_next(&self.picked_songs());
+        self.enqueue(&self.picked_songs(), true);
     }
 
     pub fn enqueue_picked(&mut self) {
-        self.session.enqueue(&self.picked_songs());
+        self.enqueue(&self.picked_songs(), false);
     }
 
     /// Make the songs picked favorites; if they are all, no longer.
@@ -2973,6 +3021,7 @@ impl Desktop {
         s.set_fallback(gain(p.replay_gain_fallback).into());
         s.set_prevent_clipping(p.prevent_clipping);
         s.set_resume(nearest(&RESUME, p.resume_after_minutes) as i32);
+        self.show_offline_settings(&s);
         self.show_devices(app);
         s.set_folders(ModelRc::new(VecModel::from(
             c.local
@@ -3264,6 +3313,8 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     lib.on_album_star(move || with(&w, |d| d.album_star()));
     let w = on();
+    lib.on_album_keep(move || with(&w, |d| d.album_keep()));
+    let w = on();
     lib.on_album_song_star(move |i| with(&w, move |d| toggle_star(d, d.album_song(i as usize))));
     let w = on();
     lib.on_album_song_next(move |i| with(&w, move |d| d.play_next(d.album_song(i as usize))));
@@ -3439,6 +3490,35 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     songs.on_new_playlist(move || with(&w, |d| d.new_playlist_of_picked()));
     let w = on();
+    songs.on_keep(move || with(&w, |d| d.keep_picked()));
+    let w = on();
+    songs.on_unkeep(move || with(&w, |d| d.unkeep_picked()));
+    let kept = app.global::<Offline>();
+    let w = on();
+    kept.on_set_mode(move |on| with(&w, move |d| d.set_offline_mode(on)));
+    let w = on();
+    kept.on_pause(move |on| with(&w, move |d| d.pause_downloads(on)));
+    let w = on();
+    kept.on_cancel(move || with(&w, |d| d.cancel_downloads()));
+    let w = on();
+    kept.on_retry(move || with(&w, |d| d.retry_downloads()));
+    let w = on();
+    kept.on_open(move |id| with(&w, move |d| d.open(&id)));
+    let w = on();
+    kept.on_play_album(move |id| with(&w, move |d| d.play_kept_album(&id)));
+    let w = on();
+    kept.on_remove_album(move |id| with(&w, move |d| d.unkeep_album(&id)));
+    let w = on();
+    kept.on_wants_cover(move |id| with(&w, move |d| d.wants_cover(&id)));
+    let w = on();
+    kept.on_play(move |i| with(&w, move |d| d.play_single(i as usize)));
+    let w = on();
+    kept.on_star(move |i| with(&w, move |d| toggle_star(d, d.single(i as usize))));
+    let w = on();
+    kept.on_play_next(move |i| with(&w, move |d| d.play_next(d.single(i as usize))));
+    let w = on();
+    kept.on_settings(move || with(&w, |d| d.open_offline_settings()));
+    let w = on();
     queue.on_wants_cover(move |i| with(&w, move |d| d.queue_wants_cover(i as usize)));
     let w = on();
     queue.on_seek_line(move |i| with(&w, move |d| d.seek_line(i as usize)));
@@ -3468,6 +3548,18 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     settings.on_set_resume(move |i| with(&w, move |d| d.set_resume(i as usize)));
     let w = on();
     settings.on_set_device(move |i| with(&w, move |d| d.set_device(i as usize)));
+    let w = on();
+    settings.on_set_auto_favorites(move |on| with(&w, move |d| d.set_auto_favorites(on)));
+    let w = on();
+    settings.on_set_keep_quality(move |i| with(&w, move |d| d.set_keep_quality(i as usize)));
+    let w = on();
+    settings.on_set_preload(move |i| with(&w, move |d| d.set_preload(i as usize)));
+    let w = on();
+    settings.on_set_cache(move |i| with(&w, move |d| d.set_cache_size(i as usize)));
+    let w = on();
+    settings.on_clear_cache(move || with(&w, |d| d.clear_cache()));
+    let w = on();
+    settings.on_unkeep_all(move || with(&w, |d| d.ask_unkeep_all()));
     let w = on();
     settings.on_add_folder(move || with(&w, |d| d.pick_folder()));
     let w = on();
@@ -3739,7 +3831,7 @@ fn plain(html: &str) -> String {
         .to_string()
 }
 
-fn song_row(s: &ss::Child, number: String) -> SongRow {
+fn song_row(s: &ss::Child, number: String, offline: i32) -> SongRow {
     SongRow {
         id: s.id.as_str().into(),
         number: number.into(),
@@ -3752,6 +3844,7 @@ fn song_row(s: &ss::Child, number: String) -> SongRow {
             .into(),
         starred: s.is_starred(),
         selected: false,
+        offline,
     }
 }
 

@@ -10,6 +10,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: Offline. An album's page and the songs' menu keep music on the computer; the songs download
+  one after the other (pause, cancel, try again) and show a mark in every list. The Offline section lists the
+  albums and single songs kept and what is downloading, and Play only offline music leaves out the rest.
+  Settings › Offline and storage keeps the favorites offline by themselves and sets the download quality,
+  how many songs load ahead and the size of the song cache.
 - Desktop player: an equalizer in the side panel (`e`, or the button next to Lyrics). Ten bands
   on a curve that is dragged by its points, the built-in presets and presets of your own
   (save, rename, delete), a preamp, the spectrum of what is playing behind the curve, and on
