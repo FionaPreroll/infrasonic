@@ -19,7 +19,7 @@ use crate::identity::{Identity, key_id};
 const EXPORTER_LABEL: &[u8] = b"EXPORTER-infrasonic-pairing";
 
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(infrasonic_subsonic::crypto_provider())
 }
 
 pub(crate) fn server_config(identity: &Identity) -> Result<Arc<ServerConfig>> {

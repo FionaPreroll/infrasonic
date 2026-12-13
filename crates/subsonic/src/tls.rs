@@ -42,7 +42,7 @@ impl PinVerifier {
         Self {
             pin,
             seen,
-            algorithms: rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            algorithms: crate::crypto_provider().signature_verification_algorithms,
         }
     }
 }
@@ -100,13 +100,11 @@ fn short(fp: &str) -> &str {
 
 /// A rustls configuration that trusts only through `verifier`.
 pub(crate) fn config(verifier: PinVerifier) -> Result<rustls::ClientConfig, rustls::Error> {
-    let mut c = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()?
-    .dangerous()
-    .with_custom_certificate_verifier(Arc::new(verifier))
-    .with_no_client_auth();
+    let mut c = rustls::ClientConfig::builder_with_provider(Arc::new(crate::crypto_provider()))
+        .with_safe_default_protocol_versions()?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_no_client_auth();
     c.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
     Ok(c)
 }

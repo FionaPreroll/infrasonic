@@ -29,7 +29,7 @@ infrasonic-core.workspace = true
 infrasonic-engine = { workspace = true, features = ["serde"] }
 infrasonic-visualizer.workspace = true
 # The full preset collection's checksum while it downloads (src/archives.rs).
-sha2 = "0.10"
+sha2 = "0.11"
 infrasonic-subsonic.workspace = true
 serde.workspace = true
 serde_json.workspace = true
