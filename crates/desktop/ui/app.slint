@@ -7,7 +7,7 @@ import { Tokens } from "tokens.slint";
 export { Tokens }
 import "../../../android/app/src/main/res/font/figtree.ttf";
 import { Button, Icon, Icons, NavItem, SearchField, Segmented, SubItem, Tab } from "widgets.slint";
-import { AlbumCard, AlbumGrid, AlbumInfo, AlbumPage, AlbumRow, Page, PageTitle, SearchPage, SongList, SongRow } from "library.slint";
+import { AlbumCard, AlbumGrid, AlbumInfo, AlbumPage, AlbumRow, Page, PageTitle, Pick, PlaylistChoice, SearchPage, SongList, SongMenu, SongRow, Songs, Source } from "library.slint";
 export { AlbumCard, AlbumInfo, AlbumRow, SongRow }
 import { MiniPlayer, NowPlaying, Player, PlayerBar, Repeat } from "player.slint";
 export { NowPlaying, Player, Repeat }
@@ -19,6 +19,7 @@ import { Group, LogLine, ServerRow, Settings, SettingsPage, Theme, Update } from
 export { Group, LogLine, ServerRow, Settings, Theme, Update }
 import { Ask, PlaylistCard, PlaylistInfo, PlaylistLine, PlaylistPage, PlaylistsPage, Prompt } from "playlists.slint";
 export { Ask, PlaylistCard, PlaylistInfo, PlaylistLine }
+export { Pick, PlaylistChoice, Songs, Source }
 
 // `more` holds, in the compact layout, the sections the tabs have no room for.
 export enum View { albums, album, artists, artist, songs, genres, genre, playlists, playlist, search, settings, more }
@@ -1028,6 +1029,7 @@ export component App inherits Window {
             }
         }
     }
+    if Songs.menu: SongMenu { }
     if Library.ask != Ask.none: Prompt {
         ask: Library.ask;
         subject: Library.ask-subject;

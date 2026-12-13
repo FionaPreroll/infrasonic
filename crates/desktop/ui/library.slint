@@ -3,7 +3,7 @@
 
 import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
-import { Button, Cover, Icon, IconButton, Icons } from "widgets.slint";
+import { Button, Cover, Icon, IconButton, Icons, MenuLine } from "widgets.slint";
 
 export struct AlbumCard {
     id: string,
@@ -26,6 +26,36 @@ export struct SongRow {
     artist: string,
     time: string,
     starred: bool,
+    selected: bool,
+}
+
+// The lists songs are picked in, and how a click picks: the song alone, it besides those picked, or all up to it.
+export enum Source { album, songs, found, artist, playlist }
+export enum Pick { one, toggle, range }
+
+// A playlist the picked songs can go to.
+export struct PlaylistChoice {
+    id: string,
+    name: string,
+}
+
+// The songs picked in a list, and the menu a right click opens on them (LIB-select).
+export global Songs {
+    in-out property <bool> menu;
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    in property <int> count;
+    in property <bool> server;
+    in property <[PlaylistChoice]> playlists;
+    callback pick(Source, int, Pick);
+    // Opens the menu at `menu-x`, `menu-y` on the song, picked alone unless it is picked already.
+    callback context(Source, int);
+    callback play;
+    callback play-next;
+    callback enqueue;
+    callback favor;
+    callback add-to(string);
+    callback new-playlist;
 }
 
 export struct AlbumInfo {
@@ -215,6 +245,8 @@ export component Playing inherits Icon {
 // A song in a list: number, title (and artist), on hover its actions, the time. A double click plays it.
 export component SongItem inherits Rectangle {
     in property <SongRow> song;
+    in property <Source> source;
+    in property <int> index;
     in property <bool> playing;
     in property <bool> with-artist;
     callback play;
@@ -222,12 +254,23 @@ export component SongItem inherits Rectangle {
     callback play-next;
     height: with-artist ? 56px : 48px;
     border-radius: Tokens.radius-control;
-    background: touch.has-hover ? Tokens.hover : transparent;
+    background: root.song.selected ? Tokens.accent.with-alpha(0.14) : touch.has-hover ? Tokens.hover : transparent;
     accessible-role: list-item;
     accessible-label: song.title;
+    accessible-item-selected: root.song.selected;
     accessible-action-default => { root.play(); }
     touch := TouchArea {
         double-clicked => { root.play(); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                Songs.pick(root.source, root.index, e.modifiers.shift ? Pick.range : e.modifiers.control || e.modifiers.meta ? Pick.toggle : Pick.one);
+            }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                Songs.menu-x = self.absolute-position.x + self.mouse-x;
+                Songs.menu-y = self.absolute-position.y + self.mouse-y;
+                Songs.context(root.source, root.index);
+            }
+        }
         HorizontalLayout {
             padding-left: Tokens.space * 3;
             padding-right: Tokens.space * 3;
@@ -372,6 +415,8 @@ export component SongList inherits Rectangle {
             }
             for song[i] in root.songs: SongItem {
                 song: song;
+                source: Source.songs;
+                index: i;
                 with-artist: true;
                 playing: song.id == root.playing;
                 play => { root.play(i); }
@@ -538,6 +583,8 @@ export component AlbumPage inherits Rectangle {
             SongHeads { }
             for song[i] in root.songs: SongItem {
                 song: song;
+                source: Source.album;
+                index: i;
                 playing: song.id == root.playing;
                 play => { root.play(i); }
                 star => { root.star(i); }
@@ -605,11 +652,127 @@ export component SearchPage inherits Rectangle {
             VerticalLayout {
                 for song[i] in root.songs: SongItem {
                     song: song;
+                    source: Source.found;
+                    index: i;
                     with-artist: true;
                     playing: song.id == root.playing;
                     play => { root.play(i); }
                     star => { root.star(i); }
                     play-next => { root.play-next(i); }
+                }
+            }
+        }
+    }
+}
+
+// The menu on the songs picked: play them, queue them, add them to a playlist or the favorites. Over the whole window;
+// a click beside it closes it.
+export component SongMenu inherits Rectangle {
+    property <bool> sub;
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                Songs.menu = false;
+            }
+        }
+    }
+    box := Rectangle {
+        x: min(Songs.menu-x, root.width - self.width - 8px);
+        y: min(Songs.menu-y, root.height - self.height - 8px);
+        width: 232px;
+        height: lines.preferred-height;
+        background: Tokens.raised;
+        border-radius: Tokens.radius-sheet;
+        border-width: 1px;
+        border-color: Tokens.line;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000060;
+        TouchArea { }
+        lines := VerticalLayout {
+            padding: 6px;
+            if Songs.count > 1: HorizontalLayout {
+                height: 28px;
+                padding-left: 10px;
+                Text {
+                    text: @tr("{n} song selected" | "{n} songs selected" % Songs.count);
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    vertical-alignment: center;
+                }
+            }
+            MenuLine {
+                icon: Icons.play;
+                name: @tr("Play");
+                changed hovered => { if self.hovered { root.sub = false; } }
+                clicked => { Songs.menu = false; Songs.play(); }
+            }
+            MenuLine {
+                icon: Icons.play-next;
+                name: @tr("Play next");
+                changed hovered => { if self.hovered { root.sub = false; } }
+                clicked => { Songs.menu = false; Songs.play-next(); }
+            }
+            MenuLine {
+                icon: Icons.add-to-queue;
+                name: @tr("Add to queue");
+                changed hovered => { if self.hovered { root.sub = false; } }
+                clicked => { Songs.menu = false; Songs.enqueue(); }
+            }
+            if Songs.server: MenuLine {
+                icon: Icons.playlists;
+                name: @tr("Add to playlist");
+                more: true;
+                background: root.sub || self.hovered ? Tokens.hover : transparent;
+                changed hovered => { if self.hovered { root.sub = true; } }
+                clicked => { root.sub = true; }
+            }
+            Rectangle {
+                height: 9px;
+                Rectangle {
+                    height: 1px;
+                    background: Tokens.line;
+                }
+            }
+            MenuLine {
+                icon: Icons.heart;
+                name: @tr("Add to favorites");
+                changed hovered => { if self.hovered { root.sub = false; } }
+                clicked => { Songs.menu = false; Songs.favor(); }
+            }
+        }
+    }
+    if root.sub: Rectangle {
+        width: 248px;
+        height: min(choices.preferred-height, 360px);
+        x: box.x + box.width + 4px + self.width <= root.width ? box.x + box.width + 4px : box.x - self.width - 4px;
+        y: min(box.y + (Songs.count > 1 ? 28px : 0px) + 6px + 3 * 36px - 6px, root.height - self.height - 8px);
+        background: Tokens.raised;
+        border-radius: Tokens.radius-sheet;
+        border-width: 1px;
+        border-color: Tokens.line;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000060;
+        TouchArea { }
+        Flickable {
+            content-height: choices.preferred-height;
+            choices := VerticalLayout {
+                padding: 6px;
+                MenuLine {
+                    icon: Icons.plus;
+                    name: @tr("New playlist …");
+                    clicked => { Songs.menu = false; Songs.new-playlist(); }
+                }
+                if Songs.playlists.length > 0: Rectangle {
+                    height: 9px;
+                    Rectangle {
+                        height: 1px;
+                        background: Tokens.line;
+                    }
+                }
+                for p in Songs.playlists: MenuLine {
+                    icon: Icons.playlists;
+                    name: p.name;
+                    clicked => { Songs.menu = false; Songs.add-to(p.id); }
                 }
             }
         }

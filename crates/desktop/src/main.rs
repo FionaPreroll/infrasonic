@@ -248,7 +248,8 @@ mod tests {
     use super::*;
     use crate::desktop::Msg;
     use crate::ui::{
-        AlbumList, Ask, Group, Library, Panel, Queue, Settings, Theme, Tokens, Update, View,
+        AlbumList, Ask, Group, Library, Panel, Pick, Queue, Settings, Songs, Source, Theme, Tokens,
+        Update, View,
     };
 
     /// Slint without a display: the window drawn by its software renderer, on a clock the test moves, so that
@@ -799,13 +800,13 @@ mod tests {
             let playlist = lib.get_playlist();
             assert_eq!(playlist.songs, 9, "{name}: the whole queue");
             assert!(playlist.own);
-            let songs = |lib: &Library| -> Vec<String> {
+            let songs_of = |lib: &Library| -> Vec<String> {
                 lib.get_playlist_songs()
                     .iter()
                     .map(|s| s.id.to_string())
                     .collect()
             };
-            let mut kept = songs(&lib);
+            let mut kept = songs_of(&lib);
             screen
                 .desktop
                 .borrow_mut()
@@ -825,29 +826,77 @@ mod tests {
             screen.settle(1280, 800);
             let again = lib.get_playlist();
             assert_eq!(
-                (again.name.as_str(), again.comment.as_str(), songs(&lib)),
-                ("Evening", "Quiet ones", kept),
+                (again.name.as_str(), again.comment.as_str(), songs_of(&lib)),
+                ("Evening", "Quiet ones", kept.clone()),
                 "{name}: kept on the server"
             );
             if name == "navidrome" {
                 screen.shoot("playlist", 1280, 800);
             }
+            // Songs picked in a list and added through the menu: to this playlist, and to a new one.
+            screen.desktop.borrow_mut().show_songs();
+            screen.settle(1280, 800);
+            {
+                let mut d = screen.desktop.borrow_mut();
+                d.pick(Source::Songs, 0, Pick::One);
+                d.pick(Source::Songs, 2, Pick::Range);
+                d.pick(Source::Songs, 1, Pick::Toggle);
+            }
+            let picked: Vec<String> = lib
+                .get_songs()
+                .iter()
+                .filter(|s| s.selected)
+                .map(|s| s.id.to_string())
+                .collect();
+            assert_eq!(picked.len(), 2, "{name}: the first and the third");
+            screen.desktop.borrow_mut().context(Source::Songs, 2);
+            let songs = ui.global::<Songs>();
+            assert!(songs.get_menu() && songs.get_count() == 2);
+            screen.settle(1280, 800);
+            assert_eq!(
+                songs.get_playlists().row_count(),
+                1,
+                "{name}: own playlists"
+            );
+            if name == "navidrome" {
+                songs.set_menu_x(700.0);
+                songs.set_menu_y(260.0);
+                screen.shoot("song-menu", 1280, 800);
+            }
+            songs.set_menu(false);
+            screen.desktop.borrow_mut().add_to_playlist(&playlist.id);
+            screen.desktop.borrow_mut().new_playlist_of_picked();
+            assert_eq!(lib.get_ask(), Ask::NameSongs);
+            screen
+                .desktop
+                .borrow_mut()
+                .answer_ask(Ask::NameSongs, "Picked");
+            screen.settle(1280, 800);
+            assert_eq!(lib.get_view(), View::Playlist);
+            assert_eq!(
+                (lib.get_playlist().name.as_str(), songs_of(&lib)),
+                ("Picked", picked.clone())
+            );
+            screen.desktop.borrow_mut().open_playlist(&playlist.id);
+            screen.settle(1280, 800);
+            kept.extend(picked);
+            assert_eq!(songs_of(&lib), kept, "{name}: added at the end");
             screen.desktop.borrow_mut().show_playlists();
             lib.set_naming(true);
             screen.desktop.borrow_mut().show_playlists();
             screen.settle(1280, 800);
-            assert_eq!(lib.get_playlist_count(), 1, "{name}: one playlist");
+            assert_eq!(lib.get_playlist_count(), 2, "{name}: two playlists");
             if name == "navidrome" {
                 screen.shoot("playlists-new", 1280, 800);
             }
             screen.desktop.borrow_mut().name_playlist("Empty");
             screen.settle(1280, 800);
             assert!(!lib.get_naming());
-            assert_eq!(lib.get_playlist_count(), 2, "{name}: a new playlist");
+            assert_eq!(lib.get_playlist_count(), 3, "{name}: a new playlist");
             if name == "navidrome" {
                 screen.shoot("playlists", 1280, 800);
             }
-            for _ in 0..2 {
+            for _ in 0..3 {
                 let id = lib
                     .get_playlist_rows()
                     .row_data(0)

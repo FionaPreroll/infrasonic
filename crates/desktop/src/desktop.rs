@@ -31,9 +31,9 @@ use crate::media::{Media, MediaAction};
 use crate::server::{Checked, Field, Form};
 use crate::ui::{
     AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
-    ArtistSizes, Ask, GenreLine, GenreRow, Group, Jump, Library, LogLine, NowPlaying, Panel,
-    Player, PlaylistCard, PlaylistInfo, PlaylistLine, Queue, QueueRow, Repeat, ServerRow, Settings,
-    SongRow, Theme, Update, View,
+    ArtistSizes, Ask, GenreLine, GenreRow, Group, Jump, Library, LogLine, NowPlaying, Panel, Pick,
+    Player, PlaylistCard, PlaylistChoice, PlaylistInfo, PlaylistLine, Queue, QueueRow, Repeat,
+    ServerRow, Settings, SongRow, Songs, Source, Theme, Update, View,
 };
 
 /// The crossfades to choose from, in seconds, as the settings page lists them.
@@ -145,6 +145,7 @@ struct Asked {
     lyrics: u64,
     release: u64,
     playlist: u64,
+    choices: u64,
 }
 
 /// What the open list is, so that it can grow.
@@ -209,6 +210,8 @@ pub struct Desktop {
     playlist_songs: Rc<VecModel<SongRow>>,
     /// The latest change of a playlist on its way to the server.
     changing: Option<tokio::task::JoinHandle<()>>,
+    /// The list songs are picked in, and the song a range of them starts at.
+    picked: Option<(Source, usize)>,
     query: String,
     found: ss::SearchResult3,
     found_rows: Vec<Rc<VecModel<AlbumCard>>>,
@@ -305,6 +308,7 @@ impl Desktop {
             playlist: None,
             playlist_songs: Rc::default(),
             changing: None,
+            picked: None,
             query: String::new(),
             found: ss::SearchResult3::default(),
             found_rows: Vec::new(),
@@ -396,6 +400,10 @@ impl Desktop {
             Msg::Checked(n, keep, r) if n == self.asked.form => self.checked(keep, *r),
             Msg::Lyrics(n, r) if n == self.asked.lyrics => self.show_lyrics(r),
             Msg::Release(n, r) if n == self.asked.release => self.show_release(r),
+            Msg::Playlists(n, Ok(playlists)) if n == self.asked.choices => {
+                self.playlists = playlists;
+                self.show_choices();
+            }
             Msg::Playlists(n, r) if n == self.asked.list => {
                 self.playlists = self.answer(r);
                 self.lay_out_playlists();
@@ -621,6 +629,7 @@ impl Desktop {
         );
         lib.set_server(self.server.is_some());
         app.global::<Queue>().set_can_save(self.server.is_some());
+        app.global::<Songs>().set_server(self.server.is_some());
         s.set_with_server(self.server.is_some());
         lib.set_server_name(current.unwrap_or_default().into());
     }
@@ -2212,6 +2221,15 @@ impl Desktop {
         }
         let text = text.trim().to_string();
         match ask {
+            Ask::NameSongs => {
+                let ids = self
+                    .picked_songs()
+                    .into_iter()
+                    .map(|s| s.id)
+                    .filter(|id| !is_local_item(id))
+                    .collect();
+                self.create_playlist(&text, ids);
+            }
             Ask::NameQueue => {
                 let ids = self
                     .session
@@ -2250,6 +2268,170 @@ impl Desktop {
             }
             _ => {}
         }
+    }
+
+    // ------------------------------------------------------------------ picked songs
+
+    /// The songs of a list, and its rows.
+    fn list(&self, source: Source) -> (&[ss::Child], &Rc<VecModel<SongRow>>) {
+        match source {
+            Source::Album => (
+                self.album.as_ref().map_or(&[][..], |a| &a.song),
+                &self.album_songs,
+            ),
+            Source::Songs => (&self.songs, &self.songs_model),
+            Source::Found => (&self.found.song, &self.found_songs),
+            Source::Artist => (&self.artist.top, &self.artist_songs),
+            Source::Playlist => (
+                self.playlist.as_ref().map_or(&[][..], |p| &p.entry),
+                &self.playlist_songs,
+            ),
+        }
+    }
+
+    /// Pick the `i`th song of a list: alone, besides those picked (or no longer), or all from the last one picked.
+    pub fn pick(&mut self, source: Source, i: usize, how: Pick) {
+        if let Some((before, _)) = self.picked.filter(|(s, _)| *s != source) {
+            self.mark(before, |_, _| false);
+        }
+        let anchor = match self.picked {
+            Some((s, a)) if s == source && how == Pick::Range => a,
+            _ => i,
+        };
+        let (from, to) = (anchor.min(i), anchor.max(i));
+        self.mark(source, |j, was| match how {
+            Pick::One => j == i,
+            Pick::Toggle => was != (j == i),
+            Pick::Range => (from..=to).contains(&j),
+        });
+        self.picked = Some((source, anchor));
+    }
+
+    /// Mark the rows of a list picked or not, by their place and whether they were.
+    fn mark(&self, source: Source, picked: impl Fn(usize, bool) -> bool) {
+        let rows = self.list(source).1;
+        for j in 0..rows.row_count() {
+            if let Some(mut row) = rows.row_data(j) {
+                let now = picked(j, row.selected);
+                if now != row.selected {
+                    row.selected = now;
+                    rows.set_row_data(j, row);
+                }
+            }
+        }
+    }
+
+    /// The songs picked, in the order of their list.
+    fn picked_songs(&self) -> Vec<ss::Child> {
+        let Some((source, _)) = self.picked else {
+            return Vec::new();
+        };
+        let (songs, rows) = self.list(source);
+        rows.iter()
+            .zip(songs)
+            .filter(|(row, _)| row.selected)
+            .map(|(_, s)| s.clone())
+            .collect()
+    }
+
+    /// Open the menu on the `i`th song of a list, and on those picked with it.
+    pub fn context(&mut self, source: Source, i: usize) {
+        let picked = self.picked.is_some_and(|(s, _)| s == source)
+            && self
+                .list(source)
+                .1
+                .row_data(i)
+                .is_some_and(|row| row.selected);
+        if !picked {
+            self.pick(source, i, Pick::One);
+        }
+        let Some(app) = self.ui() else { return };
+        let songs = app.global::<Songs>();
+        songs.set_count(self.picked_songs().len() as i32);
+        self.show_choices();
+        songs.set_menu(true);
+        if let Some(c) = self.client() {
+            self.asked.choices = self.ask(
+                async move { c.get_playlists().await.map_err(|e| e.to_string()) },
+                Msg::Playlists,
+            );
+        }
+    }
+
+    /// The user's own playlists, for the menu.
+    fn show_choices(&self) {
+        let Some(app) = self.ui() else { return };
+        let user = self
+            .server
+            .as_ref()
+            .and_then(|s| s.client.auth().username());
+        let choices: Vec<PlaylistChoice> = self
+            .playlists
+            .iter()
+            .filter(|p| match (p.owner.as_deref(), user) {
+                (Some(owner), Some(user)) => owner == user,
+                _ => true,
+            })
+            .map(|p| PlaylistChoice {
+                id: p.id.as_str().into(),
+                name: p.name.as_str().into(),
+            })
+            .collect();
+        app.global::<Songs>()
+            .set_playlists(ModelRc::new(VecModel::from(choices)));
+    }
+
+    pub fn play_picked(&mut self) {
+        self.session.play_songs(&self.picked_songs(), 0);
+    }
+
+    pub fn picked_next(&mut self) {
+        self.session.enqueue_next(&self.picked_songs());
+    }
+
+    pub fn enqueue_picked(&mut self) {
+        self.session.enqueue(&self.picked_songs());
+    }
+
+    /// Make the songs picked favorites; if they are all, no longer.
+    pub fn favor_picked(&mut self) {
+        let songs = self.picked_songs();
+        let on = !songs.iter().all(|s| s.is_starred());
+        for s in songs.iter().filter(|s| s.is_starred() != on) {
+            self.star(&s.id, on);
+        }
+    }
+
+    /// Add the songs picked to the playlist `id`; the open one shows them once the server has them.
+    pub fn add_to_playlist(&mut self, id: &str) {
+        let ids: Vec<String> = self
+            .picked_songs()
+            .into_iter()
+            .map(|s| s.id)
+            .filter(|id| !is_local_item(id))
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let open = self.playlist.as_ref().is_some_and(|p| p.id == id)
+            && self.view() == Some(View::Playlist);
+        let id = id.to_string();
+        self.change(move |c| async move {
+            let update = ss::PlaylistUpdate {
+                add_song_ids: ids,
+                ..Default::default()
+            };
+            c.update_playlist(&id, &update).await?;
+            Ok(if open { Then::Open(id) } else { Then::Stay })
+        });
+    }
+
+    /// Ask for the name of a new playlist of the songs picked.
+    pub fn new_playlist_of_picked(&self) {
+        let Some(app) = self.ui() else { return };
+        let lib = app.global::<Library>();
+        lib.set_ask_text(SharedString::new());
+        lib.set_ask(Ask::NameSongs);
     }
 
     // ------------------------------------------------------------------ player
@@ -3007,6 +3189,23 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     queue.on_clear(move || with(&w, |d| d.queue_clear()));
     let w = on();
     queue.on_save(move || with(&w, |d| d.save_queue()));
+    let songs = app.global::<Songs>();
+    let w = on();
+    songs.on_pick(move |source, i, how| with(&w, move |d| d.pick(source, i as usize, how)));
+    let w = on();
+    songs.on_context(move |source, i| with(&w, move |d| d.context(source, i as usize)));
+    let w = on();
+    songs.on_play(move || with(&w, |d| d.play_picked()));
+    let w = on();
+    songs.on_play_next(move || with(&w, |d| d.picked_next()));
+    let w = on();
+    songs.on_enqueue(move || with(&w, |d| d.enqueue_picked()));
+    let w = on();
+    songs.on_favor(move || with(&w, |d| d.favor_picked()));
+    let w = on();
+    songs.on_add_to(move |id| with(&w, move |d| d.add_to_playlist(&id)));
+    let w = on();
+    songs.on_new_playlist(move || with(&w, |d| d.new_playlist_of_picked()));
     let w = on();
     queue.on_wants_cover(move |i| with(&w, move |d| d.queue_wants_cover(i as usize)));
     let w = on();
@@ -3235,6 +3434,7 @@ fn song_row(s: &ss::Child, number: String) -> SongRow {
             .unwrap_or_default()
             .into(),
         starred: s.is_starred(),
+        selected: false,
     }
 }
 

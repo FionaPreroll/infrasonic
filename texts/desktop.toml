@@ -84,6 +84,9 @@ delete_hint = ["The playlist goes from the server; its songs stay.", "Die Playli
 description = ["Description", "Beschreibung"]
 create = ["Create", "Erstellen"]
 delete = ["Delete", "Löschen"]
+add_to = ["Add to playlist", "Zur Playlist"]
+new_ask = ["New playlist …", "Neue Playlist …"]
+enqueue = ["Add to queue", "Zur Warteschlange"]
 
 [action]
 play = ["Play", "Abspielen"]
@@ -282,6 +285,7 @@ songs = [{ one = "{n} song", other = "{n} songs" }, { one = "{n} Titel", other =
 artists = [{ one = "{n} artist", other = "{n} artists" }, { one = "{n} Künstler", other = "{n} Künstler" }]
 genres = [{ one = "{n} genre", other = "{n} genres" }, { one = "{n} Genre", other = "{n} Genres" }]
 playlists = [{ one = "{n} playlist", other = "{n} playlists" }, { one = "{n} Playlist", other = "{n} Playlists" }]
+selected = [{ one = "{n} song selected", other = "{n} songs selected" }, { one = "{n} Titel ausgewählt", other = "{n} Titel ausgewählt" }]
 reading_songs = [
     { one = "Reading… {n} song", other = "Reading… {n} songs" },
     { one = "Wird eingelesen… {n} Titel", other = "Wird eingelesen… {n} Titel" },

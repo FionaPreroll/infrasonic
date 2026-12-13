@@ -4,8 +4,8 @@
 
 import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
-import { Button, Cover, Icon, IconButton, Icons, Switch } from "widgets.slint";
-import { AlbumTile, Page, PageTitle, Playing, SongHeads, SongRow } from "library.slint";
+import { Button, Cover, Icon, IconButton, Icons, MenuLine, Switch } from "widgets.slint";
+import { AlbumTile, Page, PageTitle, Pick, Playing, SongHeads, SongRow, Songs, Source } from "library.slint";
 import { BackLink } from "artists.slint";
 
 // An open playlist: what it holds, whose it is and whether this user may change it.
@@ -36,7 +36,7 @@ export struct PlaylistLine {
 }
 
 // What the dialog asks: a name for the queue as a playlist, a new name or description, or whether to delete.
-export enum Ask { none, name-queue, rename, describe, delete }
+export enum Ask { none, name-queue, name-songs, rename, describe, delete }
 
 // The heights of a playlist's rows, which moving one counts on.
 global Rows {
@@ -200,48 +200,11 @@ export component PlaylistsPage inherits Rectangle {
     }
 }
 
-// A line of the playlist's menu.
-component MenuLine inherits Rectangle {
-    in property <string> icon;
-    in property <string> name;
-    in property <bool> danger;
-    callback clicked;
-    height: 36px;
-    border-radius: 5px;
-    background: touch.has-hover ? Tokens.hover : transparent;
-    accessible-role: button;
-    accessible-label: root.name;
-    accessible-action-default => { root.clicked(); }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 10px;
-        Icon {
-            icon: root.icon;
-            color: root.danger ? Tokens.danger : Tokens.text-2;
-            width: 16px;
-            height: 16px;
-            y: (parent.height - self.height) / 2;
-        }
-        Text {
-            horizontal-stretch: 1;
-            text: root.name;
-            color: root.danger ? Tokens.danger : Tokens.text;
-            font-size: 14px;
-            vertical-alignment: center;
-        }
-        @children
-    }
-}
-
 // A song of a playlist: number, or the grip to move it on hover; title and artist; on hover favorite, play next
 // and remove; the time. A double click plays from there.
 component PlaylistSong inherits Rectangle {
     in property <SongRow> song;
+    in property <int> index;
     in property <bool> playing;
     in property <bool> own;
     callback play;
@@ -260,9 +223,19 @@ component PlaylistSong inherits Rectangle {
         y: root.dragged;
         height: root.height;
         border-radius: Tokens.radius-control;
-        background: touch.has-hover || root.dragging ? Tokens.hover : transparent;
+        background: root.song.selected ? Tokens.accent.with-alpha(0.14) : touch.has-hover || root.dragging ? Tokens.hover : transparent;
         touch := TouchArea {
             double-clicked => { root.play(); }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    Songs.pick(Source.playlist, root.index, e.modifiers.shift ? Pick.range : e.modifiers.control || e.modifiers.meta ? Pick.toggle : Pick.one);
+                }
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                    Songs.menu-x = self.absolute-position.x + self.mouse-x;
+                    Songs.menu-y = self.absolute-position.y + self.mouse-y;
+                    Songs.context(Source.playlist, root.index);
+                }
+            }
             HorizontalLayout {
                 padding-left: Tokens.space * 3;
                 padding-right: Tokens.space * 3;
@@ -548,6 +521,7 @@ export component PlaylistPage inherits Rectangle {
                 z: item.dragging ? 1 : 0;
                 item := PlaylistSong {
                     song: song;
+                    index: i;
                     own: root.playlist.own;
                     playing: song.id == root.playing;
                     play => { root.play(i); }
@@ -594,7 +568,7 @@ export component Prompt inherits Rectangle {
             padding: 24px;
             spacing: 16px;
             title := Text {
-                text: root.ask == Ask.name-queue ? @tr("Save the queue as a playlist") : root.ask == Ask.rename ? @tr("Rename the playlist") : root.ask == Ask.describe ? @tr("Describe the playlist") : @tr("Delete “{0}”?", root.subject);
+                text: root.ask == Ask.name-queue ? @tr("Save the queue as a playlist") : root.ask == Ask.name-songs ? @tr("New playlist") : root.ask == Ask.rename ? @tr("Rename the playlist") : root.ask == Ask.describe ? @tr("Describe the playlist") : @tr("Delete “{0}”?", root.subject);
                 color: Tokens.text;
                 font-size: 17px;
                 font-weight: 600;
@@ -621,7 +595,7 @@ export component Prompt inherits Rectangle {
                 }
                 Button {
                     main: true;
-                    text: root.ask == Ask.delete ? @tr("Delete") : root.ask == Ask.name-queue ? @tr("Create") : @tr("Save");
+                    text: root.ask == Ask.delete ? @tr("Delete") : root.ask == Ask.name-queue || root.ask == Ask.name-songs ? @tr("Create") : @tr("Save");
                     clicked => { root.answered(root.ask, root.text); }
                 }
             }
