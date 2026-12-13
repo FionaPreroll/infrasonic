@@ -384,6 +384,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- All players: connections to a server over HTTPS, and between a phone and a TV, use a
+  post-quantum key exchange (X25519MLKEM768) where the other side offers it, so that traffic
+  recorded today cannot be read with a quantum computer later (the web player leaves TLS to the
+  browser). TLS now goes through aws-lc-rs instead of ring.
+
 - Android: the layout follows the width of the window. From 600 dp (a tablet, a phone on its
   side, a split screen) the sections are in a rail at the left, with Search first and More last,
   and the player bar spans the window with the time, the previous song and the queue; from

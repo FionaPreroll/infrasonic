@@ -245,7 +245,7 @@ impl ClientBuilder {
     }
 }
 
-/// Install the `ring` TLS provider for rustls if the process has none yet.
+/// Install the TLS provider for rustls if the process has none yet.
 pub fn ensure_crypto_provider() {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -253,12 +253,10 @@ pub fn ensure_crypto_provider() {
     }
 }
 
-/// rustls' `ring` provider. rustls 0.23.48 deprecates it for having no post-quantum key exchange and prefers
-/// aws-lc-rs, a C library more to build for every player; until we decide to move, the players keep `ring`.
+/// rustls' aws-lc-rs provider: its key exchange is post-quantum (X25519MLKEM768) where the server offers it.
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(deprecated)]
 pub fn crypto_provider() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
