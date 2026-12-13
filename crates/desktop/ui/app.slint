@@ -22,8 +22,8 @@ export { Ask, PlaylistCard, PlaylistInfo, PlaylistLine }
 export { Pick, PlaylistChoice, Songs, Source }
 import { EqChoice, EqPanel } from "eq.slint";
 export { EqChoice, EqPanel }
-import { ListMenu, PresetMenu, PresetRow, PresetSource, Vis, VisOverlay } from "vis.slint";
-export { PresetRow, PresetSource, Vis }
+import { ListMenu, PresetMenu, PresetRow, PresetSource, Vis, VisOverlay, VisSetting } from "vis.slint";
+export { PresetRow, PresetSource, Vis, VisSetting }
 import { Offline, OfflineLoad, OfflinePage } from "offline.slint";
 export { Offline, OfflineLoad }
 import { BookmarkRow, BookmarksPage, Comfort, ComfortMenu } from "comfort.slint";
@@ -643,6 +643,7 @@ component KeysHelp inherits Rectangle {
             KeyLine { keys: "v"; what: @tr("Visualizer"); }
             KeyLine { keys: ", ."; what: @tr("Previous / next preset"); }
             KeyLine { keys: "h"; what: @tr("Hold the preset or let it go"); }
+            KeyLine { keys: "f"; what: @tr("Full screen"); }
             if Comfort.server: KeyLine { keys: "b"; what: @tr("Bookmark this position"); }
             KeyLine { keys: "/"; what: @tr("action" => "Search"); }
             KeyLine { keys: "?"; what: @tr("This help"); }
@@ -662,8 +663,8 @@ export component App inherits Window {
     default-font-family: Tokens.font-family;
     // The visualizer's latest frame, a texture on the same GPU, and the size it should have.
     in property <image> picture;
-    out property <length> picture-width: picture-area.width;
-    out property <length> picture-height: picture-area.height;
+    out property <length> picture-width: Vis.full ? root.width : picture-area.width;
+    out property <length> picture-height: Vis.full ? root.height : picture-area.height;
 
     property <bool> expanded: root.width >= Tokens.layout-expanded;
     // The keys of the player (docs/features.md, UI-keys), and the list of them.
@@ -683,6 +684,9 @@ export component App inherits Window {
     changed visualizer => {
         if !root.visualizer && Queue.panel == Panel.presets {
             Queue.panel = Panel.closed;
+        }
+        if !root.visualizer && Vis.full {
+            Vis.set-full(false);
         }
     }
     property <length> grid-width: root.width - root.side - (root.beside ? 380px : 0) - 2 * root.pad - 12px;
@@ -760,6 +764,10 @@ export component App inherits Window {
                 Vis.hold(!Vis.held);
             } else if e.text == "b" && Comfort.server {
                 Comfort.bookmark();
+            } else if e.text == "f" && Player.visualizer {
+                Vis.set-full(!Vis.full);
+            } else if e.text == Key.Escape && Vis.full && !root.keys-shown {
+                Vis.set-full(false);
             } else if e.text == "/" {
                 if !root.expanded {
                     Player.visualizer = false;
@@ -910,7 +918,7 @@ export component App inherits Window {
             Rectangle {
                 horizontal-stretch: 1;
                 picture-area := Rectangle {
-                    visible: Player.visualizer;
+                    visible: Player.visualizer && !Vis.full;
                     background: black;
                     Image {
                         width: parent.width;
@@ -1121,6 +1129,21 @@ export component App inherits Window {
                     clicked => { Player.visualizer = false; Library.view = View.more; }
                 }
             }
+        }
+    }
+    // The visualizer over the whole window, which is over the whole screen.
+    if Vis.full: Rectangle {
+        background: black;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.picture;
+            image-fit: fill;
+            accessible-role: image;
+            accessible-label: @tr("Visualizer");
+        }
+        VisOverlay {
+            full: true;
         }
     }
     if Library.zoom: CoverView {

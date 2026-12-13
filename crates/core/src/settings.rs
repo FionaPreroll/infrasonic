@@ -398,6 +398,8 @@ pub struct Visualizer {
     pub hide_bars: bool,
     /// A second screen (cable, mirroring) shows the visualizer while the app is open.
     pub second_screen: bool,
+    /// The screen full screen opens on, by its name; empty for the window's own.
+    pub screen: String,
     pub screen_title: Show,
     /// How much the full-screen controls show, in percent: after a while, after a touch, the
     /// title and the bar apart from the buttons, and the shade behind them.
@@ -460,6 +462,7 @@ impl Default for Visualizer {
             keep_on: true,
             hide_bars: true,
             second_screen: true,
+            screen: String::new(),
             screen_title: Show::Sometimes,
             rest: 0,
             touch: 100,

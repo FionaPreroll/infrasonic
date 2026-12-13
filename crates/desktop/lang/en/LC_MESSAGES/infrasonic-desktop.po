@@ -61,6 +61,9 @@ msgstr "All"
 msgid "All presets"
 msgstr "All presets"
 
+msgid "Always"
+msgstr "Always"
+
 msgid "Amber"
 msgstr "Amber"
 
@@ -94,6 +97,9 @@ msgstr "Aug"
 msgid "Auto"
 msgstr "Auto"
 
+msgid "Auto measures how fast each preset runs here."
+msgstr "Auto measures how fast each preset runs here."
+
 msgid "Back / forward {0} seconds"
 msgstr "Back / forward {0} seconds"
 
@@ -102,6 +108,9 @@ msgstr "Bass boost"
 
 msgid "Black"
 msgstr "Black"
+
+msgid "Blend"
+msgstr "Blend"
 
 msgid "Bold line"
 msgstr "Bold line"
@@ -121,17 +130,26 @@ msgstr "Build {0} is out."
 msgid "Built in"
 msgstr "Built in"
 
+msgid "By hand"
+msgstr "By hand"
+
 msgid "Cancel"
 msgstr "Cancel"
 
 msgid "Cancel all"
 msgstr "Cancel all"
 
+msgid "Change preset"
+msgstr "Change preset"
+
 msgid "Change server"
 msgstr "Change server"
 
 msgid "Change {0}"
 msgstr "Change {0}"
+
+msgid "Changing presets"
+msgstr "Changing presets"
 
 msgid "Check connection"
 msgstr "Check connection"
@@ -247,6 +265,12 @@ msgstr "Esc"
 msgid "Evens out how loud songs are, by what their tags say."
 msgstr "Evens out how loud songs are, by what their tags say."
 
+msgid "Every {0} min"
+msgstr "Every {0} min"
+
+msgid "Every {0} s"
+msgstr "Every {0} s"
+
 msgid "Favorite"
 msgstr "Favorite"
 
@@ -286,11 +310,23 @@ msgstr "For this song"
 msgid "Format when converting"
 msgstr "Format when converting"
 
+msgid "Frame rate"
+msgstr "Frame rate"
+
 msgid "Frequency response; drag a band's point up or down"
 msgstr "Frequency response; drag a band's point up or down"
 
 msgid "From {0} minutes"
 msgstr "From {0} minutes"
+
+msgid "Full resolution"
+msgstr "Full resolution"
+
+msgid "Full screen"
+msgstr "Full screen"
+
+msgid "Full screen opens there."
+msgstr "Full screen opens there."
 
 msgid "Genres"
 msgstr "Genres"
@@ -309,6 +345,9 @@ msgstr "Grid"
 
 msgid "Hide password"
 msgstr "Hide password"
+
+msgid "Hide the controls after"
+msgstr "Hide the controls after"
 
 msgid "Hold"
 msgstr "Hold"
@@ -351,6 +390,9 @@ msgstr "Keyboard shortcuts"
 
 msgid "Language"
 msgstr "Language"
+
+msgid "Leave full screen"
+msgstr "Leave full screen"
 
 msgid "Length"
 msgstr "Length"
@@ -418,6 +460,9 @@ msgstr "Mar"
 msgid "May"
 msgstr "May"
 
+msgid "Measure this device again"
+msgstr "Measure this device again"
+
 msgid "More"
 msgstr "More"
 
@@ -426,6 +471,9 @@ msgstr "Most albums"
 
 msgid "Most played"
 msgstr "Most played"
+
+msgid "Moving the pointer brings them back."
+msgstr "Moving the pointer brings them back."
 
 msgid "Music has a speed of its own."
 msgstr "Music has a speed of its own."
@@ -459,6 +507,9 @@ msgstr "New playlist …"
 
 msgid "New preset list"
 msgstr "New preset list"
+
+msgid "New preset with every song"
+msgstr "New preset with every song"
 
 msgid "New selection"
 msgstr "New selection"
@@ -538,6 +589,9 @@ msgstr "Oscilloscope"
 msgid "Other players carry on where you stopped."
 msgstr "Other players carry on where you stopped."
 
+msgid "Otherwise at most 1,280 pixels, scaled up. Saves graphics power."
+msgstr "Otherwise at most 1,280 pixels, scaled up. Saves graphics power."
+
 msgid "Output device"
 msgstr "Output device"
 
@@ -552,6 +606,12 @@ msgstr "Paused"
 
 msgid "Phosphor"
 msgstr "Phosphor"
+
+msgid "Picture"
+msgstr "Picture"
+
+msgid "Picture delay"
+msgstr "Picture delay"
 
 msgid "Play"
 msgstr "Play"
@@ -760,6 +820,12 @@ msgstr "Scene"
 msgid "Scenes"
 msgstr "Scenes"
 
+msgid "Scenes among all presets"
+msgstr "Scenes among all presets"
+
+msgid "Screen"
+msgstr "Screen"
+
 msgid "Search"
 msgstr "Search"
 
@@ -798,6 +864,9 @@ msgstr "Show folder"
 
 msgid "Show password"
 msgstr "Show password"
+
+msgid "Show the frame rate"
+msgstr "Show the frame rate"
 
 msgid "Show the newest lines"
 msgstr "Show the newest lines"
@@ -880,6 +949,12 @@ msgstr "The music gets quieter in the last 20 seconds."
 msgid "The next songs are ready before their turn."
 msgstr "The next songs are ready before their turn."
 
+msgid "The oscilloscope and the waterfall come up in All presets too."
+msgstr "The oscilloscope and the waterfall come up in All presets too."
+
+msgid "The picture waits for the sound, such as with Bluetooth headphones."
+msgstr "The picture waits for the sound, such as with Bluetooth headphones."
+
 msgid "The playlist goes from the server; its songs stay."
 msgstr "The playlist goes from the server; its songs stay."
 
@@ -907,6 +982,9 @@ msgstr "The server does not take this user name and password."
 msgid "The server's certificate is not trusted. If you made it yourself, tick this."
 msgstr "The server's certificate is not trusted. If you made it yourself, tick this."
 
+msgid "The window's screen"
+msgstr "The window's screen"
+
 msgid "Theme"
 msgstr "Theme"
 
@@ -921,6 +999,9 @@ msgstr "Time shown"
 
 msgid "Title"
 msgstr "Title"
+
+msgid "Title and cover"
+msgstr "Title and cover"
 
 msgid "Today"
 msgstr "Today"
@@ -1003,8 +1084,14 @@ msgstr "What is playing, after the equalizer"
 msgid "What the server is called in the sidebar."
 msgstr "What the server is called in the sidebar."
 
+msgid "When a song starts"
+msgstr "When a song starts"
+
 msgid "Whole biography"
 msgstr "Whole biography"
+
+msgid "With the controls"
+msgstr "With the controls"
 
 msgid "Without a connection infrasonic keeps them and reports them later."
 msgstr "Without a connection infrasonic keeps them and reports them later."
@@ -1044,6 +1131,9 @@ msgstr "{0} min left"
 
 msgid "{0} minutes"
 msgstr "{0} minutes"
+
+msgid "{0} ms"
+msgstr "{0} ms"
 
 msgid "{0} of {1}"
 msgstr "{0} of {1}"

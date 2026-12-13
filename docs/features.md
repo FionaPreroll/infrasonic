@@ -153,13 +153,13 @@ in a side panel at the player.
 | VIS-zip | Add preset ZIP files | – | ✓ | ✗ (no GPU) | – | web |
 | VIS-songpreset | Remember a preset per song | ✓ | – | ✗ (no GPU) | ✓ | visualizer (`song_playing`) |
 | VIS-scenes | Scenes | ✓ | – | ✗ (no GPU) | ✓ (settings in the Presets tab) | visualizer (`scenes`) |
-| VIS-full | Full screen and its controls: what opens first, how much the controls show, cover, title | ✓ | ✓ | ✗ (no GPU) | ~ (in the page) | each player |
-| VIS-fps | Frame rate limit, measured automatically; full resolution | ✓ | ✓ | ✗ (no GPU) | – | visualizer |
-| VIS-delay | The picture waits for the sound | ✓ | ✓ | ✗ (no GPU) | – | visualizer |
+| VIS-full | Full screen and its controls: what opens first, how much the controls show, cover, title | ✓ | ✓ | ✗ (no GPU) | ✓ (`f`, title and cover, controls hide) | each player |
+| VIS-fps | Frame rate limit, measured automatically; full resolution | ✓ | ✓ | ✗ (no GPU) | ✓ | visualizer |
+| VIS-delay | The picture waits for the sound | ✓ | ✓ | ✗ (no GPU) | ✓ | visualizer |
 | VIS-battery | Battery of the device and the Bluetooth output in full screen | ✓ | – | ✗ (no GPU) | – | Kotlin |
 | VIS-power | Save power on low battery | ✓ | – | ✗ (no GPU) | – | Kotlin |
 | VIS-brightness | Brightness | ✓ | – | ✗ (no GPU) | – | Kotlin |
-| VIS-screen | Second screen, TV | ✓ | ✗ (no display API) | ✗ (no GPU) | – | Kotlin |
+| VIS-screen | Second screen, TV | ✓ | ✗ (no display API) | ✗ (no GPU) | ~ (full screen on the screen chosen) | Kotlin, desktop |
 | VIS-wallpaper | Live wallpaper | ✓ | ✗ (Android only) | ✗ (Android only) | ✗ (Android only) | Kotlin, ffi |
 
 ## Appearance and other
@@ -202,7 +202,7 @@ Each setting of `core::settings::Settings` and the feature it belongs to. A test
 | `playback.seek_step` | PLAY-seek |
 | `playback.random_songs` | LIB-random |
 | `visualizer.on_open`, `visualizer.landscape_full`, `visualizer.keep_on`, `visualizer.hide_bars`, `visualizer.rest`, `visualizer.touch`, `visualizer.title`, `visualizer.shade`, `visualizer.timeout`, `visualizer.first_touch_shows`, `visualizer.cover_in_full` | VIS-full |
-| `visualizer.second_screen`, `visualizer.screen_title` | VIS-screen |
+| `visualizer.second_screen`, `visualizer.screen`, `visualizer.screen_title` | VIS-screen |
 | `visualizer.battery`, `visualizer.bluetooth_battery` | VIS-battery |
 | `visualizer.seconds`, `visualizer.blend`, `visualizer.new_on_song` | VIS-auto |
 | `visualizer.hd`, `visualizer.fps`, `visualizer.show_fps` | VIS-fps |
