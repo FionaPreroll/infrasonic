@@ -32,6 +32,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc::UnboundedSender;
 
 mod comfort;
+mod folders;
 mod offline;
 mod vis;
 
@@ -41,10 +42,10 @@ use crate::media::{Media, MediaAction};
 use crate::server::{Checked, Field, Form};
 use crate::ui::{
     AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
-    ArtistSizes, Ask, Comfort, EqChoice, EqPanel, GenreLine, GenreRow, Group, Jump, Library,
-    LogLine, NowPlaying, Offline, Panel, Pick, Player, PlaylistCard, PlaylistChoice, PlaylistInfo,
-    PlaylistLine, Queue, QueueRow, Repeat, ServerRow, Settings, SongRow, Songs, Source, Theme,
-    Update, View,
+    ArtistSizes, Ask, Comfort, EqChoice, EqPanel, Folders, GenreLine, GenreRow, Group, Jump,
+    Library, LogLine, NowPlaying, Offline, Panel, Pick, Player, PlaylistCard, PlaylistChoice,
+    PlaylistInfo, PlaylistLine, Queue, QueueRow, Repeat, ServerRow, Settings, SongRow, Songs,
+    Source, Theme, Update, View,
 };
 
 /// The crossfades to choose from, in seconds, as the settings page lists them.
@@ -79,6 +80,8 @@ pub enum Msg {
     Scanned(Result<usize, String>),
     /// The folder picked to add to the library.
     Folder(Option<PathBuf>),
+    /// The folder picked to leave out of the library.
+    Exclude(Option<PathBuf>),
     /// The server answered on connecting.
     Connected(u64, Result<ss::ServerInfo, String>),
     /// A page of the open album list, from `offset` on.
@@ -182,6 +185,15 @@ enum Listing {
     /// A genre's albums, or its songs.
     Genre(String),
     GenreSongs(String),
+    /// A folder of the local library, "" all library folders.
+    Folder(String),
+}
+
+impl Listing {
+    /// Whether it shows the local library even beside a server.
+    fn local(&self) -> bool {
+        matches!(self, Listing::Albums(AlbumList::Local) | Listing::Folder(_))
+    }
 }
 
 /// Makes the audio output of a new session.
@@ -421,7 +433,8 @@ impl Desktop {
             }
             Msg::Scanned(r) => self.scanned(r),
             Msg::Folder(Some(path)) => self.add_folder(path),
-            Msg::Folder(None) => {}
+            Msg::Exclude(Some(path)) => self.exclude_folder(path),
+            Msg::Folder(None) | Msg::Exclude(None) => {}
             Msg::Connected(n, r) if n == self.asked.connect => self.connected(r),
             Msg::Albums(n, offset, r) if n == self.asked.list => {
                 let page = self.page(offset, r);
@@ -1049,7 +1062,10 @@ impl Desktop {
         self.asked.list = 0;
         self.next = None;
         self.loading = false;
-        let songs = matches!(listing, Listing::Songs | Listing::GenreSongs(_));
+        let songs = matches!(
+            listing,
+            Listing::Songs | Listing::GenreSongs(_) | Listing::Folder(_)
+        );
         if songs {
             self.songs.clear();
             self.songs_model.set_vec(Vec::new());
@@ -1068,7 +1084,7 @@ impl Desktop {
         self.listing = listing.clone();
         let genre = |g: &Option<String>, name: &str| g.as_deref() == Some(name);
         match listing {
-            _ if self.server.is_some() && listing != Listing::Albums(AlbumList::Local) => {
+            _ if self.server.is_some() && !listing.local() => {
                 self.next = Some(0);
             }
             Listing::Albums(list) => {
@@ -1098,6 +1114,7 @@ impl Desktop {
                 songs.retain(|s| genre(&s.genre, &g));
                 self.append_songs(songs);
             }
+            Listing::Folder(id) => self.fill_folder(&id),
         }
         self.relayout();
         if let Some(app) = self.ui() {
@@ -1114,6 +1131,11 @@ impl Desktop {
         };
         self.loading = true;
         self.asked.list = match self.listing.clone() {
+            // The local library's folders come whole.
+            Listing::Folder(_) => {
+                self.loading = false;
+                return;
+            }
             Listing::Genre(g) => self.ask(
                 async move {
                     c.get_albums_by_genre(&g, PAGE, offset)
@@ -1769,6 +1791,7 @@ impl Desktop {
         if let Some(app) = self.ui() {
             let lib = app.global::<Library>();
             lib.set_problem(false);
+            lib.set_artists_local(false);
             lib.set_view(View::Artists);
         }
         match self.client() {
@@ -1876,6 +1899,11 @@ impl Desktop {
     /// Open the artist `id`: of the local library now, of the server once it answers.
     pub fn open_artist(&mut self, id: &str) {
         self.asked.artist = 0;
+        if !is_local_item(id)
+            && let Some(app) = self.ui()
+        {
+            app.global::<Library>().set_artists_local(false);
+        }
         if is_local_item(id) {
             match self.library.artist(id) {
                 Ok(artist) => {
@@ -3184,13 +3212,7 @@ impl Desktop {
         s.set_resume(nearest(&RESUME, p.resume_after_minutes) as i32);
         self.show_offline_settings(&s);
         self.show_devices(app);
-        s.set_folders(ModelRc::new(VecModel::from(
-            c.local
-                .folders
-                .iter()
-                .map(|f| SharedString::from(f.to_string_lossy().as_ref()))
-                .collect::<Vec<_>>(),
-        )));
+        self.show_folder_settings(&s);
         s.set_songs(self.library.len() as i32);
         s.set_version(about::VERSION.into());
         s.set_build(about::BUILD.unwrap_or("–").into());
@@ -3363,20 +3385,6 @@ impl Desktop {
         }
     }
 
-    /// Ask for a folder to add, in the system's dialog.
-    pub fn pick_folder(&self) {
-        let to = self.to.clone();
-        let picked = std::thread::Builder::new()
-            .name("folder".into())
-            .spawn(move || {
-                let folder = rfd::FileDialog::new().pick_folder();
-                let _ = to.send(Msg::Folder(folder));
-            });
-        if let Err(e) = picked {
-            tracing::warn!("no folder dialog: {e}");
-        }
-    }
-
     pub fn add_folder(&mut self, path: PathBuf) {
         if self.config.local.folders.contains(&path) {
             return;
@@ -3438,7 +3446,7 @@ impl Desktop {
         app.global::<Settings>().set_scanning(false);
         self.show_settings(&app);
         // The pages of the local library show it anew.
-        if self.server.is_none() || self.listing == Listing::Albums(AlbumList::Local) {
+        if self.server.is_none() || self.listing.local() {
             self.open_listing(self.listing.clone());
         }
     }
@@ -3508,6 +3516,23 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     });
     let w = on();
     lib.on_show_artists(move || with(&w, |d| d.show_artists()));
+    let w = on();
+    lib.on_show_local_artists(move || with(&w, |d| d.show_local_artists()));
+    let w = on();
+    lib.on_artists_back(move || with(&w, |d| d.artists_back()));
+    let w = on();
+    lib.on_show_folders(move || with(&w, |d| d.show_folders()));
+    let folders = app.global::<Folders>();
+    let w = on();
+    folders.on_open(move |id| with(&w, move |d| d.show_folder(id.to_string())));
+    let w = on();
+    folders.on_play(move |id| with(&w, move |d| d.folder_play(&id, false)));
+    let w = on();
+    folders.on_shuffle(move |id| with(&w, move |d| d.folder_play(&id, true)));
+    let w = on();
+    folders.on_enqueue(move |id| with(&w, move |d| d.folder_enqueue(&id)));
+    let w = on();
+    folders.on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
     let w = on();
     lib.on_artist_columns(move |n| with(&w, move |d| d.set_artist_columns(n.max(1) as usize)));
     let w = on();
@@ -3756,7 +3781,11 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     settings.on_unkeep_all(move || with(&w, |d| d.ask_unkeep_all()));
     let w = on();
-    settings.on_add_folder(move || with(&w, |d| d.pick_folder()));
+    settings.on_add_folder(move || with(&w, |d| d.pick_folder(false)));
+    let w = on();
+    settings.on_exclude_folder(move || with(&w, |d| d.pick_folder(true)));
+    let w = on();
+    settings.on_include_folder(move |i| with(&w, move |d| d.include_folder(i as usize)));
     let w = on();
     settings.on_remove_folder(move |i| with(&w, move |d| d.remove_folder(i as usize)));
     let w = on();

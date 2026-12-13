@@ -169,10 +169,13 @@ export component ArtistsPage inherits Rectangle {
     in property <int> columns: 1;
     in property <bool> complete;
     in property <length> pad;
+    // Local music beside a server: its tabs, this one the second.
+    in property <bool> local;
     callback open(string);
     callback play(string);
     callback wants-cover(string);
     callback shuffle;
+    callback tab(int);
     VerticalLayout {
         padding-top: 28px;
         spacing: 16px;
@@ -180,13 +183,23 @@ export component ArtistsPage inherits Rectangle {
             padding-left: root.pad;
             padding-right: root.pad;
             PageTitle {
-                title: @tr("Artists");
+                title: root.local ? @tr("Local") : @tr("Artists");
                 count: root.complete ? @tr("{n} artist" | "{n} artists" % root.count) : "";
                 if root.count > 0 && root.width >= Tokens.layout-medium: Button {
                     text: @tr("Shuffle");
                     icon: Icons.shuffle;
                     clicked => { root.shuffle(); }
                 }
+            }
+        }
+        if root.local: HorizontalLayout {
+            padding-left: root.pad;
+            alignment: start;
+            Segmented {
+                name: @tr("Local");
+                options: [@tr("Albums"), @tr("Artists"), @tr("Folders")];
+                selected: 1;
+                chosen(i) => { root.tab(i); }
             }
         }
         HorizontalLayout {
