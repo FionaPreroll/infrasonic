@@ -249,8 +249,16 @@ impl ClientBuilder {
 pub fn ensure_crypto_provider() {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crypto_provider().install_default();
     }
+}
+
+/// rustls' `ring` provider. rustls 0.23.48 deprecates it for having no post-quantum key exchange and prefers
+/// aws-lc-rs, a C library more to build for every player; until we decide to move, the players keep `ring`.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(deprecated)]
+pub fn crypto_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
 }
 
 #[cfg(not(target_arch = "wasm32"))]

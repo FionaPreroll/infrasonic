@@ -39,7 +39,7 @@ impl Identity {
 
     fn from_pkcs8(pkcs8: Vec<u8>) -> Result<Self> {
         let der = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(pkcs8));
-        let key = rustls::crypto::ring::default_provider()
+        let key = infrasonic_subsonic::crypto_provider()
             .key_provider
             .load_private_key(der)?;
         let spki = key

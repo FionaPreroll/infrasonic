@@ -15,7 +15,7 @@ infrasonic-core.workspace = true
 infrasonic-engine = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 # The Lactea fork with the limits and budgets infrasonic relies on (docs/security.md there); pinned by commit.
 lactea = { git = "https://github.com/FionaPreroll/lactea", rev = "1db14463e55528c92eed8d16580bf7336d4fccda" }
 lactea-host = { git = "https://github.com/FionaPreroll/lactea", rev = "1db14463e55528c92eed8d16580bf7336d4fccda" }
