@@ -141,7 +141,7 @@ in a side panel at the player.
 | LOC-browse | Local music by artist, album, folder | ✓ | ✗ (no folders) | ✓ | ✓ | `core::local`, `library::group` |
 | LOC-mixed | One queue of local and server songs | ✓ | ✗ (no folders) | ✓ | ✓ | core |
 | LOC-tags | Tag editor, several songs at once, file name patterns | ✓ | ✗ (no folders) | – | ✓ | `library::edit`, `core::local::edit` |
-| LOC-mb | Look albums up on MusicBrainz | ✓ | ✗ (no folders) | – | – | `library::musicbrainz`, `core::local::musicbrainz` |
+| LOC-mb | Look albums up on MusicBrainz | ✓ | ✗ (no folders) | – | ✓ | `library::musicbrainz`, `core::local::musicbrainz` |
 
 ## Visualizer
 

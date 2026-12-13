@@ -121,8 +121,14 @@ msgstr "Auto measures how fast each preset runs here."
 msgid "Back / forward {0} seconds"
 msgstr "Back / forward {0} seconds"
 
+msgid "Back to the editor"
+msgstr "Back to the editor"
+
 msgid "Bass boost"
 msgstr "Bass boost"
+
+msgid "Before"
+msgstr "Before"
 
 msgid "Black"
 msgstr "Black"
@@ -343,6 +349,12 @@ msgstr "Feb"
 msgid "File"
 msgstr "File"
 
+msgid "Fill in the editor"
+msgstr "Fill in the editor"
+
+msgid "Fills the editor. The files are written only from there."
+msgstr "Fills the editor. The files are written only from there."
+
 msgid "Fire"
 msgstr "Fire"
 
@@ -375,6 +387,9 @@ msgstr "Frame rate"
 
 msgid "Frequency response; drag a band's point up or down"
 msgstr "Frequency response; drag a band's point up or down"
+
+msgid "From MusicBrainz.org and the Cover Art Archive. No MusicBrainz ids go into the files."
+msgstr "From MusicBrainz.org and the Cover Art Archive. No MusicBrainz ids go into the files."
 
 msgid "From file names …"
 msgstr "From file names …"
@@ -508,6 +523,9 @@ msgstr "Long"
 msgid "Look for a new version now"
 msgstr "Look for a new version now"
 
+msgid "Look up on MusicBrainz"
+msgstr "Look up on MusicBrainz"
+
 msgid "Looking …"
 msgstr "Looking …"
 
@@ -552,6 +570,9 @@ msgstr "Moving the pointer brings them back."
 
 msgid "Music has a speed of its own."
 msgstr "Music has a speed of its own."
+
+msgid "MusicBrainz could not be reached: {0}"
+msgstr "MusicBrainz could not be reached: {0}"
 
 msgid "Mute"
 msgstr "Mute"
@@ -613,11 +634,17 @@ msgstr "No presets found"
 msgid "No songs yet."
 msgstr "No songs yet."
 
+msgid "None of the songs fits this release"
+msgstr "None of the songs fits this release"
+
 msgid "Note"
 msgstr "Note"
 
 msgid "Note on the bookmark"
 msgstr "Note on the bookmark"
+
+msgid "Nothing found"
+msgstr "Nothing found"
 
 msgid "Nothing found for “{0}”"
 msgstr "Nothing found for “{0}”"
@@ -789,6 +816,9 @@ msgstr "Read again"
 
 msgid "Read the library on the server again"
 msgstr "Read the library on the server again"
+
+msgid "Reading the release …"
+msgstr "Reading the release …"
 
 msgid "Reading the tags …"
 msgstr "Reading the tags …"
@@ -1033,6 +1063,9 @@ msgstr "System"
 msgid "Tags can be edited for at most {0} songs at once."
 msgstr "Tags can be edited for at most {0} songs at once."
 
+msgid "Take its cover too"
+msgstr "Take its cover too"
+
 msgid "The fields above apply to all {0}."
 msgstr "The fields above apply to all {0}."
 
@@ -1222,6 +1255,9 @@ msgstr "Yesterday"
 msgid "Your own"
 msgstr "Your own"
 
+msgid "empty"
+msgstr "empty"
+
 msgid "infrasonic is up to date."
 msgstr "infrasonic is up to date."
 
@@ -1254,6 +1290,9 @@ msgstr "{0} of {1}"
 
 msgid "{0} of {1} songs"
 msgstr "{0} of {1} songs"
+
+msgid "{0} of {1} songs matched"
+msgstr "{0} of {1} songs matched"
 
 msgid "{0} s"
 msgstr "{0} s"
@@ -1363,3 +1402,13 @@ msgid "Tags of {n} song saved"
 msgid_plural "Tags of {n} songs saved"
 msgstr[0] "Tags of {n} song saved"
 msgstr[1] "Tags of {n} songs saved"
+
+msgid "{n} release"
+msgid_plural "{n} releases"
+msgstr[0] "{n} release"
+msgstr[1] "{n} releases"
+
+msgid "{n} song changes"
+msgid_plural "{n} songs change"
+msgstr[0] "{n} song changes"
+msgstr[1] "{n} songs change"

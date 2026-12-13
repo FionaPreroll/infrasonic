@@ -121,8 +121,14 @@ msgstr "Auto misst, wie schnell jedes Preset hier läuft."
 msgid "Back / forward {0} seconds"
 msgstr "{0} Sekunden zurück / vor"
 
+msgid "Back to the editor"
+msgstr "Zurück zum Editor"
+
 msgid "Bass boost"
 msgstr "Mehr Bass"
+
+msgid "Before"
+msgstr "Bisher"
 
 msgid "Black"
 msgstr "Schwarz"
@@ -343,6 +349,12 @@ msgstr "Feb."
 msgid "File"
 msgstr "Datei"
 
+msgid "Fill in the editor"
+msgstr "In den Editor übernehmen"
+
+msgid "Fills the editor. The files are written only from there."
+msgstr "Füllt den Editor. Gespeichert wird erst dort."
+
 msgid "Fire"
 msgstr "Feuer"
 
@@ -375,6 +387,9 @@ msgstr "Bildrate"
 
 msgid "Frequency response; drag a band's point up or down"
 msgstr "Frequenzgang; den Punkt eines Bands nach oben oder unten ziehen"
+
+msgid "From MusicBrainz.org and the Cover Art Archive. No MusicBrainz ids go into the files."
+msgstr "Von MusicBrainz.org und dem Cover Art Archive. Es kommen keine MusicBrainz-IDs in die Dateien."
 
 msgid "From file names …"
 msgstr "Aus Dateinamen …"
@@ -508,6 +523,9 @@ msgstr "Lang"
 msgid "Look for a new version now"
 msgstr "Jetzt nach einer neuen Version suchen"
 
+msgid "Look up on MusicBrainz"
+msgstr "Bei MusicBrainz nachschlagen"
+
 msgid "Looking …"
 msgstr "Suche …"
 
@@ -552,6 +570,9 @@ msgstr "Die Maus holt sie zurück."
 
 msgid "Music has a speed of its own."
 msgstr "Musik hat ein eigenes Tempo."
+
+msgid "MusicBrainz could not be reached: {0}"
+msgstr "MusicBrainz war nicht erreichbar: {0}"
 
 msgid "Mute"
 msgstr "Stumm schalten"
@@ -613,11 +634,17 @@ msgstr "Keine Presets gefunden"
 msgid "No songs yet."
 msgstr "Noch keine Titel."
 
+msgid "None of the songs fits this release"
+msgstr "Keiner der Titel passt zu dieser Veröffentlichung"
+
 msgid "Note"
 msgstr "Notiz"
 
 msgid "Note on the bookmark"
 msgstr "Notiz zum Lesezeichen"
+
+msgid "Nothing found"
+msgstr "Nichts gefunden"
 
 msgid "Nothing found for “{0}”"
 msgstr "Nichts gefunden für „{0}“"
@@ -789,6 +816,9 @@ msgstr "Neu einlesen"
 
 msgid "Read the library on the server again"
 msgstr "Bibliothek auf dem Server neu einlesen"
+
+msgid "Reading the release …"
+msgstr "Die Veröffentlichung wird gelesen …"
 
 msgid "Reading the tags …"
 msgstr "Die Tags werden gelesen …"
@@ -1033,6 +1063,9 @@ msgstr "System"
 msgid "Tags can be edited for at most {0} songs at once."
 msgstr "Tags lassen sich für höchstens {0} Titel auf einmal bearbeiten."
 
+msgid "Take its cover too"
+msgstr "Auch das Cover übernehmen"
+
 msgid "The fields above apply to all {0}."
 msgstr "Die Felder oben gelten für alle {0}."
 
@@ -1222,6 +1255,9 @@ msgstr "Gestern"
 msgid "Your own"
 msgstr "Eigene"
 
+msgid "empty"
+msgstr "leer"
+
 msgid "infrasonic is up to date."
 msgstr "infrasonic ist aktuell."
 
@@ -1254,6 +1290,9 @@ msgstr "{0} von {1}"
 
 msgid "{0} of {1} songs"
 msgstr "{0} von {1} Titeln"
+
+msgid "{0} of {1} songs matched"
+msgstr "{0} von {1} Titeln zugeordnet"
 
 msgid "{0} s"
 msgstr "{0} s"
@@ -1363,3 +1402,13 @@ msgid "Tags of {n} song saved"
 msgid_plural "Tags of {n} songs saved"
 msgstr[0] "Tags von {n} Titel gespeichert"
 msgstr[1] "Tags von {n} Titeln gespeichert"
+
+msgid "{n} release"
+msgid_plural "{n} releases"
+msgstr[0] "{n} Veröffentlichung"
+msgstr[1] "{n} Veröffentlichungen"
+
+msgid "{n} song changes"
+msgid_plural "{n} songs change"
+msgstr[0] "{n} Titel ändert sich"
+msgstr[1] "{n} Titel ändern sich"

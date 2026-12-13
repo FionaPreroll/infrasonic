@@ -551,6 +551,23 @@ unreadable = ["The tags could not be read: {0}", "Die Tags ließen sich nicht le
 unwritten = ["The tags could not be written: {0}", "Die Tags ließen sich nicht schreiben: {0}"]
 numbers = ["Year, disc and track take numbers.", "Jahr, CD und Track nehmen Zahlen."]
 
+musicbrainz = ["Look up on MusicBrainz", "Bei MusicBrainz nachschlagen"]
+mb_back = ["Back to the editor", "Zurück zum Editor"]
+mb_before = ["Before", "Bisher"]
+mb_empty = ["empty", "leer"]
+mb_apply = ["Fill in the editor", "In den Editor übernehmen"]
+mb_hint = ["Fills the editor. The files are written only from there.", "Füllt den Editor. Gespeichert wird erst dort."]
+mb_source = [
+    "From MusicBrainz.org and the Cover Art Archive. No MusicBrainz ids go into the files.",
+    "Von MusicBrainz.org und dem Cover Art Archive. Es kommen keine MusicBrainz-IDs in die Dateien.",
+]
+mb_failed = ["MusicBrainz could not be reached: {0}", "MusicBrainz war nicht erreichbar: {0}"]
+mb_no_match = ["None of the songs fits this release", "Keiner der Titel passt zu dieser Veröffentlichung"]
+mb_none = ["Nothing found", "Nichts gefunden"]
+mb_reading = ["Reading the release …", "Die Veröffentlichung wird gelesen …"]
+mb_cover = ["Take its cover too", "Auch das Cover übernehmen"]
+mb_matched = ["{0} of {1} songs matched", "{0} von {1} Titeln zugeordnet"]
+
 [plurals]
 albums = [{ one = "{n} album", other = "{n} albums" }, { one = "{n} Album", other = "{n} Alben" }]
 songs = [{ one = "{n} song", other = "{n} songs" }, { one = "{n} Titel", other = "{n} Titel" }]
@@ -585,4 +602,12 @@ tags_not_written = [
 tags_saved = [
     { one = "Tags of {n} song saved", other = "Tags of {n} songs saved" },
     { one = "Tags von {n} Titel gespeichert", other = "Tags von {n} Titeln gespeichert" },
+]
+mb_releases = [
+    { one = "{n} release", other = "{n} releases" },
+    { one = "{n} Veröffentlichung", other = "{n} Veröffentlichungen" },
+]
+mb_changes = [
+    { one = "{n} song changes", other = "{n} songs change" },
+    { one = "{n} Titel ändert sich", other = "{n} Titel ändern sich" },
 ]

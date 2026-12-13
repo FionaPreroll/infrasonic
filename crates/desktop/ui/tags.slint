@@ -24,6 +24,26 @@ export struct TagLine {
     artist-changed: bool,
 }
 
+// A release found on MusicBrainz: title, artist, and date, country, format and tracks.
+export struct MbRelease {
+    title: string,
+    artist: string,
+    meta: string,
+    tracks: int,
+}
+
+// A song as the release would have it: its number, its title, the title it had where that changes, and its length.
+export struct MbLine {
+    track: string,
+    title: string,
+    was: string,
+    changes: bool,
+    length: string,
+}
+
+// What MusicBrainz is doing, or what went wrong.
+export enum MbState { idle, searching, nothing, release, no-match, failed }
+
 // Why there is nothing to edit, or what went wrong.
 export enum TagProblem { none, too-many, unreadable, numbers, not-picture, not-written, unwritten }
 
@@ -66,6 +86,27 @@ export global Tags {
     callback save;
     callback cancel;
     callback undo;
+
+    // Looking the songs up on MusicBrainz (LOC-mb): instead of the editor while `mb`.
+    in-out property <bool> mb;
+    in property <MbState> mb-state;
+    in property <string> mb-reason;
+    in property <string> mb-artist;
+    in property <string> mb-album;
+    in property <[MbRelease]> mb-releases;
+    in property <int> mb-chosen: -1;
+    // The release chosen: its name, artist, year and genre, its cover, how many songs it fits and changes.
+    in property <string> mb-title;
+    in property <string> mb-meta;
+    in property <image> mb-cover;
+    in-out property <bool> mb-take-cover: true;
+    in property <int> mb-matched;
+    in property <int> mb-changed;
+    in property <[MbLine]> mb-lines;
+    callback mb-open;
+    callback mb-search(string, string);
+    callback mb-choose(int);
+    callback mb-apply;
 }
 
 // A text field in the editor: `value` comes from the player, whatever is typed goes back to it through `edited`.
@@ -75,6 +116,7 @@ component TagInput inherits Rectangle {
     in property <string> placeholder;
     in property <bool> changed;
     in property <bool> number;
+    out property <string> text: input.text;
     callback edited(string);
     init => { input.text = root.value; }
     changed value => {
@@ -178,6 +220,284 @@ component SongLine inherits HorizontalLayout {
     }
 }
 
+component ReleaseItem inherits Rectangle {
+    in property <MbRelease> release;
+    in property <bool> chosen;
+    callback clicked;
+    height: 64px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.chosen ? Tokens.accent.with-alpha(0.45) : transparent;
+    background: root.chosen ? Tokens.accent.with-alpha(0.10) : touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: root.release.title;
+    accessible-item-selected: root.chosen;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.release.title;
+                color: Tokens.text;
+                font-weight: 600;
+                font-size: 14px;
+                overflow: elide;
+            }
+            Text {
+                text: root.release.artist;
+                color: Tokens.text-2;
+                font-size: Tokens.size-meta;
+                overflow: elide;
+            }
+            Text {
+                text: (root.release.meta == "" ? "" : root.release.meta + " · ") + @tr("{n} song" | "{n} songs" % root.release.tracks);
+                color: Tokens.text-3;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+        if root.chosen: Icon {
+            icon: Icons.check;
+            color: Tokens.accent;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+}
+
+component MbLineItem inherits HorizontalLayout {
+    in property <MbLine> line;
+    height: 34px;
+    spacing: 12px;
+    Text {
+        width: 28px;
+        text: root.line.track;
+        color: Tokens.text-3;
+        font-size: 14px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.line.title;
+        color: root.line.changes ? Tokens.accent : Tokens.text;
+        font-size: 14px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        width: 140px;
+        text: root.line.changes && root.line.was == "" ? @tr("empty") : root.line.changes ? root.line.was : "";
+        color: Tokens.text-3;
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        width: 52px;
+        text: root.line.length;
+        color: Tokens.text-3;
+        font-size: 14px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+// Looking the songs up on MusicBrainz: the releases found on the left, what the one chosen gives the songs on the
+// right. It fills the editor; the files are written only from there.
+component MusicBrainzView inherits VerticalLayout {
+    Rectangle {
+        height: 68px;
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            spacing: 8px;
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.back;
+                name: @tr("Back to the editor");
+                clicked => { Tags.mb = false; }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: @tr("Look up on MusicBrainz");
+                color: Tokens.text;
+                font-size: 18px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.remove;
+                name: @tr("Close");
+                clicked => { Tags.cancel(); }
+            }
+        }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Tokens.line;
+        }
+    }
+    HorizontalLayout {
+        vertical-stretch: 1;
+        VerticalLayout {
+            width: 380px;
+            padding: 20px;
+            spacing: 10px;
+            Label { text: @tr("Artist"); }
+            artist := TagInput {
+                name: @tr("Artist");
+                value: Tags.mb-artist;
+            }
+            Label { text: @tr("Album"); }
+            album := TagInput {
+                name: @tr("Album");
+                value: Tags.mb-album;
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    height: 34px;
+                    text: @tr("action" => "Search");
+                    icon: Tags.mb-state == MbState.searching ? Icons.loading : Icons.search;
+                    spinning: Tags.mb-state == MbState.searching;
+                    clicked => { Tags.mb-search(artist.text, album.text); }
+                }
+            }
+            Label {
+                text: Tags.mb-state == MbState.nothing ? @tr("Nothing found") : Tags.mb-state == MbState.failed ? @tr("MusicBrainz could not be reached: {0}", Tags.mb-reason) : Tags.mb-releases.length > 0 ? @tr("{n} release" | "{n} releases" % Tags.mb-releases.length) : "";
+                color: Tags.mb-state == MbState.failed ? Tokens.danger : Tokens.text-3;
+                wrap: word-wrap;
+            }
+            ListView {
+                vertical-stretch: 1;
+                for release[i] in Tags.mb-releases: ReleaseItem {
+                    release: release;
+                    chosen: i == Tags.mb-chosen;
+                    clicked => { Tags.mb-choose(i); }
+                }
+            }
+            Label {
+                text: @tr("From MusicBrainz.org and the Cover Art Archive. No MusicBrainz ids go into the files.");
+                wrap: word-wrap;
+            }
+        }
+        Rectangle {
+            width: 1px;
+            background: Tokens.line;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding: 20px;
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 14px;
+            if Tags.mb-chosen >= 0: HorizontalLayout {
+                spacing: 16px;
+                Cover {
+                    width: 96px;
+                    height: 96px;
+                    source: Tags.mb-cover;
+                    name: Tags.mb-title;
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    alignment: start;
+                    Text {
+                        text: Tags.mb-title;
+                        color: Tokens.text;
+                        font-size: 17px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: Tags.mb-meta;
+                        color: Tokens.text-2;
+                        font-size: 14px;
+                        overflow: elide;
+                    }
+                    Label {
+                        text: Tags.mb-state == MbState.release ? @tr("Reading the release …") : Tags.mb-state == MbState.no-match ? @tr("None of the songs fits this release") : @tr("{0} of {1} songs matched", Tags.mb-matched, Tags.count) + " · " + @tr("{n} song changes" | "{n} songs change" % Tags.mb-changed);
+                    }
+                    if Tags.mb-cover.width > 0: CheckBox {
+                        height: 24px;
+                        name: @tr("Take its cover too");
+                        on <=> Tags.mb-take-cover;
+                    }
+                }
+            }
+            if Tags.mb-chosen >= 0: HorizontalLayout {
+                spacing: 12px;
+                Label {
+                    width: 28px;
+                    text: "#";
+                    horizontal-alignment: right;
+                }
+                Label {
+                    horizontal-stretch: 1;
+                    text: @tr("Title");
+                }
+                Label {
+                    width: 140px;
+                    text: @tr("Before");
+                }
+                Label {
+                    width: 52px;
+                    text: @tr("Length");
+                    horizontal-alignment: right;
+                }
+            }
+            ListView {
+                vertical-stretch: 1;
+                for line in Tags.mb-lines: MbLineItem {
+                    line: line;
+                }
+            }
+        }
+    }
+    Rectangle {
+        height: 68px;
+        Rectangle {
+            height: 1px;
+            y: 0;
+            background: Tokens.line;
+        }
+        HorizontalLayout {
+            padding-left: 24px;
+            padding-right: 24px;
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: @tr("Fills the editor. The files are written only from there.");
+                color: Tokens.text-3;
+                font-size: Tokens.size-meta;
+                vertical-alignment: center;
+            }
+            Button {
+                y: (parent.height - self.height) / 2;
+                text: @tr("Cancel");
+                clicked => { Tags.mb = false; }
+            }
+            if Tags.mb-lines.length > 0 && Tags.mb-matched > 0: Button {
+                y: (parent.height - self.height) / 2;
+                main: true;
+                text: @tr("Fill in the editor");
+                clicked => { Tags.mb-apply(); }
+            }
+        }
+    }
+}
+
 // The editor over the window: a click beside it does not close it, as it may hold changes.
 export component TagEditor inherits Rectangle {
     property <string> problem: Tags.problem == TagProblem.too-many ? @tr("Tags can be edited for at most {0} songs at once.", Tags.problem-count) : Tags.problem == TagProblem.unreadable ? @tr("The tags could not be read: {0}", Tags.problem-reason) : Tags.problem == TagProblem.numbers ? @tr("Year, disc and track take numbers.") : Tags.problem == TagProblem.not-picture ? @tr("Choose a JPEG or PNG picture of at most 16 MB.") : Tags.problem == TagProblem.not-written ? @tr("{n} file could not be written, the others were saved. {0}: {1}" | "{n} files could not be written, the others were saved. {0}: {1}" % Tags.problem-count, Tags.problem-name, Tags.problem-reason) : Tags.problem == TagProblem.unwritten ? @tr("The tags could not be written: {0}", Tags.problem-reason) : "";
@@ -196,8 +516,9 @@ export component TagEditor inherits Rectangle {
         drop-shadow-color: #00000080;
         clip: true;
         accessible-role: groupbox;
-        accessible-label: title.text;
-        VerticalLayout {
+        accessible-label: @tr("Edit tags");
+        if Tags.mb: MusicBrainzView { }
+        if !Tags.mb: VerticalLayout {
             // The title, the ways to fill the fields in, and closing.
             Rectangle {
                 height: 68px;
@@ -205,7 +526,7 @@ export component TagEditor inherits Rectangle {
                     padding-left: 24px;
                     padding-right: 16px;
                     spacing: 12px;
-                    title := Text {
+                    Text {
                         text: @tr("Edit tags");
                         color: Tokens.text;
                         font-size: 18px;
@@ -230,6 +551,13 @@ export component TagEditor inherits Rectangle {
                                 Tags.name();
                             }
                         }
+                    }
+                    if Tags.lines.length > 0: Button {
+                        y: (parent.height - self.height) / 2;
+                        height: 34px;
+                        text: @tr("Look up on MusicBrainz");
+                        icon: Icons.search;
+                        clicked => { Tags.mb-open(); }
                     }
                     IconButton {
                         y: (parent.height - self.height) / 2;

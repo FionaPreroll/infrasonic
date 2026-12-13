@@ -33,6 +33,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 mod comfort;
 mod folders;
+mod musicbrainz;
 mod offline;
 mod tags;
 mod vis;
@@ -49,6 +50,7 @@ use crate::ui::{
     Source, Tags, Theme, Update, View,
 };
 use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
+use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
 
 /// The crossfades to choose from, in seconds, as the settings page lists them.
 pub const CROSSFADES: [f32; 6] = [0.0, 2.0, 4.0, 6.0, 8.0, 12.0];
@@ -138,6 +140,10 @@ pub enum Msg {
     TagCover(Option<PathBuf>),
     /// The tags were written, or put back where `true`.
     TagsSaved(Result<WriteReport, String>, bool),
+    /// The releases MusicBrainz found.
+    MbFound(u64, Result<Vec<MbReleaseFound>, String>),
+    /// What the release chosen gives the songs, and its cover.
+    MbRelease(u64, Result<(MbTags, Option<Vec<u8>>), String>),
 }
 
 /// What to show once a playlist changed on the server.
@@ -306,6 +312,8 @@ pub struct Desktop {
     comfort: comfort::Comforts,
     /// The tag editor, while it is open.
     tags: Option<tags::Editor>,
+    /// MusicBrainz, for the tag editor; another address in tests.
+    pub musicbrainz: Arc<MusicBrainz>,
 }
 
 impl std::fmt::Debug for Desktop {
@@ -408,6 +416,7 @@ impl Desktop {
             kept: offline::Kept::default(),
             comfort: comfort::Comforts::default(),
             tags: None,
+            musicbrainz: Arc::default(),
         };
         let lib = app.global::<Library>();
         lib.set_album_rows(ModelRc::from(Rc::clone(&d.album_lines)));
@@ -509,6 +518,8 @@ impl Desktop {
             Msg::Tags(n, r) => self.tags_read(n, r),
             Msg::TagCover(file) => self.cover_chosen(file),
             Msg::TagsSaved(r, undo) => self.tags_saved(r, undo),
+            Msg::MbFound(n, r) => self.mb_found(n, r),
+            Msg::MbRelease(n, r) => self.mb_release(n, r),
             Msg::Media(MediaAction::Command(c)) => self.send(c),
             Msg::Media(MediaAction::Quit) => {
                 let _ = slint::quit_event_loop();
@@ -3574,6 +3585,14 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     tags.on_cancel(move || with(&w, |d| d.close_tags()));
     let w = on();
     tags.on_undo(move || with(&w, |d| d.undo_tags()));
+    let w = on();
+    tags.on_mb_open(move || with(&w, |d| d.mb_open()));
+    let w = on();
+    tags.on_mb_search(move |artist, album| with(&w, move |d| d.mb_search(&artist, &album)));
+    let w = on();
+    tags.on_mb_choose(move |i| with(&w, move |d| d.mb_choose(i as usize)));
+    let w = on();
+    tags.on_mb_apply(move || with(&w, |d| d.mb_apply()));
     let w = on();
     lib.on_artist_columns(move |n| with(&w, move |d| d.set_artist_columns(n.max(1) as usize)));
     let w = on();

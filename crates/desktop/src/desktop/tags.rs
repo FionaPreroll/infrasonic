@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use infrasonic_core::is_local;
 use infrasonic_core::local::edit::{Song, WriteReport};
+use infrasonic_core::local::musicbrainz::{Release, Tags as MbTags};
 use infrasonic_library::Edit;
 use infrasonic_library::edit::MAX_COVER_BYTES;
 use slint::{ComponentHandle, Image, Model as _, ModelRc, VecModel};
@@ -20,24 +21,30 @@ const MAX_SONGS: usize = 1000;
 const SHARED: usize = 7;
 const ARTIST: usize = 2;
 /// The side of the cover shown, in pixels.
-const COVER_SIDE: u32 = 336;
+pub(super) const COVER_SIDE: u32 = 336;
 
 /// The songs in the editor: their tags as read, and as edited.
 #[derive(Debug, Default)]
 pub struct Editor {
     /// The question the tags answer, so that a late answer for an editor closed since goes.
     asked: u64,
-    songs: Vec<Song>,
+    pub(super) songs: Vec<Song>,
     /// What the songs share as read, `None` where they differ; and as edited.
     shared: [Option<String>; SHARED],
-    values: [String; SHARED],
+    pub(super) values: [String; SHARED],
     /// Number, title and artist of each song, as edited.
-    lines: Vec<[String; 3]>,
+    pub(super) lines: Vec<[String; 3]>,
     compilation: bool,
     compilation_now: bool,
     /// The new cover; empty removes it.
-    cover: Option<Vec<u8>>,
+    pub(super) cover: Option<Vec<u8>>,
     pattern: String,
+    /// What MusicBrainz gave each song that the editor does not show: disc, discs, tracks, compilation.
+    pub(super) pending: Vec<Edit>,
+    /// The question MusicBrainz answers now, the releases it found, and what the one chosen gives.
+    pub(super) mb_asked: u64,
+    pub(super) releases: Vec<Release>,
+    pub(super) release: Option<(MbTags, Option<Vec<u8>>)>,
 }
 
 fn shared_text(song: &Song, i: usize) -> String {
@@ -61,6 +68,19 @@ fn line_of(song: &Song) -> [String; 3] {
         f.title.clone().unwrap_or_default(),
         f.artist.clone().unwrap_or_default(),
     ]
+}
+
+/// How many fields `edit` sets that the editor does not show.
+fn fields_set(edit: &Edit) -> usize {
+    [
+        edit.disc.is_some(),
+        edit.disc_total.is_some(),
+        edit.track_total.is_some(),
+        edit.compilation.is_some(),
+    ]
+    .into_iter()
+    .filter(|set| *set)
+    .count()
 }
 
 /// A number typed: none for an empty field, which removes the tag.
@@ -87,15 +107,19 @@ impl Editor {
             values: std::array::from_fn(|i| shared[i].clone().unwrap_or_default()),
             shared,
             lines: songs.iter().map(line_of).collect(),
-            songs,
             compilation,
             compilation_now: compilation,
+            pending: vec![Edit::default(); songs.len()],
+            songs,
             cover: None,
             pattern: String::new(),
+            mb_asked: 0,
+            releases: Vec::new(),
+            release: None,
         }
     }
 
-    fn ids(&self) -> Vec<String> {
+    pub(super) fn ids(&self) -> Vec<String> {
         self.songs.iter().map(|s| s.id.clone()).collect()
     }
 
@@ -114,14 +138,16 @@ impl Editor {
             .flat_map(|j| (0..3).map(move |k| (j, k)))
             .filter(|&(j, k)| self.line_changed(j, k))
             .count();
+        let pending: usize = self.pending.iter().map(fields_set).sum();
         shared
             + lines
+            + pending
             + usize::from(self.compilation_now != self.compilation)
             + usize::from(self.cover.is_some())
     }
 
     /// The artist field shows the songs' artists: the one they share, else none.
-    fn share_artist(&mut self) {
+    pub(super) fn share_artist(&mut self) {
         let first = self.lines.first().map(|l| l[2].clone()).unwrap_or_default();
         let all = self.lines.iter().all(|l| l[2] == first);
         self.values[ARTIST] = if all { first } else { String::new() };
@@ -154,18 +180,21 @@ impl Editor {
                 .line_changed(j, 0)
                 .then(|| number(&line[0]))
                 .transpose()?;
+            let pending = &self.pending[j];
             let edit = Edit {
                 album: text(0),
                 album_artist: text(1),
                 genre: text(3),
                 year,
-                disc,
-                disc_total,
+                disc: disc.or(pending.disc),
+                disc_total: disc_total.or(pending.disc_total),
+                track_total: pending.track_total,
                 track,
                 title: self.line_changed(j, 1).then(|| line[1].trim().to_string()),
                 artist: self.line_changed(j, 2).then(|| line[2].trim().to_string()),
                 compilation: (self.compilation_now != self.compilation)
-                    .then_some(self.compilation_now),
+                    .then_some(self.compilation_now)
+                    .or(pending.compilation),
                 cover: self.cover.clone(),
                 ..Edit::default()
             };
@@ -206,6 +235,7 @@ impl Desktop {
         let Some(app) = self.ui() else { return };
         let tags = app.global::<Tags>();
         tags.set_open(true);
+        tags.set_mb(false);
         tags.set_naming(false);
         tags.set_count(ids.len() as i32);
         tags.set_lines(ModelRc::default());
@@ -272,7 +302,7 @@ impl Desktop {
     }
 
     /// Show the editor's fields as they are now.
-    fn show_tags(&self) {
+    pub(super) fn show_tags(&self) {
         let (Some(app), Some(e)) = (self.ui(), self.tags.as_ref()) else {
             return;
         };
