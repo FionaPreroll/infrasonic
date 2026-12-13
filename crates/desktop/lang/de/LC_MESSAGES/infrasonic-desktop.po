@@ -28,6 +28,9 @@ msgstr "Füge die Ordner mit deiner Musik hinzu. infrasonic liest ihre Tags und 
 msgid "Add to favorites"
 msgstr "Zu Favoriten"
 
+msgid "Add to list"
+msgstr "Zur Liste"
+
 msgid "Add to playlist"
 msgstr "Zur Playlist"
 
@@ -40,6 +43,9 @@ msgstr "Kommt zu dem dazu, was die Tags sagen."
 msgid "Advanced"
 msgstr "Erweitert"
 
+msgid "Afterglow"
+msgstr "Nachleuchten"
+
 msgid "Album"
 msgstr "Album"
 
@@ -51,6 +57,12 @@ msgstr "Alben und Titel kommen vom gewählten Server. Die Ordner unter Lokale Mu
 
 msgid "All"
 msgstr "Alle"
+
+msgid "All presets"
+msgstr "Alle Presets"
+
+msgid "Amber"
+msgstr "Bernstein"
 
 msgid "Appearance"
 msgstr "Darstellung"
@@ -90,6 +102,9 @@ msgstr "Mehr Bass"
 
 msgid "Black"
 msgstr "Schwarz"
+
+msgid "Bold line"
+msgstr "Kräftige Linie"
 
 msgid "Bookmark this position"
 msgstr "Position merken"
@@ -139,6 +154,9 @@ msgstr "Dialoge schließen, Textfeld verlassen"
 msgid "Close the panel"
 msgstr "Seitenleiste schließen"
 
+msgid "Colors"
+msgstr "Farben"
+
 msgid "Commit"
 msgstr "Commit"
 
@@ -160,6 +178,9 @@ msgstr "Suche fehlgeschlagen: {0}"
 msgid "Could not save it: {0}"
 msgstr "Ließ sich nicht speichern: {0}"
 
+msgid "Cover"
+msgstr "Cover"
+
 msgid "Create"
 msgstr "Erstellen"
 
@@ -180,6 +201,9 @@ msgstr "Dez."
 
 msgid "Delete"
 msgstr "Löschen"
+
+msgid "Delete the list"
+msgstr "Liste löschen"
 
 msgid "Delete “{0}”?"
 msgstr "„{0}“ löschen?"
@@ -241,6 +265,9 @@ msgstr "Favoriten bleiben von selbst offline."
 msgid "Feb"
 msgstr "Feb."
 
+msgid "Fire"
+msgstr "Feuer"
+
 msgid "Flat"
 msgstr "Neutral"
 
@@ -252,6 +279,9 @@ msgstr "Für Podcasts und Hörbücher"
 
 msgid "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted."
 msgstr "Für selbst signierte Server, die du selbst betreibst. Nur das Zertifikat vom ersten Verbinden wird akzeptiert."
+
+msgid "For this song"
+msgstr "Für diesen Song"
 
 msgid "Format when converting"
 msgstr "Format beim Umwandeln"
@@ -271,11 +301,26 @@ msgstr "Zum Album"
 msgid "Go to artist"
 msgstr "Zum Künstler"
 
+msgid "Gray"
+msgstr "Grau"
+
+msgid "Grid"
+msgstr "Raster"
+
 msgid "Hide password"
 msgstr "Passwort verbergen"
 
+msgid "Hold"
+msgstr "Festhalten"
+
+msgid "Hold the preset or let it go"
+msgstr "Preset festhalten oder loslassen"
+
 msgid "How much louder or quieter they play."
 msgstr "Wie viel lauter oder leiser sie spielen."
+
+msgid "Ice"
+msgstr "Eis"
 
 msgid "Jan"
 msgstr "Jan."
@@ -322,6 +367,9 @@ msgstr "Lizenz"
 msgid "Light"
 msgstr "Hell"
 
+msgid "Lists"
+msgstr "Listen"
+
 msgid "Load ahead"
 msgstr "Vorladen"
 
@@ -340,6 +388,9 @@ msgstr "Protokoll"
 msgid "Login"
 msgstr "Anmeldung"
 
+msgid "Long"
+msgstr "Lang"
+
 msgid "Look for a new version now"
 msgstr "Jetzt nach einer neuen Version suchen"
 
@@ -354,6 +405,9 @@ msgstr "{0} senken"
 
 msgid "Lyrics"
 msgstr "Songtext"
+
+msgid "Magma"
+msgstr "Magma"
 
 msgid "Manage servers"
 msgstr "Server verwalten"
@@ -382,6 +436,9 @@ msgstr "Stumm schalten"
 msgid "Name"
 msgstr "Name"
 
+msgid "Name of the list"
+msgstr "Name der Liste"
+
 msgid "Name of the playlist"
 msgstr "Name der Playlist"
 
@@ -391,11 +448,17 @@ msgstr "Name des Presets"
 msgid "New favorites are downloaded by themselves."
 msgstr "Neue Favoriten werden von selbst geladen."
 
+msgid "New list …"
+msgstr "Neue Liste …"
+
 msgid "New playlist"
 msgstr "Neue Playlist"
 
 msgid "New playlist …"
 msgstr "Neue Playlist …"
+
+msgid "New preset list"
+msgstr "Neue Preset-Liste"
 
 msgid "New selection"
 msgstr "Neue Auswahl"
@@ -403,14 +466,23 @@ msgstr "Neue Auswahl"
 msgid "Next"
 msgstr "Weiter"
 
+msgid "Next preset"
+msgstr "Nächstes Preset"
+
 msgid "No bookmarks yet. Bookmark this position, in the ⋯ menu beside the song, keeps where you are."
 msgstr "Noch keine Lesezeichen. Position merken im ⋯-Menü neben dem Titel hält fest, wo du bist."
+
+msgid "No longer for this song"
+msgstr "Nicht mehr für diesen Song"
 
 msgid "No lyrics for this song."
 msgstr "Kein Songtext für diesen Titel."
 
 msgid "No playlists yet."
 msgstr "Noch keine Playlists."
+
+msgid "No presets found"
+msgstr "Keine Presets gefunden"
 
 msgid "No songs yet."
 msgstr "Noch keine Titel."
@@ -460,6 +532,9 @@ msgstr "Reihenfolge"
 msgid "Original file"
 msgstr "Originaldatei"
 
+msgid "Oscilloscope"
+msgstr "Oszilloskop"
+
 msgid "Other players carry on where you stopped."
 msgstr "Andere Player machen dort weiter, wo du aufgehört hast."
 
@@ -475,11 +550,17 @@ msgstr "Pause"
 msgid "Paused"
 msgstr "Pausiert"
 
+msgid "Phosphor"
+msgstr "Phosphor"
+
 msgid "Play"
 msgstr "Abspielen"
 
 msgid "Play / pause"
 msgstr "Abspielen / Pause"
+
+msgid "Play again"
+msgstr "Wieder abspielen"
 
 msgid "Play next"
 msgstr "Als Nächstes"
@@ -499,6 +580,9 @@ msgstr "Playlist-Menü"
 msgid "Playlists"
 msgstr "Playlists"
 
+msgid "Plays from"
+msgstr "Spielt aus"
+
 msgid "Podcasts and audio books have a speed of their own."
 msgstr "Podcasts und Hörbücher haben ein eigenes Tempo."
 
@@ -514,14 +598,23 @@ msgstr "Preset"
 msgid "Preset menu"
 msgstr "Preset-Menü"
 
+msgid "Presets"
+msgstr "Presets"
+
 msgid "Prevent clipping"
 msgstr "Übersteuern verhindern"
 
 msgid "Previous"
 msgstr "Zurück"
 
+msgid "Previous / next preset"
+msgstr "Voriges / nächstes Preset"
+
 msgid "Previous / next song"
 msgstr "Voriger / nächster Titel"
+
+msgid "Previous preset"
+msgstr "Voriges Preset"
 
 msgid "Public"
 msgstr "Öffentlich"
@@ -531,6 +624,9 @@ msgstr "Qualität beim Laden"
 
 msgid "Queue"
 msgstr "Warteschlange"
+
+msgid "Rainbow"
+msgstr "Regenbogen"
 
 msgid "Raise {0}"
 msgstr "{0} erhöhen"
@@ -580,6 +676,9 @@ msgstr "Aus Playlist entfernen"
 msgid "Remove from queue"
 msgstr "Aus der Warteschlange entfernen"
 
+msgid "Remove from this list"
+msgstr "Aus dieser Liste entfernen"
+
 msgid "Remove {0}"
 msgstr "{0} entfernen"
 
@@ -588,6 +687,12 @@ msgstr "„{0}“ nicht mehr offline behalten?"
 
 msgid "Rename"
 msgstr "Umbenennen"
+
+msgid "Rename the list"
+msgstr "Liste umbenennen"
+
+msgid "Rename the list …"
+msgstr "Liste umbenennen …"
 
 msgid "Rename the playlist"
 msgstr "Playlist umbenennen"
@@ -649,8 +754,17 @@ msgstr "Speichern …"
 msgid "Saved as {0}"
 msgstr "Gespeichert als {0}"
 
+msgid "Scene"
+msgstr "Szene"
+
+msgid "Scenes"
+msgstr "Szenen"
+
 msgid "Search"
 msgstr "Suche"
+
+msgid "Search presets"
+msgstr "Presets suchen"
 
 msgid "Send the password without a token"
 msgstr "Passwort ohne Token senden"
@@ -676,6 +790,9 @@ msgstr "Einstellungen"
 msgid "Shift"
 msgstr "Umschalt"
 
+msgid "Short"
+msgstr "Kurz"
+
 msgid "Show folder"
 msgstr "Ordner zeigen"
 
@@ -699,6 +816,12 @@ msgstr "Ähnliche Künstler"
 
 msgid "Single songs"
 msgstr "Einzelne Titel"
+
+msgid "Skip"
+msgstr "Überspringen"
+
+msgid "Skip this preset from now on"
+msgstr "Dieses Preset künftig überspringen"
 
 msgid "Sleep timer"
 msgstr "Sleep-Timer"
@@ -727,11 +850,17 @@ msgstr "Leertaste"
 msgid "Spectrum behind the curve"
 msgstr "Spektrum hinter der Kurve"
 
+msgid "Spectrum waterfall"
+msgstr "Spektrum-Wasserfall"
+
 msgid "Speech"
 msgstr "Sprache"
 
 msgid "Speed"
 msgstr "Tempo"
+
+msgid "Stereo"
+msgstr "Stereo"
 
 msgid "Streaming"
 msgstr "Streaming"
@@ -753,6 +882,9 @@ msgstr "Die nächsten Titel liegen bereit, bevor sie dran sind."
 
 msgid "The playlist goes from the server; its songs stay."
 msgstr "Die Playlist verschwindet vom Server, ihre Titel bleiben."
+
+msgid "The presets in it stay."
+msgstr "Die Presets darin bleiben erhalten."
 
 msgid "The quality songs from the server play in."
 msgstr "In welcher Qualität Titel vom Server spielen."
@@ -784,6 +916,9 @@ msgstr "Sie werden nie von selbst gelöscht."
 msgid "This help"
 msgstr "Diese Hilfe"
 
+msgid "Time shown"
+msgstr "Gezeigte Zeit"
+
 msgid "Title"
 msgstr "Titel"
 
@@ -814,6 +949,9 @@ msgstr "Erneut versuchen"
 msgid "Turn off"
 msgstr "Ausschalten"
 
+msgid "Undo"
+msgstr "Rückgängig"
+
 msgid "Unknown artist"
 msgstr "Unbekannter Künstler"
 
@@ -835,6 +973,12 @@ msgstr "Verschiedene Künstler"
 msgid "Version"
 msgstr "Version"
 
+msgid "View"
+msgstr "Ansicht"
+
+msgid "Viridis"
+msgstr "Viridis"
+
 msgid "Visualizer"
 msgstr "Visualizer"
 
@@ -850,6 +994,9 @@ msgstr "Lauter / leiser"
 msgid "Waiting"
 msgstr "Wartet"
 
+msgid "Wave"
+msgstr "Welle"
+
 msgid "What is playing, after the equalizer"
 msgstr "Was gerade spielt, nach dem Equalizer"
 
@@ -864,6 +1011,9 @@ msgstr "Ohne Verbindung merkt sich infrasonic sie und meldet sie später."
 
 msgid "Without server"
 msgstr "Ohne Server"
+
+msgid "X-Y"
+msgstr "X-Y"
 
 msgid "Years"
 msgstr "Jahre"
@@ -901,6 +1051,12 @@ msgstr "{0} von {1}"
 msgid "{0} of {1} songs"
 msgstr "{0} von {1} Titeln"
 
+msgid "{0} s"
+msgstr "{0} s"
+
+msgid "{0} skipped"
+msgstr "{0} übersprungen"
+
 msgid "{0}.{1} GB"
 msgstr "{0},{1} GB"
 
@@ -912,6 +1068,9 @@ msgstr "{0}. {1}"
 
 msgid "“{0}”"
 msgstr "„{0}“"
+
+msgid "“{0}” is skipped"
+msgstr "„{0}“ wird übersprungen"
 
 msgctxt "action"
 msgid "Search"
@@ -965,6 +1124,11 @@ msgid "{n} song selected"
 msgid_plural "{n} songs selected"
 msgstr[0] "{n} Titel ausgewählt"
 msgstr[1] "{n} Titel ausgewählt"
+
+msgid "{n} preset"
+msgid_plural "{n} presets"
+msgstr[0] "{n} Preset"
+msgstr[1] "{n} Presets"
 
 msgid "Reading… {n} song"
 msgid_plural "Reading… {n} songs"

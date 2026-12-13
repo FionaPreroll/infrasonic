@@ -148,11 +148,11 @@ in a side panel at the player.
 | ID | Feature | Android | Web | Terminal | Desktop | Code |
 |---|---|---|---|---|---|---|
 | VIS-presets | MilkDrop presets, oscilloscope, waterfall | ✓ | ✓ | ✗ (no GPU) | ~ (starter presets, `--presets`) | visualizer |
-| VIS-auto | Automatic change, favourites, skipped, preset lists | ✓ | ✓ | ✗ (no GPU) | – | visualizer |
+| VIS-auto | Automatic change, favourites, skipped, preset lists | ✓ | ✓ | ✗ (no GPU) | ✓ (Presets tab) | visualizer |
 | VIS-collection | Download the large collection | ✓ | ✓ | ✗ (no GPU) | – | visualizer |
 | VIS-zip | Add preset ZIP files | – | ✓ | ✗ (no GPU) | – | web |
-| VIS-songpreset | Remember a preset per song | ✓ | – | ✗ (no GPU) | – | visualizer (`song_playing`) |
-| VIS-scenes | Scenes | ✓ | – | ✗ (no GPU) | – | visualizer (`scenes`) |
+| VIS-songpreset | Remember a preset per song | ✓ | – | ✗ (no GPU) | ✓ | visualizer (`song_playing`) |
+| VIS-scenes | Scenes | ✓ | – | ✗ (no GPU) | ✓ (settings in the Presets tab) | visualizer (`scenes`) |
 | VIS-full | Full screen and its controls: what opens first, how much the controls show, cover, title | ✓ | ✓ | ✗ (no GPU) | ~ (in the page) | each player |
 | VIS-fps | Frame rate limit, measured automatically; full resolution | ✓ | ✓ | ✗ (no GPU) | – | visualizer |
 | VIS-delay | The picture waits for the sound | ✓ | ✓ | ✗ (no GPU) | – | visualizer |

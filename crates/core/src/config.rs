@@ -73,7 +73,7 @@ pub struct Profile {
     pub certificate: Option<String>,
 }
 
-pub use crate::settings::{Appearance, Offline, Playback, ReplayGainSetting};
+pub use crate::settings::{Appearance, Offline, Playback, ReplayGainSetting, Visualizer};
 
 /// Settings only the terminal player has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,6 +235,11 @@ impl EqualizerConfig {
     }
 }
 
+/// A section left at its defaults is not worth one in the file.
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
 /// One key or a list of keys in `[keys]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -267,6 +272,9 @@ pub struct Config {
     pub local: LocalFolders,
     #[serde(skip_serializing_if = "EqualizerConfig::is_unused")]
     pub equalizer: EqualizerConfig,
+    /// The desktop player's visualizer; the terminal player has none.
+    #[serde(skip_serializing_if = "is_default")]
+    pub visualizer: Visualizer,
     /// Key binding overrides: `"context.action" = ["key", …]`, e.g. `"queue.remove" = "x"`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub keys: BTreeMap<String, KeyList>,
@@ -372,6 +380,7 @@ impl Config {
             playback: config.playback.fixed(),
             offline: config.offline.fixed(),
             equalizer: config.equalizer.fixed(),
+            visualizer: config.visualizer.fixed(),
             ..config
         })
     }
@@ -859,5 +868,18 @@ spinner = '|/-\'
         assert_eq!(again.equalizer.of("USB Audio").gains_db[0], 6.0);
         c.equalizer.per_device = false;
         assert_eq!(c.equalizer.of("USB Audio").gains_db[0], 0.0);
+    }
+
+    #[test]
+    fn visualizer_in_range_and_only_when_changed() {
+        let c = Config::parse(
+            "[visualizer]\nfall_seconds = 500\nscope_view = \"xy\"\n",
+            Path::new("t"),
+        )
+        .expect("parse");
+        assert_eq!(c.visualizer.fall_seconds, 60);
+        assert_eq!(c.visualizer.scope_view, crate::settings::ScopeView::Xy);
+        assert!(c.to_toml().contains("[visualizer]"));
+        assert!(!Config::default().to_toml().contains("visualizer"));
     }
 }
