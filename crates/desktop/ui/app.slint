@@ -643,6 +643,7 @@ component KeysHelp inherits Rectangle {
             KeyLine { keys: "v"; what: @tr("Visualizer"); }
             KeyLine { keys: ", ."; what: @tr("Previous / next preset"); }
             KeyLine { keys: "h"; what: @tr("Hold the preset or let it go"); }
+            if Comfort.server: KeyLine { keys: "b"; what: @tr("Bookmark this position"); }
             KeyLine { keys: "/"; what: @tr("action" => "Search"); }
             KeyLine { keys: "?"; what: @tr("This help"); }
             KeyLine { keys: @tr("Esc"); what: @tr("Close dialogs, leave a text field"); }
@@ -711,6 +712,14 @@ export component App inherits Window {
         Tokens.black = root.theme == Theme.black;
     }
 
+    // When a prompt goes, however it was answered, the keys work again.
+    property <Ask> ask: Library.ask;
+    changed ask => {
+        if ask == Ask.none {
+            keys.focus();
+        }
+    }
+
     // Placed, so that the window's size does not follow what the layout holds at that size.
     keys := FocusScope {
         key-pressed(e) => {
@@ -749,6 +758,8 @@ export component App inherits Window {
                 Vis.next();
             } else if e.text == "h" && Player.visualizer {
                 Vis.hold(!Vis.held);
+            } else if e.text == "b" && Comfort.server {
+                Comfort.bookmark();
             } else if e.text == "/" {
                 if !root.expanded {
                     Player.visualizer = false;

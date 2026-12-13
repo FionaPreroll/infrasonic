@@ -20,8 +20,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 - Desktop player: the ⋯ button next to the heart sets the speed, separately for music and for
   podcasts and audiobooks, and a sleep timer that fades out after some minutes or stops at the end
   of the song; both show as chips in the player bar while they are on. With a server it also
-  bookmarks the position in the song, and the Bookmarks section lists them with a note of your own
-  and plays on from where you left.
+  bookmarks the position in the song (also the `b` key), and the Bookmarks section lists them with a
+  note of your own and plays on from where you left.
 - Desktop player: Offline. An album's page and the songs' menu keep music on the computer; the songs download
   one after the other (pause, cancel, try again) and show a mark in every list. The Offline section lists the
   albums and single songs kept and what is downloading, and Play only offline music leaves out the rest.
@@ -536,6 +536,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Desktop player: the keyboard shortcuts work again right after a question with a text field, such as
+  a playlist's name, is answered; before, they waited for a click into the window.
 - Desktop player: a song's buttons on hover (favorite, play next) sit at the end of its row, before
   its length, where the hearts of the favorites are, instead of in the middle of the row.
 - Desktop player: resizing the window while the visualizer shows no longer leaves the window drawn
