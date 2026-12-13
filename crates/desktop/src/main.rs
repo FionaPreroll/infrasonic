@@ -253,8 +253,8 @@ mod tests {
     use super::*;
     use crate::desktop::Msg;
     use crate::ui::{
-        AlbumList, Ask, Comfort, EqPanel, Group, Library, Offline, Panel, Pick, Queue, Settings,
-        Songs, Source, Theme, Tokens, Update, View, Vis, VisSetting,
+        AlbumList, Ask, Comfort, EqPanel, Folders, Group, Library, Offline, Panel, Pick, Queue,
+        Settings, Songs, Source, Theme, Tokens, Update, View, Vis, VisSetting,
     };
 
     /// Slint without a display: the window drawn by its software renderer, on a clock the test moves, so that
@@ -880,6 +880,62 @@ mod tests {
         screen.shoot("settings", 1280, 800);
         assert_eq!(ui.global::<Settings>().get_folders().row_count(), 2);
 
+        // Local music by folder: both library folders, a folder in one with its own and its songs. Leaving a
+        // folder out reads the library without it, taking it back with it.
+        screen.desktop.borrow_mut().show_folders();
+        screen.settle(1280, 800);
+        let folders = ui.global::<Folders>();
+        assert_eq!(lib.get_view(), View::Folders);
+        let line = |name: &str| {
+            folders
+                .get_lines()
+                .iter()
+                .find(|l| l.name == name)
+                .unwrap_or_else(|| panic!("the folder {name}"))
+        };
+        assert_eq!(folders.get_lines().row_count(), 2, "the library folders");
+        screen
+            .desktop
+            .borrow_mut()
+            .show_folder(line("music").id.into());
+        screen.settle(1280, 800);
+        let ensemble = line("Infrasonic Test Ensemble");
+        assert_eq!((ensemble.folders, ensemble.songs > 0), (1, true));
+        folders.set_menu_id(ensemble.id.clone());
+        folders.set_menu_x(1236.0);
+        folders.set_menu_y(250.0);
+        folders.set_menu(true);
+        screen.shoot("folders-menu", 1280, 800);
+        folders.set_menu(false);
+        screen
+            .desktop
+            .borrow_mut()
+            .show_folder(ensemble.id.to_string());
+        screen.settle(1280, 800);
+        screen
+            .desktop
+            .borrow_mut()
+            .show_folder(line("Sine Studies (2024)").id.into());
+        screen.settle(1280, 800);
+        let crumbs: Vec<_> = folders.get_crumbs().iter().map(|c| c.name).collect();
+        assert_eq!(crumbs.len(), 4, "{crumbs:?}");
+        assert_eq!(lib.get_songs().row_count(), ensemble.songs as usize);
+        assert!(folders.get_lines().iter().all(|l| l.kind == 2));
+        screen.shoot("folders", 1280, 800);
+        screen.desktop.borrow_mut().folder_play(&ensemble.id, false);
+        let before = library.len();
+        screen.desktop.borrow_mut().folder_exclude(&ensemble.id);
+        screen.settle(1280, 800);
+        assert_eq!(library.len(), before - ensemble.songs as usize);
+        let excluded = Config::load(&config_path).expect("config").local.excluded;
+        assert_eq!(excluded, [testdata.join("music/Infrasonic Test Ensemble")]);
+        ui.global::<Settings>().set_group(Group::Local);
+        lib.set_view(View::Settings);
+        screen.shoot("settings-local", 1280, 800);
+        screen.desktop.borrow_mut().include_folder(0);
+        screen.settle(1280, 800);
+        assert_eq!(library.len(), before);
+
         // Troubleshooting: the log, newest first, and the error report with it.
         let journal = Arc::clone(&screen.desktop.borrow().journal);
         let line = |level, message: &str| {
@@ -1105,6 +1161,21 @@ mod tests {
                 ui.window().dispatch_event(event);
             }
             assert_eq!(asked.get(), 1, "{name}: bookmarked by key");
+            // Local beside the server: its artists are the local library's.
+            screen.desktop.borrow_mut().show_local_artists();
+            screen.settle(1280, 800);
+            assert!(lib.get_artists_local());
+            assert_eq!(
+                lib.get_artist_count() as usize,
+                library
+                    .artists()
+                    .iter()
+                    .map(|g| g.artist.len())
+                    .sum::<usize>()
+            );
+            if name == "navidrome" {
+                screen.shoot("local-artists", 1280, 800);
+            }
             screen.desktop.borrow_mut().show_artists();
             screen.settle(1280, 800);
             assert!(lib.get_artist_count() >= 3, "{name}: artists");

@@ -58,6 +58,9 @@ msgstr "Albums and songs come from the server chosen. The folders under Local mu
 msgid "All"
 msgstr "All"
 
+msgid "All folders"
+msgstr "All folders"
+
 msgid "All presets"
 msgstr "All presets"
 
@@ -138,6 +141,9 @@ msgstr "Cancel"
 
 msgid "Cancel all"
 msgstr "Cancel all"
+
+msgid "Cannot be read: choose it again."
+msgstr "Cannot be read: choose it again."
 
 msgid "Change preset"
 msgstr "Change preset"
@@ -271,6 +277,15 @@ msgstr "Every {0} min"
 msgid "Every {0} s"
 msgstr "Every {0} s"
 
+msgid "Exclude a folder"
+msgstr "Exclude a folder"
+
+msgid "Exclude folder"
+msgstr "Exclude folder"
+
+msgid "Excluded folders"
+msgstr "Excluded folders"
+
 msgid "Favorite"
 msgstr "Favorite"
 
@@ -294,6 +309,9 @@ msgstr "Fire"
 
 msgid "Flat"
 msgstr "Flat"
+
+msgid "Folders"
+msgstr "Folders"
 
 msgid "For music"
 msgstr "For music"
@@ -394,6 +412,9 @@ msgstr "Language"
 msgid "Leave full screen"
 msgstr "Leave full screen"
 
+msgid "Left out when reading. The files stay where they are."
+msgstr "Left out when reading. The files stay where they are."
+
 msgid "Length"
 msgstr "Length"
 
@@ -402,6 +423,9 @@ msgstr "Less"
 
 msgid "Less bass"
 msgstr "Less bass"
+
+msgid "Library folders"
+msgstr "Library folders"
 
 msgid "Licence"
 msgstr "Licence"
@@ -465,6 +489,9 @@ msgstr "Measure this device again"
 
 msgid "More"
 msgstr "More"
+
+msgid "More on {0}"
+msgstr "More on {0}"
 
 msgid "Most albums"
 msgstr "Most albums"
@@ -622,11 +649,17 @@ msgstr "Play / pause"
 msgid "Play again"
 msgstr "Play again"
 
+msgid "Play folder"
+msgstr "Play folder"
+
 msgid "Play next"
 msgstr "Play next"
 
 msgid "Play only offline music"
 msgstr "Play only offline music"
+
+msgid "Play {0}"
+msgstr "Play {0}"
 
 msgid "Playback"
 msgstr "Playback"
@@ -1189,6 +1222,16 @@ msgid "{n} genre"
 msgid_plural "{n} genres"
 msgstr[0] "{n} genre"
 msgstr[1] "{n} genres"
+
+msgid "{n} folder"
+msgid_plural "{n} folders"
+msgstr[0] "{n} folder"
+msgstr[1] "{n} folders"
+
+msgid "{n} song in this folder"
+msgid_plural "{n} songs in this folder"
+msgstr[0] "{n} song in this folder"
+msgstr[1] "{n} songs in this folder"
 
 msgid "{n} playlist"
 msgid_plural "{n} playlists"
