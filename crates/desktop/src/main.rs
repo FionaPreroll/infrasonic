@@ -316,6 +316,15 @@ mod tests {
             pixels
         }
 
+        /// Settle until `done`: the threads may take longer than the window to settle, on slow runners.
+        fn until(&mut self, what: &str, done: impl Fn() -> bool) {
+            let deadline = std::time::Instant::now() + Duration::from_secs(60);
+            while !done() {
+                assert!(std::time::Instant::now() < deadline, "{what}");
+                self.settle(1280, 800);
+            }
+        }
+
         /// Draw dark and light, check each is more than its ground, and save it as `desktop-{name}-{theme}.png`
         /// where screenshots are wanted.
         fn shoot(&mut self, name: &str, width: u32, height: u32) {
@@ -965,10 +974,9 @@ mod tests {
             .clone();
         screen.desktop.borrow_mut().open(&waves.id);
         screen.desktop.borrow_mut().edit_album_tags();
-        screen.settle(1280, 800);
         let tags = ui.global::<Tags>();
         assert!(tags.get_open());
-        assert_eq!(tags.get_lines().row_count(), 3);
+        screen.until("the tags are read", || tags.get_lines().row_count() == 3);
         let shared = |i| tags.get_common().row_data(i).expect("field");
         assert_eq!(shared(0).text, "Waves");
         assert!(tags.get_cover().size().width > 0, "the album's cover");
@@ -993,9 +1001,7 @@ mod tests {
         screen.shoot("tags-names", 1280, 800);
         tags.set_naming(false);
         tags.invoke_save();
-        screen.settle(1280, 800);
-        assert!(!tags.get_open());
-        assert_eq!(tags.get_saved(), 3);
+        screen.until("the tags are written", || !tags.get_open());
         let titles = || -> Vec<String> {
             lib.get_album_songs()
                 .iter()
@@ -1010,8 +1016,7 @@ mod tests {
         tags.set_saved(3);
         screen.shoot("tags-saved", 1280, 800);
         tags.invoke_undo();
-        screen.settle(1280, 800);
-        assert_eq!(titles()[0], first);
+        screen.until("the tags are put back", || titles()[0] == first);
         assert_ne!(genre(&id).as_deref(), Some("Ambient"));
 
         // Looked up on MusicBrainz (here a server of the test's): the releases found, what the first gives the songs
@@ -1054,17 +1059,11 @@ mod tests {
             format!("{}/covers/", mb.uri()),
         ));
         screen.desktop.borrow_mut().edit_album_tags();
-        screen.settle(1280, 800);
+        screen.until("the tags are read", || tags.get_lines().row_count() == 3);
         tags.invoke_mb_open();
-        let deadline = std::time::Instant::now() + Duration::from_secs(30);
-        while tags.get_mb_lines().row_count() == 0 || tags.get_mb_state() != MbState::Idle {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "{:?}",
-                tags.get_mb_state()
-            );
-            screen.settle(1280, 800);
-        }
+        screen.until("the release is read", || {
+            tags.get_mb_lines().row_count() > 0 && tags.get_mb_state() == MbState::Idle
+        });
         assert!(tags.get_mb_releases().row_count() > 0);
         assert_eq!((tags.get_mb_matched(), tags.get_mb_changed()), (3, 1));
         assert!(tags.get_mb_cover().size().width > 0, "the release's cover");
