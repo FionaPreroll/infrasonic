@@ -33,6 +33,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 mod comfort;
 mod offline;
+mod presets;
 mod vis;
 
 use crate::about;
@@ -127,6 +128,8 @@ pub enum Msg {
     Starred,
     /// The bookmarks on the server.
     Bookmarks(u64, Result<Vec<ss::Bookmark>, String>),
+    /// The visualizer's presets were read, or the full collection is on its way.
+    Presets(presets::PresetsMsg),
 }
 
 /// What to show once a playlist changed on the server.
@@ -280,6 +283,7 @@ pub struct Desktop {
     eq_changed: bool,
     /// The visualizer and its presets, once attached.
     vis: Option<vis::Vis>,
+    pub presets: presets::Presets,
     /// What is kept offline.
     kept: offline::Kept,
     /// Speed, sleep timer and bookmarks.
@@ -383,6 +387,7 @@ impl Desktop {
             meter: None,
             eq_changed: false,
             vis: None,
+            presets: presets::Presets::default(),
             kept: offline::Kept::default(),
             comfort: comfort::Comforts::default(),
         };
@@ -458,6 +463,7 @@ impl Desktop {
             Msg::Checked(n, keep, r) if n == self.asked.form => self.checked(keep, *r),
             Msg::Lyrics(n, r) if n == self.asked.lyrics => self.show_lyrics(r),
             Msg::Release(n, r) if n == self.asked.release => self.show_release(r),
+            Msg::Presets(m) => self.handle_presets(m),
             Msg::Playlists(n, Ok(playlists)) if n == self.asked.choices => {
                 self.playlists = playlists;
                 self.show_choices();
