@@ -700,6 +700,14 @@ export component App inherits Window {
         Tokens.black = root.theme == Theme.black;
     }
 
+    // When a prompt goes, however it was answered, the keys work again.
+    property <Ask> ask: Library.ask;
+    changed ask => {
+        if ask == Ask.none {
+            keys.focus();
+        }
+    }
+
     // Placed, so that the window's size does not follow what the layout holds at that size.
     keys := FocusScope {
         key-pressed(e) => {
