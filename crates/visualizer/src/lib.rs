@@ -23,6 +23,8 @@ mod auto;
 pub mod bench;
 mod builtin;
 pub mod bundle;
+#[cfg(not(target_arch = "wasm32"))]
+mod gate;
 pub mod library;
 mod order;
 pub mod performance;
@@ -313,6 +315,8 @@ pub struct Visualizer {
     /// The file that keeps Auto's memory, and the memory as it was last read or written.
     #[cfg(not(target_arch = "wasm32"))]
     kept: Mutex<Option<(PathBuf, AutoMemory)>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    gate: Arc<gate::Gate>,
 }
 
 #[derive(Debug)]
@@ -373,6 +377,8 @@ impl Visualizer {
             held_for_song: Mutex::new(false),
             #[cfg(not(target_arch = "wasm32"))]
             kept: Mutex::new(None),
+            #[cfg(not(target_arch = "wasm32"))]
+            gate: Arc::default(),
         }
     }
 
@@ -507,6 +513,22 @@ impl Visualizer {
         });
     }
 
+    /// Keep the render thread of [`Self::attach_textures`] off the graphics queue until [`Self::release_queue`],
+    /// after waiting at most [`DETACH_WAIT`] for the frame it is drawing. The host holds it while it reconfigures its
+    /// own surface on the device: wgpu waits for the queue to run empty there, and fails if another thread submits
+    /// meanwhile.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn hold_queue(&self) {
+        if !self.gate.close(DETACH_WAIT) {
+            tracing::warn!("visualizer: still drawing after {DETACH_WAIT:?}");
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn release_queue(&self) {
+        self.gate.open();
+    }
+
     /// Draw only the backdrop into `window`, as a still picture: without presets and audio, and without a frame
     /// more until the backdrop or the size changes. A window attached before is detached first.
     #[cfg(not(target_arch = "wasm32"))]
@@ -533,6 +555,7 @@ impl Visualizer {
         let (done_tx, done) = crossbeam_channel::bounded::<()>(0);
         let shared = Arc::clone(&self.shared);
         let scope = Arc::clone(&self.scope);
+        let gate = Arc::clone(&self.gate);
         let session = {
             let mut s = shared.lock();
             s.session += 1;
@@ -550,7 +573,7 @@ impl Visualizer {
                     if still {
                         render::run_still(open, shared, rx)
                     } else {
-                        render::run(open, scope, shared, session, rx)
+                        render::run(open, scope, shared, session, rx, &gate)
                     }
                 });
                 if let Err(panic) = std::panic::catch_unwind(run) {

@@ -25,8 +25,8 @@ sys-locale = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 # The folder picker: the desktop portal on Linux (pure Rust, no GTK), the system's dialog on macOS and Windows.
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
-# Pure Rust: winit for the window, femtovg on wgpu 30 (the visualizer's) to draw, the software renderer for the
-# screenshot test. GPL-3.0-only is among Slint's licences.
+# Pure Rust: winit for the window (whose resizing the visualizer follows), femtovg on wgpu 30 (the visualizer's) to
+# draw, the software renderer for the screenshot test. GPL-3.0-only is among Slint's licences.
 slint = { version = "~1.19", default-features = false, features = [
     "std",
     "compat-1-2",
@@ -35,6 +35,7 @@ slint = { version = "~1.19", default-features = false, features = [
     "renderer-femtovg-wgpu",
     "renderer-software",
     "unstable-wgpu-30",
+    "unstable-winit-030",
     "raw-window-handle-06",
 ] }
 # The system's media controls: MPRIS over zbus (pure Rust) on Linux, Now Playing on macOS, SMTC on Windows.
