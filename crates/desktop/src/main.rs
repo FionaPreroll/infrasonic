@@ -5,7 +5,7 @@
 //! the terminal player uses.
 //!
 //! `infrasonic-desktop [FOLDER]… [--config FILE] [--presets DIR] [--visualizer]`: folders given are added to the
-//! library.
+//! library, presets in `DIR` (with `presets/` in it) to the starter presets built in.
 
 // No console window beside the app on Windows; a debug build keeps it for the log.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -127,9 +127,17 @@ fn main() -> anyhow::Result<()> {
         ))
     });
     let visualizer = Arc::new(Visualizer::new(scope));
-    if let Some(dir) = presets {
-        visualizer.set_collections(infrasonic_visualizer::Collections::new(&[dir], Vec::new()));
+    let starter = paths.data_dir.join("visualizer").join("starter");
+    let mut preset_dirs = Vec::new();
+    match visualizer::unpack_starter(&starter) {
+        Ok(()) => preset_dirs.push(starter),
+        Err(e) => tracing::warn!("no starter presets in {}: {e}", starter.display()),
     }
+    preset_dirs.extend(presets);
+    visualizer.set_collections(infrasonic_visualizer::Collections::new(
+        &preset_dirs,
+        Vec::new(),
+    ));
     visualizer::attach(&app, &visualizer);
 
     // The server chosen last, or the only one; none where the local library alone was chosen.

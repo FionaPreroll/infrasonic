@@ -144,7 +144,7 @@ in a side panel at the player.
 
 | ID | Feature | Android | Web | Terminal | Desktop | Code |
 |---|---|---|---|---|---|---|
-| VIS-presets | MilkDrop presets, oscilloscope, waterfall | ✓ | ✓ | ✗ (no GPU) | ~ (`--presets`) | visualizer |
+| VIS-presets | MilkDrop presets, oscilloscope, waterfall | ✓ | ✓ | ✗ (no GPU) | ~ (starter presets, `--presets`) | visualizer |
 | VIS-auto | Automatic change, favourites, skipped, preset lists | ✓ | ✓ | ✗ (no GPU) | – | visualizer |
 | VIS-collection | Download the large collection | ✓ | ✓ | ✗ (no GPU) | – | visualizer |
 | VIS-zip | Add preset ZIP files | – | ✓ | ✗ (no GPU) | – | web |

@@ -10,6 +10,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: the visualizer comes with the starter presets of the Android app; before, it
+  needed a folder of presets given with `--presets`.
 - Desktop player: Playlists. The section lists the server's playlists; New playlist names one
   in the first tile, and the queue's Save as playlist keeps the queue as one. A playlist of
   your own can be renamed, described, made public, reordered by dragging, cut song by song and
