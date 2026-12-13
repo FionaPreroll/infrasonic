@@ -13,6 +13,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 - Desktop player: songs can be picked several at a time (Ctrl-click adds one, Shift-click a
   range), and a right click opens a menu on them: play, play next, add to the queue, add to a
   playlist (or a new one) and add to the favorites.
+- Desktop player: the visualizer comes with the starter presets of the Android app; before, it
+  needed a folder of presets given with `--presets`.
 - Desktop player: Playlists. The section lists the server's playlists; New playlist names one
   in the first tile, and the queue's Save as playlist keeps the queue as one. A playlist of
   your own can be renamed, described, made public, reordered by dragging, cut song by song and
