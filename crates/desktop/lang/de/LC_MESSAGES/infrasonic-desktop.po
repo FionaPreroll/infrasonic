@@ -124,6 +124,9 @@ msgstr "Klassik"
 msgid "Clear"
 msgstr "Leeren"
 
+msgid "Close"
+msgstr "Schließen"
+
 msgid "Close dialogs, leave a text field"
 msgstr "Dialoge schließen, Textfeld verlassen"
 
@@ -141,6 +144,12 @@ msgstr "Verbunden mit {0}"
 
 msgid "Continue long tracks"
 msgstr "Lange Titel fortsetzen"
+
+msgid "Copied"
+msgstr "Kopiert"
+
+msgid "Copy"
+msgstr "Kopieren"
 
 msgid "Could not look: {0}"
 msgstr "Suche fehlgeschlagen: {0}"
@@ -603,6 +612,9 @@ msgstr "Warteschlange als Playlist speichern"
 
 msgid "Save the queue on the server"
 msgstr "Warteschlange auf dem Server speichern"
+
+msgid "Save …"
+msgstr "Speichern …"
 
 msgid "Saved as {0}"
 msgstr "Gespeichert als {0}"

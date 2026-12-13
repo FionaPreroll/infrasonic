@@ -17,6 +17,12 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   what plays (all presets, the favorites, the scenes, a category or a list of your own),
   shuffled or in order, holds the preset or gives it to the song playing, searches the
   presets, and sets the oscilloscope's and the waterfall's view and colors.
+- Desktop player: the song in the player bar leads on. Its cover opens the album, the artist's
+  name the artist, the album's name the album with the song picked and scrolled to, and the title
+  opens the queue, where the song lights up a moment.
+- Desktop player: a click on the cover of an album page shows it as large as the window allows,
+  with buttons to copy it as a picture and to save it as it came from the library or the server.
+- Desktop player: the mouse wheel over the volume slider and the mute button sets the volume.
 - Desktop player: an equalizer in the side panel (`e`, or the button next to Lyrics). Ten bands
   on a curve that is dragged by its points, the built-in presets and presets of your own
   (save, rename, delete), a preamp, the spectrum of what is playing behind the curve, and on
@@ -520,6 +526,8 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Desktop player: a song's buttons on hover (favorite, play next) sit at the end of its row, before
+  its length, where the hearts of the favorites are, instead of in the middle of the row.
 - Desktop player: resizing the window while the visualizer shows no longer leaves the window drawn
   at its old size, with errors in the log: the visualizer waits while the window takes its new size.
 - Desktop player: the play button on an album's cover, and the buttons of a song, an artist or a

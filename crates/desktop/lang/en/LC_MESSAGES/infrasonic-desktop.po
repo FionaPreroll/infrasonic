@@ -124,6 +124,9 @@ msgstr "Classical"
 msgid "Clear"
 msgstr "Clear"
 
+msgid "Close"
+msgstr "Close"
+
 msgid "Close dialogs, leave a text field"
 msgstr "Close dialogs, leave a text field"
 
@@ -141,6 +144,12 @@ msgstr "Connected to {0}"
 
 msgid "Continue long tracks"
 msgstr "Continue long tracks"
+
+msgid "Copied"
+msgstr "Copied"
+
+msgid "Copy"
+msgstr "Copy"
 
 msgid "Could not look: {0}"
 msgstr "Could not look: {0}"
@@ -603,6 +612,9 @@ msgstr "Save the queue as a playlist"
 
 msgid "Save the queue on the server"
 msgstr "Save the queue on the server"
+
+msgid "Save …"
+msgstr "Save …"
 
 msgid "Saved as {0}"
 msgstr "Saved as {0}"

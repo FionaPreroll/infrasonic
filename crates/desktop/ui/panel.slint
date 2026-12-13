@@ -83,6 +83,11 @@ component QueueItem inherits Rectangle {
         height: root.height;
         border-radius: Tokens.radius-control;
         background: root.now ? Tokens.accent.with-alpha(0.08) : touch.has-hover || root.dragging ? Tokens.hover : transparent;
+        if root.now: Rectangle {
+            border-radius: parent.border-radius;
+            background: Tokens.accent.with-alpha(Queue.flash ? 0.24 : 0);
+            animate background { duration: Tokens.motion-normal; }
+        }
         touch := TouchArea {
             mouse-cursor: pointer;
             clicked => { root.play(); }
@@ -156,6 +161,11 @@ component QueueItem inherits Rectangle {
 // The song playing, and those to come with their count and length.
 component QueuePage inherits VerticalLayout {
     padding-top: 16px;
+    Timer {
+        interval: 700ms;
+        running: Queue.flash;
+        triggered => { Queue.flash = false; }
+    }
     if Player.now.id == "": Text {
         text: @tr("Nothing is playing.");
         color: Tokens.text-2;
@@ -174,7 +184,7 @@ component QueuePage inherits VerticalLayout {
             }
         }
         QueueItem {
-            song: { title: Player.now.title, artist: Player.now.meta, time: Player.duration };
+            song: { title: Player.now.title, artist: Player.now.artist, time: Player.duration };
             now: true;
         }
     }
