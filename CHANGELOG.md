@@ -17,6 +17,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   what plays (all presets, the favorites, the scenes, a category or a list of your own),
   shuffled or in order, holds the preset or gives it to the song playing, searches the
   presets, and sets the oscilloscope's and the waterfall's view and colors.
+- Desktop player: Offline. An album's page and the songs' menu keep music on the computer; the songs download
+  one after the other (pause, cancel, try again) and show a mark in every list. The Offline section lists the
+  albums and single songs kept and what is downloading, and Play only offline music leaves out the rest.
+  Settings › Offline and storage keeps the favorites offline by themselves and sets the download quality,
+  how many songs load ahead and the size of the song cache.
 - Desktop player: the song in the player bar leads on. Its cover opens the album, the artist's
   name the artist, the album's name the album with the song picked and scrolled to, and the title
   opens the queue, where the song lights up a moment.

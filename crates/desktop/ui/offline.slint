@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Offline (OFF-pin, OFF-autofav, CON-offline): what is kept on this computer, what is being downloaded, and the
+// switch to play only what is kept.
+
+import { Tokens } from "tokens.slint";
+import { Button, Cover, Icon, Icons, Switch } from "widgets.slint";
+import { AlbumRow, AlbumTile, OfflineMark, Page, PageTitle, SongItem, SongRow, Source } from "library.slint";
+
+// An album (or a song alone) being downloaded: its cover, title, artist and how far it is.
+export struct OfflineLoad {
+    cover: image,
+    title: string,
+    artist: string,
+    // The song downloading now, if it is one of this album's.
+    song: string,
+    done: int,
+    total: int,
+}
+
+export global Offline {
+    // Play only what is kept, even with a connection.
+    in property <bool> mode;
+    // The favorites are kept offline by themselves.
+    in property <bool> favorites;
+    // Albums kept (two songs of them or more), songs kept alone, and their size.
+    in property <int> albums;
+    in property <int> singles;
+    in property <int> megabytes;
+    in property <[OfflineLoad]> loads;
+    // Songs downloaded and to go in this round of downloads, and those that failed.
+    in property <int> done;
+    in property <int> total;
+    in property <int> failed;
+    in property <bool> paused;
+    in property <[AlbumRow]> album-rows;
+    in property <[SongRow]> songs;
+    callback set-mode(bool);
+    callback pause(bool);
+    callback cancel;
+    callback retry;
+    callback open(string);
+    callback play-album(string);
+    callback remove-album(string);
+    callback wants-cover(string);
+    callback play(int);
+    callback star(int);
+    callback play-next(int);
+    callback settings;
+    // A size as people read it.
+    pure public function size(megabytes: int) -> string {
+        if megabytes < 1024 {
+            return @tr("{0} MB", megabytes);
+        }
+        return @tr("{0}.{1} GB", floor(round(megabytes * 10 / 1024) / 10), mod(round(megabytes * 10 / 1024), 10));
+    }
+}
+
+component Heading inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> count;
+    spacing: Tokens.space * 3;
+    Text {
+        text: root.title;
+        color: Tokens.text;
+        font-size: Tokens.size-group;
+        font-weight: 600;
+        vertical-alignment: center;
+        accessible-role: text;
+    }
+    Text {
+        text: root.count;
+        color: Tokens.text-3;
+        font-size: 14px;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+    @children
+}
+
+component LoadLine inherits Rectangle {
+    in property <OfflineLoad> load;
+    height: 76px;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Tokens.line;
+    }
+    HorizontalLayout {
+        spacing: Tokens.space * 4;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        Cover {
+            width: 48px;
+            height: 48px;
+            source: root.load.cover;
+            name: root.load.title;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            max-width: 580px;
+            HorizontalLayout {
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.load.title;
+                    color: Tokens.text;
+                    font-size: Tokens.size-body;
+                    font-weight: 500;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.load.song != "" || root.load.done > 0 ? @tr("{0} of {1}", root.load.done, root.load.total) : @tr("Waiting");
+                    color: Tokens.text-2;
+                    font-size: Tokens.size-meta;
+                }
+            }
+            Text {
+                text: root.load.song == "" ? root.load.artist : root.load.artist + " · " + root.load.song;
+                color: Tokens.text-2;
+                font-size: Tokens.size-meta;
+                overflow: elide;
+            }
+            if root.load.song != "" || root.load.done > 0: Rectangle {
+                height: 9px;
+                Rectangle {
+                    y: 6px;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: Tokens.line;
+                }
+                Rectangle {
+                    x: 0;
+                    y: 6px;
+                    width: parent.width * root.load.done / max(1, root.load.total);
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: Tokens.accent;
+                }
+            }
+        }
+    }
+}
+
+export component OfflinePage inherits Rectangle {
+    in property <length> pad;
+    in property <length> tile;
+    in property <string> playing;
+    property <bool> empty: Offline.albums == 0 && Offline.singles == 0 && Offline.loads.length == 0 && Offline.failed == 0;
+    // What is kept, as the title tells it.
+    property <string> kept: (Offline.albums > 0 ? @tr("{n} album" | "{n} albums" % Offline.albums) : "") + (Offline.albums > 0 && Offline.singles > 0 ? ", " : "") + (Offline.singles > 0 ? @tr("{n} single song" | "{n} single songs" % Offline.singles) : "");
+    Flickable {
+        VerticalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            padding-top: 28px;
+            padding-bottom: 40px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: Tokens.space * 4;
+                PageTitle {
+                    title: @tr("Offline");
+                    count: root.kept == "" ? "" : root.kept + " · " + Offline.size(Offline.megabytes);
+                }
+                Text {
+                    text: @tr("Play only offline music");
+                    color: Tokens.text;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+                Switch {
+                    name: @tr("Play only offline music");
+                    y: (parent.height - self.height) / 2;
+                    on: Offline.mode;
+                    toggled(on) => { Offline.set-mode(on); }
+                }
+            }
+            HorizontalLayout {
+                padding-top: 6px;
+                spacing: 4px;
+                alignment: start;
+                Text {
+                    text: Offline.favorites ? @tr("Favorites stay offline by themselves.") : @tr("Favorites can stay offline by themselves.");
+                    color: Tokens.text-2;
+                    font-size: Tokens.size-meta;
+                }
+                settings-link := Text {
+                    text: @tr("Settings");
+                    color: Tokens.accent;
+                    font-size: Tokens.size-meta;
+                    accessible-role: button;
+                    accessible-action-default => { Offline.settings(); }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Offline.settings(); }
+                    }
+                }
+            }
+            if Offline.loads.length > 0 || Offline.failed > 0: VerticalLayout {
+                padding-top: 32px;
+                Heading {
+                    title: Offline.paused ? @tr("Paused") : @tr("Downloading");
+                    count: Offline.total > 0 ? @tr("{0} of {1} songs", Offline.done, Offline.total) : "";
+                    if Offline.loads.length > 0: Button {
+                        text: Offline.paused ? @tr("Resume") : @tr("Pause");
+                        icon: Offline.paused ? Icons.play : Icons.pause;
+                        solid: true;
+                        clicked => { Offline.pause(!Offline.paused); }
+                    }
+                    if Offline.loads.length > 0: Button {
+                        text: @tr("Cancel all");
+                        clicked => { Offline.cancel(); }
+                    }
+                }
+                Rectangle { height: 8px; }
+                for load in Offline.loads: LoadLine {
+                    load: load;
+                }
+                if Offline.failed > 0: HorizontalLayout {
+                    padding-top: 12px;
+                    spacing: Tokens.space * 4;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: @tr("{n} song could not be downloaded." | "{n} songs could not be downloaded." % Offline.failed);
+                        color: Tokens.text-2;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                    Button {
+                        text: @tr("Try again");
+                        clicked => { Offline.retry(); }
+                    }
+                }
+            }
+            if Offline.album-rows.length > 0: VerticalLayout {
+                padding-top: 40px;
+                spacing: Page.gap-y;
+                Heading {
+                    title: @tr("Albums");
+                }
+                for row in Offline.album-rows: HorizontalLayout {
+                    spacing: Page.gap-x;
+                    alignment: start;
+                    for card in row.cards: AlbumTile {
+                        card: card;
+                        size: root.tile;
+                        removable: true;
+                        open => { Offline.open(card.id); }
+                        play => { Offline.play-album(card.id); }
+                        remove => { Offline.remove-album(card.id); }
+                        wants-cover => { Offline.wants-cover(card.id); }
+                    }
+                }
+            }
+            if Offline.songs.length > 0: VerticalLayout {
+                padding-top: 40px;
+                spacing: 8px;
+                Heading {
+                    title: @tr("Single songs");
+                }
+                for song[i] in Offline.songs: SongItem {
+                    song: song;
+                    source: Source.offline;
+                    index: i;
+                    with-artist: true;
+                    playing: song.id == root.playing;
+                    play => { Offline.play(i); }
+                    star => { Offline.star(i); }
+                    play-next => { Offline.play-next(i); }
+                }
+            }
+            if root.empty: VerticalLayout {
+                padding-top: 40px;
+                Text {
+                text: @tr("Nothing is kept offline yet. Keep an album from its page, or songs from their menu (right click).");
+                color: Tokens.text-2;
+                font-size: Tokens.size-body;
+                wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

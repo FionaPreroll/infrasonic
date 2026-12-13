@@ -152,15 +152,7 @@ fn main() -> anyhow::Result<()> {
     std::thread::spawn(move || {
         let _ = to_devices.send(desktop::Msg::Devices(output_device_names()));
     });
-    let desktop = Desktop::new(
-        &app,
-        library,
-        output,
-        paths.data_dir.clone(),
-        config,
-        config_path,
-        to,
-    );
+    let desktop = Desktop::new(&app, library, output, &paths, config, config_path, to);
     desktop.borrow_mut().device = Some(device);
     desktop.borrow_mut().scope = Some(eq_scope);
     desktop.borrow_mut().journal = journal;
@@ -261,8 +253,8 @@ mod tests {
     use super::*;
     use crate::desktop::Msg;
     use crate::ui::{
-        AlbumList, Ask, EqPanel, Group, Library, Panel, Pick, Queue, Settings, Songs, Source,
-        Theme, Tokens, Update, View, Vis,
+        AlbumList, Ask, EqPanel, Group, Library, Offline, Panel, Pick, Queue, Settings, Songs,
+        Source, Theme, Tokens, Update, View, Vis,
     };
 
     /// Slint without a display: the window drawn by its software renderer, on a clock the test moves, so that
@@ -397,7 +389,12 @@ mod tests {
             &app,
             Arc::clone(&library),
             output,
-            dir.path().join("data"),
+            &Paths {
+                config_file: dir.path().join("config.toml"),
+                cache_dir: dir.path().join("cache"),
+                data_dir: dir.path().join("data"),
+                log_file: dir.path().join("infrasonic.log"),
+            },
             config,
             config_path.clone(),
             to,
@@ -907,6 +904,85 @@ mod tests {
             screen.settle(1280, 800);
             assert_eq!(lib.get_view(), View::Album);
             assert_eq!(lib.get_album().id, first.id);
+            // Offline: the album kept, its songs downloaded one after the other and marked, the Offline page
+            // and settings showing them, only they playing in offline mode, and then removed again.
+            let album = lib.get_album();
+            assert_eq!(album.offline, 0, "{name}: the album can be kept");
+            let kept_page = ui.global::<Offline>();
+            screen.desktop.borrow_mut().pause_downloads(true);
+            screen.desktop.borrow_mut().album_keep();
+            screen.settle(1280, 800);
+            assert_eq!(lib.get_album().offline, 1, "{name}: waiting to download");
+            assert_eq!(
+                kept_page.get_loads().row_count(),
+                1,
+                "{name}: one album waits"
+            );
+            if name == "navidrome" {
+                lib.set_view(View::Offline);
+                screen.shoot("offline-paused", 1280, 800);
+                screen.desktop.borrow_mut().open(&first.id);
+                screen.settle(1280, 800);
+            }
+            screen.desktop.borrow_mut().pause_downloads(false);
+            for _ in 0..60 {
+                if lib.get_album().offline == 2 {
+                    break;
+                }
+                screen.settle(1280, 800);
+            }
+            assert_eq!(lib.get_album().kept, album.songs, "{name}: all songs kept");
+            assert!(
+                lib.get_album_songs().iter().all(|s| s.offline == 2),
+                "{name}: the songs marked"
+            );
+            if name == "navidrome" {
+                screen.shoot("album-offline", 1280, 800);
+            }
+            lib.set_view(View::Offline);
+            screen.settle(1280, 800);
+            if album.songs >= 2 {
+                assert_eq!(kept_page.get_albums(), 1, "{name}: an album kept");
+            } else {
+                assert_eq!(kept_page.get_singles(), 1, "{name}: a song kept");
+            }
+            assert!(kept_page.get_megabytes() >= 0 && kept_page.get_loads().row_count() == 0);
+            if name == "navidrome" {
+                screen.shoot("offline", 1280, 800);
+                settings.set_group(Group::Offline);
+                lib.set_view(View::Settings);
+                screen.shoot("settings-offline", 1280, 800);
+            }
+            assert_eq!(settings.get_kept_songs(), album.songs);
+            screen.desktop.borrow_mut().set_preload(4);
+            screen.desktop.borrow_mut().set_cache_size(1);
+            screen.desktop.borrow_mut().set_offline_mode(true);
+            let saved = Config::load(&config_path).expect("config");
+            assert_eq!(
+                (saved.playback.preload_songs, saved.offline.cache_mb),
+                (5, 512)
+            );
+            assert!(saved.offline.offline_mode);
+            let songs: Vec<_> = {
+                let d = screen.desktop.borrow();
+                (0..9).filter_map(|i| d.song(i)).collect()
+            };
+            let (playable, start) = screen.desktop.borrow().playable(&songs, songs.len() - 1);
+            assert_eq!(
+                playable.len(),
+                album.songs as usize,
+                "{name}: only those kept play"
+            );
+            assert!(start <= playable.len());
+            screen.desktop.borrow_mut().set_offline_mode(false);
+            screen.desktop.borrow_mut().open(&first.id);
+            screen.settle(1280, 800);
+            screen.desktop.borrow_mut().album_keep();
+            assert_eq!(lib.get_ask(), Ask::Unkeep);
+            screen.desktop.borrow_mut().answer_ask(Ask::Unkeep, "");
+            screen.settle(1280, 800);
+            assert_eq!(lib.get_album().offline, 0, "{name}: no longer kept");
+            assert_eq!(kept_page.get_albums() + kept_page.get_singles(), 0);
             screen.desktop.borrow_mut().show_artists();
             screen.settle(1280, 800);
             assert!(lib.get_artist_count() >= 3, "{name}: artists");

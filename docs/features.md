@@ -67,7 +67,7 @@ in a side panel at the player.
 | CON-profiles | Several server profiles | ✓ | ✓ | ✓ | ✓ | Kotlin, `web/store.rs`, `core::config` → core |
 | CON-auth | Token, plain password, API key | ✓ | ✓ | ✓ | ✓ | subsonic |
 | CON-selfsigned | Trust a self-signed certificate | ✓ | ✗ (browser decides) | ~ (`certificate` in config.toml) | ✓ | `core::config::client`; ffi, Kotlin → core |
-| CON-offline | Offline mode | ✓ | – | ✓ | – | core cache, Kotlin |
+| CON-offline | Offline mode | ✓ | – | ✓ | ✓ | core cache, Kotlin |
 | CON-localonly | Without a server, local music only | ✓ | ✗ (no folders) | – | ✓ | ffi → core |
 | CON-scan | Start a library scan on the server | ✓ | – | ✓ | ✓ | subsonic |
 
@@ -112,7 +112,7 @@ in a side panel at the player.
 | PLAY-speed | Speed, separate for music and spoken word | ✓ | ~ (engine, music only) | – | – | engine; spoken-word detection and speeds in `core::comfort` |
 | PLAY-sleep | Sleep timer | ✓ | – | – | – | `core::comfort` (the player keeps the time) |
 | PLAY-resume | Long tracks resume where they stopped | ✓ | – | ✓ | ✓ | `core::resume`, session |
-| PLAY-preload | Preload the next songs | ✓ | ~ (browser) | ✓ | – | core |
+| PLAY-preload | Preload the next songs | ✓ | ~ (browser) | ✓ | ✓ | core |
 | PLAY-queue-sync | Queue saved on the server | ✓ | ✓ | ✓ | ✓ | core |
 | PLAY-scrobble | Scrobbling, sent later when offline | ✓ | ~ (not later) | ✓ | ✓ | `core::scrobbles` |
 | PLAY-volume | Volume in the player | ✗ (system) | ✓ | ✓ | ✓ | engine |
@@ -127,9 +127,9 @@ in a side panel at the player.
 
 | ID | Feature | Android | Web | Terminal | Desktop | Code |
 |---|---|---|---|---|---|---|
-| OFF-pin | Keep songs, albums, playlists offline | ✓ | – | ✓ | – | `core::cache`, `core::offline` |
-| OFF-autofav | Keep favourites offline by themselves | ✓ | – | ✓ | – | `core::offline` |
-| OFF-cache | Song cache with a size limit | ✓ | – | ✓ | – | core |
+| OFF-pin | Keep songs, albums, playlists offline | ✓ | – | ✓ | ~ (songs, albums) | `core::cache`, `core::offline` |
+| OFF-autofav | Keep favourites offline by themselves | ✓ | – | ✓ | ✓ | `core::offline` |
+| OFF-cache | Song cache with a size limit | ✓ | – | ✓ | ✓ | core |
 | OFF-covers | Cover cache | ✓ | ~ (browser) | – | – | Kotlin |
 | OFF-wifionly | Download over Wi-Fi only | ✓ | ✗ (browser) | ✗ (no network type) | ✗ (no network type) | Kotlin |
 
