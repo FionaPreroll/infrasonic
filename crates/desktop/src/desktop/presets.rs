@@ -53,6 +53,8 @@ pub struct Presets {
     installed: u32,
     state: State,
     job: Option<tokio::task::AbortHandle>,
+    /// The reads of the presets so far: only the latest one gives the visualizer its presets, one at a time.
+    reads: Arc<parking_lot::Mutex<u64>>,
 }
 
 impl Desktop {
@@ -71,7 +73,13 @@ impl Desktop {
         let dirs = self.presets.dirs.clone();
         let own = self.config.presets.own.clone();
         let to = self.to.clone();
-        let read = std::thread::Builder::new()
+        let reads = Arc::clone(&self.presets.reads);
+        let read = {
+            let mut n = reads.lock();
+            *n += 1;
+            *n
+        };
+        let thread = std::thread::Builder::new()
             .name("presets".into())
             .spawn(move || {
                 let open = |p: &PathBuf| match Archive::open_file(p) {
@@ -106,10 +114,16 @@ impl Desktop {
                 let starter = Collections::new(&dirs, Vec::new()).len();
                 let all_dirs: Vec<PathBuf> = dirs.into_iter().chain(own_dirs).collect();
                 let archives = full.into_iter().chain(own_zips).collect();
-                visualizer.set_collections(Collections::new(&all_dirs, archives));
+                let collections = Collections::new(&all_dirs, archives);
+                let latest = reads.lock();
+                if *latest != read {
+                    return;
+                }
+                visualizer.set_collections(collections);
+                drop(latest);
                 let _ = to.send(Msg::Presets(PresetsMsg::Read(starter, full_count, counts)));
             });
-        if let Err(e) = read {
+        if let Err(e) = thread {
             tracing::warn!("cannot read the presets: {e}");
         }
     }

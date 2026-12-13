@@ -748,9 +748,13 @@ mod tests {
                 .map(|r| r.presets)
                 .collect::<Vec<_>>()
         };
-        while rows(&vis) != [1, 2] {
+        for _ in 0..20 {
+            if rows(&vis) == [1, 2] {
+                break;
+            }
             screen.settle(1280, 800);
         }
+        assert_eq!(rows(&vis), [1, 2]);
         assert_eq!((vis.get_installed(), vis.get_full_presets()), (1, 1));
         assert_eq!(vis.get_starter_presets(), 24);
         assert_eq!(engine.presets().len(), 24 + 1 + 3 + 2, "with the scenes");
@@ -765,15 +769,21 @@ mod tests {
             d.remove_own_collection(0);
             d.remove_collection();
         }
-        while vis.get_installed() != 0 || vis.get_collections().row_count() != 0 {
+        // Only the last of the reads counts.
+        for _ in 0..20 {
+            if engine.presets().len() == 26 && vis.get_collections().row_count() == 0 {
+                break;
+            }
             screen.settle(1280, 800);
         }
+        assert_eq!(engine.presets().len(), 26);
+        assert_eq!(vis.get_collections().row_count(), 0);
+        assert_eq!(vis.get_installed(), 0);
         assert!(
             !dir.path()
                 .join("data/visualizer/lactea-presets-1.zip")
                 .exists()
         );
-        assert_eq!(engine.presets().len(), 26);
         screen.desktop.borrow_mut().follow(&playing);
 
         screen.desktop.borrow_mut().open(&album.id);
