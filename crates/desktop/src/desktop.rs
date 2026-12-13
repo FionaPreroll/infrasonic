@@ -34,6 +34,7 @@ use tokio::sync::mpsc::UnboundedSender;
 mod comfort;
 mod folders;
 mod offline;
+mod tags;
 mod vis;
 
 use crate::about;
@@ -45,8 +46,9 @@ use crate::ui::{
     ArtistSizes, Ask, Comfort, EqChoice, EqPanel, Folders, GenreLine, GenreRow, Group, Jump,
     Library, LogLine, NowPlaying, Offline, Panel, Pick, Player, PlaylistCard, PlaylistChoice,
     PlaylistInfo, PlaylistLine, Queue, QueueRow, Repeat, ServerRow, Settings, SongRow, Songs,
-    Source, Theme, Update, View,
+    Source, Tags, Theme, Update, View,
 };
+use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
 
 /// The crossfades to choose from, in seconds, as the settings page lists them.
 pub const CROSSFADES: [f32; 6] = [0.0, 2.0, 4.0, 6.0, 8.0, 12.0];
@@ -130,6 +132,12 @@ pub enum Msg {
     Starred,
     /// The bookmarks on the server.
     Bookmarks(u64, Result<Vec<ss::Bookmark>, String>),
+    /// The tags of the songs to edit, and the cover of the first that has one.
+    Tags(u64, Result<(Vec<TagSong>, Option<Pixels>), String>),
+    /// The picture chosen as their cover.
+    TagCover(Option<PathBuf>),
+    /// The tags were written, or put back where `true`.
+    TagsSaved(Result<WriteReport, String>, bool),
 }
 
 /// What to show once a playlist changed on the server.
@@ -296,6 +304,8 @@ pub struct Desktop {
     kept: offline::Kept,
     /// Speed, sleep timer and bookmarks.
     comfort: comfort::Comforts,
+    /// The tag editor, while it is open.
+    tags: Option<tags::Editor>,
 }
 
 impl std::fmt::Debug for Desktop {
@@ -397,6 +407,7 @@ impl Desktop {
             vis: None,
             kept: offline::Kept::default(),
             comfort: comfort::Comforts::default(),
+            tags: None,
         };
         let lib = app.global::<Library>();
         lib.set_album_rows(ModelRc::from(Rc::clone(&d.album_lines)));
@@ -495,6 +506,9 @@ impl Desktop {
             Msg::Favorites(songs) => self.favorites(songs),
             Msg::Starred => self.keep_favorites(),
             Msg::Bookmarks(n, r) if n == self.asked.list => self.bookmarks(r),
+            Msg::Tags(n, r) => self.tags_read(n, r),
+            Msg::TagCover(file) => self.cover_chosen(file),
+            Msg::TagsSaved(r, undo) => self.tags_saved(r, undo),
             Msg::Media(MediaAction::Command(c)) => self.send(c),
             Msg::Media(MediaAction::Quit) => {
                 let _ = slint::quit_event_loop();
@@ -2595,7 +2609,9 @@ impl Desktop {
         }
         let Some(app) = self.ui() else { return };
         let songs = app.global::<Songs>();
-        songs.set_count(self.picked_songs().len() as i32);
+        let picked = self.picked_songs();
+        songs.set_count(picked.len() as i32);
+        songs.set_local(picked.iter().all(|s| infrasonic_core::is_local(&s.id)));
         self.show_choices();
         self.show_picked_kept();
         songs.set_menu(true);
@@ -3534,6 +3550,31 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     folders.on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
     let w = on();
+    folders.on_edit_tags(move |id| with(&w, move |d| d.edit_folder_tags(&id)));
+    let tags = app.global::<Tags>();
+    let w = on();
+    tags.on_set(move |i, t| with(&w, move |d| d.set_shared_tag(i as usize, &t)));
+    let w = on();
+    tags.on_set_line(move |j, k, t| with(&w, move |d| d.set_song_tag(j as usize, k as usize, &t)));
+    let w = on();
+    tags.on_set_compilation(move |on| with(&w, move |d| d.set_compilation(on)));
+    let w = on();
+    tags.on_choose_cover(move || with(&w, |d| d.choose_cover()));
+    let w = on();
+    tags.on_remove_cover(move || with(&w, |d| d.remove_cover()));
+    let w = on();
+    tags.on_name(move || with(&w, |d| d.name_songs()));
+    let w = on();
+    tags.on_set_pattern(move |p| with(&w, move |d| d.set_pattern(&p)));
+    let w = on();
+    tags.on_fill_in(move || with(&w, |d| d.fill_in()));
+    let w = on();
+    tags.on_save(move || with(&w, |d| d.save_tags()));
+    let w = on();
+    tags.on_cancel(move || with(&w, |d| d.close_tags()));
+    let w = on();
+    tags.on_undo(move || with(&w, |d| d.undo_tags()));
+    let w = on();
     lib.on_artist_columns(move |n| with(&w, move |d| d.set_artist_columns(n.max(1) as usize)));
     let w = on();
     lib.on_open_artist(move |id| with(&w, move |d| d.open_artist(&id)));
@@ -3632,6 +3673,8 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     lib.on_enlarge(move || with(&w, |d| d.enlarge()));
     let w = on();
+    lib.on_edit_album_tags(move || with(&w, |d| d.edit_album_tags()));
+    let w = on();
     lib.on_copy_cover(move || with(&w, |d| d.copy_cover()));
     let w = on();
     lib.on_save_cover(move || with(&w, |d| d.save_cover()));
@@ -3692,6 +3735,8 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     songs.on_keep(move || with(&w, |d| d.keep_picked()));
     let w = on();
     songs.on_unkeep(move || with(&w, |d| d.unkeep_picked()));
+    let w = on();
+    songs.on_edit_tags(move || with(&w, |d| d.edit_picked_tags()));
     let comfort = app.global::<Comfort>();
     let w = on();
     comfort.on_set_speed(move |i| with(&w, move |d| d.set_speed(i as usize)));

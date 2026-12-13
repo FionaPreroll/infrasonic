@@ -1,0 +1,532 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The tag editor of the local library (LOC-tags): what all the songs share above, the number, title and artist of
+// each below with its file name, the tags read from the file names, and the note after saving that offers to undo.
+
+import { ListView } from "std-widgets.slint";
+import { Tokens } from "tokens.slint";
+import { Button, CheckBox, Cover, Icon, IconButton, Icons } from "widgets.slint";
+
+// A field all the songs share: "" and `mixed` where they differ, `changed` where it was edited.
+export struct TagValue {
+    text: string,
+    mixed: bool,
+    changed: bool,
+}
+
+// A song: number, title and artist as edited, whether each was, and the file's name.
+export struct TagLine {
+    track: string,
+    title: string,
+    artist: string,
+    file: string,
+    track-changed: bool,
+    title-changed: bool,
+    artist-changed: bool,
+}
+
+// Why there is nothing to edit, or what went wrong.
+export enum TagProblem { none, too-many, unreadable, numbers, not-picture, not-written, unwritten }
+
+export global Tags {
+    in-out property <bool> open;
+    in property <int> count;
+    // Album, album artist, artist, genre, year, disc, discs.
+    in property <[TagValue]> common;
+    in property <[TagLine]> lines;
+    in property <bool> compilation;
+    in property <bool> compilation-changed;
+    in property <image> cover;
+    in property <bool> cover-changed;
+    // The tags are being read, or written.
+    in property <bool> reading;
+    in property <bool> saving;
+    // The fields changed.
+    in property <int> changes;
+    // What went wrong, or why there is nothing to edit: with the number of songs, a file's name and the reason.
+    in property <TagProblem> problem;
+    in property <int> problem-count;
+    in property <string> problem-name;
+    in property <string> problem-reason;
+    // The file names: the pattern and how many of the names it fits.
+    in-out property <bool> naming;
+    in property <string> pattern;
+    in property <int> fitting;
+    // After saving, how many songs were written, while the note offers to undo it; 0 without the note.
+    in-out property <int> saved;
+    callback set(int, string);
+    // Song, field (0 number, 1 title, 2 artist), text.
+    callback set-line(int, int, string);
+    callback set-compilation(bool);
+    callback choose-cover;
+    callback remove-cover;
+    callback set-pattern(string);
+    // The pattern that fits the file names is wanted.
+    callback name;
+    callback fill-in;
+    callback save;
+    callback cancel;
+    callback undo;
+}
+
+// A text field in the editor: `value` comes from the player, whatever is typed goes back to it through `edited`.
+component TagInput inherits Rectangle {
+    in property <string> name;
+    in property <string> value;
+    in property <string> placeholder;
+    in property <bool> changed;
+    in property <bool> number;
+    callback edited(string);
+    init => { input.text = root.value; }
+    changed value => {
+        if input.text != root.value {
+            input.text = root.value;
+        }
+    }
+    height: 38px;
+    border-radius: Tokens.radius-control;
+    border-width: input.has-focus || root.changed ? 1.5px : 1px;
+    border-color: input.has-focus ? Tokens.accent : root.changed ? Tokens.accent.with-alpha(0.55) : Tokens.line.mix(Tokens.text-3, 0.7);
+    background: Tokens.raised;
+    HorizontalLayout {
+        padding-left: root.number ? 6px : Tokens.space * 3;
+        padding-right: root.number ? 8px : Tokens.space * 3;
+        Rectangle {
+            input := TextInput {
+                color: Tokens.text;
+                font-size: 14px;
+                vertical-alignment: center;
+                horizontal-alignment: root.number ? right : left;
+                single-line: true;
+                selection-background-color: Tokens.accent.with-alpha(0.35);
+                accessible-label: root.name;
+                edited => { root.edited(self.text); }
+            }
+            if input.text == "": Text {
+                text: root.placeholder;
+                color: Tokens.text-3;
+                font-size: 14px;
+                font-italic: true;
+                vertical-alignment: center;
+                horizontal-alignment: root.number ? right : left;
+                x: 0;
+                width: parent.width;
+            }
+        }
+    }
+}
+
+component Label inherits Text {
+    color: Tokens.text-2;
+    font-size: Tokens.size-meta;
+}
+
+// A field shared by all the songs, with its name above.
+component Shared inherits VerticalLayout {
+    in property <string> name;
+    in property <int> index;
+    // As wide as the others beside it, whatever its name.
+    preferred-width: 120px;
+    horizontal-stretch: 1;
+    spacing: 6px;
+    Label { text: root.name; }
+    TagInput {
+        name: root.name;
+        value: Tags.common[root.index].text;
+        placeholder: Tags.common[root.index].mixed ? @tr("(different)") : "";
+        changed: Tags.common[root.index].changed;
+        edited(t) => { Tags.set(root.index, t); }
+    }
+}
+
+component SongLine inherits HorizontalLayout {
+    in property <TagLine> line;
+    in property <int> index;
+    in property <length> file-width;
+    spacing: 10px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+    TagInput {
+        width: 48px;
+        number: true;
+        name: @tr("Track");
+        value: root.line.track;
+        changed: root.line.track-changed;
+        edited(t) => { Tags.set-line(root.index, 0, t); }
+    }
+    TagInput {
+        horizontal-stretch: 1;
+        name: @tr("Title");
+        value: root.line.title;
+        changed: root.line.title-changed;
+        edited(t) => { Tags.set-line(root.index, 1, t); }
+    }
+    TagInput {
+        horizontal-stretch: 1;
+        name: @tr("Artist");
+        value: root.line.artist;
+        placeholder: @tr("Artist");
+        changed: root.line.artist-changed;
+        edited(t) => { Tags.set-line(root.index, 2, t); }
+    }
+    Text {
+        width: root.file-width;
+        text: root.line.file;
+        color: Tokens.text-3;
+        font-size: Tokens.size-meta;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// The editor over the window: a click beside it does not close it, as it may hold changes.
+export component TagEditor inherits Rectangle {
+    property <string> problem: Tags.problem == TagProblem.too-many ? @tr("Tags can be edited for at most {0} songs at once.", Tags.problem-count) : Tags.problem == TagProblem.unreadable ? @tr("The tags could not be read: {0}", Tags.problem-reason) : Tags.problem == TagProblem.numbers ? @tr("Year, disc and track take numbers.") : Tags.problem == TagProblem.not-picture ? @tr("Choose a JPEG or PNG picture of at most 16 MB.") : Tags.problem == TagProblem.not-written ? @tr("{n} file could not be written, the others were saved. {0}: {1}" | "{n} files could not be written, the others were saved. {0}: {1}" % Tags.problem-count, Tags.problem-name, Tags.problem-reason) : Tags.problem == TagProblem.unwritten ? @tr("The tags could not be written: {0}", Tags.problem-reason) : "";
+    property <length> file-width: min(200px, (box.width - 48px) / 5);
+    background: #00000099;
+    TouchArea { }
+    box := Rectangle {
+        width: min(980px, root.width - 48px);
+        height: min(780px, root.height - 48px);
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Tokens.line;
+        background: Tokens.surface;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #00000080;
+        clip: true;
+        accessible-role: groupbox;
+        accessible-label: title.text;
+        VerticalLayout {
+            // The title, the ways to fill the fields in, and closing.
+            Rectangle {
+                height: 68px;
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 16px;
+                    spacing: 12px;
+                    title := Text {
+                        text: @tr("Edit tags");
+                        color: Tokens.text;
+                        font-size: 18px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: @tr("{n} song" | "{n} songs" % Tags.count);
+                        color: Tokens.text-3;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    if Tags.lines.length > 0: Button {
+                        y: (parent.height - self.height) / 2;
+                        height: 34px;
+                        text: @tr("From file names …");
+                        icon: Icons.file;
+                        clicked => {
+                            Tags.naming = !Tags.naming;
+                            if Tags.naming {
+                                Tags.name();
+                            }
+                        }
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: Icons.remove;
+                        name: @tr("Close");
+                        clicked => { Tags.cancel(); }
+                    }
+                }
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Tokens.line;
+                }
+            }
+            // Tags from the file names.
+            if Tags.naming: Rectangle {
+                background: Tokens.raised.with-alpha(0.5);
+                VerticalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 14px;
+                    padding-bottom: 14px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        TagInput {
+                            horizontal-stretch: 1;
+                            name: @tr("Pattern");
+                            value: Tags.pattern;
+                            edited(t) => { Tags.set-pattern(t); }
+                        }
+                        Text {
+                            text: @tr("Fits {0} of {1}", Tags.fitting, Tags.count);
+                            color: Tokens.text-2;
+                            font-size: Tokens.size-meta;
+                            vertical-alignment: center;
+                        }
+                        Button {
+                            y: (parent.height - self.height) / 2;
+                            height: 34px;
+                            text: @tr("Apply");
+                            clicked => { Tags.fill-in(); }
+                        }
+                    }
+                    Label {
+                        text: @tr("%track%, %title%, %artist%, %album%, %disc% and %year% are read from the names; %_% skips a part.");
+                        wrap: word-wrap;
+                    }
+                }
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Tokens.line;
+                }
+            }
+            if Tags.lines.length == 0: Rectangle {
+                vertical-stretch: 1;
+                Text {
+                    text: Tags.reading ? @tr("Reading the tags …") : root.problem;
+                    color: Tokens.text-2;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    width: min(parent.width - 48px, 480px);
+                }
+            }
+            // What all the songs share, and the cover.
+            if Tags.lines.length > 0: HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-top: 20px;
+                padding-bottom: 8px;
+                spacing: 24px;
+                VerticalLayout {
+                    spacing: 14px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Shared {
+                            name: @tr("Album");
+                            index: 0;
+                        }
+                        Shared {
+                            name: @tr("Album artist");
+                            index: 1;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Shared {
+                            name: @tr("Artist");
+                            index: 2;
+                        }
+                        Shared {
+                            name: @tr("Genre");
+                            index: 3;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Shared {
+                            width: 100px;
+                            name: @tr("Year");
+                            index: 4;
+                        }
+                        Shared {
+                            width: 70px;
+                            name: @tr("Disc");
+                            index: 5;
+                        }
+                        Shared {
+                            width: 70px;
+                            name: @tr("of");
+                            index: 6;
+                        }
+                        VerticalLayout {
+                            alignment: end;
+                            Rectangle {
+                                height: 38px;
+                                CheckBox {
+                                    y: (parent.height - 20px) / 2;
+                                    height: 20px;
+                                    name: @tr("Compilation (various artists)");
+                                    on: Tags.compilation;
+                                    changed on => { if self.on != Tags.compilation { Tags.set-compilation(self.on); } }
+                                }
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    width: 168px;
+                    spacing: 8px;
+                    alignment: start;
+                    Label { text: Tags.cover-changed ? @tr("Cover (new)") : @tr("Cover"); }
+                    Cover {
+                        width: 168px;
+                        height: 168px;
+                        source: Tags.cover;
+                        name: @tr("Cover");
+                        border-width: Tags.cover-changed ? 1.5px : 0;
+                        border-color: Tokens.accent.with-alpha(0.55);
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        Button {
+                            height: 30px;
+                            text: @tr("Choose a picture");
+                            clicked => { Tags.choose-cover(); }
+                        }
+                        if Tags.cover.width > 0: IconButton {
+                            size: 30px;
+                            icon: Icons.delete;
+                            name: @tr("Remove the cover");
+                            clicked => { Tags.remove-cover(); }
+                        }
+                    }
+                }
+            }
+            // Each song.
+            if Tags.lines.length > 0: VerticalLayout {
+                vertical-stretch: 1;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-top: 8px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        text: @tr("Per song");
+                        color: Tokens.text;
+                        font-size: 15px;
+                        font-weight: 600;
+                    }
+                    Text {
+                        text: @tr("The fields above apply to all {0}.", Tags.count);
+                        color: Tokens.text-3;
+                        font-size: Tokens.size-meta;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+                HorizontalLayout {
+                    padding-top: 8px;
+                    padding-bottom: 4px;
+                    spacing: 10px;
+                    Label {
+                        width: 48px;
+                        text: "#";
+                        horizontal-alignment: right;
+                    }
+                    Label {
+                        horizontal-stretch: 1;
+                        text: @tr("Title");
+                    }
+                    Label {
+                        horizontal-stretch: 1;
+                        text: @tr("Artist");
+                    }
+                    Label {
+                        width: root.file-width;
+                        text: @tr("File");
+                    }
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for line[i] in Tags.lines: SongLine {
+                        line: line;
+                        index: i;
+                        file-width: root.file-width;
+                    }
+                }
+            }
+            // What saving does, and doing it.
+            Rectangle {
+                height: 68px;
+                Rectangle {
+                    height: 1px;
+                    y: 0;
+                    background: Tokens.line;
+                }
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: Tags.lines.length > 0 && root.problem != "" ? root.problem : Tags.changes > 0 ? @tr("{n} change. Saving writes the files; undo comes right after." | "{n} changes. Saving writes the files; undo comes right after." % Tags.changes) : "";
+                        color: Tags.lines.length > 0 && root.problem != "" ? Tokens.danger : Tokens.text-3;
+                        font-size: Tokens.size-meta;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Button {
+                        y: (parent.height - self.height) / 2;
+                        text: @tr("Cancel");
+                        clicked => { Tags.cancel(); }
+                    }
+                    if Tags.lines.length > 0: Button {
+                        y: (parent.height - self.height) / 2;
+                        main: true;
+                        text: @tr("Save");
+                        icon: Tags.saving ? Icons.loading : "";
+                        spinning: Tags.saving;
+                        clicked => { if !Tags.saving { Tags.save(); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// After saving: how many songs were written, and undoing it, for a while.
+export component SavedNote inherits Rectangle {
+    width: line.preferred-width;
+    height: 40px;
+    border-radius: 20px;
+    background: Tokens.raised;
+    border-width: 1px;
+    border-color: Tokens.line;
+    drop-shadow-blur: 16px;
+    drop-shadow-color: #00000050;
+    Timer {
+        interval: 12s;
+        running: Tags.saved > 0;
+        triggered => { Tags.saved = 0; }
+    }
+    line := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 6px;
+        spacing: 8px;
+        Text {
+            text: @tr("Tags of {n} song saved" | "Tags of {n} songs saved" % Tags.saved);
+            color: Tokens.text;
+            font-size: Tokens.size-meta;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: undo.preferred-width + 20px;
+            y: 5px;
+            height: 30px;
+            border-radius: 15px;
+            background: undo-touch.has-hover ? Tokens.hover : transparent;
+            accessible-role: button;
+            accessible-label: undo.text;
+            accessible-action-default => { Tags.undo(); }
+            undo-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Tags.undo(); }
+            }
+            undo := Text {
+                text: @tr("Undo");
+                color: Tokens.accent;
+                font-size: Tokens.size-meta;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

@@ -125,6 +125,14 @@ impl Covers {
         self.kept.get(id).map(|(image, _, _)| image.clone())
     }
 
+    /// Forget the local covers, as their files changed.
+    pub fn forget_local(&mut self) {
+        self.kept
+            .retain(|id, _| !infrasonic_core::is_local_item(id));
+        self.bytes = self.kept.values().map(|(_, bytes, _)| bytes).sum();
+        self.asked.retain(|id| !infrasonic_core::is_local_item(id));
+    }
+
     /// Keep a cover that came; the ids of those that made room for it.
     pub fn keep(&mut self, id: &str, pixels: Option<Pixels>) -> (Option<Image>, Vec<String>) {
         self.asked.remove(id);

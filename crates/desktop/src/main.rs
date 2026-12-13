@@ -254,7 +254,7 @@ mod tests {
     use crate::desktop::Msg;
     use crate::ui::{
         AlbumList, Ask, Comfort, EqPanel, Folders, Group, Library, Offline, Panel, Pick, Queue,
-        Settings, Songs, Source, Theme, Tokens, Update, View, Vis, VisSetting,
+        Settings, Songs, Source, TagProblem, Tags, Theme, Tokens, Update, View, Vis, VisSetting,
     };
 
     /// Slint without a display: the window drawn by its software renderer, on a clock the test moves, so that
@@ -351,6 +351,18 @@ mod tests {
         }
     }
 
+    fn copy_dir(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).expect("folder");
+        for e in std::fs::read_dir(from).expect("test data").flatten() {
+            let target = to.join(e.file_name());
+            if e.path().is_dir() {
+                copy_dir(&e.path(), &target);
+            } else {
+                std::fs::copy(e.path(), target).expect("copy");
+            }
+        }
+    }
+
     /// The player with the test music: the library read from its folders, the album grid with covers, an album, all
     /// songs, artists, genres and the settings, at the three widths of docs/design.md, dark and light. With `INFRASONIC_SCREENSHOTS`
     /// set, they are saved there as PNG, for pull requests.
@@ -372,7 +384,10 @@ mod tests {
             .canonicalize()
             .expect("test data");
         let mut config = Config::default();
-        config.local.folders = vec![testdata.join("music"), testdata.join("local")];
+        // The tag editor writes into the files: a copy of them.
+        let local = dir.path().join("files/local");
+        copy_dir(&testdata.join("local"), &local);
+        config.local.folders = vec![testdata.join("music"), local];
         let library = local_library(&dir.path().join("local")).expect("library");
         let output: desktop::Output = Box::new(|| {
             Box::new(NullOutputFactory::new(
@@ -935,6 +950,68 @@ mod tests {
         screen.desktop.borrow_mut().include_folder(0);
         screen.settle(1280, 800);
         assert_eq!(library.len(), before);
+
+        // The tags of a local album: what its songs share, each song, the pattern of the file names. Saving writes
+        // the files and the album page shows them anew; undoing puts them back.
+        let waves = library
+            .albums(infrasonic_core::local::Order::Name)
+            .into_iter()
+            .find(|a| a.name == "Waves")
+            .expect("Waves");
+        let first = library.album(&waves.id).expect("album").song[0]
+            .title
+            .clone();
+        screen.desktop.borrow_mut().open(&waves.id);
+        screen.desktop.borrow_mut().edit_album_tags();
+        screen.settle(1280, 800);
+        let tags = ui.global::<Tags>();
+        assert!(tags.get_open());
+        assert_eq!(tags.get_lines().row_count(), 3);
+        let shared = |i| tags.get_common().row_data(i).expect("field");
+        assert_eq!(shared(0).text, "Waves");
+        assert!(tags.get_cover().size().width > 0, "the album's cover");
+        tags.invoke_set(3, "Ambient".into());
+        tags.invoke_set_line(0, 1, "Erste Welle".into());
+        assert_eq!(tags.get_changes(), 2);
+        assert!(shared(3).changed);
+        let year = shared(4).text;
+        tags.invoke_set(4, "MMXXI".into());
+        tags.invoke_save();
+        assert_eq!(tags.get_problem(), TagProblem::Numbers);
+        tags.invoke_set(4, year);
+        screen.shoot("tags", 1280, 800);
+        tags.set_naming(true);
+        tags.invoke_name();
+        assert!(
+            tags.get_pattern().contains("%title%"),
+            "{}",
+            tags.get_pattern()
+        );
+        assert_eq!(tags.get_fitting(), 3);
+        screen.shoot("tags-names", 1280, 800);
+        tags.set_naming(false);
+        tags.invoke_save();
+        screen.settle(1280, 800);
+        assert!(!tags.get_open());
+        assert_eq!(tags.get_saved(), 3);
+        let titles = || -> Vec<String> {
+            lib.get_album_songs()
+                .iter()
+                .map(|s| s.title.to_string())
+                .collect()
+        };
+        assert_eq!(titles()[0], "Erste Welle");
+        let genre = |id: &str| library.song(id).expect("song").genre;
+        let id = library.album(&waves.id).expect("album").song[0].id.clone();
+        assert_eq!(genre(&id).as_deref(), Some("Ambient"));
+        // The note offers to undo for a while; the pictures take longer.
+        tags.set_saved(3);
+        screen.shoot("tags-saved", 1280, 800);
+        tags.invoke_undo();
+        screen.settle(1280, 800);
+        assert_eq!(titles()[0], first);
+        assert_ne!(genre(&id).as_deref(), Some("Ambient"));
+        lib.set_view(View::Settings);
 
         // Troubleshooting: the log, newest first, and the error report with it.
         let journal = Arc::clone(&screen.desktop.borrow().journal);

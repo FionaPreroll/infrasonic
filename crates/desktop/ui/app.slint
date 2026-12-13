@@ -30,6 +30,8 @@ import { BookmarkRow, BookmarksPage, Comfort, ComfortMenu } from "comfort.slint"
 export { BookmarkRow, Comfort }
 import { Crumb, FolderLine, FolderList, FolderMenu, Folders } from "folders.slint";
 export { Crumb, FolderLine, Folders }
+import { SavedNote, TagEditor, TagLine, TagProblem, Tags, TagValue } from "tags.slint";
+export { TagLine, TagProblem, Tags, TagValue }
 
 // `more` holds, in the compact layout, the sections the tabs have no room for.
 export enum View { albums, album, artists, artist, songs, genres, genre, playlists, playlist, folders, offline, bookmarks, search, settings, more }
@@ -85,6 +87,7 @@ export global Library {
     in property <image> zoom-cover;
     in property <bool> copied;
     callback enlarge;
+    callback edit-album-tags;
     callback copy-cover;
     callback save-cover;
     callback album-star;
@@ -812,6 +815,12 @@ export component App inherits Window {
             keys.focus();
         }
     }
+    property <bool> tags-open: Tags.open;
+    changed tags-open => {
+        if !tags-open {
+            keys.focus();
+        }
+    }
 
     // Placed, so that the window's size does not follow what the layout holds at that size.
     keys := FocusScope {
@@ -1046,6 +1055,7 @@ export component App inherits Window {
                     star(i) => { Library.album-song-star(i); }
                     play-next(i) => { Library.album-song-next(i); }
                     enlarge => { Library.enlarge(); }
+                    edit-tags => { Library.edit-album-tags(); }
                     reveal <=> Library.album-reveal;
                 }
                 if !Player.visualizer && Library.view == View.songs: SongsView {
@@ -1269,6 +1279,11 @@ export component App inherits Window {
     if Vis.list-menu: ListMenu { }
     if Comfort.menu: ComfortMenu { }
     if Folders.menu: FolderMenu { }
+    if Tags.open: TagEditor { }
+    if Tags.saved > 0 && !Tags.open: SavedNote {
+        x: (root.width - self.width) / 2;
+        y: root.height - (root.compact ? 140px : 80px) - self.height - 16px;
+    }
     if Library.ask != Ask.none: Prompt {
         ask: Library.ask;
         subject: Library.ask-subject;
