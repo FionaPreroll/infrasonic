@@ -30,9 +30,10 @@ impl Identity {
                 Err(e) => tracing::warn!("a new key for the TV, {} is no key: {e}", path.display()),
             }
         }
-        let pkcs8 =
-            ring::signature::Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new())
-                .map_err(|_| Error::Invalid("cannot make a key".into()))?;
+        let pkcs8 = aws_lc_rs::signature::Ed25519KeyPair::generate_pkcs8(
+            &aws_lc_rs::rand::SystemRandom::new(),
+        )
+        .map_err(|_| Error::Invalid("cannot make a key".into()))?;
         crate::store::write_private(path, pkcs8.as_ref())?;
         Self::from_pkcs8(pkcs8.as_ref().to_vec())
     }

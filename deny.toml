@@ -37,9 +37,8 @@ multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
 deny = [
-    # OpenSSL-licensed code would not be GPL-compatible; TLS goes through rustls + ring.
+    # OpenSSL-licensed code would not be GPL-compatible; TLS goes through rustls + aws-lc-rs.
     { name = "openssl-sys" },
-    { name = "aws-lc-sys" },
 ]
 
 [sources]

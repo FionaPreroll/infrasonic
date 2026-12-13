@@ -6,7 +6,7 @@
 //! TLS connection they travel on: if someone in the middle runs two TLS connections, the
 //! exporters differ and the MACs fail.
 
-use ring::hmac;
+use aws_lc_rs::hmac;
 use spake2::{Ed25519Group, Identity as SpakeId, Password, Spake2};
 
 use crate::{Error, Result};

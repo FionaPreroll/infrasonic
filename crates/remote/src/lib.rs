@@ -93,16 +93,16 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// Random bytes from the system.
 fn random<const N: usize>() -> Result<[u8; N]> {
-    use ring::rand::SecureRandom as _;
+    use aws_lc_rs::rand::SecureRandom as _;
     let mut b = [0u8; N];
-    ring::rand::SystemRandom::new()
+    aws_lc_rs::rand::SystemRandom::new()
         .fill(&mut b)
         .map_err(|_| Error::Invalid("no random numbers".into()))?;
     Ok(b)
 }
 
 fn sha256(data: &[u8]) -> [u8; 32] {
-    let d = ring::digest::digest(&ring::digest::SHA256, data);
+    let d = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, data);
     let mut out = [0u8; 32];
     out.copy_from_slice(d.as_ref());
     out
