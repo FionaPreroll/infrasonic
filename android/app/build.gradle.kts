@@ -103,6 +103,10 @@ android {
         "\"" + (System.getenv("INFRASONIC_PRESETS_URL") ?: "https://github.com/FionaPreroll/lactea/releases") + "\"",
     )
 
+    // Settings › About infrasonic: the commit and its date, where the build is made from one (CI's GitHub build).
+    defaultConfig.buildConfigField("String", "COMMIT", "\"" + (System.getenv("INFRASONIC_COMMIT") ?: "").take(7) + "\"")
+    defaultConfig.buildConfigField("String", "COMMIT_DATE", "\"" + (System.getenv("INFRASONIC_COMMIT_DATE") ?: "") + "\"")
+
     flavorDimensions += "channel"
     productFlavors {
         create("github") {

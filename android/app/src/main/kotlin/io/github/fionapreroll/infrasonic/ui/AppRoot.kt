@@ -15,6 +15,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.PermanentDrawerSheet
+import io.github.fionapreroll.infrasonic.ui.components.formatTime
+import io.github.fionapreroll.infrasonic.ui.screens.openOnQueue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -119,6 +129,7 @@ import io.github.fionapreroll.infrasonic.ui.screens.PresetBrowserScreen
 import io.github.fionapreroll.infrasonic.ui.screens.WallpaperCropScreen
 import io.github.fionapreroll.infrasonic.ui.screens.WallpaperSettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.PresetBundleDialog
+import io.github.fionapreroll.infrasonic.ui.screens.SettingsGroup
 import io.github.fionapreroll.infrasonic.ui.screens.VisualizerSettingsScreen
 import io.github.fionapreroll.infrasonic.ui.screens.SharesScreen
 import io.github.fionapreroll.infrasonic.ui.screens.TvPlayerScreen
@@ -257,15 +268,20 @@ fun rememberSections(): List<Section> {
         .ifEmpty { listOf(if (localOnly) Section.Local else Section.Albums) }
 }
 
-/** The sections in the bottom bar and those under More. */
+/** The sections in the bottom bar (or all of them, in the rail of a wider window) and those under More. */
 @Composable
 private fun barAndMore(): Pair<List<Tab>, List<Tab>> {
     val localOnly = rememberLocalOnly()
     val tabs = rememberSections().mapNotNull { it.tab(localOnly) }
-    return tabs.take(BAR_SECTIONS) to tabs.drop(BAR_SECTIONS)
+    val room = if (navigationAtSide()) tabs.size else BAR_SECTIONS
+    return tabs.take(room) to tabs.drop(room)
 }
 
-/** Whether the section with the first page [route] is in the bottom bar, where its page has no back arrow. */
+/** On a phone's or tablet's wider window, the sections are at the left side instead of the bottom bar. */
+@Composable
+private fun navigationAtSide(): Boolean = !LocalTv.current && windowWidth() != Width.Compact
+
+/** Whether the section with the first page [route] is in the bottom bar or the rail, where its page has no back arrow. */
 @Composable
 fun inBar(route: String): Boolean = barAndMore().first.any { it.route == route }
 
@@ -341,6 +357,7 @@ fun AppRoot() {
         val route = entry?.destination?.route ?: ""
         val tab = remember(entry) { nav.currentTab() }
         val fullScreen = route == Routes.NOW || route.startsWith("server/")
+        val side = navigationAtSide()
         if (tv) {
             TvFrame(tab, fullScreen, snackbar) { Pages(nav, start, it) }
         } else {
@@ -350,9 +367,11 @@ fun AppRoot() {
                 contentWindowInsets = if (route == Routes.NOW) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
                 snackbarHost = { SnackbarHost(snackbar) },
                 bottomBar = {
-                    if (!fullScreen) {
+                    if (!fullScreen && side) {
+                        MiniPlayer(wide = true) { nav.navigate(Routes.NOW) }
+                    } else if (!fullScreen) {
                         Column {
-                            MiniPlayer { nav.navigate(Routes.NOW) }
+                            MiniPlayer(wide = false) { nav.navigate(Routes.NOW) }
                             NavigationBar {
                                 (barAndMore().first + moreTab).forEach { t ->
                                     NavigationBarItem(
@@ -367,9 +386,12 @@ fun AppRoot() {
                     }
                 },
             ) { padding ->
-                Column(Modifier.fillMaxSize().padding(padding)) {
-                    if (!fullScreen) ConnectionBanner()
-                    Pages(nav, start, Modifier.weight(1f))
+                Row(Modifier.fillMaxSize().padding(padding)) {
+                    if (!fullScreen && side) SideNavigation(tab, expanded = windowWidth() == Width.Expanded)
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        if (!fullScreen) ConnectionBanner()
+                        Pages(nav, start, Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -414,6 +436,10 @@ private fun Pages(nav: NavHostController, start: String, modifier: Modifier) {
         composable(Routes.DOWNLOADS) { DownloadsScreen(back = !inBar(Routes.DOWNLOADS)) }
         composable(Routes.JUKEBOX) { JukeboxScreen() }
         composable(Routes.SETTINGS) { SettingsScreen() }
+        // Settings › a group, from the search or a list of their own; the visualizer's has its own page below.
+        SettingsGroup.entries.filter { it.paged && it != SettingsGroup.Visualizer }.forEach { g ->
+            composable(g.route) { SettingsScreen(g) }
+        }
         composable(Routes.NAVIGATION_SETTINGS) { NavigationSettingsScreen() }
         composable(Routes.EQUALIZER) { EqualizerScreen() }
         composable(Routes.VISUALIZER_SETTINGS) { VisualizerSettingsScreen() }
@@ -476,6 +502,55 @@ private fun TvRail(tab: String?) {
                     label = { Text(stringResource(t.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 )
             }
+        }
+    }
+}
+
+/**
+ * The sections at the left of a wider window: a rail of icons (medium), or a column with their names (expanded).
+ * Search first, More with the settings last; the sections between scroll on a low window.
+ */
+@Composable
+private fun SideNavigation(tab: String?, expanded: Boolean) {
+    val nav = LocalNav.current
+    val sections = barAndMore().first
+    if (expanded) {
+        PermanentDrawerSheet(Modifier.width(240.dp).testTag("side-navigation"), windowInsets = WindowInsets(0)) {
+            @Composable
+            fun item(t: Tab) = NavigationDrawerItem(
+                label = { Text(stringResource(t.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                selected = t.route == tab,
+                onClick = { nav.openTab(t.route) },
+                icon = { Icon(t.icon, null) },
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                item(searchTab)
+                Spacer(Modifier.height(8.dp))
+                sections.forEach { item(it) }
+            }
+            Column(Modifier.padding(bottom = 12.dp)) { item(moreTab) }
+        }
+    } else {
+        NavigationRail(Modifier.testTag("side-navigation"), windowInsets = WindowInsets(0)) {
+            @Composable
+            fun item(t: Tab) = NavigationRailItem(
+                selected = t.route == tab,
+                onClick = { nav.openTab(t.route) },
+                icon = { Icon(t.icon, null) },
+                label = { Text(stringResource(t.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                item(searchTab)
+                Spacer(Modifier.height(8.dp))
+                sections.forEach { item(it) }
+            }
+            item(moreTab)
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -559,17 +634,22 @@ private fun ConnectionBanner() {
     }
 }
 
+/**
+ * The song that plays, which opens the player. Beside a rail ([wide]) a bar over the whole width, with the time, the
+ * previous song and the queue too.
+ */
 @Composable
-private fun MiniPlayer(onOpen: () -> Unit) {
+private fun MiniPlayer(wide: Boolean, onOpen: () -> Unit) {
     val st by Graph.player.state.collectAsState()
     val position by Graph.player.position.collectAsState()
     val on by Graph.tv.on.collectAsState()
     val item = st?.current
     if (item == null) {
-        if (on !is PlayingOn.Here) TvBar(on, onOpen)
+        if (on !is PlayingOn.Here) TvBar(on, wide, onOpen)
         return
     }
-    MiniPlayerSurface {
+    val d = st?.duration ?: item.song.duration?.toDouble()
+    MiniPlayerSurface(wide) {
         Column {
             val scope = rememberCoroutineScope()
             val offset = remember { Animatable(0f) }
@@ -614,13 +694,27 @@ private fun MiniPlayer(onOpen: () -> Unit) {
                     Text(item.song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     Text(item.song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 }
+                if (wide) {
+                    Text(
+                        "${formatTime(position)} / ${formatTime(d)}",
+                        Modifier.padding(end = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    IconButton(onClick = { Graph.player.previous() }) { Icon(Icons.Default.SkipPrevious, stringResource(R.string.previous)) }
+                }
                 val playing = st?.state == PlayState.PLAYING || st?.state == PlayState.BUFFERING
                 IconButton(onClick = { Graph.player.togglePause() }) {
                     Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (playing) R.string.pause else R.string.play))
                 }
                 IconButton(onClick = { Graph.player.next() }) { Icon(Icons.Default.SkipNext, stringResource(R.string.next)) }
+                if (wide) {
+                    IconButton(onClick = {
+                        openOnQueue.value = true
+                        onOpen()
+                    }) { Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.queue_short)) }
+                }
             }
-            val d = st?.duration ?: item.song.duration?.toDouble()
             if (d != null && d > 0) {
                 LinearProgressIndicator(
                     progress = { (position / d).toFloat().coerceIn(0f, 1f) },
@@ -634,15 +728,28 @@ private fun MiniPlayer(onOpen: () -> Unit) {
     }
 }
 
-/** The mini player's ground: raised above the page, with rounded corners and a margin (docs/design.md). */
+/**
+ * The mini player's ground: raised above the page, with rounded corners and a margin (docs/design.md); beside a rail
+ * ([wide]) a bar over the whole width, below a line.
+ */
 @Composable
-private fun MiniPlayerSurface(content: @Composable () -> Unit) {
-    Surface(
-        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(Tokens.Radius.sheet),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        content = content,
-    )
+private fun MiniPlayerSurface(wide: Boolean, content: @Composable () -> Unit) {
+    if (wide) {
+        // Without the bottom bar below it, the bar keeps clear of the system's navigation itself.
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.navigationBarsPadding()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Box(Modifier.padding(horizontal = 8.dp)) { content() }
+            }
+        }
+    } else {
+        Surface(
+            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            shape = RoundedCornerShape(Tokens.Radius.sheet),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            content = content,
+        )
+    }
 }
 
 /**
@@ -650,14 +757,14 @@ private fun MiniPlayerSurface(content: @Composable () -> Unit) {
  * phone is still connecting. It leads to the player as ever, and lets go of the TV at once.
  */
 @Composable
-private fun TvBar(on: PlayingOn, onOpen: () -> Unit) {
+private fun TvBar(on: PlayingOn, wide: Boolean, onOpen: () -> Unit) {
     val name by Graph.tv.tvName.collectAsState()
     val status = when {
         on is PlayingOn.Connecting -> on.lost?.let { stringResource(R.string.remote_reconnecting, it) } ?: stringResource(R.string.remote_connecting)
         (on as? PlayingOn.Tv)?.remote?.server() == null -> stringResource(R.string.remote_no_server)
         else -> stringResource(R.string.remote_nothing_plays)
     }
-    MiniPlayerSurface {
+    MiniPlayerSurface(wide) {
         Row(
             Modifier.fillMaxWidth().testTag("miniplayer").clickable(onClick = onOpen).padding(8.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Translations. The texts live in `locales/<lang>.toml`, grouped in tables; a key is
+//! Translations. The texts live in `texts/terminal.toml` at the top of the repository, which
+//! `texts/texts.py` writes to `locales/<lang>.toml`, grouped in tables; a key is
 //! `table.name`. English is complete and the fallback for anything missing.
 //!
 //! ```ignore

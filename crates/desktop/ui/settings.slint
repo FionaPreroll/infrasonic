@@ -1,0 +1,815 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Settings (docs/features.md, SET-order): the groups at the left, the open one's settings beside them.
+
+import { Tokens } from "tokens.slint";
+import { Button, CheckBox, Field, Icon, IconButton, Icons, NavItem, Segmented, Select, SettingRow, Stepper, Switch } from "widgets.slint";
+import { PageTitle } from "library.slint";
+
+// The groups the desktop player has, in the order of SET-order.
+export enum Group { playback, appearance, local, servers, troubleshooting, about }
+
+// A line of the log: the time of day (UTC), how bad (0 debug, 1 info, 2 warning, 3 error) and what.
+export struct LogLine {
+    time: string,
+    level: int,
+    text: string,
+}
+
+// How the look for a newer build went.
+export enum Update { idle, checking, current, newer, failed }
+
+// A server profile in the list: its name, address and user, and whether the library comes from it.
+export struct ServerRow {
+    name: string,
+    address: string,
+    current: bool,
+}
+
+export enum Theme { system, light, dark, black }
+
+// The settings as the page shows them, and what it asks the player to change.
+export global Settings {
+    in-out property <Group> group;
+    in-out property <Theme> theme;
+    // System, English, German.
+    in-out property <int> language;
+    // Off, track, album, auto.
+    in-out property <int> replay-gain;
+    // The index of the crossfade: off, 2, 4, 6, 8 or 12 seconds.
+    in-out property <int> crossfade;
+    // Whether songs come from a server, which streams them in the bit rate and format chosen (indexes into the
+    // lists of the page, as `desktop::BIT_RATES` and `FORMATS`).
+    in property <bool> with-server;
+    in-out property <int> bit-rate;
+    in-out property <int> format;
+    // The ReplayGain preamp and the gain of songs without ReplayGain, as the page shows them.
+    in property <string> preamp;
+    in property <string> fallback;
+    in-out property <bool> prevent-clipping;
+    // From how many minutes long tracks start where they were left: an index into `desktop::RESUME`.
+    in-out property <int> resume;
+    // The output devices, the first one "" for the system's, and the one chosen.
+    in property <[string]> devices: [""];
+    in-out property <int> device;
+    in property <[string]> folders;
+    // How many songs the library holds, and how far a scan is.
+    in property <int> songs;
+    in property <bool> scanning;
+    in property <int> scan-done;
+    in property <int> scan-total;
+    in property <string> version;
+    in property <string> build;
+    in property <string> commit;
+    in property <string> date;
+    // Whether this build can look for a newer one (only the builds of desktop-latest), and how that went.
+    in property <bool> updates;
+    in property <Update> update;
+    in property <string> update-build;
+    in property <string> update-problem;
+    in property <[LogLine]> log;
+    // The error report saved last, or what kept it from being saved.
+    in property <string> report;
+    in property <string> report-problem;
+    in property <[ServerRow]> servers;
+    // The chosen server's name and version, once it answered.
+    in property <string> server-kind;
+    // The songs on the chosen server (-1: not known), and whether it reads its folders now.
+    in property <int> server-songs: -1;
+    in property <bool> server-scanning;
+    in-out property <bool> sync-queue;
+    in-out property <bool> scrobble;
+    // The form for a server: open, new or changing the profile `form-editing`, what is filled in, and how the
+    // check went: the field at fault (0 none, 1 address, 2 login, 3 certificate, 4 the server's answer), or the
+    // server that answered.
+    in-out property <bool> form-open;
+    in property <bool> form-new;
+    in property <string> form-editing;
+    in-out property <string> form-name;
+    in-out property <string> form-url;
+    in-out property <bool> form-api-key;
+    in-out property <string> form-user;
+    in-out property <string> form-password;
+    in-out property <string> form-key;
+    in-out property <bool> form-self-signed;
+    in-out property <bool> form-plain;
+    in property <int> form-problem;
+    in property <string> form-server;
+    in property <bool> form-busy;
+    callback set-theme(Theme);
+    callback set-language(int);
+    callback set-replay-gain(int);
+    callback set-crossfade(int);
+    callback set-bit-rate(int);
+    callback set-format(int);
+    callback step-preamp(int);
+    callback step-fallback(int);
+    callback set-prevent-clipping(bool);
+    callback set-resume(int);
+    callback set-device(int);
+    callback add-folder;
+    callback remove-folder(int);
+    callback rescan;
+    // The `i`th server, or with -1 none: the local library alone.
+    callback choose-server(int);
+    callback add-server;
+    callback edit-server(int);
+    callback remove-server(int);
+    callback check-server;
+    callback save-server;
+    callback rescan-server;
+    callback set-sync-queue(bool);
+    callback set-scrobble(bool);
+    callback show-log;
+    callback save-report;
+    callback open-report-folder(string);
+    callback check-updates;
+    callback download-update;
+}
+
+component GroupItem inherits NavItem {
+    in property <Group> group;
+    current: Settings.group == root.group;
+    clicked => { Settings.group = root.group; }
+}
+
+component Groups inherits VerticalLayout {
+    spacing: 2px;
+    alignment: start;
+    GroupItem {
+        group: Group.playback;
+        name: @tr("Playback");
+    }
+    GroupItem {
+        group: Group.appearance;
+        name: @tr("Appearance");
+    }
+    GroupItem {
+        group: Group.local;
+        name: @tr("Local music");
+    }
+    GroupItem {
+        group: Group.servers;
+        name: @tr("Servers");
+    }
+    GroupItem {
+        group: Group.troubleshooting;
+        name: @tr("Troubleshooting");
+    }
+    GroupItem {
+        group: Group.about;
+        name: @tr("About infrasonic");
+    }
+}
+
+component Playback inherits VerticalLayout {
+    alignment: start;
+    if Settings.with-server: SettingRow {
+        name: @tr("Streaming");
+        hint: @tr("The quality songs from the server play in.");
+        Select {
+            name: @tr("Streaming");
+            y: (parent.height - self.height) / 2;
+            blank: @tr("Original file");
+            options: ["", "320 kbit/s", "256 kbit/s", "192 kbit/s", "160 kbit/s", "128 kbit/s", "96 kbit/s", "64 kbit/s"];
+            selected: Settings.bit-rate;
+            chosen(i) => { Settings.set-bit-rate(i); }
+        }
+    }
+    if Settings.with-server && Settings.bit-rate > 0: SettingRow {
+        name: @tr("Format when converting");
+        Select {
+            name: @tr("Format when converting");
+            y: (parent.height - self.height) / 2;
+            blank: @tr("Server default");
+            options: ["Opus", "MP3", "AAC", ""];
+            selected: Settings.format;
+            chosen(i) => { Settings.set-format(i); }
+        }
+    }
+    SettingRow {
+        name: @tr("ReplayGain");
+        hint: @tr("Evens out how loud songs are, by what their tags say.");
+        Segmented {
+            name: @tr("ReplayGain");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("Off"), @tr("Track"), @tr("Album"), @tr("Auto")];
+            selected: Settings.replay-gain;
+            chosen(i) => { Settings.set-replay-gain(i); }
+        }
+    }
+    SettingRow {
+        name: @tr("ReplayGain preamp");
+        hint: @tr("Added to what the tags say.");
+        Stepper {
+            name: @tr("ReplayGain preamp");
+            value: Settings.preamp;
+            step(by) => { Settings.step-preamp(by); }
+        }
+    }
+    SettingRow {
+        name: @tr("Songs without ReplayGain");
+        hint: @tr("How much louder or quieter they play.");
+        Stepper {
+            name: @tr("Songs without ReplayGain");
+            value: Settings.fallback;
+            step(by) => { Settings.step-fallback(by); }
+        }
+    }
+    SettingRow {
+        name: @tr("Prevent clipping");
+        hint: @tr("Raises a song only as far as it does not distort.");
+        Switch {
+            name: @tr("Prevent clipping");
+            y: (parent.height - self.height) / 2;
+            on: Settings.prevent-clipping;
+            toggled(on) => { Settings.set-prevent-clipping(on); }
+        }
+    }
+    SettingRow {
+        name: @tr("Crossfade");
+        Segmented {
+            name: @tr("Crossfade");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("Off"), "2 s", "4 s", "6 s", "8 s", "12 s"];
+            selected: Settings.crossfade;
+            chosen(i) => { Settings.set-crossfade(i); }
+        }
+    }
+    SettingRow {
+        name: @tr("Continue long tracks");
+        hint: @tr("Audio books and podcasts start where you stopped.");
+        Select {
+            name: @tr("Continue long tracks");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("Off"), @tr("From {0} minutes", 5), @tr("From {0} minutes", 10), @tr("From {0} minutes", 15), @tr("From {0} minutes", 30), @tr("From {0} minutes", 60)];
+            selected: Settings.resume;
+            chosen(i) => { Settings.set-resume(i); }
+        }
+    }
+    SettingRow {
+        name: @tr("Output device");
+        Select {
+            name: @tr("Output device");
+            y: (parent.height - self.height) / 2;
+            width: 300px;
+            blank: @tr("System");
+            options: Settings.devices;
+            selected: Settings.device;
+            chosen(i) => { Settings.set-device(i); }
+        }
+    }
+}
+
+component Appearance inherits VerticalLayout {
+    alignment: start;
+    SettingRow {
+        name: @tr("Theme");
+        Segmented {
+            name: @tr("Theme");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("System"), @tr("Light"), @tr("Dark"), @tr("Black")];
+            selected: Settings.theme == Theme.light ? 1 : Settings.theme == Theme.dark ? 2 : Settings.theme == Theme.black ? 3 : 0;
+            chosen(i) => { Settings.set-theme(i == 1 ? Theme.light : i == 2 ? Theme.dark : i == 3 ? Theme.black : Theme.system); }
+        }
+    }
+    SettingRow {
+        name: @tr("Language");
+        Segmented {
+            name: @tr("Language");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("System"), "English", "Deutsch"];
+            selected: Settings.language;
+            chosen(i) => { Settings.set-language(i); }
+        }
+    }
+}
+
+// A library folder: its path, on hover the button that removes it.
+component Folder inherits Rectangle {
+    in property <string> path;
+    callback remove;
+    height: 48px;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Tokens.line;
+    }
+    touch := TouchArea {
+        HorizontalLayout {
+            spacing: Tokens.space * 3;
+            Icon {
+                icon: Icons.folder;
+                color: Tokens.text-3;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.path;
+                color: Tokens.text;
+                font-size: 14px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if touch.has-hover: IconButton {
+                icon: Icons.remove;
+                name: @tr("Remove");
+                size: 36px;
+                y: (parent.height - self.height) / 2;
+                clicked => { root.remove(); }
+            }
+        }
+    }
+}
+
+component Local inherits VerticalLayout {
+    alignment: start;
+    spacing: Tokens.space * 2;
+    Text {
+        text: Settings.folders.length == 0 ? @tr("Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are.") : Settings.scanning ? @tr("Reading {0} of {1} files…", Settings.scan-done, Settings.scan-total) : @tr("{n} song" | "{n} songs" % Settings.songs);
+        color: Tokens.text-2;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    VerticalLayout {
+        for path[i] in Settings.folders: Folder {
+            path: path;
+            remove => { Settings.remove-folder(i); }
+        }
+    }
+    HorizontalLayout {
+        padding-top: Tokens.space * 2;
+        spacing: Tokens.space * 2;
+        alignment: start;
+        Button {
+            text: @tr("Add folder");
+            icon: Icons.folder-plus;
+            clicked => { Settings.add-folder(); }
+        }
+        if Settings.folders.length > 0: Button {
+            text: Settings.scanning ? @tr("Reading…") : @tr("Read again");
+            icon: Icons.rescan;
+            clicked => { Settings.rescan(); }
+        }
+    }
+}
+
+// A server to choose: a round mark, filled for the one chosen, its name and address; on hover what changes or
+// forgets it.
+component ServerItem inherits Rectangle {
+    in property <string> name;
+    in property <string> address;
+    in property <bool> current;
+    in property <bool> editable: true;
+    callback choose;
+    callback edit;
+    callback remove;
+    min-height: 64px;
+    border-radius: Tokens.radius-control;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: radio-button;
+    accessible-label: root.name;
+    accessible-checked: root.current;
+    accessible-action-default => { root.choose(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.choose(); }
+        HorizontalLayout {
+            padding-left: Tokens.space * 3;
+            padding-right: Tokens.space * 2;
+            spacing: Tokens.space * 4;
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 10px;
+                border-width: root.current ? 0 : 1.5px;
+                border-color: Tokens.text-3;
+                background: root.current ? Tokens.accent : transparent;
+                if root.current: Icon {
+                    icon: Icons.check;
+                    color: Tokens.on-accent;
+                    width: 14px;
+                    height: 14px;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: root.name;
+                    color: Tokens.text;
+                    font-size: Tokens.size-body;
+                    font-weight: root.current ? 600 : 400;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.address;
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    overflow: elide;
+                }
+            }
+            if root.editable && touch.has-hover: IconButton {
+                icon: Icons.edit;
+                name: @tr("Change {0}", root.name);
+                y: (parent.height - self.height) / 2;
+                clicked => { root.edit(); }
+            }
+            if root.editable && touch.has-hover: IconButton {
+                icon: Icons.delete;
+                name: @tr("Remove {0}", root.name);
+                y: (parent.height - self.height) / 2;
+                clicked => { root.remove(); }
+            }
+        }
+    }
+}
+
+component Servers inherits VerticalLayout {
+    in property <bool> server;
+    in property <string> server-name;
+    alignment: start;
+    spacing: Tokens.space * 2;
+    Text {
+        text: @tr("Albums and songs come from the server chosen. The folders under Local music stay with them.");
+        color: Tokens.text-2;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    VerticalLayout {
+        for row[i] in Settings.servers: ServerItem {
+            name: row.name;
+            address: row.current && Settings.server-kind != "" ? row.address + " · " + Settings.server-kind : row.address;
+            current: row.current;
+            choose => { Settings.choose-server(i); }
+            edit => { Settings.edit-server(i); }
+            remove => { Settings.remove-server(i); }
+        }
+        ServerItem {
+            name: @tr("Without server");
+            address: @tr("Local music only");
+            current: !root.server;
+            editable: false;
+            choose => { Settings.choose-server(-1); }
+        }
+    }
+    HorizontalLayout {
+        padding-top: Tokens.space * 2;
+        alignment: start;
+        Button {
+            text: @tr("Add server");
+            icon: Icons.plus;
+            clicked => { Settings.add-server(); }
+        }
+    }
+    if root.server: VerticalLayout {
+        padding-top: 28px;
+        Text {
+            text: root.server-name;
+            color: Tokens.text;
+            font-size: Tokens.size-group;
+            font-weight: 600;
+        }
+        SettingRow {
+            name: @tr("Read the library on the server again");
+            hint: Settings.server-scanning ? @tr("Reading… {n} song" | "Reading… {n} songs" % max(0, Settings.server-songs)) : Settings.server-songs >= 0 ? @tr("{n} song" | "{n} songs" % Settings.server-songs) : "";
+            Button {
+                y: (parent.height - self.height) / 2;
+                text: @tr("Read again");
+                icon: Icons.rescan;
+                clicked => { Settings.rescan-server(); }
+            }
+        }
+        SettingRow {
+            name: @tr("Save the queue on the server");
+            hint: @tr("Other players carry on where you stopped.");
+            Switch {
+                name: @tr("Save the queue on the server");
+                y: (parent.height - self.height) / 2;
+                on: Settings.sync-queue;
+                toggled(on) => { Settings.set-sync-queue(on); }
+            }
+        }
+        SettingRow {
+            name: @tr("Report plays");
+            hint: @tr("Without a connection infrasonic keeps them and reports them later.");
+            Switch {
+                name: @tr("Report plays");
+                y: (parent.height - self.height) / 2;
+                on: Settings.scrobble;
+                toggled(on) => { Settings.set-scrobble(on); }
+            }
+        }
+    }
+}
+
+// A server to add or change: address, login, name; checked against the server before it is kept.
+component ServerForm inherits VerticalLayout {
+    alignment: start;
+    spacing: 18px;
+    max-width: 520px;
+    Field {
+        name: @tr("Server address");
+        placeholder: "https://music.example.org";
+        text <=> Settings.form-url;
+        problem: Settings.form-problem == 1 ? @tr("The server does not answer at this address.") : "";
+    }
+    HorizontalLayout {
+        alignment: start;
+        Segmented {
+            name: @tr("Login");
+            options: [@tr("Password"), @tr("API key")];
+            selected: Settings.form-api-key ? 1 : 0;
+            chosen(i) => { Settings.form-api-key = i == 1; }
+        }
+    }
+    if !Settings.form-api-key: Field {
+        name: @tr("User name");
+        text <=> Settings.form-user;
+    }
+    if !Settings.form-api-key: Field {
+        name: @tr("Password");
+        secret: true;
+        text <=> Settings.form-password;
+        placeholder: Settings.form-new ? "" : @tr("As before");
+        hint: @tr("Kept in the system's keyring, not in the configuration file.");
+        problem: Settings.form-problem == 2 ? @tr("The server does not take this user name and password.") : "";
+    }
+    if Settings.form-api-key: Field {
+        name: @tr("API key");
+        secret: true;
+        text <=> Settings.form-key;
+        problem: Settings.form-problem == 2 ? @tr("The server does not take this API key.") : "";
+    }
+    Field {
+        name: @tr("Name");
+        text <=> Settings.form-name;
+        hint: @tr("What the server is called in the sidebar.");
+    }
+    Text {
+        text: @tr("Advanced");
+        color: Tokens.text-2;
+        font-size: 14px;
+    }
+    CheckBox {
+        name: @tr("Trust the server's own certificate");
+        hint: Settings.form-problem == 3 ? @tr("The server's certificate is not trusted. If you made it yourself, tick this.") : @tr("For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted.");
+        on <=> Settings.form-self-signed;
+    }
+    if !Settings.form-api-key: CheckBox {
+        name: @tr("Send the password without a token");
+        hint: @tr("Only for old servers that know no tokens.");
+        on <=> Settings.form-plain;
+    }
+    if Settings.form-problem == 4 || Settings.form-server != "" || Settings.form-busy: HorizontalLayout {
+        spacing: Tokens.space * 2;
+        if Settings.form-server != "": Icon {
+            icon: Icons.check;
+            color: Tokens.accent;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: Settings.form-busy ? @tr("Asking the server…") : Settings.form-problem == 4 ? @tr("The server answered, but not as a Subsonic server does.") : @tr("Connected to {0}", Settings.form-server);
+            color: Settings.form-problem == 4 && !Settings.form-busy ? Tokens.danger : Tokens.text;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+    }
+    HorizontalLayout {
+        alignment: start;
+        spacing: Tokens.space * 2;
+        Button {
+            main: true;
+            text: @tr("Save");
+            clicked => { Settings.save-server(); }
+        }
+        Button {
+            text: @tr("Check connection");
+            clicked => { Settings.check-server(); }
+        }
+        Button {
+            text: @tr("Cancel");
+            clicked => { Settings.form-open = false; }
+        }
+    }
+}
+
+component Troubleshooting inherits VerticalLayout {
+    alignment: start;
+    spacing: Tokens.space * 2;
+    init => { Settings.show-log(); }
+    SettingRow {
+        name: @tr("Error report");
+        hint: Settings.report != "" ? @tr("Saved as {0}", Settings.report) : Settings.report-problem != "" ? @tr("Could not save it: {0}", Settings.report-problem) : @tr("A text file for the developer: the build, the system, the settings that matter and the log");
+        HorizontalLayout {
+            spacing: Tokens.space * 2;
+            alignment: end;
+            if Settings.report != "": Button {
+                y: (parent.height - self.height) / 2;
+                text: @tr("Show folder");
+                icon: Icons.folder;
+                clicked => { Settings.open-report-folder(Settings.report); }
+            }
+            Button {
+                y: (parent.height - self.height) / 2;
+                text: @tr("Save");
+                clicked => { Settings.save-report(); }
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-top: Tokens.space * 2;
+        Text {
+            horizontal-stretch: 1;
+            text: @tr("Log");
+            color: Tokens.text;
+            font-size: Tokens.size-body;
+            vertical-alignment: center;
+        }
+        IconButton {
+            icon: Icons.rescan;
+            name: @tr("Show the newest lines");
+            size: 36px;
+            clicked => { Settings.show-log(); }
+        }
+    }
+    VerticalLayout {
+        spacing: Tokens.space;
+        for line in Settings.log: HorizontalLayout {
+            spacing: Tokens.space * 3;
+            Text {
+                text: line.time;
+                color: Tokens.text-3;
+                font-size: Tokens.size-meta;
+                width: 64px;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: line.text;
+                color: line.level >= 3 ? Tokens.danger : line.level == 2 ? Tokens.text : Tokens.text-2;
+                font-size: Tokens.size-meta;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+component About inherits VerticalLayout {
+    alignment: start;
+    SettingRow {
+        name: @tr("Version");
+        Text {
+            text: Settings.version;
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+    SettingRow {
+        name: @tr("Build");
+        Text {
+            text: Settings.build;
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+    SettingRow {
+        name: @tr("Commit");
+        Text {
+            text: Settings.commit;
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+    SettingRow {
+        name: @tr("Date");
+        Text {
+            text: Settings.date;
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+    SettingRow {
+        name: @tr("Licence");
+        Text {
+            text: "GPL-3.0-only";
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+    if Settings.updates: SettingRow {
+        name: @tr("Updates");
+        hint: Settings.update == Update.checking ? @tr("Looking …") : Settings.update == Update.current ? @tr("infrasonic is up to date.") : Settings.update == Update.newer ? @tr("Build {0} is out.", Settings.update-build) : Settings.update == Update.failed ? @tr("Could not look: {0}", Settings.update-problem) : "";
+        Button {
+            y: (parent.height - self.height) / 2;
+            text: Settings.update == Update.newer ? @tr("Download") : @tr("Look for a new version now");
+            main: Settings.update == Update.newer;
+            clicked => {
+                if Settings.update == Update.newer {
+                    Settings.download-update();
+                } else {
+                    Settings.check-updates();
+                }
+            }
+        }
+    }
+    SettingRow {
+        name: @tr("Source code");
+        Text {
+            text: "github.com/FionaPreroll/infrasonic";
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    in property <length> pad;
+    in property <bool> server;
+    in property <string> server-name;
+    // Narrow: the groups as a row above the settings instead of a column beside them.
+    property <bool> narrow: root.width < Tokens.layout-medium;
+    property <bool> form: Settings.group == Group.servers && Settings.form-open;
+    property <string> title: root.form ? (Settings.form-new ? @tr("Add server") : @tr("Change server")) : Settings.group == Group.playback ? @tr("Playback") : Settings.group == Group.appearance ? @tr("Appearance") : Settings.group == Group.local ? @tr("Local music") : Settings.group == Group.servers ? @tr("Servers") : Settings.group == Group.troubleshooting ? @tr("Troubleshooting") : @tr("About infrasonic");
+    HorizontalLayout {
+        if !root.narrow: Rectangle {
+            width: 220px;
+            Rectangle {
+                x: parent.width - 1px;
+                width: 1px;
+                background: Tokens.line;
+            }
+            Groups {
+                padding: 12px;
+                padding-top: 28px;
+            }
+        }
+        Flickable {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                padding-left: root.narrow ? root.pad : 40px;
+                padding-right: root.narrow ? root.pad : 40px;
+                padding-top: 28px;
+                padding-bottom: 48px;
+                spacing: 20px;
+                alignment: start;
+                if root.narrow: Groups { }
+                if root.form: HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        height: 24px;
+                        accessible-role: button;
+                        accessible-label: @tr("Servers");
+                        accessible-action-default => { Settings.form-open = false; }
+                        back-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Settings.form-open = false; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Icon {
+                                    icon: Icons.back;
+                                    color: back-touch.has-hover ? Tokens.text : Tokens.text-2;
+                                    width: 16px;
+                                    height: 16px;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                Text {
+                                    text: @tr("Servers");
+                                    color: back-touch.has-hover ? Tokens.text : Tokens.text-2;
+                                    font-size: 14px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    PageTitle {
+                        title: root.title;
+                        max-width: 760px;
+                    }
+                }
+                VerticalLayout {
+                    max-width: 760px;
+                    if Settings.group == Group.playback: Playback { }
+                    if Settings.group == Group.appearance: Appearance { }
+                    if Settings.group == Group.local: Local { }
+                    if Settings.group == Group.servers && !Settings.form-open: Servers {
+                        server: root.server;
+                        server-name: root.server-name;
+                    }
+                    if root.form: ServerForm { }
+                    if Settings.group == Group.troubleshooting: Troubleshooting { }
+                    if Settings.group == Group.about: About { }
+                }
+            }
+        }
+    }
+}

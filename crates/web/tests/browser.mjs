@@ -148,22 +148,40 @@ async function playAlbum(page) {
   await waitPlaying(page, 1);
 }
 
-// Queue and lyrics belong to the player bar, everything else to the sidebar.
+// A control of the player: below 1024 px most of them are on the player's own page, which the
+// small player bar opens.
+async function clickPlayer(page, selector) {
+  if (await page.isVisible(".player .open-player")) {
+    await page.click(".player .open-player");
+    await page.waitForSelector(".player.sheet");
+  }
+  await page.click(`.player ${selector}`);
+}
+
+// Queue and lyrics belong to the player, everything else to the sidebar.
 const inPlayer = { "#/queue": "Queue", "#/lyrics": "Lyrics" };
 
 async function clickNav(page, hash) {
   if (inPlayer[hash]) {
-    await page.click(`.player button:has(svg[data-icon=${inPlayer[hash]}])`);
+    await clickPlayer(page, `button:has(svg[data-icon=${inPlayer[hash]}])`);
   } else if (mobile) {
     await page.evaluate((h) => { location.hash = h; }, hash);
   } else {
-    await page.click(`.sidebar a[href="${hash}"]`);
+    // the rail's Albums link is in the page too, hidden
+    await page.click(`.sidebar a[href="${hash}"]:visible`);
   }
+}
+
+// A group of the settings, as its link beside the page opens it.
+async function settings(page, group) {
+  await clickNav(page, "#/settings");
+  await page.click(`.groups a[href="#/settings/${group}"]`);
+  await page.waitForSelector(`.groups a.active[href="#/settings/${group}"]`);
 }
 
 // The error report as Settings › Troubleshooting downloads it.
 async function errorReport(page) {
-  await clickNav(page, "#/settings");
+  await settings(page, "troubleshooting");
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.click("button:has-text('Export error report')"),
@@ -200,9 +218,11 @@ for (const [name, server] of servers) {
   });
 
   await step("album lists in the sidebar", async () => {
-    await page.click('.sidebar a[href="#/albums/newest"]');
-    await page.waitForSelector('.sidebar a.active[href="#/albums/newest"]');
-    await page.click('.sidebar a[href="#/albums/alphabeticalByName"]');
+    // a phone has them as chips above the albums
+    const lists = mobile ? ".list-chips" : ".sidebar";
+    await page.click(`${lists} a[href="#/albums/newest"]:visible`);
+    await page.waitForSelector(`${lists} a.active[href="#/albums/newest"]:visible`);
+    await page.click(`${lists} a[href="#/albums/alphabeticalByName"]:visible`);
     await page.waitForFunction(() => location.hash === "#/albums/alphabeticalByName");
     // The grid of the previous tab may still show for a moment.
     await page.waitForFunction(() => {
@@ -210,6 +230,36 @@ for (const [name, server] of servers) {
       const sorted = [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
       return names.length >= 3 && JSON.stringify(names) === JSON.stringify(sorted);
     }, null, { timeout: 10000 });
+  });
+
+  await step("back to an album list where it was left", async () => {
+    const size = page.viewportSize();
+    // small enough that the test music's albums scroll
+    await page.setViewportSize({ width: size.width, height: 360 });
+    await page.evaluate(() => { location.hash = "#/albums/alphabeticalByName"; });
+    await page.waitForSelector(".grid .card");
+    const top = await page.evaluate(async () => {
+      const main = document.querySelector("main");
+      main.scrollTop = main.scrollHeight;
+      await new Promise((r) => main.addEventListener("scroll", r, { once: true }));
+      return main.scrollTop;
+    });
+    if (top < 20) throw new Error(`the list does not scroll (${top})`);
+    // clicked in the page, so that nothing scrolls the card into view first
+    await page.evaluate(() => [...document.querySelectorAll(".grid .card a.name")].pop().click());
+    await page.waitForSelector("table.songs tbody tr");
+    // a new page starts at the top
+    await page.waitForFunction(() => document.querySelector("main").scrollTop === 0, null, { timeout: 10000 })
+      .catch(async () => {
+        throw new Error(`album page scrolled to ${await page.evaluate(() => document.querySelector("main").scrollTop)}`);
+      });
+    await page.click("a.back");
+    await page.waitForFunction((t) => Math.abs(document.querySelector("main").scrollTop - t) < 2, top, { timeout: 10000 })
+      .catch(async () => {
+        const at = await page.evaluate(() => [location.hash, document.querySelector("main").scrollTop, document.querySelector("main").scrollHeight]);
+        throw new Error(`back at ${at.join(", ")} instead of scrolled to ${top}`);
+      });
+    await page.setViewportSize(size);
   });
 
   await step("songs and genres", async () => {
@@ -337,7 +387,7 @@ for (const [name, server] of servers) {
         if (tries === 30) throw new Error(`no presets in the report:\n${table}`);
         await page.waitForTimeout(1000);
       }
-      await page.click(".player .vis-thumb");
+      await clickPlayer(page, ".vis-thumb");
       await page.waitForSelector(".vis-page canvas");
       await page.click(".vis-bar button:has(svg[data-icon=Close])");
       await page.waitForSelector(".player .vis-thumb", { state: "detached" });
@@ -349,7 +399,7 @@ for (const [name, server] of servers) {
           const b = new Uint8Array(await (await fetch("visualizer/starter.zip")).arrayBuffer());
           return Array.from(b);
         });
-        await clickNav(page, "#/settings");
+        await settings(page, "visualizer");
         await page.setInputFiles("label.file input", { name: "mine.zip", mimeType: "application/zip", buffer: Buffer.from(zip) });
         await page.waitForSelector("text=24 presets added.", { timeout: 30000 });
         await page.locator(".pick li", { hasText: "mine.zip" }).locator("button").click();
@@ -376,7 +426,7 @@ for (const [name, server] of servers) {
           for (const k of Object.keys(localStorage).filter((k) => k.startsWith("fill-"))) localStorage.removeItem(k);
         });
         await star.click();
-        await clickNav(page, "#/settings");
+        await settings(page, "visualizer");
       });
 
       const offered = await page.evaluate(async () => (await fetch("visualizer/lactea-presets.json")).ok);
@@ -385,7 +435,7 @@ for (const [name, server] of servers) {
           await page.click("button:has-text('Download the full collection')");
           await page.waitForSelector("text=Full collection: version", { timeout: 300000 });
           await page.waitForFunction(() => /^[0-9]{4,} presets$/.test(
-            [...document.querySelectorAll(".settings p.muted")].map((p) => p.textContent).find((t) => / presets$/.test(t)) || ""),
+            [...document.querySelectorAll(".group p.muted")].map((p) => p.textContent).find((t) => / presets$/.test(t)) || ""),
           null, { timeout: 60000 });
           await page.click("button:has-text('Remove the full collection')");
           await page.waitForSelector("button:has-text('Download the full collection')");
@@ -474,7 +524,7 @@ for (const [name, server] of servers) {
 
   await step("star the playing song (l) and see it in favorites", async () => {
     await page.keyboard.press("l");
-    await page.waitForSelector(".player .star.on");
+    await page.waitForSelector(".player .star.on", { state: "attached" });
     await clickNav(page, "#/songs");
     await page.selectOption(".page-head select", "favorites");
     await page.waitForFunction(() => location.hash === "#/songs/favorites");
@@ -482,11 +532,11 @@ for (const [name, server] of servers) {
     const t = await page.textContent("table.songs");
     if (!t.includes("Middle A")) throw new Error("starred song missing");
     await page.keyboard.press("l");
-    await page.waitForSelector(".player .star:not(.on)");
+    await page.waitForSelector(".player .star:not(.on)", { state: "attached" });
   });
 
   await step("artist page", async () => {
-    await page.click(".player .artist");
+    await clickPlayer(page, ".artist");
     await page.waitForSelector(".head h1");
     const h = await page.textContent(".head h1");
     if (!h.includes("Infrasonic Test Ensemble")) throw new Error(`artist page shows ${h}`);
@@ -589,12 +639,106 @@ for (const [name, server] of servers) {
     await page.selectOption("#backend", "auto");
   });
 
+  await step("settings: search, theme, equalizer and the sidebar's sections", async () => {
+    await clickNav(page, "#/settings");
+    // the search finds a setting in another group
+    await page.fill(".groups input", "crossf");
+    await page.waitForSelector(".group h2.found-in:has-text('Playback')");
+    await page.waitForSelector(".group .setting .name:text-is('Crossfade')");
+    await page.fill(".groups input", "");
+    await settings(page, "appearance");
+    await page.click(".segmented button:has-text('Black')");
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "black");
+    await page.click(".segmented button:has-text('System')");
+    // a section switched off leaves the sidebar; ↑ on its handle moves it up
+    const genres = page.locator(".nav-row", { hasText: "Genres" }).locator(".switch");
+    await genres.click();
+    await page.waitForSelector('.sidebar a[href="#/genres"]', { state: "detached" });
+    await genres.click();
+    await page.waitForSelector('.sidebar a[href="#/genres"]', { state: "attached" });
+    const order = () => page.$$eval(".nav-row .name", (n) => n.map((e) => e.textContent));
+    const before = await order();
+    await page.focus("#grip-Songs");
+    await page.keyboard.press("ArrowUp");
+    await page.waitForFunction((b) => document.querySelectorAll(".nav-row .name")[b.indexOf("Songs") - 1]?.textContent === "Songs", before);
+    // the handle keeps the focus, for the next key
+    await page.waitForFunction(() => document.activeElement?.id === "grip-Songs");
+    await page.keyboard.press("ArrowDown");
+    await page.waitForFunction((b) => [...document.querySelectorAll(".nav-row .name")].map((e) => e.textContent).join() === b.join(), before);
+    // the equalizer's bands show when it is on, and it stays on after a reload
+    await settings(page, "playback");
+    await page.click(".setting:has-text('Equalizer on') .switch");
+    // the preamp and ten bands
+    await page.waitForFunction(() => document.querySelectorAll(".eq .band").length === 11);
+    // Firefox may hold the load event for the audio element of the step before
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForSelector(".eq .band");
+    await page.click(".setting:has-text('Equalizer on') .switch");
+    await page.waitForSelector(".eq", { state: "detached" });
+    // the player bar opens it straight away
+    await clickNav(page, "#/albums/alphabeticalByName");
+    await clickPlayer(page, "button[aria-label=Equalizer]");
+    await page.waitForSelector("#equalizer");
+  });
+
+  if (!mobile) {
+    await step("three widths: sidebar, rail and bottom bar; the player's own page", async () => {
+      const size = page.viewportSize();
+      const shots = process.env.INFRASONIC_SCREENSHOTS;
+      const shown = (sel) => page.isVisible(sel);
+      // dark and light, for the pull request (the artifact web-screenshots in CI)
+      const shoot = async (what) => {
+        if (!shots) return;
+        for (const colorScheme of ["dark", "light"]) {
+          await page.emulateMedia({ colorScheme });
+          await page.screenshot({ path: `${shots}/${name}-${what}-${colorScheme}.png` });
+        }
+        await page.emulateMedia({ colorScheme: null });
+      };
+      // the page stays as it is while the window changes: nothing is drawn again
+      await clickNav(page, "#/albums/alphabeticalByName");
+      await page.waitForSelector(".grid .card");
+      await page.evaluate(() => { document.querySelector(".grid .card").dataset.kept = "yes"; });
+      for (const [width, height, kind] of [[1280, 860, "expanded"], [800, 1000, "medium"], [390, 844, "compact"]]) {
+        await page.setViewportSize({ width, height });
+        if (!(await page.$(".grid .card[data-kept=yes]"))) throw new Error(`${kind}: the albums were drawn again`);
+        const want = {
+          expanded: { ".sidebar .sub": true, ".sidebar .rail-only": false, ".list-chips": false, ".bottombar": false, ".player .seek": true },
+          medium: { ".sidebar .sub": false, ".sidebar .rail-only": true, ".list-chips": true, ".bottombar": false, ".player .seek": false },
+          compact: { ".sidebar": false, ".topbar": true, ".list-chips": true, ".bottombar": true, ".player .seek": false },
+        }[kind];
+        for (const [sel, on] of Object.entries(want)) {
+          if ((await shown(sel)) !== on) throw new Error(`${kind}: ${sel} ${on ? "missing" : "shown"}`);
+        }
+        await shoot(`${kind}-albums`);
+        if (kind !== "expanded") {
+          await page.click(".player .open-player");
+          await page.waitForSelector(".player.sheet .seek", { state: "visible" });
+          await shoot(`${kind}-player`);
+          await page.click(".player .sheet-top button");
+          await page.waitForSelector(".player:not(.sheet)");
+          // back on the albums, drawn anew
+          await page.waitForSelector(".grid .card");
+          await page.evaluate(() => { document.querySelector(".grid .card").dataset.kept = "yes"; });
+        }
+      }
+      // a phone on its side: the cover beside the controls
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.click(".player .open-player");
+      const [cover, now] = await Promise.all([".player.sheet .thumb", ".player.sheet .now"].map((s) => page.locator(s).boundingBox()));
+      if (!(cover && now && now.x > cover.x + cover.width)) throw new Error(`landscape: title at ${now?.x}, cover ends at ${cover && cover.x + cover.width}`);
+      await shoot("landscape-player");
+      await page.click(".player .sheet-top button");
+      await page.setViewportSize(size);
+    });
+  }
+
   await step("German texts", async () => {
-    await page.evaluate(() => { location.hash = "#/settings"; });
+    await page.evaluate(() => { location.hash = "#/settings/appearance"; });
     await page.selectOption("#language", "de");
-    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Einstellungen", null, { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Darstellung", null, { timeout: 20000 });
     await page.selectOption("#language", "en");
-    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Settings", null, { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Appearance", null, { timeout: 20000 });
   });
 
   await step("reload keeps the login", async () => {
@@ -619,7 +763,7 @@ for (const [name, server] of servers) {
   });
 
   await step("log out forgets the server", async () => {
-    await page.evaluate(() => { location.hash = "#/settings"; });
+    await page.evaluate(() => { location.hash = "#/settings/servers"; });
     await page.click("text=Log out and forget this server");
     await page.waitForSelector("#login");
     const stored = await page.evaluate(() => localStorage.getItem("infrasonic.profiles"));

@@ -1,0 +1,76 @@
+[package]
+name = "infrasonic-desktop"
+description = "Desktop player for infrasonic: a native window with Slint, the local music library, the visualizer on the same GPU"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+infrasonic-core = { workspace = true, features = ["keyring"] }
+infrasonic-engine = { workspace = true, features = ["cpal-output"] }
+infrasonic-subsonic.workspace = true
+infrasonic-visualizer.workspace = true
+infrasonic-library.workspace = true
+tokio.workspace = true
+parking_lot.workspace = true
+url.workspace = true
+rand.workspace = true
+# The system's language, for the language setting "System" (Slint reads it the same way).
+sys-locale = "0.3"
+# Covers, made small for the album grid.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+# The folder picker: the desktop portal on Linux (pure Rust, no GTK), the system's dialog on macOS and Windows.
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
+# Pure Rust: winit for the window, femtovg on wgpu 30 (the visualizer's) to draw, the software renderer for the
+# screenshot test. GPL-3.0-only is among Slint's licences.
+slint = { version = "~1.19", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "accessibility",
+    "backend-winit",
+    "renderer-femtovg-wgpu",
+    "renderer-software",
+    "unstable-wgpu-30",
+    "raw-window-handle-06",
+] }
+# The system's media controls: MPRIS over zbus (pure Rust) on Linux, Now Playing on macOS, SMTC on Windows.
+souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
+anyhow.workspace = true
+# The update check: version.json of the release desktop-latest.
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+
+# Fontconfig (how Slint's font library finds the system's fonts on Linux) loaded when the player starts instead of
+# linked: the build needs no fontconfig headers.
+[target.'cfg(all(target_os = "linux", not(target_os = "android")))'.dependencies]
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+
+# The window's handle, for the media controls.
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+
+[build-dependencies]
+slint-build = "~1.19"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# The workspace's lints, but `unsafe_code` denied instead of forbidden: the code Slint generates from `ui/` allows it
+# for its own vtables, and a forbid cannot be lifted there. The crate's own code has none.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+large_enum_variant = "allow"

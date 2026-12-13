@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=infrasonic
+GenericName=Music player
+GenericName[de]=Musikplayer
+Comment=Play the music in your folders
+Comment[de]=Spielt die Musik in deinen Ordnern
+Exec=infrasonic-desktop
+Icon=infrasonic
+Terminal=false
+Categories=AudioVideo;Audio;Player;

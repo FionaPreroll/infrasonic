@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.fionapreroll.infrasonic.playback
 
+import io.github.fionapreroll.infrasonic.core.SleepMode
 import io.github.fionapreroll.infrasonic.ui.Shortcut
 import io.github.fionapreroll.infrasonic.ui.currentLyricsLine
 import io.github.fionapreroll.infrasonic.ui.dropTarget
@@ -10,7 +11,6 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,24 +33,6 @@ class ComfortTest {
         assertEquals(mapOf(true to 2f, false to 0.5f), saved)
         assertEquals(2f, p.speed.value)
         assertTrue(p.spoken.value)
-    }
-
-    @Test
-    fun spokenWord() {
-        assertTrue(isSpoken("podcast", null, 300.0, 15))
-        assertTrue(isSpoken(null, "Hörbuch", 200.0, 15))
-        assertTrue(isSpoken("music", null, 16 * 60.0, 15))
-        assertFalse(isSpoken("music", "Rock", 14 * 60.0, 15))
-        assertTrue("resume off still knows long tracks", isSpoken(null, null, 20 * 60.0, 0))
-        assertFalse(isSpoken(null, null, null, 15))
-    }
-
-    @Test
-    fun speedLabels() {
-        assertEquals("1×", speedLabel(1f))
-        assertEquals("2×", speedLabel(2f))
-        assertTrue(speedLabel(1.25f).matches(Regex("1[.,]25×")))
-        assertTrue(speedLabel(1.5f).matches(Regex("1[.,]5×")))
     }
 
     private class FakePlayer : SleepPlayer {
@@ -128,20 +110,6 @@ class ComfortTest {
         t.endOfSong()
         t.start(10)
         assertEquals("a timer replaces it", listOf(true, true, false, true, false), player.afterCurrent)
-    }
-
-    @Test
-    fun favoritesPlan() {
-        val p = planFavorites(
-            starred = setOf("a", "b", "c"),
-            pinned = setOf("a", "x", "y"),
-            auto = setOf("a", "y", "z"),
-        )
-        assertEquals(setOf("b", "c"), p.pin)
-        assertEquals("by hand stays, automatic and no longer starred goes", setOf("y"), p.unpin)
-        assertEquals(setOf("a", "b", "c"), p.auto)
-        val again = planFavorites(setOf("a", "b", "c"), setOf("a", "b", "c", "x"), p.auto)
-        assertTrue(again.pin.isEmpty() && again.unpin.isEmpty())
     }
 
     @Test

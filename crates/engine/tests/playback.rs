@@ -637,11 +637,13 @@ fn repeat_one_and_queue_edits() {
             .is_some_and(|c| c.track.title.contains("High A")),
         "{s:?}"
     );
+    // Middle A may end the queue before the clear arrives and stop playback by itself, so the
+    // first stop is no sign of the clear: wait for the events until the queue is empty.
     e.send(Command::Clear);
-    wait_for(&e, Duration::from_secs(2), |ev| {
-        *ev == Event::StateChanged(PlayState::Stopped)
+    wait_for(&e, Duration::from_secs(2), |_| {
+        let s = e.snapshot();
+        s.queue.is_empty() && s.state == PlayState::Stopped
     });
-    assert!(e.snapshot().queue.is_empty());
 }
 
 #[test]
@@ -735,6 +737,39 @@ fn lost_device_is_opened_again() {
     }
     assert!(lost, "no error after repeated failures");
     assert_eq!(opened.load(Ordering::SeqCst), 6);
+}
+
+#[test]
+fn output_opens_again_on_request() {
+    let opened = Arc::new(AtomicUsize::new(0));
+    let out = FlakyOutput {
+        inner: NullOutputFactory::new(SPEC, 1.0),
+        last: Arc::default(),
+        opened: opened.clone(),
+    };
+    let e = Engine::new(EngineConfig::default(), file_provider(), Box::new(out));
+    e.send(Command::SetQueue {
+        tracks: sine_album(),
+        start: 1,
+        position: 0.0,
+        play: true,
+    });
+    wait_for(
+        &e,
+        Duration::from_secs(5),
+        |ev| matches!(ev, Event::Position { position, .. } if *position > 1.0),
+    );
+    // Another device was chosen: the song plays on there, from about where it was.
+    e.send(Command::ReopenOutput);
+    wait_for(
+        &e,
+        Duration::from_secs(5),
+        |ev| matches!(ev, Event::Position { position, .. } if *position > 2.0),
+    );
+    let snap = e.snapshot();
+    assert_eq!(snap.state, PlayState::Playing);
+    assert_eq!(snap.current_index, Some(1));
+    assert_eq!(opened.load(Ordering::SeqCst), 2);
 }
 
 /// While Android moves the output (a call ends, headphones take over), a new output fails at

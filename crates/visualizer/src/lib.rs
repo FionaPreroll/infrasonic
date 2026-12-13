@@ -28,6 +28,7 @@ mod order;
 pub mod performance;
 mod playlist;
 mod render;
+mod scenes;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -41,6 +42,7 @@ pub use order::Order;
 use parking_lot::Mutex;
 pub use performance::PresetPerformance;
 pub use playlist::{Collections, preset_name};
+pub use scenes::scenes;
 
 /// How the visualizer renders.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -306,6 +308,8 @@ pub struct Visualizer {
     scope: Arc<Scope>,
     shared: Arc<Mutex<Shared>>,
     running: Mutex<Option<Running>>,
+    /// The preset is held because the song playing has one ([`Self::song_playing`]).
+    held_for_song: Mutex<bool>,
     /// The file that keeps Auto's memory, and the memory as it was last read or written.
     #[cfg(not(target_arch = "wasm32"))]
     kept: Mutex<Option<(PathBuf, AutoMemory)>>,
@@ -366,6 +370,7 @@ impl Visualizer {
             scope,
             shared: Arc::default(),
             running: Mutex::new(None),
+            held_for_song: Mutex::new(false),
             #[cfg(not(target_arch = "wasm32"))]
             kept: Mutex::new(None),
         }
@@ -482,7 +487,24 @@ impl Visualizer {
             + Sync
             + 'static,
     {
-        self.start(window, width, height, false);
+        self.start(false, move || render::Gpu::window(window, width, height));
+    }
+
+    /// Start rendering into textures of `width` x `height` pixels on `device` and `queue`, a host's that draws them
+    /// in its own window (a UI toolkit on wgpu): `show` gets each frame once drawn, on the render thread. Textures
+    /// attached before, or a window, are detached first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn attach_textures(
+        &self,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        width: u32,
+        height: u32,
+        show: impl FnMut(wgpu::Texture) + Send + 'static,
+    ) {
+        self.start(false, move || {
+            render::Gpu::textures(device, queue, width, height, Box::new(show))
+        });
     }
 
     /// Draw only the backdrop into `window`, as a still picture: without presets and audio, and without a frame
@@ -497,19 +519,15 @@ impl Visualizer {
             + Sync
             + 'static,
     {
-        self.start(window, width, height, true);
+        self.start(true, move || render::Gpu::window(window, width, height));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn start<W>(&self, window: W, width: u32, height: u32, still: bool)
-    where
-        W: wgpu::rwh::HasWindowHandle
-            + wgpu::rwh::HasDisplayHandle
-            + std::fmt::Debug
-            + Send
-            + Sync
-            + 'static,
-    {
+    fn start(
+        &self,
+        still: bool,
+        open: impl FnOnce() -> Result<render::Gpu, String> + Send + 'static,
+    ) {
         self.detach();
         let (tx, rx) = crossbeam_channel::unbounded();
         let (done_tx, done) = crossbeam_channel::bounded::<()>(0);
@@ -530,9 +548,9 @@ impl Visualizer {
                 // thread that is silently gone.
                 let run = std::panic::AssertUnwindSafe(|| {
                     if still {
-                        render::run_still(window, width, height, shared, rx)
+                        render::run_still(open, shared, rx)
                     } else {
-                        render::run(window, width, height, scope, shared, session, rx)
+                        render::run(open, scope, shared, session, rx)
                     }
                 });
                 if let Err(panic) = std::panic::catch_unwind(run) {
@@ -675,6 +693,34 @@ impl Visualizer {
 
     pub fn held(&self) -> bool {
         self.shared.lock().held
+    }
+
+    /// `song` plays, or the visualizer has just come up for it: the preset `library` gives it is
+    /// shown and held while it plays. Otherwise a preset held for the song before is let go,
+    /// and with `next` the next preset comes, unless one is held by hand.
+    pub fn song_playing(&self, song: Option<&str>, library: &library::PresetLibrary, next: bool) {
+        let mut for_song = self.held_for_song.lock();
+        let preset = song
+            .and_then(|s| library.songs.get(s))
+            .filter(|id| !library.skipped.contains(*id) && self.presets().contains(id));
+        if let Some(id) = preset {
+            // A preset held by hand stays held when the song ends.
+            *for_song = *for_song || !self.held();
+            self.show(id);
+            self.hold(true);
+            return;
+        }
+        if std::mem::take(&mut *for_song) {
+            self.hold(false);
+        }
+        if next && !self.held() {
+            self.next();
+        }
+    }
+
+    /// The user held the preset or let it go: that stays as it is when the song ends.
+    pub fn held_by_hand(&self) {
+        *self.held_for_song.lock() = false;
     }
 
     /// Id of the preset on screen (see [`Order`]).
@@ -1040,6 +1086,48 @@ mod tests {
         assert_eq!(again.auto_memory(), AutoMemory::default());
     }
 
+    /// A host's device (a UI toolkit's) gets the frames as textures of the size asked for, a few in turn, and new
+    /// ones after a resize.
+    #[test]
+    fn frames_go_to_the_host_as_textures_on_its_device() {
+        let Some((device, queue)) = crate::testing::device() else {
+            eprintln!("SKIP: no wgpu adapter");
+            return;
+        };
+        let v = Visualizer::new(Scope::new());
+        let (tx, frames) = crossbeam_channel::unbounded();
+        v.attach_textures(device, queue, 64, 48, move |t| {
+            let _ = tx.send(t);
+        });
+        let next = || {
+            frames
+                .recv_timeout(Duration::from_secs(30))
+                .expect("a frame")
+        };
+        let first: Vec<wgpu::Texture> = (0..4).map(|_| next()).collect();
+        assert!(first.iter().all(|t| (t.width(), t.height()) == (64, 48)));
+        assert!(
+            first
+                .iter()
+                .all(|t| t.usage().contains(wgpu::TextureUsages::TEXTURE_BINDING))
+        );
+        // drawn in turn: not one texture for all frames, and the fourth is the first again
+        assert_ne!(first[0], first[1]);
+        assert_eq!(first[0], first[3]);
+        v.resize(32, 24);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let t = next();
+            if t.width() == 32 {
+                assert_eq!(t.height(), 24);
+                break;
+            }
+            assert!(Instant::now() < deadline, "no frame at the new size");
+        }
+        assert_eq!(v.error(), None);
+        v.detach();
+    }
+
     #[test]
     fn a_preset_shown_before_the_attach_is_the_first_one() {
         let v = Visualizer::new(Scope::new());
@@ -1094,5 +1182,29 @@ mod tests {
         v.attach(window, 64, 64);
         wait_until("the error", || v.error().is_some());
         v.detach();
+    }
+
+    #[test]
+    fn a_song_holds_its_preset_while_it_plays() {
+        let v = Visualizer::new(Scope::new());
+        let mut library = library::PresetLibrary::default();
+        library.for_song("own", Some(OSCILLOSCOPE));
+        library.for_song("gone", Some("no such preset"));
+        v.song_playing(Some("own"), &library, true);
+        assert!(v.held());
+        v.song_playing(Some("other"), &library, false);
+        assert!(!v.held(), "let go when a song without one starts");
+        v.song_playing(Some("gone"), &library, false);
+        assert!(!v.held(), "a preset that is not there is not held");
+        // Held by hand before or while the song plays, it stays held after it.
+        v.hold(true);
+        v.song_playing(Some("own"), &library, false);
+        v.song_playing(Some("other"), &library, false);
+        assert!(v.held());
+        v.hold(false);
+        v.song_playing(Some("own"), &library, false);
+        v.held_by_hand();
+        v.song_playing(Some("other"), &library, false);
+        assert!(v.held());
     }
 }

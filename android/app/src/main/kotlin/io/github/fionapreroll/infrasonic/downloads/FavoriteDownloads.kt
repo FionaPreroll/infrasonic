@@ -12,7 +12,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.fionapreroll.infrasonic.data.Graph
-import io.github.fionapreroll.infrasonic.playback.planFavorites
 import java.util.concurrent.TimeUnit
 
 /**
@@ -39,7 +38,7 @@ object FavoriteDownloads {
             wm.cancelUniqueWork(PERIODIC)
             wm.cancelUniqueWork(NOW)
             // Favorites still waiting are no longer wanted; the songs asked for stay.
-            Downloads.favorites(context, emptyList())
+            runCatching { Graph.core.stopFavoriteDownloads() }
             return
         }
         wm.enqueueUniquePeriodicWork(
@@ -71,13 +70,12 @@ class FavoritesWorker(context: Context, params: WorkerParameters) : CoroutineWor
         if (!prefs.autoFavorites.value) return Result.success()
         if (!Graph.servers.awaitUsable()) return Result.retry()
         val core = Graph.core
-        val starred = runCatching { core.starred().songs }.getOrElse { return Result.retry() }
-        val pinned = core.pinned().map { it.id }.toSet()
-        val plan = planFavorites(starred.map { it.id }.toSet(), pinned, prefs.autoPinned.value)
-        if (plan.unpin.isNotEmpty()) runCatching { core.unpin(plan.unpin.toList()) }
-        // Downloaded or queued by this sync: unpinned once unstarred.
-        prefs.autoPinned.value = plan.auto
-        Downloads.favorites(applicationContext, starred.filter { it.id in plan.pin })
+        val handed = prefs.autoPinned.value
+        if (handed.isNotEmpty()) {
+            runCatching { core.adoptFavoriteDownloads(handed.toList()) }.onSuccess { prefs.autoPinned.value = emptySet() }
+        }
+        runCatching { core.keepFavoriteDownloads() }.getOrElse { return Result.retry() }
+        Downloads.start(applicationContext, wifi = true)
         Graph.player.notifyPinned()
         return Result.success()
     }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Texts of the web player in `locales/<lang>.json`. English is complete and the fallback.
+//! Texts of the web player in `locales/<lang>.json`, written by `texts/texts.py` from
+//! `texts/web.toml`. English is complete and the fallback.
 //! The language is chosen once at start; changing it reloads the page.
 
 use std::collections::HashMap;

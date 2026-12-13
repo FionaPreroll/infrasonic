@@ -21,7 +21,9 @@ use infrasonic::media::Media;
 use infrasonic::theme::{self, Theme};
 use infrasonic::{app, i18n, logging, setup};
 use infrasonic_core::cache::{AudioCache, server_key};
-use infrasonic_core::config::BrowseMode;
+use infrasonic_core::local::LocalLibrary;
+use infrasonic_core::offline::Downloads;
+use infrasonic_core::resume::ResumeStore;
 use infrasonic_core::scrobbles::ScrobbleStore;
 use infrasonic_core::{Config, CoreError, Paths, Profile, Session, SessionEvent};
 use infrasonic_engine::output::{CpalOutputFactory, output_device_names};
@@ -64,9 +66,6 @@ fn run(args: Args) -> anyhow::Result<()> {
         return Ok(());
     }
     let (name, profile) = setup::select_profile(&args, &mut config, &path)?;
-    if args.tags {
-        config.ui.browse_mode = BrowseMode::Tags;
-    }
     let paths = Paths::platform();
     let log_file = args.log_file.clone().unwrap_or(paths.log_file.clone());
     let log = logging::init(Some(&log_file));
@@ -82,8 +81,18 @@ fn run(args: Args) -> anyhow::Result<()> {
         .enable_all()
         .thread_name("infrasonic-rt")
         .build()?;
-    let ctx = Context {
+    let local_dir = paths.data_dir.join("local");
+    let local = match std::fs::create_dir_all(&local_dir) {
+        Ok(()) => Some(Arc::new(LocalLibrary::new(local_dir))),
+        Err(e) => {
+            tracing::warn!("no local library in {}: {e}", local_dir.display());
+            None
+        }
+    };
+    let mut ctx = Context {
         config,
+        config_path: path,
+        local,
         paths,
         log,
         themes_dir,
@@ -92,7 +101,7 @@ fn run(args: Args) -> anyhow::Result<()> {
     rt.block_on(async {
         let (mut name, mut profile) = (name, profile);
         loop {
-            match play(&ctx, &name, &profile).await? {
+            match play(&mut ctx, &name, &profile).await? {
                 Some(next) => {
                     let Some(p) = ctx.config.profiles.get(&next) else {
                         anyhow::bail!("unknown profile {next}");
@@ -108,7 +117,10 @@ fn run(args: Args) -> anyhow::Result<()> {
 
 /// What stays the same across profile switches.
 struct Context {
+    /// As changed in Settings, also across profile switches.
     config: Config,
+    config_path: PathBuf,
+    local: Option<Arc<LocalLibrary>>,
     paths: Paths,
     log: logging::LogBuffer,
     themes_dir: Option<PathBuf>,
@@ -143,13 +155,20 @@ async fn connect(
 }
 
 /// Run one session. Returns the profile to switch to, if the user picked one.
-async fn play(ctx: &Context, name: &str, profile: &Profile) -> anyhow::Result<Option<String>> {
+async fn play(ctx: &mut Context, name: &str, profile: &Profile) -> anyhow::Result<Option<String>> {
     let (session, events) = connect(ctx, name, profile).await?;
     let session = Arc::new(session);
     let server = server_key(&profile.url, &profile.username);
     match ScrobbleStore::open(&ctx.paths.data_dir, &server) {
         Ok(store) => session.set_scrobble_store(Some(store)),
         Err(e) => tracing::warn!("scrobbles are not kept while the server is away: {e}"),
+    }
+    session.set_resume_store(
+        ResumeStore::open(&ctx.paths.data_dir, &server),
+        ctx.config.playback.resume_after_minutes,
+    );
+    if let Some(eq) = ctx.config.equalizer.engine() {
+        session.send(infrasonic_core::engine::Command::SetEqualizer(Some(eq)));
     }
     if ctx.config.offline.cache_mb > 0 {
         let cache = AudioCache::new(
@@ -168,16 +187,19 @@ async fn play(ctx: &Context, name: &str, profile: &Profile) -> anyhow::Result<Op
     );
     let (mut app, msgs) = app::App::new(
         session.clone(),
-        ctx.config.ui.clone(),
-        ctx.config.playback.clone(),
+        ctx.config.clone(),
         ctx.log.clone(),
         cover,
-        None,
+        ctx.local.clone(),
     );
+    app.config_path = Some(ctx.config_path.clone());
     app.set_keymap(Keymap::with_overrides(&ctx.config.keys));
     app.profiles = ctx.config.profiles.keys().cloned().collect();
     app.themes_dir = ctx.themes_dir.clone();
-    app.cache_mb = ctx.config.offline.cache_mb;
+    session.set_pin_bit_rate(infrasonic::pages::setting::pin_quality(&ctx.config));
+    if session.cache().is_some() {
+        app.downloads = Some(Arc::new(Downloads::open(&ctx.paths.data_dir, &server)));
+    }
     match Media::new(app.sender()) {
         Ok(m) => app.set_media(m),
         Err(e) => tracing::info!("media controls unavailable: {e}"),
@@ -185,6 +207,7 @@ async fn play(ctx: &Context, name: &str, profile: &Profile) -> anyhow::Result<Op
     let result = app::run(&mut terminal, &mut app, msgs, events).await;
     restore_terminal();
     let next = app.switch_to.take();
+    ctx.config = app.config.clone();
     drop(app);
 
     if ctx.config.playback.sync_queue && session.is_online() {

@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Application state and the event loop.
 
+use std::collections::HashMap;
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use crossterm::event::{Event as TermEvent, KeyEvent, KeyEventKind, MouseButton, MouseEventKind};
 use futures::StreamExt;
-use infrasonic_core::config::{Playback, UiConfig};
 use infrasonic_core::diagnostics::{self, format_time, now_ms};
 use infrasonic_core::engine::{Command, Event, PlayState, RepeatMode, Snapshot};
-use infrasonic_core::{Session, SessionEvent};
+use infrasonic_core::local::LocalLibrary;
+use infrasonic_core::offline::{Downloads, Run};
+use infrasonic_core::settings::Section;
+use infrasonic_core::{Config, Session, SessionEvent, is_local, is_local_item};
 use infrasonic_subsonic::{Child, Playlist, PlaylistUpdate, StarTarget};
 use ratatui::layout::Rect;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -23,60 +26,68 @@ use crate::keys::{Action, Context, Keymap};
 use crate::list::{ListLike, ListView};
 use crate::logging::LogBuffer;
 use crate::media::{Media, MediaAction};
-use crate::pages::browser::Browser;
-use crate::pages::library::LibraryPage;
+use crate::pages::browser::{Browser, Root, RootPage};
 use crate::pages::logpage::LogPage;
 use crate::pages::lyrics::LyricsPage;
 use crate::pages::playlists::PlaylistsPage;
 use crate::pages::queue::QueuePage;
 use crate::pages::search::SearchPage;
+use crate::pages::settings::SettingsPage;
 use crate::palette::PaletteItem;
 use crate::t;
 
-/// The pages, in tab order. 1–5 are the STMPS pages.
+/// What the main area shows: a section (NAV-structure), or one of the views that are not
+/// sections: search, the player's queue and lyrics (NAV-player), settings (NAV-settings).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Page {
-    Browser,
-    Queue,
-    Playlists,
+pub enum View {
+    Section(Section),
     Search,
-    Log,
-    Library,
+    Queue,
     Lyrics,
+    Settings,
 }
 
-impl Page {
-    pub const ALL: [Page; 7] = [
-        Page::Browser,
-        Page::Queue,
-        Page::Playlists,
-        Page::Search,
-        Page::Log,
-        Page::Library,
-        Page::Lyrics,
-    ];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Browser => t!("page.browser"),
-            Self::Queue => t!("page.queue"),
-            Self::Playlists => t!("page.playlists"),
-            Self::Search => t!("page.search"),
-            Self::Log => t!("page.log"),
-            Self::Library => t!("page.library"),
-            Self::Lyrics => t!("page.lyrics"),
-        }
-    }
-
+impl View {
     pub fn context(self) -> Option<Context> {
         match self {
-            Self::Browser => Some(Context::Browser),
+            Self::Section(Section::Playlists) => Some(Context::Playlists),
+            Self::Section(_) => Some(Context::Browser),
             Self::Queue => Some(Context::Queue),
-            Self::Playlists => Some(Context::Playlists),
             Self::Search => Some(Context::Search),
-            Self::Library => Some(Context::Library),
-            Self::Log | Self::Lyrics => None,
+            Self::Settings => Some(Context::Settings),
+            Self::Lyrics => None,
         }
+    }
+}
+
+/// The sections the terminal player has, of those in `Section::ALL`.
+pub const SECTIONS: [Section; 9] = [
+    Section::Albums,
+    Section::Artists,
+    Section::Songs,
+    Section::Genres,
+    Section::Playlists,
+    Section::Folders,
+    Section::Local,
+    Section::Bookmarks,
+    Section::Offline,
+];
+
+/// The name of a section, as every player calls it.
+pub fn section_name(s: Section) -> &'static str {
+    match s {
+        Section::Albums => t!("nav.albums"),
+        Section::Artists => t!("nav.artists"),
+        Section::Songs => t!("nav.songs"),
+        Section::Genres => t!("nav.genres"),
+        Section::Playlists => t!("nav.playlists"),
+        Section::Folders => t!("nav.folders"),
+        Section::Local => t!("nav.local"),
+        Section::Podcasts => t!("nav.podcasts"),
+        Section::Radio => t!("nav.radio"),
+        Section::Shares => t!("nav.shares"),
+        Section::Bookmarks => t!("nav.bookmarks"),
+        Section::Offline => t!("nav.offline"),
     }
 }
 
@@ -95,10 +106,13 @@ pub enum Enqueue {
 #[derive(Debug)]
 pub enum Msg {
     BrowserRoot {
+        section: Section,
         token: u64,
-        result: Result<Vec<Entry>, String>,
+        offset: u32,
+        result: Result<RootPage, String>,
     },
     BrowserDir {
+        section: Section,
         id: String,
         result: Result<Vec<Entry>, String>,
     },
@@ -119,6 +133,10 @@ pub enum Msg {
     PickPlaylist(Result<Vec<Child>, String>),
     /// Songs to download for offline use.
     Pin(Result<Vec<Child>, String>),
+    /// The starred songs, to keep offline.
+    Favorites(Result<Vec<Child>, String>),
+    /// The downloads ran until none was left, or the server went away.
+    Downloaded(Run),
     Starred {
         target: StarTarget,
         starred: bool,
@@ -127,7 +145,8 @@ pub enum Msg {
         id: String,
         rating: u8,
     },
-    Library(crate::pages::library::LibraryMsg),
+    /// The local library was loaded and its folders scanned: the number of songs.
+    LocalScanned(Result<usize, String>),
     Lyrics {
         id: String,
         result: Result<infrasonic_core::lyrics::Lyrics, String>,
@@ -147,6 +166,10 @@ pub enum PromptAction {
     SaveQueue,
     /// Albums of a year or a range of years (`1990-1999`).
     Years,
+    /// A folder for the local library, or one inside it to leave out.
+    AddFolder {
+        exclude: bool,
+    },
 }
 
 /// Questions that need a yes.
@@ -212,6 +235,10 @@ pub enum Overlay {
     ProfilePicker {
         list: ListView<String>,
     },
+    /// The equalizer; `row` 0 is the preamp, the bands follow.
+    Equalizer {
+        row: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -227,17 +254,24 @@ pub struct App {
     pub session: Arc<Session>,
     tx: UnboundedSender<Msg>,
     busy: Arc<AtomicUsize>,
-    pub ui: UiConfig,
-    pub playback: Playback,
+    /// The configuration file as loaded and changed in Settings.
+    pub config: Config,
+    /// Where changes are saved; `None` keeps them for this run.
+    pub config_path: Option<PathBuf>,
     pub keys: Keymap,
-    pub page: Page,
-    pub browser: Browser,
+    pub view: View,
+    /// The section shown last, where the other views go back to.
+    pub section: Section,
+    pub browsers: HashMap<Section, Browser>,
     pub queue: QueuePage,
     pub playlists: PlaylistsPage,
     pub search: SearchPage,
     pub log: LogPage,
-    pub library: LibraryPage,
     pub lyrics: LyricsPage,
+    pub settings: SettingsPage,
+    /// The music in the folders of `config.local`.
+    pub local: Option<Arc<LocalLibrary>>,
+    pub local_scanning: bool,
     pub overlay: Option<Overlay>,
     pub status: Option<Status>,
     pub snap: Snapshot,
@@ -247,46 +281,50 @@ pub struct App {
     pub profiles: Vec<String>,
     /// Directory with theme files, for `:theme`.
     pub themes_dir: Option<std::path::PathBuf>,
-    /// Size of the song cache in MiB, for the error report.
-    pub cache_mb: u64,
     pub redraw_all: bool,
     pub spinner_frame: usize,
     /// Screen areas of the last frame, for the mouse.
-    pub tab_areas: Vec<(Page, Rect)>,
+    pub tab_areas: Vec<(Section, Rect)>,
     pub progress_area: Rect,
     last_click: Option<(Instant, u16, u16)>,
     pub cover: Cover,
     media: Option<Media>,
-    pinning: usize,
+    /// The songs waiting to be kept offline; `None` without a cache.
+    pub downloads: Option<Arc<Downloads>>,
+    downloading: bool,
 }
 
 impl App {
     pub fn new(
         session: Arc<Session>,
-        ui: UiConfig,
-        playback: Playback,
+        config: Config,
         log: LogBuffer,
         cover: Cover,
-        media: Option<Media>,
+        local: Option<Arc<LocalLibrary>>,
     ) -> (Self, UnboundedReceiver<Msg>) {
         let (tx, rx) = unbounded_channel();
         let snap = session.snapshot();
-        let browser = Browser::new(ui.browse_mode);
+        if let Some(l) = &local {
+            session.set_local_files(Some(l.clone()));
+        }
         let app = Self {
             session,
             tx,
             busy: Arc::new(AtomicUsize::new(0)),
-            ui,
-            playback,
+            config,
+            config_path: None,
             keys: Keymap::default(),
-            page: Page::Browser,
-            browser,
+            view: View::Section(Section::Albums),
+            section: Section::Albums,
+            browsers: HashMap::new(),
             queue: QueuePage::default(),
             playlists: PlaylistsPage::default(),
             search: SearchPage::default(),
             log: LogPage::new(log),
-            library: LibraryPage::default(),
             lyrics: LyricsPage::default(),
+            settings: SettingsPage::default(),
+            local,
+            local_scanning: false,
             overlay: None,
             status: None,
             snap,
@@ -294,15 +332,15 @@ impl App {
             switch_to: None,
             profiles: Vec::new(),
             themes_dir: None,
-            cache_mb: 0,
             redraw_all: false,
             spinner_frame: 0,
             tab_areas: Vec::new(),
             progress_area: Rect::default(),
             last_click: None,
             cover,
-            media,
-            pinning: 0,
+            media: None,
+            downloads: None,
+            downloading: false,
         };
         (app, rx)
     }
@@ -330,16 +368,30 @@ impl App {
 
     /// Initial loads.
     pub fn start(&mut self) {
+        self.local_scan();
         if !self.session.is_online() {
             self.info(t!("status.offline"));
-            self.goto(Page::Library);
-            self.library_open_pinned();
+            let sections = self.sections();
+            if let Some(s) = sections
+                .iter()
+                .find(|s| **s == Section::Offline)
+                .or(sections.first())
+            {
+                self.goto(*s);
+            }
             return;
         }
-        self.browser_load_root();
+        if let Some(s) = self.sections().first() {
+            self.goto(*s);
+        }
         self.playlists_load();
-        self.library_load_sources();
-        if self.playback.sync_queue && self.snap.queue.is_empty() {
+        // Songs that failed last time are tried again.
+        if let Some(d) = &self.downloads {
+            d.retry();
+        }
+        self.download();
+        self.keep_favorites();
+        if self.config.playback.sync_queue && self.snap.queue.is_empty() {
             let s = self.session.clone();
             self.spawn(async move {
                 match s.load_play_queue().await {
@@ -441,17 +493,37 @@ impl App {
             return;
         }
         let s = self.session.clone();
+        let local = self.local.clone();
         self.info(t!("status.loading", name = entry.name()));
         self.spawn(async move {
             Msg::Songs {
                 how,
-                result: entry.songs(&s).await,
+                result: entry.songs(&s, local.as_deref()).await,
             }
         });
     }
 
-    /// Star or unstar in the background.
+    /// Star or unstar in the background. Items of the local library keep their favourite here.
     pub fn toggle_star(&mut self, target: StarTarget, currently: bool) {
+        let ids = || {
+            target
+                .ids
+                .iter()
+                .chain(&target.album_ids)
+                .chain(&target.artist_ids)
+        };
+        if let Some(l) = self.local.clone()
+            && ids().any(|id| is_local_item(id))
+        {
+            for id in ids() {
+                if let Err(e) = l.set_favorite(id, !currently) {
+                    self.error(t!("error.star", e = e));
+                    return;
+                }
+            }
+            self.on_starred(&target, !currently);
+            return;
+        }
         let s = self.session.clone();
         self.spawn(async move {
             match s.set_starred(&target, !currently).await {
@@ -482,17 +554,23 @@ impl App {
         } else {
             t!("status.unstarred")
         });
+        self.keep_favorites();
     }
 
     fn for_each_entry(&mut self, mut f: impl FnMut(&mut Entry)) {
-        self.browser.for_each_entry(&mut f);
+        for b in self.browsers.values_mut() {
+            b.for_each_entry(&mut f);
+        }
         self.search.for_each_entry(&mut f);
         self.playlists.for_each_entry(&mut f);
-        self.library.for_each_entry(&mut f);
     }
 
     /// Ask for a rating of `id`.
     pub fn rate(&mut self, id: String, name: String) {
+        if is_local_item(&id) {
+            self.error(t!("error.local"));
+            return;
+        }
         self.overlay = Some(Overlay::Rate { id, name });
     }
 
@@ -529,17 +607,71 @@ impl App {
 
     /// Download songs for offline use.
     pub fn pin_songs(&mut self, songs: Vec<Child>) {
-        let songs: Vec<Child> = songs.into_iter().filter(|c| !c.is_dir).collect();
+        let songs: Vec<Child> = songs
+            .into_iter()
+            .filter(|c| !c.is_dir && !is_local(&c.id))
+            .collect();
         if songs.is_empty() {
+            self.error(t!("error.local"));
             return;
         }
-        if self.session.cache().is_none() {
+        let (Some(d), Some(cache)) = (&self.downloads, self.session.cache()) else {
             self.error(t!("error.no_store"));
             return;
+        };
+        d.add(songs, &cache);
+        let n = d.state().songs.len();
+        self.info(t!("status.pinning", n = n));
+        self.download();
+    }
+
+    /// Work off the download queue, unless that runs already.
+    fn download(&mut self) {
+        let Some(d) = self.downloads.clone() else {
+            return;
+        };
+        if self.downloading || d.is_empty() {
+            return;
         }
-        self.pinning += songs.len();
-        self.info(t!("status.pinning", n = songs.len()));
-        self.session.pin(songs);
+        self.downloading = true;
+        let s = self.session.clone();
+        self.spawn(async move { Msg::Downloaded(d.run(&s, true, &|| {}).await) });
+    }
+
+    fn downloaded(&mut self, run: Run) {
+        self.downloading = false;
+        let Some(d) = &self.downloads else {
+            return;
+        };
+        let state = d.state();
+        if run == Run::Retry {
+            self.error(t!("error.wait_downloads", n = state.songs.len()));
+        } else if state.failed > 0 {
+            self.error(t!("error.downloads_failed", n = state.failed));
+        } else if state.done > 0 {
+            self.info(t!("status.pinned_all"));
+        }
+        // Songs queued meanwhile.
+        self.download();
+    }
+
+    /// With `offline.auto_favorites`, keep the starred songs offline.
+    pub(crate) fn keep_favorites(&mut self) {
+        if !self.config.offline.auto_favorites || self.downloads.is_none() {
+            return;
+        }
+        let s = self.session.clone();
+        self.spawn(async move {
+            let r = s.client().get_starred2().await;
+            Msg::Favorites(r.map(|r| r.song).map_err(|e| e.to_string()))
+        });
+    }
+
+    fn favorites_loaded(&mut self, songs: Vec<Child>) {
+        if let (Some(d), Some(cache)) = (&self.downloads, self.session.cache()) {
+            d.keep_favorites(songs, &cache);
+            self.download();
+        }
     }
 
     /// Pin what an entry stands for (an album, a folder, a song).
@@ -549,12 +681,15 @@ impl App {
             return;
         }
         let s = self.session.clone();
-        self.spawn(async move { Msg::Pin(entry.songs(&s).await) });
+        let local = self.local.clone();
+        self.spawn(async move { Msg::Pin(entry.songs(&s, local.as_deref()).await) });
     }
 
     /// Open the playlist picker for these songs.
     pub fn pick_playlist(&mut self, songs: Vec<String>) {
+        let songs: Vec<String> = songs.into_iter().filter(|id| !is_local(id)).collect();
         if songs.is_empty() {
+            self.error(t!("error.local"));
             return;
         }
         let mut items = vec![PickerItem::New];
@@ -610,12 +745,14 @@ impl App {
                 Err(e) => Msg::Error(t!("error.bookmark", e = e)),
             }
         });
-        self.library.bookmarks_changed();
+        if let Some(b) = self.browsers.get_mut(&Section::Bookmarks) {
+            b.reset();
+        }
     }
 
     /// Write the error report for the developer next to the log file: the system, the server, the
     /// playback settings and the log, of earlier runs too.
-    fn export_log(&mut self) {
+    pub(crate) fn export_log(&mut self) {
         let journal = &self.log.buffer;
         let dir = journal
             .file()
@@ -637,7 +774,7 @@ impl App {
         } else {
             "offline".into()
         };
-        let p = &self.playback;
+        let p = &self.config.playback;
         let streaming = match p.max_bit_rate {
             0 => "original files".into(),
             k => format!("{k} kbit/s {}", p.format),
@@ -650,10 +787,68 @@ impl App {
             std::env::consts::ARCH,
             std::env::var("TERM").unwrap_or_default(),
             self.session.scrobbles_waiting(),
-            self.cache_mb,
+            self.config.offline.cache_mb,
             p.preload_songs,
             p.device.as_deref().unwrap_or("default"),
         )
+    }
+
+    /// Albums of the years `from` to `to`, in the Albums section.
+    pub fn open_years(&mut self, from: i32, to: i32) {
+        self.goto(Section::Albums);
+        self.browser_show(Section::Albums, Root::Years { from, to });
+    }
+
+    /// Write the configuration file, after a change in Settings.
+    pub fn save_config(&mut self) {
+        if let Some(path) = &self.config_path
+            && let Err(e) = self.config.save(path)
+        {
+            self.error(e.to_string());
+        }
+    }
+
+    /// Load the local library and bring it up to date with its folders, in the background.
+    pub fn local_scan(&mut self) {
+        let Some(l) = self.local.clone() else {
+            return;
+        };
+        if self.local_scanning {
+            return;
+        }
+        self.local_scanning = true;
+        let folders = self.config.local.clone();
+        self.spawn(async move {
+            let r = tokio::task::spawn_blocking(move || {
+                l.load()?;
+                if !folders.folders.is_empty() {
+                    l.scan_folders(&folders.folders, &folders.excluded)?;
+                }
+                Ok::<_, infrasonic_core::local::Error>(l.len())
+            })
+            .await;
+            Msg::LocalScanned(match r {
+                Ok(r) => r.map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            })
+        });
+    }
+
+    fn local_scanned(&mut self, r: Result<usize, String>) {
+        self.local_scanning = false;
+        match r {
+            Ok(n) if !self.config.local.folders.is_empty() => {
+                tracing::info!("local library: {n} songs")
+            }
+            Ok(_) => {}
+            Err(e) => self.error(t!("error.local_scan", e = e)),
+        }
+        if let Some(b) = self.browsers.get_mut(&Section::Local) {
+            b.reset();
+            if self.view == View::Section(Section::Local) {
+                self.browser_load_root(Section::Local);
+            }
+        }
     }
 
     // ---------------------------------------------------------------- events
@@ -662,7 +857,7 @@ impl App {
     pub fn on_terminal(&mut self, ev: TermEvent) {
         match ev {
             TermEvent::Key(k) if k.kind != KeyEventKind::Release => self.on_key(k),
-            TermEvent::Mouse(m) if self.ui.mouse => self.on_mouse(m),
+            TermEvent::Mouse(m) if self.config.ui.mouse => self.on_mouse(m),
             TermEvent::Resize(..) => self.redraw_all = true,
             _ => {}
         }
@@ -673,7 +868,7 @@ impl App {
             self.overlay_key(k);
             return;
         }
-        if self.page == Page::Search && self.search.editing {
+        if self.view == View::Search && self.search.editing {
             self.search_input_key(k);
             return;
         }
@@ -700,7 +895,7 @@ impl App {
     /// Contexts of the current page, most specific first.
     pub fn contexts(&self) -> Vec<Context> {
         let mut contexts = Vec::with_capacity(3);
-        contexts.extend(self.page.context());
+        contexts.extend(self.view.context());
         contexts.push(Context::List);
         contexts.push(Context::Global);
         contexts
@@ -708,21 +903,45 @@ impl App {
 
     /// Perform an action from a key binding.
     pub fn action(&mut self, a: Action) {
-        let step = f64::from(self.playback.seek_step.max(1));
+        let step = f64::from(self.config.playback.seek_step.max(1));
         match a {
             Action::Quit => self.quit = true,
             Action::Help => self.overlay = Some(Overlay::Help { scroll: 0 }),
             Action::Palette => self.open_palette(),
-            Action::Page(i) => self.goto(Page::ALL[usize::from(i).min(Page::ALL.len() - 1)]),
+            Action::Page(i) => {
+                if let Some(s) = self.sections().get(usize::from(i)) {
+                    self.goto(*s);
+                }
+            }
             Action::NextPage | Action::PrevPage => {
-                let i = Page::ALL.iter().position(|p| *p == self.page).unwrap_or(0);
-                let n = Page::ALL.len();
-                let j = if a == Action::NextPage {
-                    (i + 1) % n
-                } else {
-                    (i + n - 1) % n
+                let sections = self.sections();
+                let n = sections.len();
+                if n > 0 {
+                    let i = sections.iter().position(|s| *s == self.section);
+                    let j = match (i, a == Action::NextPage) {
+                        (None, _) => 0,
+                        (Some(i), true) => (i + 1) % n,
+                        (Some(i), false) => (i + n - 1) % n,
+                    };
+                    self.goto(sections[j]);
+                }
+            }
+            Action::Equalizer => self.open_equalizer(),
+            Action::Search => {
+                self.view = View::Search;
+                self.search.editing = true;
+            }
+            Action::Queue | Action::Lyrics | Action::Settings => {
+                let view = match a {
+                    Action::Queue => View::Queue,
+                    Action::Lyrics => View::Lyrics,
+                    _ => View::Settings,
                 };
-                self.goto(Page::ALL[j]);
+                if self.view == view {
+                    self.goto(self.section);
+                } else {
+                    self.show(view);
+                }
             }
             Action::TogglePause => {
                 if self.snap.state == PlayState::Stopped && !self.snap.queue.is_empty() {
@@ -743,7 +962,7 @@ impl App {
             Action::CycleRepeat => self.send(Command::SetRepeat(self.snap.repeat.cycle())),
             Action::AddRandom => {
                 let s = self.session.clone();
-                let n = self.playback.random_songs.max(1);
+                let n = self.config.playback.random_songs.max(1);
                 self.spawn(async move {
                     Msg::Songs {
                         how: Enqueue::Append,
@@ -792,7 +1011,7 @@ impl App {
             }
             other => self.page_action(other),
         }
-        if self.page == Page::Lyrics && a.is_navigation() {
+        if self.view == View::Lyrics && a.is_navigation() {
             self.lyrics.follow = false;
         }
     }
@@ -804,43 +1023,68 @@ impl App {
     }
 
     fn page_action(&mut self, a: Action) {
-        match self.page {
-            Page::Browser => self.browser_action(a),
-            Page::Queue => self.queue_action(a),
-            Page::Playlists => self.playlists_action(a),
-            Page::Search => self.search_action(a),
-            Page::Library => self.library_action(a),
-            Page::Lyrics => {
+        // Back from a view that is not a section goes to the section shown last.
+        let back = a == Action::Back || (a == Action::Left && self.view == View::Queue);
+        match self.view {
+            View::Section(Section::Playlists) => self.playlists_action(a),
+            View::Section(s) => self.browser_action(s, a),
+            View::Queue if back => self.goto(self.section),
+            View::Queue => self.queue_action(a),
+            View::Search if back => self.goto(self.section),
+            View::Search => self.search_action(a),
+            View::Settings => self.settings_action(a),
+            View::Lyrics if back => self.goto(self.section),
+            View::Lyrics => {
                 if a == Action::Activate || a == Action::JumpToPlaying {
                     self.lyrics.follow = true;
                 }
             }
-            Page::Log => {}
         }
     }
 
-    pub fn goto(&mut self, page: Page) {
-        self.page = page;
-        match page {
-            Page::Playlists => self.playlists_ensure_loaded(),
-            Page::Search if self.search.query.is_empty() => self.search.editing = true,
-            Page::Queue => self.queue_follow(),
-            Page::Library => self.library_ensure_loaded(),
-            Page::Lyrics => self.lyrics.follow = true,
-            _ => {}
+    /// The sections to show, in the user's order: those the terminal player has and the
+    /// server offers (NAV-config).
+    pub fn sections(&self) -> Vec<Section> {
+        let online = self.session.is_online();
+        let cache = self.session.cache().is_some();
+        self.config.appearance.navigation.visible(|s| match s {
+            Section::Local => self.local.is_some(),
+            Section::Offline => cache,
+            s => online && SECTIONS.contains(&s),
+        })
+    }
+
+    /// Show a section.
+    pub fn goto(&mut self, section: Section) {
+        self.section = section;
+        self.view = View::Section(section);
+        match section {
+            Section::Playlists => self.playlists_ensure_loaded(),
+            s => self.browser_ensure_loaded(s),
+        }
+    }
+
+    /// Show a view that is not a section.
+    pub fn show(&mut self, view: View) {
+        self.view = view;
+        match view {
+            View::Section(s) => self.goto(s),
+            View::Search => self.search.editing = self.search.query.is_empty(),
+            View::Queue => self.queue_follow(),
+            View::Lyrics => self.lyrics.follow = true,
+            View::Settings => self.settings_open(),
         }
     }
 
     /// The list that has keyboard focus.
     pub fn focused_list(&mut self) -> Option<&mut dyn ListLike> {
-        match self.page {
-            Page::Browser => self.browser.focused(),
-            Page::Queue => Some(&mut self.queue.list),
-            Page::Playlists => Some(self.playlists.focused()),
-            Page::Search => Some(self.search.focused()),
-            Page::Log => Some(&mut self.log.list),
-            Page::Library => Some(self.library.focused()),
-            Page::Lyrics => Some(&mut self.lyrics.list),
+        match self.view {
+            View::Section(Section::Playlists) => Some(self.playlists.focused()),
+            View::Section(s) => Some(self.browser(s).focused()),
+            View::Queue => Some(&mut self.queue.list),
+            View::Search => Some(self.search.focused()),
+            View::Settings => Some(self.settings_focused()),
+            View::Lyrics => Some(&mut self.lyrics.list),
         }
     }
 
@@ -874,6 +1118,10 @@ impl App {
             return;
         };
         match overlay {
+            Overlay::Equalizer { row } => {
+                let row = *row;
+                self.equalizer_key(k, row);
+            }
             Overlay::Help { scroll } => match k.code {
                 KeyCode::Down | KeyCode::Char('j') => *scroll = scroll.saturating_add(1),
                 KeyCode::Up | KeyCode::Char('k') => *scroll = scroll.saturating_sub(1),
@@ -984,8 +1232,9 @@ impl App {
                     self.save_queue_as(name, None);
                 }
             }
-            PromptAction::Years => match crate::pages::library::parse_years(&input) {
-                Some((from, to)) => self.library_open_years(from, to),
+            PromptAction::AddFolder { exclude } => self.add_folder(&input, exclude),
+            PromptAction::Years => match crate::pages::browser::parse_years(&input) {
+                Some((from, to)) => self.open_years(from, to),
                 None => self.error(t!("error.years", input = input)),
             },
         }
@@ -1043,6 +1292,8 @@ impl App {
                         Err(e) => self.error(t!("error.cache", e = e)),
                     }
                 }
+                // What the cache takes up, in Settings › Offline and storage.
+                self.settings_refresh();
             }
         }
     }
@@ -1094,7 +1345,7 @@ impl App {
                 };
                 if self.overlay.is_none() && self.focus_at(col, row) {
                     self.with_list(|l| l.move_by(d));
-                    if self.page == Page::Lyrics {
+                    if self.view == View::Lyrics {
                         self.lyrics.follow = false;
                     }
                 }
@@ -1105,12 +1356,12 @@ impl App {
 
     /// Focus the list under the mouse. Returns false if there is none.
     fn focus_at(&mut self, col: u16, row: u16) -> bool {
-        match self.page {
-            Page::Browser => self.browser.focus_at(col, row),
-            Page::Playlists => self.playlists.focus_at(col, row),
-            Page::Search => self.search.focus_at(col, row),
-            Page::Library => self.library.focus_at(col, row),
-            Page::Queue | Page::Log | Page::Lyrics => true,
+        match self.view {
+            View::Section(Section::Playlists) => self.playlists.focus_at(col, row),
+            View::Section(s) => self.browser(s).focus_at(col, row),
+            View::Search => self.search.focus_at(col, row),
+            View::Settings => self.settings.focus_at(col, row),
+            View::Queue | View::Lyrics => true,
         }
     }
 
@@ -1121,13 +1372,13 @@ impl App {
             SessionEvent::Error(e) => self.error(e.clone()),
             SessionEvent::Scrobbled { id } => tracing::debug!("scrobbled {id}"),
             SessionEvent::Pinned { .. } => {
-                self.pinning = self.pinning.saturating_sub(1);
-                if self.pinning == 0 {
-                    self.info(t!("status.pinned_all"));
-                } else {
-                    self.info(t!("status.pinning_left", n = self.pinning));
+                let left = self.downloads.as_ref().map_or(0, |d| d.state().songs.len());
+                if left > 0 {
+                    self.info(t!("status.pinning_left", n = left));
                 }
-                self.library.pins_changed();
+                if let Some(b) = self.browsers.get_mut(&Section::Offline) {
+                    b.reset();
+                }
             }
             SessionEvent::Engine(Event::TrackChanged(Some(entry))) => {
                 tracing::info!("playing {} - {}", entry.track.artist, entry.track.title);
@@ -1195,12 +1446,26 @@ impl App {
                 Ok(songs) => self.pin_songs(songs),
                 Err(e) => self.error(t!("error.load_songs", e = e)),
             },
-            Msg::BrowserRoot { token, result } => self.browser_root_loaded(token, result),
-            Msg::BrowserDir { id, result } => self.browser_dir_loaded(&id, result),
+            Msg::Favorites(r) => match r {
+                Ok(songs) => self.favorites_loaded(songs),
+                Err(e) => self.error(t!("error.load_songs", e = e)),
+            },
+            Msg::Downloaded(run) => self.downloaded(run),
+            Msg::BrowserRoot {
+                section,
+                token,
+                offset,
+                result,
+            } => self.browser_root_loaded(section, token, offset, result),
+            Msg::BrowserDir {
+                section,
+                id,
+                result,
+            } => self.browser_dir_loaded(section, &id, result),
             Msg::Playlists(r) => self.playlists_loaded(r),
             Msg::PlaylistEntries { id, result } => self.playlist_entries_loaded(&id, result),
             Msg::Search { query, result } => self.search_loaded(query, result),
-            Msg::Library(m) => self.library_loaded(m),
+            Msg::LocalScanned(r) => self.local_scanned(r),
             Msg::Lyrics { id, result } => self.lyrics_loaded(&id, result),
             Msg::Cover(c) => {
                 self.cover.loaded(c);
@@ -1224,7 +1489,6 @@ impl App {
         self.refresh_snapshot();
         self.browser_tick();
         self.playlists_tick();
-        self.library_tick();
         self.lyrics_tick();
         self.log.sync();
         if self

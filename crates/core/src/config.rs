@@ -67,15 +67,10 @@ pub struct Profile {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api_key: Option<String>,
     pub auth: AuthMethod,
-}
-
-/// Whether browsing uses the folder structure or ID3 tags.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BrowseMode {
-    #[default]
-    Folders,
-    Tags,
+    /// The SHA-256 of the server's own certificate (self-signed, a home CA), trusted instead of
+    /// a certificate authority.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<String>,
 }
 
 pub use crate::settings::{Appearance, Offline, Playback, ReplayGainSetting};
@@ -88,7 +83,6 @@ pub struct UiConfig {
     pub spinner: String,
     pub cover_art: bool,
     pub mouse: bool,
-    pub browse_mode: BrowseMode,
     /// A built-in theme (`default`, `light`, `mono`) or the name of a file in the `themes`
     /// directory next to the configuration file; unset follows `appearance.theme`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -104,10 +98,65 @@ impl Default for UiConfig {
             spinner: "▉▊▋▌▍▎▏▎▍▌▋▊▉".into(),
             cover_art: true,
             mouse: true,
-            browse_mode: BrowseMode::Folders,
             theme: None,
             colors: BTreeMap::new(),
         }
+    }
+}
+
+/// The folders of the local library (`crate::local`), as paths.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LocalFolders {
+    pub folders: Vec<PathBuf>,
+    /// Folders inside those that are left out.
+    pub excluded: Vec<PathBuf>,
+    /// The desktop player plays these folders alone, without a server, though there are profiles.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub without_server: bool,
+}
+
+/// The terminal player's equalizer (PLAY-eq): whether it is on, the preamp and the gain of each
+/// band from 31 Hz to 16 kHz, all in dB. The app keeps its own per output.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EqualizerConfig {
+    pub on: bool,
+    pub preamp_db: f32,
+    /// Missing bands are flat.
+    pub gains_db: Vec<f32>,
+}
+
+impl Default for EqualizerConfig {
+    fn default() -> Self {
+        Self {
+            on: false,
+            preamp_db: 0.0,
+            gains_db: vec![0.0; crate::comfort::EQ_BANDS],
+        }
+    }
+}
+
+impl EqualizerConfig {
+    /// What the engine plays: `None` while it is off.
+    pub fn engine(&self) -> Option<infrasonic_engine::Equalizer> {
+        self.on
+            .then(|| infrasonic_engine::Equalizer::new(self.preamp_db, &self.gains_db))
+    }
+
+    /// Ten bands, every value in range.
+    pub fn fixed(self) -> Self {
+        let e = infrasonic_engine::Equalizer::new(self.preamp_db, &self.gains_db);
+        Self {
+            on: self.on,
+            preamp_db: e.preamp_db,
+            gains_db: e.gains_db.to_vec(),
+        }
+    }
+
+    /// Off and flat: not worth a section in the file.
+    fn is_unused(&self) -> bool {
+        !self.on && self.preamp_db == 0.0 && self.gains_db.iter().all(|g| *g == 0.0)
     }
 }
 
@@ -140,20 +189,29 @@ pub struct Config {
     pub offline: Offline,
     pub appearance: Appearance,
     pub ui: UiConfig,
+    pub local: LocalFolders,
+    #[serde(skip_serializing_if = "EqualizerConfig::is_unused")]
+    pub equalizer: EqualizerConfig,
     /// Key binding overrides: `"context.action" = ["key", …]`, e.g. `"queue.remove" = "x"`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub keys: BTreeMap<String, KeyList>,
 }
 
-/// Moves the keys that have moved since the settings became shared. Returns whether it moved
-/// any.
+/// Moves the keys that have moved since the settings became shared and drops those that are
+/// gone. Returns whether it changed any.
 fn migrate(table: &mut toml::Table) -> bool {
+    // The sections Artists and Folders replaced the choice between tags and folders.
+    let dropped = table
+        .get_mut("ui")
+        .and_then(toml::Value::as_table_mut)
+        .and_then(|t| t.remove("browse_mode"))
+        .is_some();
     const MOVED: [(&str, &str, &str, &str); 3] = [
         ("playback", "cache_mb", "offline", "cache_mb"),
         ("playback", "save_queue_on_exit", "playback", "sync_queue"),
         ("ui", "language", "appearance", "language"),
     ];
-    let mut moved = false;
+    let mut moved = dropped;
     for (from, key, to, new_key) in MOVED {
         let Some(value) = table
             .get_mut(from)
@@ -238,6 +296,7 @@ impl Config {
         Ok(Self {
             playback: config.playback.fixed(),
             offline: config.offline.fixed(),
+            equalizer: config.equalizer.fixed(),
             ..config
         })
     }
@@ -453,6 +512,16 @@ fn run_password_command(name: &str, cmd: &str) -> Result<String, ConfigError> {
     Ok(text.lines().next().unwrap_or("").to_string())
 }
 
+/// The client of a profile, trusting its own certificate where it has one.
+pub fn client(name: &str, p: &Profile) -> Result<infrasonic_subsonic::Client, crate::CoreError> {
+    let mut b = infrasonic_subsonic::Client::builder(&p.url, resolve_auth(name, p)?)
+        .client_name("infrasonic");
+    if let Some(pin) = &p.certificate {
+        b = b.trust_own_certificate(Some(pin));
+    }
+    Ok(b.build()?)
+}
+
 /// Resolve the credentials of a profile. Order: API key, `password_command`,
 /// `INFRASONIC_PASSWORD`, keyring, `password` in the file.
 pub fn resolve_auth(name: &str, p: &Profile) -> Result<Auth, ConfigError> {
@@ -508,6 +577,18 @@ mod tests {
     }
 
     #[test]
+    fn keeps_local_folders_and_navigation() {
+        let mut c = Config::default();
+        c.local.folders.push(PathBuf::from("/music"));
+        c.local.excluded.push(PathBuf::from("/music/podcasts"));
+        let nav = &mut c.appearance.navigation;
+        nav.set_shown(crate::settings::Section::Genres, false);
+        nav.move_section(crate::settings::Section::Local, 0);
+        let back = Config::parse(&c.to_toml(), Path::new("x")).expect("roundtrip");
+        assert_eq!(back, c);
+    }
+
+    #[test]
     fn parses_keys_themes_and_playback_options() {
         let text = r##"
 [playback]
@@ -545,7 +626,7 @@ accent = "#88c0d0"
     #[test]
     fn files_from_before_the_shared_settings_load() {
         let text = "[playback]\ncache_mb = 0\nsave_queue_on_exit = false\nvolume = 200\n\n\
-                    [ui]\nlanguage = \"de\"\n";
+                    [ui]\nlanguage = \"de\"\nbrowse_mode = \"tags\"\n";
         let c = Config::parse(text, Path::new("cfg")).expect("parse");
         assert_eq!(c.offline.cache_mb, 0);
         assert!(!c.playback.sync_queue);
@@ -668,5 +749,20 @@ spinner = '|/-\'
         Config::default().save(&path).expect("save again");
         let mode = std::fs::metadata(&path).expect("meta").permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn equalizer_in_range_and_only_when_used() {
+        let c = Config::parse(
+            "[equalizer]\non = true\npreamp_db = -30.0\ngains_db = [3.0, 99.0]\n",
+            Path::new("t"),
+        )
+        .expect("parse");
+        let e = &c.equalizer;
+        assert_eq!(e.preamp_db, -12.0);
+        assert_eq!(e.gains_db[..3], [3.0, 12.0, 0.0]);
+        assert_eq!(e.gains_db.len(), 10);
+        assert!(c.to_toml().contains("[equalizer]"));
+        assert!(!Config::default().to_toml().contains("equalizer"));
     }
 }

@@ -30,7 +30,7 @@ mod settings;
 mod sheet;
 
 pub use browser::browser;
-pub use page::{bar_button, bar_cover, key, page};
+pub use page::{back, bar_button, bar_cover, key, page};
 pub use settings::settings;
 
 use super::App;

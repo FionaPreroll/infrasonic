@@ -8,6 +8,7 @@ import android.content.Context
 import android.os.Build
 import androidx.core.content.edit
 import io.github.fionapreroll.infrasonic.BuildConfig
+import io.github.fionapreroll.infrasonic.core.isSpoken
 import io.github.fionapreroll.infrasonic.core.EqualizerSettings
 import io.github.fionapreroll.infrasonic.core.Infrasonic
 import io.github.fionapreroll.infrasonic.core.initLogging
@@ -20,7 +21,6 @@ import io.github.fionapreroll.infrasonic.playback.PlayerController
 import io.github.fionapreroll.infrasonic.playback.SleepPlayer
 import io.github.fionapreroll.infrasonic.playback.SleepTimer
 import io.github.fionapreroll.infrasonic.playback.SpeedPolicy
-import io.github.fionapreroll.infrasonic.playback.isSpoken
 import io.github.fionapreroll.infrasonic.remote.TvControl
 import io.github.fionapreroll.infrasonic.remote.TvReceiver
 import io.github.fionapreroll.infrasonic.ui.isTv
@@ -91,7 +91,7 @@ object Graph {
             oldLibrary.renameTo(library)
         }
         core = Infrasonic(app.filesDir.resolve("core").path, app.cacheDir.resolve("core").path)
-        prefs = UiPrefs(app)
+        prefs = UiPrefs(app, core)
         player = PlayerController(core)
         core.setListener(player)
         val lowRam = app.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
@@ -116,7 +116,7 @@ object Graph {
         sleep = SleepTimer(
             scope,
             object : SleepPlayer {
-                override fun volume() = core.state()?.volume?.toInt() ?: core.settings().volume.toInt()
+                override fun volume() = core.state()?.volume?.toInt() ?: 100
                 override fun setVolume(volume: Int) = player.command(PlayerCommand.SetVolume(volume.coerceIn(0, 100).toUByte()))
                 override fun pause() = player.command(PlayerCommand.Pause)
                 override fun pauseAfterCurrent(on: Boolean) {
@@ -126,8 +126,8 @@ object Graph {
         )
         player.onTrack = { item ->
             val s = item?.song
-            val long = core.settings().resumeAfterMinutes.toInt()
-            speed.onSong(s != null && isSpoken(s.mediaType, s.genre, s.duration?.toDouble(), long))
+            val long = prefs.resumeAfterMinutes.value
+            speed.onSong(s != null && isSpoken(s.mediaType, s.genre, s.duration?.toDouble(), long.coerceAtLeast(0).toUInt()))
         }
         player.onPaused = { sleep.onPaused() }
         tv = TvControl(app, core, player, scope)

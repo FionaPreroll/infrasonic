@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Page 7: lyrics of the playing song (`infrasonic_core::lyrics`). Synchronised lyrics follow
+//! Lyrics, a view of the player (NAV-player): of the playing song (`infrasonic_core::lyrics`). Synchronised lyrics follow
 //! the playback position; plain lyrics are shown as they are.
 
 use std::sync::Arc;
@@ -8,11 +8,12 @@ use infrasonic_core::Session;
 use infrasonic_core::lyrics::{self, Lyrics};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 
 use crate::app::{App, Msg};
 use crate::list::{Filterable, ListView};
 use crate::t;
+use crate::theme;
 use crate::ui::{self, Column};
 
 impl Filterable for lyrics::Line {
@@ -136,7 +137,7 @@ pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
     let p = &mut app.lyrics;
     let synced = p.lyrics.as_ref().is_some_and(|l| l.synced);
     let title = if p.title.is_empty() {
-        t!("page.lyrics").to_string()
+        t!("hint.lyrics").to_string()
     } else if synced {
         format!("{} · {}", p.title, t!("lyrics.synced"))
     } else {
@@ -159,7 +160,7 @@ pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
         area,
         &mut p.list,
         &Column {
-            title,
+            title: Line::from(Span::styled(title, theme::header())),
             // The highlight marks the line sung right now; plain lyrics only scroll.
             focused: synced && follow,
             loading: p.loading,

@@ -71,7 +71,8 @@ pub fn bar_cover(art: Option<String>) -> impl IntoView {
             }
             .into_any()
         } else {
-            crate::ui::widgets::cover(art.clone(), 96, "thumb")
+            // as large as the player's own page shows it
+            crate::ui::widgets::cover(art.clone(), 512, "thumb")
         }
     }
 }
@@ -104,8 +105,8 @@ pub fn toggle_page(app: App) {
     }
 }
 
-/// Back to the page before the visualizer.
-fn back(app: App) {
+/// Back to the page before this one (the visualizer, the player).
+pub fn back(app: App) {
     let w = web_sys::window();
     match w.as_ref().and_then(|w| w.history().ok()) {
         Some(h) if h.length().unwrap_or(0) > 1 => {

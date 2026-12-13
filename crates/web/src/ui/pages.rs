@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The pages behind the routes.
 
+use std::cell::RefCell;
+use std::time::Duration;
+
 use infrasonic_core::lyrics::{self, Lyrics};
 use infrasonic_engine::{Command, PlayState};
 use infrasonic_subsonic::{Album, AlbumListType, Child, PlaylistUpdate, SearchOptions, StarTarget};
@@ -14,9 +17,9 @@ use super::widgets::{
     more_menu, no_select, on_row, rating_entry, share, song_actions, song_list, songs_menu,
     songs_n, star_button,
 };
-use super::{App, Route, app, apply_theme, playback_settings, replay_gain};
+use super::{Route, app};
 use crate::i18n::{t, tf};
-use crate::store::{Profile, Settings, web_link};
+use crate::store::{Profile, web_link};
 
 pub fn page(r: Route) -> AnyView {
     match r {
@@ -35,10 +38,12 @@ pub fn page(r: Route) -> AnyView {
         Route::Queue => queue().into_any(),
         Route::Radio => radio().into_any(),
         Route::Shares => shares().into_any(),
-        Route::Settings => settings().into_any(),
+        Route::Settings(g) => super::settings::page(g).into_any(),
         Route::Lyrics => lyrics().into_any(),
         Route::Visualizer => super::vis::page().into_any(),
         Route::Presets => super::vis::browser().into_any(),
+        Route::Now => queue().into_any(),
+        Route::More => super::nav::more().into_any(),
     }
 }
 
@@ -233,6 +238,10 @@ fn album_head(route: Route) -> impl IntoView {
     };
     let first = move || Route::Albums(list_slug(super::nav::first_list(app)).into());
     let cur_genre = genre.clone();
+    let chips = match &route {
+        Route::Albums(l) => Some(super::nav::list_chips(super::nav::list_of(l))),
+        _ => None,
+    };
     view! {
         <header class="page-head">
             <h1>{title}</h1>
@@ -276,42 +285,115 @@ fn album_head(route: Route) -> impl IntoView {
                 {shuffle_all_button(genre)}
             </div>
         </header>
+        {chips}
     }
 }
 
-/// An album grid that loads pages of `PAGE` with a "more" button.
-fn paged_albums<F, Fut>(fetch: F) -> impl IntoView
+/// The album list left last, to show it again as it was (UX-back).
+struct Left {
+    key: String,
+    version: u32,
+    albums: Vec<Album>,
+    more: bool,
+    scroll: f64,
+}
+
+thread_local! {
+    static LEFT: RefCell<Option<Left>> = const { RefCell::new(None) };
+}
+
+/// Whether the page is scrolled close enough to its end to load more.
+fn near_end() -> bool {
+    super::main_element()
+        .is_some_and(|m| m.scroll_top() + m.client_height() >= m.scroll_height() - 800)
+}
+
+/// Loads the next page while the page is scrolled close to its end, or too short to scroll
+/// (UX-paging): `more` says whether there is one, `busy` whether one is on its way, `loaded`
+/// how many items are there (and is watched), `fetch_page` loads from an offset.
+fn load_while_scrolling(
+    more: RwSignal<bool>,
+    busy: StoredValue<bool>,
+    loaded: impl Fn() -> Option<usize> + Send + Sync + 'static,
+    fetch_page: impl Fn(u32) + Copy + Send + Sync + 'static,
+) {
+    let app = app();
+    Effect::new(move |_| {
+        app.scroll.track();
+        let Some(n) = loaded() else { return };
+        // once the page is drawn
+        set_timeout(
+            move || {
+                let idle = busy.try_get_value() == Some(false);
+                if more.try_get_untracked() == Some(true) && idle && near_end() {
+                    fetch_page(n as u32);
+                }
+            },
+            Duration::ZERO,
+        );
+    });
+}
+
+/// An album grid that loads pages of `PAGE` while it is scrolled (UX-paging). Left for an album
+/// and come back to, it shows what it had loaded, where it was left (UX-back). `key` is its page.
+fn paged_albums<F, Fut>(key: Route, fetch: F) -> impl IntoView
 where
     F: Fn(infrasonic_subsonic::Client, u32) -> Fut + Copy + Send + Sync + 'static,
     Fut: std::future::Future<Output = infrasonic_subsonic::Result<Vec<Album>>> + 'static,
 {
     let app = app();
+    let key = key.hash();
     let albums = RwSignal::new(None::<Vec<Album>>);
     let more = RwSignal::new(false);
+    let busy = StoredValue::new(false);
     let fetch_page = move |offset: u32| {
         let Some(c) = app.client() else { return };
+        busy.set_value(true);
         app.call(fetch(c, offset), move |page: Vec<Album>| {
+            busy.set_value(false);
             more.set(page.len() as u32 == PAGE);
             albums.update(|a| a.get_or_insert_with(Vec::new).extend(page));
         });
     };
-    Effect::new(move |_| {
+    let version = app.version.get_untracked();
+    let left = LEFT.with_borrow_mut(|l| l.take_if(|l| l.key == key && l.version == version));
+    let restored = left.is_some();
+    if let Some(l) = left {
+        albums.set(Some(l.albums));
+        more.set(l.more);
+        // once the grid is drawn
+        set_timeout(move || super::scroll_main_to(l.scroll), Duration::ZERO);
+    }
+    Effect::new(move |first: Option<()>| {
         app.version.track();
+        if first.is_none() && restored {
+            return;
+        }
         albums.set(None);
         fetch_page(0);
     });
-    view! {
-        {move || match albums.get() {
-            None => loading(),
-            Some(a) if a.is_empty() => view! { <p class="empty">{t("common.empty")}</p> }.into_any(),
-            Some(a) => album_grid(&a).into_any(),
-        }}
-        <Show when=move || more.get()>
-            <button class="more" on:click=move |_| {
-                let n = albums.with_untracked(|a| a.as_ref().map_or(0, Vec::len)) as u32;
-                fetch_page(n);
-            }>{t("common.more")}</button>
-        </Show>
+    load_while_scrolling(
+        more,
+        busy,
+        move || albums.with(|a| a.as_ref().map(Vec::len)),
+        fetch_page,
+    );
+    on_cleanup(move || {
+        if let Some(Some(albums)) = albums.try_get_untracked() {
+            let left = Left {
+                key,
+                version,
+                albums,
+                more: more.try_get_untracked().unwrap_or(false),
+                scroll: app.scroll.get_untracked(),
+            };
+            LEFT.with_borrow_mut(|l| *l = Some(left));
+        }
+    });
+    move || match albums.get() {
+        None => loading(),
+        Some(a) if a.is_empty() => view! { <p class="empty">{t("common.empty")}</p> }.into_any(),
+        Some(a) => album_grid(&a).into_any(),
     }
 }
 
@@ -324,16 +406,16 @@ fn albums(list: String) -> impl IntoView {
     };
     let ty = list_type(&list);
     view! {
-        {album_head(Route::Albums(list))}
-        {paged_albums(move |c, off| async move { c.get_album_list2(ty, PAGE, off).await })}
+        {album_head(Route::Albums(list.clone()))}
+        {paged_albums(Route::Albums(list), move |c, off| async move { c.get_album_list2(ty, PAGE, off).await })}
     }
 }
 
 fn genre(g: String) -> impl IntoView {
     let name = StoredValue::new(g.clone());
     view! {
-        {album_head(Route::Genre(g))}
-        {paged_albums(move |c, off| async move {
+        {album_head(Route::Genre(g.clone()))}
+        {paged_albums(Route::Genre(g), move |c, off| async move {
             c.get_albums_by_genre(&name.get_value(), PAGE, off).await
         })}
     }
@@ -343,7 +425,7 @@ fn years(a: i32, b: i32) -> impl IntoView {
     let ty = AlbumListType::ByYear { from: a, to: b };
     view! {
         {album_head(Route::Years(a, b))}
-        {paged_albums(move |c, off| async move { c.get_album_list2(ty, PAGE, off).await })}
+        {paged_albums(Route::Years(a, b), move |c, off| async move { c.get_album_list2(ty, PAGE, off).await })}
     }
 }
 
@@ -396,6 +478,7 @@ fn album(id: String) -> impl IntoView {
         };
         let album_artist = a.artist.clone();
         view! {
+            <div class="album-page">
             {back_link()}
             <header class="head">
                 {cover(a.cover_art.clone(), 600, "big")}
@@ -424,6 +507,7 @@ fn album(id: String) -> impl IntoView {
                 album_artist,
                 ..ListOpts::default()
             })}
+            </div>
         }
         .into_any()
     }
@@ -735,6 +819,11 @@ fn playlist(id: String) -> impl IntoView {
 // --- search, favorites -----------------------------------------------------------------
 
 fn search(q: String) -> impl IntoView {
+    // Below 1024 px the search field is on the page (the rail only links here).
+    let field = view! { <div class="page-search">{super::nav::search_form("search-page", q.clone())}</div> };
+    if q.trim().is_empty() {
+        return view! { {field} <h1>{t("nav.search")}</h1> }.into_any();
+    }
     let query = StoredValue::new(q.clone());
     let data = load(move |c| {
         let q = query.get_value();
@@ -752,6 +841,7 @@ fn search(q: String) -> impl IntoView {
         }
     });
     view! {
+        {field}
         <h1>{tf("search.title", &[("q", &q)])}</h1>
         {move || {
             let Some(r) = data.get() else { return loading() };
@@ -772,6 +862,7 @@ fn search(q: String) -> impl IntoView {
             .into_any()
         }}
     }
+    .into_any()
 }
 
 const SONG_PAGE: u32 = 100;
@@ -781,8 +872,10 @@ fn songs(favorites: bool) -> impl IntoView {
     let app = app();
     let list = RwSignal::new(None::<Vec<Child>>);
     let more = RwSignal::new(false);
+    let busy = StoredValue::new(false);
     let fetch_page = move |offset: u32| {
         let Some(c) = app.client() else { return };
+        busy.set_value(true);
         if favorites {
             app.call(async move { c.get_starred2().await }, move |r| {
                 list.set(Some(r.song));
@@ -801,6 +894,7 @@ fn songs(favorites: bool) -> impl IntoView {
                 c.search3("", opts).await
             },
             move |r| {
+                busy.set_value(false);
                 more.set(r.song.len() as u32 == SONG_PAGE);
                 list.update(|l| l.get_or_insert_with(Vec::new).extend(r.song));
             },
@@ -811,6 +905,12 @@ fn songs(favorites: bool) -> impl IntoView {
         list.set(None);
         fetch_page(0);
     });
+    load_while_scrolling(
+        more,
+        busy,
+        move || list.with(|l| l.as_ref().map(Vec::len)),
+        fetch_page,
+    );
     view! {
         <header class="page-head">
             <h1>{t("nav.songs")}</h1>
@@ -829,12 +929,6 @@ fn songs(favorites: bool) -> impl IntoView {
             }.into_any(),
             Some(l) => song_list(l, ListOpts { show_album: true, ..ListOpts::default() }).into_any(),
         }}
-        <Show when=move || more.get()>
-            <button class="more" on:click=move |_| {
-                let n = list.with_untracked(|l| l.as_ref().map_or(0, Vec::len)) as u32;
-                fetch_page(n);
-            }>{t("common.more")}</button>
-        </Show>
     }
 }
 
@@ -1106,171 +1200,6 @@ fn shares() -> impl IntoView {
             }
             .into_any()
         }}
-    }
-}
-
-// --- settings --------------------------------------------------------------------------
-
-fn select(
-    label: &'static str,
-    id: &'static str,
-    options: Vec<(String, String)>,
-    current: impl Fn(&Settings) -> String + Copy + Send + Sync + 'static,
-    set: impl Fn(&mut Settings, String) + Copy + 'static,
-    after: impl Fn(App, &Settings) + Copy + 'static,
-) -> impl IntoView {
-    let app = app();
-    view! {
-        <label for=id>{t(label)}</label>
-        <select id=id on:change=move |ev| {
-            let v = event_target_value(&ev);
-            app.settings.update(|s| {
-                set(s, v);
-                s.save();
-            });
-            app.settings.with_untracked(|s| after(app, s));
-        }>
-            {options.into_iter().map(|(v, l)| {
-                let v2 = v.clone();
-                view! { <option value=v selected=move || app.settings.with(|s| current(s) == v2)>{l}</option> }
-            }).collect_view()}
-        </select>
-    }
-}
-
-fn opts(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
-    pairs
-        .iter()
-        .map(|(v, k)| ((*v).to_string(), t(k)))
-        .collect()
-}
-
-fn settings() -> impl IntoView {
-    let app = app();
-    let reload_page = |_: App, _: &Settings| {
-        if let Some(w) = web_sys::window() {
-            let _ = w.location().reload();
-        }
-    };
-    let playback = |app: App, s: &Settings| {
-        app.player.settings.set(playback_settings(s));
-        app.player.set_replay_gain(replay_gain(s));
-    };
-    let bitrates: Vec<(String, String)> =
-        std::iter::once(("0".to_string(), t("settings.original")))
-            .chain([96, 128, 160, 192, 256, 320].map(|b| (b.to_string(), format!("{b} kbit/s"))))
-            .collect();
-    let profiles = move || {
-        let current = app.profiles.with(|p| p.current().map(Profile::key));
-        app.profiles.get().list.into_iter().map(|p| {
-            let key = p.key();
-            let is_current = current.as_deref() == Some(key.as_str());
-            let p2 = p.clone();
-            view! {
-                <li class:current=is_current>
-                    <button class="link" disabled=is_current on:click=move |_| {
-                        app.player.send(Command::Clear);
-                        app.login(p2.clone());
-                    }>{format!("{} · {}", p.name, p.username)}</button>
-                    <span class="muted sub">{p.url.clone()}</span>
-                    <button class="icon-btn" title=t("action.remove") disabled=is_current on:click=move |_| {
-                        app.profiles.update(|ps| {
-                            ps.remove(&key);
-                            ps.save();
-                        });
-                    }>{icon(Icon::Remove)}</button>
-                </li>
-            }
-        }).collect_view()
-    };
-    let logout = move |_| {
-        app.profiles.update(|ps| {
-            if let Some(k) = ps.current().map(Profile::key) {
-                ps.remove(&k);
-            }
-            ps.save();
-        });
-        app.logout();
-    };
-    let server = move || {
-        app.info.get().map(|i| {
-            format!(
-                "{} {} · API {}{}",
-                i.server_type.unwrap_or_else(|| "Subsonic".into()),
-                i.server_version.unwrap_or_default(),
-                i.version,
-                if i.open_subsonic {
-                    " · OpenSubsonic"
-                } else {
-                    ""
-                }
-            )
-        })
-    };
-    let backend_now = move || match app.player.active.get() {
-        Some(super::player::BackendKind::Engine) => t("settings.backend_engine"),
-        Some(super::player::BackendKind::Element) => t("settings.backend_element"),
-        None => "–".into(),
-    };
-    view! {
-        <h1>{t("nav.settings")}</h1>
-        <section class="settings">
-            <h2>{t("settings.servers")}</h2>
-            <p class="muted">{server}</p>
-            <ul class="pick">{profiles}</ul>
-            <div class="row">
-                <button on:click=move |_| app.go(Route::Login)>{t("settings.add_server")}</button>
-                <button class="secondary" on:click=logout>{t("settings.logout")}</button>
-            </div>
-
-            <h2>{t("settings.look")}</h2>
-            {select("settings.theme", "theme", opts(&[("auto", "settings.auto"), ("light", "settings.light"), ("dark", "settings.dark")]),
-                |s| s.theme.clone(), |s, v| s.theme = v, |_, s| apply_theme(&s.theme))}
-            {select("settings.language", "language", vec![
-                    ("auto".into(), t("settings.auto")), ("en".into(), "English".into()), ("de".into(), "Deutsch".into())],
-                |s| s.language.clone(), |s, v| s.language = v, reload_page)}
-
-            <h2>{t("settings.playback")}</h2>
-            {select("settings.backend", "backend", opts(&[("auto", "settings.auto"), ("engine", "settings.backend_engine"), ("element", "settings.backend_element")]),
-                |s| s.backend.clone(), |s, v| s.backend = v,
-                |app, s| app.player.preferred.set(super::backend_kind(s)))}
-            <p class="hint muted">{t("settings.backend_hint")} " " {t("settings.backend_now")} " " {backend_now}</p>
-            {(!super::player::BackendKind::engine_available())
-                .then(|| view! { <p class="hint warn">{t("settings.engine_needs_https")}</p> })}
-            {select("settings.bitrate", "bitrate", bitrates,
-                |s| s.max_bit_rate.to_string(), |s, v| s.max_bit_rate = v.parse().unwrap_or(0), playback)}
-            {select("settings.format", "format", vec![
-                    (String::new(), t("settings.original")), ("opus".into(), "Opus".into()),
-                    ("mp3".into(), "MP3".into()), ("aac".into(), "AAC".into())],
-                |s| s.format.clone(), |s, v| s.format = v, playback)}
-            {select("settings.replay_gain", "replay-gain", opts(&[("auto", "settings.auto"), ("track", "settings.rg_track"), ("album", "settings.rg_album"), ("off", "settings.off")]),
-                |s| s.replay_gain.clone(), |s, v| s.replay_gain = v, playback)}
-            <label class="check">
-                <input type="checkbox" prop:checked=move || app.settings.with(|s| s.sync_queue)
-                    on:change=move |ev| app.settings.update(|s| { s.sync_queue = event_target_checked(&ev); s.save(); })/>
-                {t("settings.sync_queue")}
-            </label>
-            <label class="check">
-                <input type="checkbox" prop:checked=move || app.settings.with(|s| s.scrobble)
-                    on:change=move |ev| app.settings.update(|s| { s.scrobble = event_target_checked(&ev); s.save(); })/>
-                {t("settings.scrobble")}
-            </label>
-
-            {super::vis::settings()}
-
-            <h2>{t("settings.troubleshooting")}</h2>
-            <p class="hint muted">{t("settings.error_report_hint")}</p>
-            <div class="row">
-                <button on:click=move |_| super::report::export(app)>{t("settings.error_report")}</button>
-            </div>
-
-            <h2>{t("settings.about")}</h2>
-            <p class="muted">
-                {format!("infrasonic {} · GPL-3.0-only · ", env!("CARGO_PKG_VERSION"))}
-                <a href="https://github.com/FionaPreroll/infrasonic" target="_blank" rel="noopener">"GitHub"</a>
-                " · " <a on:click=move |_| app.help.set(true)>{t("help.title")}</a>
-            </p>
-        </section>
     }
 }
 

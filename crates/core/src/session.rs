@@ -13,8 +13,9 @@ use infrasonic_subsonic::{Child, Client, ServerInfo, StarTarget, StreamOptions};
 use tokio::sync::mpsc;
 
 use crate::cache::AudioCache;
-use crate::config::{Profile, resolve_auth};
+use crate::config::Profile;
 use crate::http::{Failure, HttpSourceProvider};
+use crate::resume::ResumeStore;
 use crate::scrobble::{ScrobbleAction, ScrobbleTracker};
 use crate::scrobbles::{self, ScrobbleStore};
 use crate::settings::Playback;
@@ -50,6 +51,7 @@ pub struct Session {
     scrobbles: Arc<parking_lot::Mutex<Option<Arc<ScrobbleStore>>>>,
     /// Asks the task that submits the kept plays to try now.
     submit: mpsc::UnboundedSender<()>,
+    resume: Arc<parking_lot::Mutex<Option<ResumeStore>>>,
 }
 
 fn now_ms() -> u64 {
@@ -83,10 +85,7 @@ impl Session {
         playback: Playback,
         output: Box<dyn OutputFactory>,
     ) -> Result<(Self, mpsc::UnboundedReceiver<SessionEvent>), CoreError> {
-        let auth = resolve_auth(profile_name, profile)?;
-        let client = Client::builder(&profile.url, auth)
-            .client_name("infrasonic")
-            .build()?;
+        let client = crate::config::client(profile_name, profile)?;
         let info = client.connect().await?;
         Ok(Self::with_client(
             client,
@@ -105,10 +104,7 @@ impl Session {
         playback: Playback,
         output: Box<dyn OutputFactory>,
     ) -> Result<(Self, mpsc::UnboundedReceiver<SessionEvent>), CoreError> {
-        let auth = resolve_auth(profile_name, profile)?;
-        let client = Client::builder(&profile.url, auth)
-            .client_name("infrasonic")
-            .build()?;
+        let client = crate::config::client(profile_name, profile)?;
         Ok(Self::with_client(
             client,
             ServerInfo::default(),
@@ -133,6 +129,7 @@ impl Session {
             EngineConfig {
                 volume: playback.volume,
                 replay_gain: playback.replay_gain_config(),
+                crossfade: playback.crossfade_secs,
                 ..EngineConfig::default()
             },
             Arc::new(provider.clone()),
@@ -140,6 +137,7 @@ impl Session {
         );
         let (tx, rx) = mpsc::unbounded_channel();
         let scrobbles = Arc::default();
+        let resume = Arc::default();
         let (submit, wake) = mpsc::unbounded_channel();
         handle.spawn(scrobbles::run(
             client.clone(),
@@ -158,6 +156,7 @@ impl Session {
             provider: provider.clone(),
             snapshot: engine.snapshot_reader(),
             preload: playback.preload_songs as usize,
+            resume: Arc::clone(&resume),
         });
         (
             Self {
@@ -170,6 +169,7 @@ impl Session {
                 events: tx,
                 scrobbles,
                 submit,
+                resume,
             },
             rx,
         )
@@ -222,6 +222,27 @@ impl Session {
         let _ = self.submit.send(());
     }
 
+    /// Keep where long tracks were left in `store`, and start them there again: tracks of at
+    /// least `after_minutes` minutes (0: none, the store is only kept).
+    pub fn set_resume_store(&self, store: ResumeStore, after_minutes: u32) {
+        *self.resume.lock() = Some(store);
+        self.set_resume_after(after_minutes);
+    }
+
+    /// Which tracks start where they were left: those of at least `after_minutes` minutes.
+    pub fn set_resume_after(&self, after_minutes: u32) {
+        let points = self.resume.lock().as_ref().map(ResumeStore::points);
+        self.send(Command::SetResume {
+            min_duration: (after_minutes > 0).then(|| f64::from(after_minutes) * 60.0),
+            points: points.unwrap_or_default(),
+        });
+    }
+
+    /// Where the track `id` was left, in seconds.
+    pub fn resume_position(&self, id: &str) -> Option<f64> {
+        self.resume.lock().as_ref()?.get(id)
+    }
+
     /// How many plays wait to be submitted, in words for the error report.
     pub fn scrobbles_waiting(&self) -> String {
         if !self.playback.scrobble {
@@ -244,25 +265,8 @@ impl Session {
         !self.info.version.is_empty()
     }
 
-    /// Download songs for offline use, one after the other, in the background. Each
-    /// finished song is reported as [`SessionEvent::Pinned`].
-    pub fn pin(&self, songs: Vec<Child>) {
-        let provider = self.provider.clone();
-        let tx = self.events.clone();
-        tokio::runtime::Handle::current().spawn(async move {
-            for song in songs.into_iter().filter(|s| !s.is_dir) {
-                let title = song.title.clone();
-                if let Err(e) = pin_song(&provider, &tx, song).await {
-                    let _ = tx.send(SessionEvent::Error(format!(
-                        "could not download {title}: {e}"
-                    )));
-                }
-            }
-        });
-    }
-
-    /// Download one song for offline use, reported as with [`Session::pin`]. Dropping the
-    /// future stops the download.
+    /// Download one song for offline use, reported as [`SessionEvent::Pinned`]. Dropping the
+    /// future stops the download. [`crate::offline::Downloads`] queues them.
     pub async fn pin_song(&self, song: Child) -> Result<(), Failure> {
         pin_song(&self.provider, &self.events, song).await
     }
@@ -279,13 +283,6 @@ impl Session {
                 c.unpin(id);
             }
         }
-    }
-
-    /// Change ReplayGain settings.
-    pub fn set_replay_gain(&self, setting: crate::config::ReplayGainSetting) {
-        let mut p = self.playback.clone();
-        p.replay_gain = setting;
-        self.send(Command::SetReplayGain(p.replay_gain_config()));
     }
 
     /// Change streaming quality for tracks opened from now on.
@@ -524,6 +521,7 @@ struct Pump {
     submit: mpsc::UnboundedSender<()>,
     provider: HttpSourceProvider,
     snapshot: SnapshotReader,
+    resume: Arc<parking_lot::Mutex<Option<ResumeStore>>>,
     preload: usize,
 }
 
@@ -593,6 +591,11 @@ fn spawn_event_pump(p: Pump) {
             while let Ok(ev) = events.recv() {
                 if let Event::TrackChanged(Some(e)) = &ev {
                     prefetch(&p, e);
+                }
+                if let Event::ResumePoint { id, position } = &ev
+                    && let Some(store) = p.resume.lock().as_mut()
+                {
+                    store.set(id, *position);
                 }
                 let action = match &ev {
                     Event::TrackChanged(entry) => tracker.track_changed(

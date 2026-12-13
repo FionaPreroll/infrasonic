@@ -123,7 +123,6 @@ import io.github.fionapreroll.infrasonic.visualizer.OSCILLOSCOPE
 import io.github.fionapreroll.infrasonic.visualizer.Presets
 import io.github.fionapreroll.infrasonic.visualizer.Rendering
 import io.github.fionapreroll.infrasonic.visualizer.SceneScheme
-import io.github.fionapreroll.infrasonic.visualizer.SongPresets
 import io.github.fionapreroll.infrasonic.visualizer.VisualizerSurface
 import io.github.fionapreroll.infrasonic.visualizer.WATERFALL
 import io.github.fionapreroll.infrasonic.visualizer.rendering
@@ -278,7 +277,7 @@ fun FollowSongs(active: Boolean) {
     LaunchedEffect(item?.uid, active, presets) {
         val changed = last != null && last != item?.uid
         last = item?.uid
-        if (active) SongPresets.playing(item?.song?.id, next = changed && newOnSong)
+        if (active) Graph.core.visualizerSongPlaying(item?.song?.id, next = changed && newOnSong)
     }
 }
 

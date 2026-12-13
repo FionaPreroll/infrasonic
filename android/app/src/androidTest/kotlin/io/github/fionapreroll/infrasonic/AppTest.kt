@@ -148,6 +148,74 @@ class AppTest {
         assertEquals("after switching the theme", before, page())
     }
 
+    private fun shell(command: String) =
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).close()
+
+    /** Waits for a node; while the window changes size the activity starts anew and has no compose root for a moment. */
+    private fun waitFor(matcher: SemanticsMatcher, present: Boolean = true) = compose.waitUntil(20_000) {
+        runCatching { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() == present }.getOrDefault(false)
+    }
+
+    /** The window at [width] × [height] dp, as a tablet or a phone on its side has it; null: the emulator's own. */
+    private fun windowSize(width: Int?, height: Int? = null) {
+        fun widthNow(): Int? = runCatching {
+            var w = 0
+            compose.activityRule.scenario.onActivity { w = it.resources.configuration.screenWidthDp }
+            w
+        }.getOrNull()
+        if (width == null || height == null) {
+            shell("wm size reset")
+            compose.waitUntil(20_000) { widthNow().let { it != null && it < 600 } }
+        } else {
+            val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+            shell("wm size ${(width * density).toInt()}x${(height * density).toInt()}")
+            // the activity anew, at the new size (give or take the system bars)
+            compose.waitUntil(20_000) { widthNow().let { it != null && kotlin.math.abs(it - width) < 100 } }
+        }
+        compose.waitForIdle()
+    }
+
+    /**
+     * The album page and the player at the three widths of docs/design.md: the sections in a rail (medium) or by name
+     * (expanded) instead of the bottom bar, the cover beside the songs, and on a phone on its side the player's cover
+     * beside its controls (UX-responsive). Back at the emulator's size, the album page is as it was.
+     */
+    private fun atThreeWidths() {
+        val side = hasTestTag("side-navigation")
+        val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+        // The rail (80 dp) or the sections by name (240 dp), laid out at the new size.
+        fun sideIs(expanded: Boolean) = compose.waitUntil(20_000) {
+            runCatching {
+                val width = compose.onNodeWithTag("side-navigation").fetchSemanticsNode().boundsInRoot.width / density
+                if (expanded) width > 200 else width < 120
+            }.getOrDefault(false)
+        }
+        try {
+            windowSize(800, 1000)
+            sideIs(expanded = false)
+            waitFor(hasText("Low A"))
+            screenshotsInBothThemes("3b-album-medium")
+            windowSize(1280, 800)
+            sideIs(expanded = true)
+            waitFor(hasText("Low A"))
+            screenshotsInBothThemes("3c-album-expanded")
+            windowSize(844, 390)
+            sideIs(expanded = false)
+            waitFor(hasText("Low A"))
+            screenshotsInBothThemes("3d-album-landscape")
+            compose.onNodeWithTag("miniplayer").performClick()
+            waitFor(hasContentDescription("Close the player"))
+            waitFor(hasTestTag("miniplayer"), present = false)
+            screenshotsInBothThemes("4g-now-playing-landscape")
+            back()
+            waitFor(hasTestTag("miniplayer"))
+        } finally {
+            windowSize(null)
+        }
+        waitFor(side, present = false)
+        waitFor(hasText("Low A"))
+    }
+
     @Test
     fun setUpServerAndPlayAnAlbum() {
         assumeTrue("no server given", server != null)
@@ -171,7 +239,10 @@ class AppTest {
         screenshotsInBothThemes("2-albums")
         // Songs, in the bottom bar, lists every song of the server; Albums leads back to the list as it was.
         compose.onNode(hasText("Songs") and hasClickAction()).tap()
-        compose.waitUntilAtLeastOneExists(hasText("Low A"), 30_000)
+        // The server decides their order (NAV-songs): any song of the test music.
+        val anySong = listOf("Infrasonic Test Ensemble", "Black Noise Collective", "The Codec Quartet")
+            .map { hasText(it, substring = true) }.reduce { a, b -> a or b }
+        compose.waitUntilAtLeastOneExists(anySong, 30_000)
         screenshot("2a-songs")
         compose.onNode(hasText("Albums") and hasClickAction()).tap()
         compose.waitUntilAtLeastOneExists(hasText("Sine Studies"), 30_000)
@@ -219,10 +290,13 @@ class AppTest {
         compose.runOnUiThread { Graph.player.command(PlayerCommand.Pause) }
         compose.waitUntil(10_000) { !Graph.player.isPlaying }
         screenshot("3-album")
+        atThreeWidths()
         compose.onNodeWithTag("miniplayer").performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Now playing"), 10_000)
-        screenshot("4-now-playing")
-        compose.onAllNodesWithText("Now playing")[0].assertExists()
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Close the player"), 10_000)
+        // the album page gone, not still sliding out
+        compose.waitUntilDoesNotExist(hasTestTag("miniplayer"), 10_000)
+        screenshotsInBothThemes("4-now-playing")
+        compose.onNodeWithContentDescription("Close the player").assertExists()
 
         // The quick equalizer over the cover: a preset there changes the equalizer, ✕ closes it.
         Graph.prefs.eqOverlay.value = true
@@ -279,7 +353,8 @@ class AppTest {
         compose.onNode(hasSetTextAction()).typeUnfocused("")
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         compose.waitUntilDoesNotExist(hasText("Plays from"), 10_000)
-        compose.onNodeWithContentDescription("Skip").tap()
+        compose.onNodeWithTag("player-menu").tap()
+        compose.onNodeWithText("Skip").tap()
         // Undo shows for a few seconds only.
         compose.waitUntilAtLeastOneExists(hasText("Undo"), 3_000)
         compose.waitUntil(3_000) { shown in Graph.presetLibrary.state.value.skipped && !Graph.core.visualizerHeld() }
@@ -288,25 +363,38 @@ class AppTest {
         compose.onNodeWithContentDescription("Larger").tap()
         screenshot("4c-visualizer-large")
         compose.onNodeWithContentDescription("Larger").tap()
-        compose.waitUntilDoesNotExist(hasText("Now playing"), 10_000)
+        compose.waitUntilDoesNotExist(hasContentDescription("Close the player"), 10_000)
         screenshot("4d-visualizer-full")
         // Back leaves full screen, to the large visualizer
         back()
-        compose.waitUntilAtLeastOneExists(hasText("Now playing"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Close the player"), 10_000)
         compose.onNodeWithContentDescription("Visualizer").tap()
-        compose.waitUntilAtLeastOneExists(hasText("Now playing"), 10_000)
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Close the player"), 10_000)
 
         back()
         compose.onAllNodesWithText("More")[0].performClick()
         compose.onNodeWithText("Settings").performScrollTo().tap()
-        compose.waitUntilAtLeastOneExists(hasText("Theme"), 10_000)
+        // The groups in their order, each with its values in one line.
+        compose.waitUntilAtLeastOneExists(hasText("Offline and storage"), 10_000)
+        compose.onNodeWithText("ReplayGain automatic", substring = true).assertExists()
         screenshotsInBothThemes("5-settings")
-        // Settings › Navigation: the sections and album lists to move and switch off.
+        // The search finds a setting in any group and shows it there to change.
+        compose.onNodeWithTag("settings-search").performTextReplacement("frame rate")
+        compose.waitUntilAtLeastOneExists(hasText("Frame rate"), 10_000)
+        compose.onNodeWithText("Appearance").assertDoesNotExist()
+        screenshot("5b-settings-search")
+        compose.onNodeWithTag("settings-search").performTextReplacement("")
+        // Settings › Appearance › Navigation: the sections and album lists to move and switch off.
+        compose.onNodeWithText("Appearance").performScrollTo().tap()
+        compose.waitUntilAtLeastOneExists(hasText("Theme"), 10_000)
+        screenshotsInBothThemes("5c-appearance")
         compose.onNodeWithText("Navigation").performScrollTo().tap()
         compose.waitUntilAtLeastOneExists(hasText("Sections"), 10_000)
-        screenshot("5a-navigation")
+        screenshot("5d-navigation")
         back()
         compose.waitUntilAtLeastOneExists(hasText("Theme"), 10_000)
+        back()
+        compose.waitUntilAtLeastOneExists(hasText("Offline and storage"), 10_000)
         // Settings › Visualizer, with the live preview at the top.
         compose.onNodeWithText("Visualizer").performScrollTo().tap()
         compose.waitUntilAtLeastOneExists(hasTestTag("visualizer-preview"), 10_000)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Page 5: recent log messages.
+//! The log, in Settings › Troubleshooting (NAV-settings).
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -51,15 +51,15 @@ impl LogPage {
     }
 }
 
-pub fn draw(page: &mut LogPage, f: &mut Frame, area: Rect) {
+pub fn draw(page: &mut LogPage, f: &mut Frame, area: Rect, title: Line<'static>, focused: bool) {
     page.sync();
     ui::draw_list(
         f,
         area,
         &mut page.list,
         &Column {
-            title: t!("log.title").into(),
-            focused: true,
+            title,
+            focused,
             loading: false,
             empty: t!("log.empty"),
         },

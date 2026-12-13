@@ -41,10 +41,6 @@ pub struct Args {
     #[arg(long, value_name = "PROFILE")]
     pub store_password: Option<String>,
 
-    /// Browse by tags (ID3) instead of folders.
-    #[arg(long)]
-    pub tags: bool,
-
     /// Start without contacting the server and play pinned songs only.
     #[arg(long)]
     pub offline: bool,

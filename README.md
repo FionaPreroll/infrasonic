@@ -6,8 +6,8 @@
 A music player for [Subsonic](http://www.subsonic.org/pages/api.jsp) and
 [OpenSubsonic](https://opensubsonic.netlify.app/) servers such as Navidrome and gonic, written in
 Rust. It comes as a terminal player, the successor of
-[STMPS](https://github.com/spezifisch/stmps), and as a web player that runs the same engine in
-the browser, and as an Android app.
+[STMPS](https://github.com/spezifisch/stmps), as a web player that runs the same engine in the
+browser, as an Android app, and as a desktop player for the music on your computer.
 
 infrasonic plays only what your server streams. It does not need mpv, VLC or any other external
 player: decoding (MP3, FLAC, Vorbis, Opus, AAC/ALAC, WAV/AIFF), resampling, gapless playback and
@@ -21,29 +21,45 @@ infrasonic                                   # first start asks for your server
 infrasonic https://user:password@music.example.org   # STMPS-style one-off connection
 ```
 
-| Page | What it does |
+The sections are those of the other players, numbered `1`–`9` in the order set in Settings ›
+Appearance, where each can be switched off and moved; sections the server lacks are left out.
+
+| Section | What it shows |
 |---|---|
-| 1 Browser | Artists on the left, folders or albums and songs on the right. `--tags` browses by ID3 tags instead of folders. |
-| 2 Queue | The play queue with details and cover art of the playing song. Reorder, remove, shuffle, save as playlist, load the queue saved on the server. |
-| 3 Playlists | Your playlists and their songs: play, queue, create, delete, remove songs. |
-| 4 Search | Server search with artists, albums and songs side by side. |
-| 5 Log | What happened, including errors from the server. `E` saves an error report for the developer next to the log file. |
-| 6 Library | Album lists (recently added, most played, top rated, A–Z, by year…), genres, starred songs, bookmarks and the songs pinned for offline use. |
-| 7 Lyrics | Lyrics of the playing song. Synchronised lyrics (OpenSubsonic) follow the music. |
+| Albums | An album list on the left (All, Random, Favorites, Top rated, Recently added, Recently played, Most played; `[` and `]` switch), the album page on the right. |
+| Artists | Artists by tags, their albums, an album's songs. |
+| Songs | Every song of the server, loaded while scrolling, or the favorites (`[` `]`). |
+| Genres | Genres and their albums. |
+| Playlists | Your playlists and their songs: play, queue, create, delete, remove songs. |
+| Folders | The server's folders. |
+| Local | The music in your own folders (Settings › Local music) by album, artist or folder. |
+| Bookmarks | Songs with a saved position; Enter plays from there, `d` deletes. |
+| Offline | The songs kept for offline use; `d` lets one go. |
+
+The player at the bottom shows the playing song, its progress, repeat and volume. `w` shows its
+queue (reorder, remove, shuffle, save as playlist, `R` loads the queue saved on the server) and
+`L` its lyrics; synchronised lyrics (OpenSubsonic, LRC) follow the music. The same key or `Esc`
+goes back. `E` opens the equalizer: `j`/`k` pick the preamp or a band, `h`/`l` move it by 1 dB,
+`[`/`]` choose a preset, `0` resets a row and Space turns it on or off. `/` searches the server, `F9` opens Settings: Playback and Offline and storage (`Enter` or `J`
+steps a setting to its next value, `K` back), Appearance, Local music (`a` adds a folder, `x`
+leaves one inside it out, `d` removes, `R` reads them again), Servers, Troubleshooting (the log;
+`e` saves an error report for the developer next to the log file) and About infrasonic. Changes
+there are saved in the configuration file.
 
 Press `?` for every key. The defaults follow STMPS: `p` or Space play/pause, `<`/`>` previous and
-next track, `,`/`.` seek, `-`/`=` volume, `Enter` play, `a` add to queue, `i` play next, `y` star,
-`A` add to a playlist, `r` add random songs, `S` similar songs, `/` filter any list, `q` quit.
-Lists also take `j`/`k`, `g`/`G`, PgUp/PgDn and the mouse. In the queue, `K`/`J` move a song.
-New in infrasonic: `*` rates a song (0–5 stars), `O` keeps songs, albums or playlists for offline
-use, `b` bookmarks the position in the playing song, and `F2` switches between server profiles.
+next track, `,`/`.` seek, `-`/`=` volume, `Enter` play, `a` add to queue, `i` play next, `y`
+favorite, `A` add to a playlist, `r` add random songs, `S` similar songs, `f` filter any list,
+`q` quit. Lists also take `j`/`k`, `h`/`l`, `g`/`G`, PgUp/PgDn and the mouse. In the queue,
+`K`/`J` move a song. New in infrasonic: `*` rates a song (0–5 stars), `O` keeps songs, albums or
+playlists for offline use, `b` bookmarks the position in the playing song, and `F2` switches
+between server profiles.
 
 `:` opens the command palette. Type to filter every action of the current page, or enter a
-command: `volume 40`, `seek 1:30`, `replaygain album`, `bitrate 192 opus`, `theme light`,
-`language de`, `profile work`, `years 1990-1999`, `cache` (or `cache clear`).
+command: `volume 40`, `seek 1:30`, `theme light`, `language de`, `profile work`,
+`years 1990-1999`.
 
-Without a connection to the server (or with `--offline`), infrasonic starts with the pinned songs
-and plays them from the local cache.
+Without a connection to the server (or with `--offline`), infrasonic starts with the songs kept
+offline and the local music.
 
 Also included: scrobbling (Last.fm rules; plays made while the server is away are sent later),
 gapless playback for every format (also across sample rate changes), ReplayGain from the server
@@ -68,7 +84,7 @@ username = "me"
 password_command = "pass show music.example.org"
 # auth = "token" (default), "plain" (legacy servers) or "apikey" with api_key = "…"
 
-[playback]
+[playback]                # also in Settings › Playback, like [offline]
 volume = 80
 scrobble = true
 max_bit_rate = 0          # kbit/s; 0 streams the original file
@@ -81,10 +97,14 @@ replay_gain = "auto"      # off, track, album, or auto (album gain when the queu
 replay_gain_preamp = 0.0  # dB
 replay_gain_fallback = 0.0  # dB for songs without ReplayGain data
 prevent_clipping = true
+crossfade_secs = 0.0      # 0 plays gaplessly
 preload_songs = 2         # songs downloaded ahead of the playing one
+resume_after_minutes = 15 # tracks this long start where they were left; 0 turns it off
 
 [offline]
 cache_mb = 2048           # audio cache; pinned songs do not count and are never evicted
+auto_favorites = false    # keep starred songs pinned, and unpin them when unstarred
+# download_bit_rate = 192 # kbit/s of pinned songs; unset keeps them as they stream
 
 [appearance]
 language = "auto"         # en, de, or auto (from LANG)
@@ -93,21 +113,29 @@ theme = "system"          # system, light, dark or black; picks the terminal the
 [ui]                      # what only the terminal player has
 cover_art = true
 mouse = true
-browse_mode = "folders"   # or "tags"
 # theme = "default"       # default, light, mono, infrasonic, infrasonic-light (the other
                           # players' colours, for true-colour terminals) or a file themes/NAME.toml
 
 [ui.colors]               # single colours on top of the theme: names, "#rrggbb" or 0–255
 # accent = "#88c0d0"      # also dim, error, warn, playing, header, selected_fg, selected_bg
 
+[local]                   # the local music, also set in Settings › Local music
+folders = ["/home/me/Music"]
+excluded = ["/home/me/Music/Recordings"]
+
+[equalizer]               # also set with E; left out of the file while off and flat
+on = false
+preamp_db = 0.0
+gains_db = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]  # 31 Hz to 16 kHz, -12 to +12 dB
+
 [keys]                    # "context.action" = key or list; see the help (?) for the names
 # "queue.remove" = ["x", "Del"]
 # "global.toggle_pause" = "Ctrl-t"
 ```
 
-Contexts are `global`, `list`, `browser`, `queue`, `playlists`, `search` and `library`; action
-names are the ones the command palette accepts, such as `toggle_pause`, `star`, `pin` or
-`page_6`. Keys look like `x`, `X`, `Ctrl-x`, `Alt-x`, `Enter`, `Space`, `Tab`, `Del`, `PgUp` or
+Contexts are `global`, `list`, `browser` (every section but Playlists), `queue`, `playlists`,
+`search` and `settings`; action names are the ones the command palette accepts, such as
+`toggle_pause`, `star`, `pin`, `open_queue` or `page_6`. Keys look like `x`, `X`, `Ctrl-x`, `Alt-x`, `Enter`, `Space`, `Tab`, `Del`, `PgUp` or
 `F5`. Conflicting bindings are reported in the log.
 
 Other options: `--profile NAME`, `--list`, `--add-profile`, `--config FILE`, `--log-file FILE`,
@@ -189,6 +217,25 @@ and checked against the SHA-256 in the script). Every push to `main` that change
 the player deploys it to GitHub Pages (https://fionapreroll.github.io/infrasonic/) and publishes
 `:snapshot`; tags `web-v*` publish `:<version>` and `:latest`.
 
+## Desktop player
+
+`crates/desktop` is a native window for Linux, macOS and Windows (Slint, drawn with wgpu) that
+plays from a Subsonic server and the music in folders on your computer: albums as a grid of
+covers, an album's songs, all songs, artists, genres, search, favorites, the queue and lyrics
+beside the page, the visualizer, and settings and server profiles shared with the terminal
+player's `config.toml`. Settings › Servers adds a server; the sidebar switches between them.
+
+To install the latest build, download the package for your system from
+[`desktop-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/desktop-latest): every
+push to `main` that passes CI and changes the player replaces it. The packages are made by
+`scripts/desktop-package.sh` in the test jobs of `ci.yml` (a tar.gz with a `.desktop` file for
+Linux, a zipped `infrasonic.app` for macOS, a zip for Windows); they are not signed, so macOS and
+Windows ask once before the first start.
+
+```sh
+cargo run -p infrasonic-desktop -- ~/Music     # adds the folder to the library
+```
+
 ## Crates
 
 | Crate | |
@@ -201,6 +248,7 @@ the player deploys it to GitHub Pages (https://fionapreroll.github.io/infrasonic
 | `crates/headless` | `infrasonic-headless`, a player without UI, also for `adb shell` on Android. |
 | `crates/visualizer` | Music visualizer: MilkDrop presets rendered with wgpu by [Lactea](https://github.com/FionaPreroll/lactea) from the audio the engine plays, on Android and in the browser (WebGPU). Presets from directories or ZIP archives; the preset library (favourites, lists), the check of the full collection and how each preset runs, for every player. |
 | `crates/remote` | The phone as a remote for a TV that plays itself: a LAN protocol over TLS 1.3 with the TV's pinned key, pairing with a six-digit code (SPAKE2), the TV's receiver and the phone's client. The phone sends commands and song ids, the TV streams from its own server and reports its state. The phone can also relay its server to the TV (HTTPS with a pinned certificate, a token per TV, only the endpoints a player needs), for a server only the phone reaches. How it works: `crates/remote/src/lib.rs`. |
+| `crates/desktop` | `infrasonic-desktop`, the desktop player: a Slint window drawn with wgpu 30 on components of its own and the design tokens (`ui/`), with the library of a Subsonic server and the local music library of `infrasonic-core` (albums with their covers, an album, all songs, artists and an artist's page, genres, search, favorites, the queue and lyrics in a side panel; the server's pages loaded while scrolling), the player bar, settings kept in the terminal player's `config.toml`, and the visualizer rendered by Lactea into textures on the window's GPU device. `cargo run -p infrasonic-desktop -- testdata/music` adds the folders given to the library (Settings › Local music adds more); `--presets DIR` loads visualizer presets; without a GPU, `SLINT_WGPU_CPU=1` lets it use a software adapter. Its texts come from `texts/desktop.toml`. Its test reads the test music and draws the pages at three widths, dark and light (`INFRASONIC_SCREENSHOTS=dir` keeps the pictures); under `scripts/e2e-servers.sh` it adds Navidrome and gonic through the server form and checks their library. |
 | `crates/ffi` | Kotlin interface of the core for the Android app (UniFFI): sessions, library, playback, downloads, settings, servers, the visualizer, and the TV's receiver and the phone's remote. |
 | `crates/e2e` | End-to-end and soak tests against real servers. |
 | `crates/web` | The web player: page, audio worker and visualizer worker (WebAssembly), assets in `www/`, container image in `docker/`. |
@@ -260,7 +308,7 @@ scripts/android-device-test.sh                 # UI test on a running emulator, 
 ```
 
 `scripts/android-sdk.sh` installs the SDK packages, the pinned NDK, the Rust targets and
-cargo-ndk. Texts live in `android/tools/strings.py`, which writes both `strings.xml` files.
+cargo-ndk. Texts live in `texts/android.toml`; `texts/texts.py` writes both `strings.xml` files.
 Gradle checks every dependency and plugin against the SHA-256 sums in
 `android/gradle/verification-metadata.xml`. After changing a dependency, run
 `scripts/gradle-verification.sh` and commit the updated file together with the change.
@@ -367,7 +415,7 @@ heading with its tag and date, e.g. `## android-v0.1.0 - 2026-12-01`, raises the
 (`version` in the workspace `Cargo.toml` for the terminal and web player, `appVersion` in
 `android/app/build.gradle.kts` for the app) in the same commit, and pushes the tag: `vX.Y.Z`
 for the terminal player, `web-vX.Y.Z` for the web player, `android-vX.Y.Z` for the app. The
-rolling build `android-latest` is no release and gets no heading.
+rolling builds `android-latest` and `desktop-latest` are no releases and get no heading.
 
 ## License
 

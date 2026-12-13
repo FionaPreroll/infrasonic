@@ -2,6 +2,7 @@
 //! Records and enums that cross the language boundary, and their conversions.
 
 use infrasonic_core::CoreError;
+use infrasonic_core::offline;
 use infrasonic_engine as engine;
 use infrasonic_subsonic as ss;
 use serde::{Deserialize, Serialize};
@@ -921,112 +922,6 @@ impl PlayerEvent {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
-#[serde(rename_all = "snake_case")]
-pub enum ReplayGainMode {
-    Off,
-    Track,
-    Album,
-    /// Album gain while an album plays in order, track gain otherwise.
-    Auto,
-}
-
-impl From<ReplayGainMode> for infrasonic_core::config::ReplayGainSetting {
-    fn from(m: ReplayGainMode) -> Self {
-        match m {
-            ReplayGainMode::Off => Self::Off,
-            ReplayGainMode::Track => Self::Track,
-            ReplayGainMode::Album => Self::Album,
-            ReplayGainMode::Auto => Self::Auto,
-        }
-    }
-}
-
-/// Streaming quality: `max_bit_rate` in kbit/s, 0 for the original file.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
-pub struct Quality {
-    pub max_bit_rate: u32,
-    /// Transcoding format such as `opus` or `mp3`; `None` lets the server choose.
-    pub format: Option<String>,
-}
-
-/// Settings that apply to the next session; most can also be changed while connected.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
-#[serde(default)]
-pub struct PlaybackSettings {
-    pub volume: u8,
-    pub scrobble: bool,
-    pub quality: Quality,
-    /// Quality of pinned songs; `None` pins like streaming.
-    pub pin_quality: Option<Quality>,
-    pub replay_gain: ReplayGainMode,
-    pub replay_gain_preamp: f32,
-    pub replay_gain_fallback: f32,
-    pub prevent_clipping: bool,
-    /// Size of the song cache in MiB; 0 turns caching off.
-    pub cache_mb: u64,
-    /// Songs after the next one that are downloaded in advance.
-    pub preload_songs: u32,
-    /// Seconds over which songs fade into each other; 0 plays them gaplessly. Songs that
-    /// follow each other on an album always play gaplessly.
-    pub crossfade_secs: f32,
-    /// Tracks at least this many minutes long (podcasts, audio books) start where they were
-    /// left; 0 turns it off.
-    pub resume_after_minutes: u32,
-}
-
-impl Default for PlaybackSettings {
-    fn default() -> Self {
-        Self {
-            volume: 100,
-            scrobble: true,
-            quality: Quality {
-                max_bit_rate: 0,
-                format: None,
-            },
-            pin_quality: None,
-            replay_gain: ReplayGainMode::Auto,
-            replay_gain_preamp: 0.0,
-            replay_gain_fallback: 0.0,
-            prevent_clipping: true,
-            cache_mb: 2048,
-            preload_songs: 2,
-            crossfade_secs: 0.0,
-            resume_after_minutes: 15,
-        }
-    }
-}
-
-/// Default settings, for the app's first start.
-#[uniffi::export]
-pub fn default_playback_settings() -> PlaybackSettings {
-    PlaybackSettings::default()
-}
-
-impl PlaybackSettings {
-    /// The engine's resume setting.
-    pub(crate) fn resume_min_duration(&self) -> Option<f64> {
-        (self.resume_after_minutes > 0).then(|| f64::from(self.resume_after_minutes) * 60.0)
-    }
-
-    pub(crate) fn to_config(&self) -> infrasonic_core::settings::Playback {
-        infrasonic_core::settings::Playback {
-            volume: self.volume.min(100),
-            scrobble: self.scrobble,
-            max_bit_rate: self.quality.max_bit_rate,
-            format: self.quality.format.clone().unwrap_or_default(),
-            // The app saves the queue itself when it goes to the background.
-            sync_queue: false,
-            replay_gain: self.replay_gain.into(),
-            replay_gain_preamp: self.replay_gain_preamp,
-            replay_gain_fallback: self.replay_gain_fallback,
-            prevent_clipping: self.prevent_clipping,
-            preload_songs: self.preload_songs,
-            ..infrasonic_core::settings::Playback::default()
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct CacheUsage {
     pub cached_files: u64,
@@ -1297,5 +1192,111 @@ impl From<VisualizerOrder> for infrasonic_visualizer::Order {
             skipped: o.skipped,
             scenes_in_all: o.scenes_in_all,
         }
+    }
+}
+
+/// The songs waiting to be downloaded (see [`crate::Infrasonic::queue_downloads`]).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DownloadQueue {
+    /// In order: the songs asked for, then the favorites.
+    pub songs: Vec<Song>,
+    /// The song downloading now.
+    pub current: Option<String>,
+    /// Downloaded and failed since the queue was last empty.
+    pub done: u32,
+    pub failed: u32,
+    /// The songs that could not be downloaded, until they are tried again
+    /// ([`crate::Infrasonic::retry_downloads`]).
+    pub failed_songs: Vec<Song>,
+}
+
+impl From<offline::State> for DownloadQueue {
+    fn from(s: offline::State) -> Self {
+        Self {
+            songs: songs(&s.songs),
+            current: s.current,
+            done: s.done,
+            failed: s.failed,
+            failed_songs: songs(&s.failed_songs),
+        }
+    }
+}
+
+/// How [`crate::Infrasonic::run_downloads`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum DownloadRun {
+    /// No song is left.
+    Done,
+    /// Only favorites are left, and they wait for a network that is not metered.
+    WaitForWifi,
+    /// The server could not be reached; the song at hand stays queued.
+    Retry,
+}
+
+impl From<offline::Run> for DownloadRun {
+    fn from(r: offline::Run) -> Self {
+        match r {
+            offline::Run::Done => Self::Done,
+            offline::Run::WaitForWifi => Self::WaitForWifi,
+            offline::Run::Retry => Self::Retry,
+        }
+    }
+}
+
+/// The settings of the scenes, the oscilloscope and the waterfall.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SceneSettings {
+    pub oscilloscope: OscilloscopeSettings,
+    pub waterfall: WaterfallSettings,
+}
+
+/// The scenes as Settings › Visualizer sets them, with `cover`'s colours for the cover scheme
+/// (see `infrasonic_visualizer::scenes`).
+#[uniffi::export]
+pub fn scene_settings(
+    visualizer: infrasonic_core::settings::Visualizer,
+    cover: Option<crate::CoverColours>,
+) -> SceneSettings {
+    let rgb = |c: u32| [(c >> 16) as u8, (c >> 8) as u8, c as u8];
+    let cover = cover.map(|c| (rgb(c.dark), rgb(c.bright)));
+    let (o, w) = infrasonic_visualizer::scenes(&visualizer, cover);
+    let scheme = |s: infrasonic_visualizer::Scheme| {
+        use infrasonic_visualizer::Scheme as S;
+        let packed = |c: [u8; 3]| u32::from_be_bytes([0, c[0], c[1], c[2]]);
+        match s {
+            S::Phosphor => VisualizerScheme::Phosphor,
+            S::Amber => VisualizerScheme::Amber,
+            S::Ice => VisualizerScheme::Ice,
+            S::Fire => VisualizerScheme::Fire,
+            S::Magma => VisualizerScheme::Magma,
+            S::Viridis => VisualizerScheme::Viridis,
+            S::Rainbow => VisualizerScheme::Rainbow,
+            S::Gray => VisualizerScheme::Gray,
+            S::Cover { dark, bright } => VisualizerScheme::Cover {
+                dark: packed(dark),
+                bright: packed(bright),
+            },
+        }
+    };
+    SceneSettings {
+        oscilloscope: OscilloscopeSettings {
+            view: match o.view {
+                infrasonic_visualizer::ScopeView::Wave => OscilloscopeView::Wave,
+                infrasonic_visualizer::ScopeView::Stereo => OscilloscopeView::Stereo,
+                infrasonic_visualizer::ScopeView::Xy => OscilloscopeView::Xy,
+            },
+            afterglow: match o.afterglow {
+                infrasonic_visualizer::Afterglow::Off => Afterglow::Off,
+                infrasonic_visualizer::Afterglow::Short => Afterglow::Short,
+                infrasonic_visualizer::Afterglow::Long => Afterglow::Long,
+            },
+            grid: o.grid,
+            bold: o.bold,
+            scheme: scheme(o.scheme),
+        },
+        waterfall: WaterfallSettings {
+            seconds: w.seconds,
+            scheme: scheme(w.scheme),
+        },
     }
 }

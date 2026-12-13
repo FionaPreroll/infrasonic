@@ -10,6 +10,86 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: Settings › Troubleshooting shows the log, newest first, and saves an error
+  report for the developer (the build, the system, the settings that matter and the log of
+  earlier runs too). About infrasonic shows the build, commit and date, and a build of
+  desktop-latest looks for a newer one and opens its download page.
+- Desktop player: keyboard shortcuts. Space plays and pauses, the arrows seek by the seek step
+  (with Shift: previous and next song), + and - change the volume, `l` favorites the playing
+  song, `r` repeats, `q` and `y` open the queue and the lyrics, `v` the visualizer and `/` the
+  search; `?` lists them all, and Escape leaves a text field.
+- Desktop player: the album lists Top rated and Years. Years shows the albums of a decade,
+  chosen by a row of chips, from the server or from the music on the computer.
+- Desktop player: more playback settings. Settings › Playback sets the quality and format songs
+  from a server stream in, the ReplayGain preamp, the level of songs without ReplayGain, clipping
+  prevention, from how many minutes long tracks such as audio books continue where they stopped,
+  and the output device, which takes over at once while a song plays.
+- Desktop player: the media keys, the headset's buttons and the system's media controls play,
+  pause, skip and seek, and show the song playing with its cover: MPRIS on Linux, Now Playing on
+  macOS and the media overlay on Windows.
+- Desktop player: Random albums has a button for a new selection, and a list of albums or songs
+  keeps its place while an album is open.
+- Desktop player: the queue and the lyrics in a panel beside the page, opened from the player
+  bar. The queue shows the song playing and those to come with their count and length; a song
+  plays when clicked, is removed or moved by its grip on hover, and Clear empties what is to
+  come. The lyrics follow the song where they are synchronised, the line sung large, and a click
+  on a line goes there; they come from the server, or from a `.lrc` file or the tags of a song on
+  the computer. In a narrow window the panel takes the page's place.
+- Desktop player: Artists and Genres. Artists lists all of them by letter, with a letter bar to
+  jump; an artist's page shows its picture, biography, top songs, albums and similar artists,
+  and plays or shuffles all its songs. Genres lists them by name or by most albums; a genre shows
+  its albums or its songs and shuffles them. Both come from the server chosen, or from the music
+  on the computer. In a narrow window the tabs are Albums, Artists, Songs, Search and More, which
+  holds Genres, Local and Settings.
+- Desktop player: Subsonic servers beside the music on the computer. Settings › Servers adds,
+  changes and removes server profiles (address, user name and password or an API key, a
+  self-signed certificate trusted on first use, the password kept in the system's keyring) and
+  checks a server before keeping it, saying which field is wrong. The server chosen, in the
+  sidebar or the settings, fills Albums (also recently played and most played) and Songs, a
+  page at a time while scrolling; Local shows the albums on the computer beside them, and search
+  finds both. Songs of both play in one queue, which is saved on the server, plays are reported
+  (later, when the server was away), and the server can be asked to read its library again. The
+  profiles are those of the terminal player's `config.toml`.
+- All players: a profile in `config.toml` can trust its server's own certificate by its SHA-256
+  (`certificate = "…"`), as the desktop player keeps it.
+- Desktop player: a native app for Linux, macOS and Windows (`infrasonic-desktop`) that plays
+  the music in folders on the computer. Albums show as a grid of covers (all, random, favorites,
+  recently added), an album page lists its songs, Songs lists all of them, and search finds
+  albums and songs. The player bar has shuffle, repeat, the position, the volume and the
+  visualizer. Settings choose ReplayGain, crossfade, theme, language and the music folders; they
+  are kept in the terminal player's `config.toml`. The window has a sidebar when wide, icons
+  when medium and tabs at the bottom when narrow, in English and German. Packages for Linux,
+  macOS and Windows are in the release `desktop-latest`, renewed with every change.
+- Terminal player: a 10-band equalizer with preamp and the presets of the Android app, opened
+  with `E`. It is heard at once and kept in `config.toml` under `[equalizer]`.
+- Terminal player: Settings › Playback and Settings › Offline and storage (`F9`), in the order
+  of the other players: streaming quality and format, ReplayGain with preamp and the level of
+  songs without it, clipping prevention, crossfade, resuming long tracks, scrobbling, the queue
+  on the server, the seek step and how many random songs `r` adds; downloading favorites, the
+  quality of downloads, loading ahead and the size of the song cache, with what the cache and
+  the downloads take up and a way to clear the cache. `Enter` or `J` steps to the next value,
+  `K` back; most changes are heard at once, the rest at the next start.
+- Terminal player: songs pinned for offline use wait in a queue that survives a restart and
+  download one after the other; songs that fail are tried again at the next start. With
+  `auto_favorites = true` under `[offline]` in `config.toml`, starred songs are pinned by
+  themselves and unpinned again when unstarred, as in the Android app.
+- Terminal player: long tracks such as podcasts and audio books start where they were left,
+  as in the Android app (`resume_after_minutes` under `[playback]`, 15 by default).
+- Web player: crossfade, playback speed, a 10-band equalizer with preamp, ReplayGain preamp and
+  clipping prevention in Settings › Playback, heard at once (with the infrasonic engine). A
+  button in the player bar opens the equalizer.
+- Web player: Settings › Appearance chooses which sections and album lists the sidebar shows and
+  in which order (drag them, or ↑ ↓ on a handle), and offers the black theme.
+- Web player: Settings › About infrasonic shows the version, the commit and its date, the licence
+  and the source code.
+- Terminal player: local music. Folders added in Settings › Local music (`F9`) are read at every
+  start and on `R`, folders inside them can be left out, and the section Local shows their albums,
+  artists or folders (`[` and `]` switch). Local songs play and mix with the server's in the queue
+  and can be favorites; they are not scrobbled. Without a server, Local is there too.
+- Terminal player: Settings (`F9`) with the groups of the other players: Appearance, where the
+  sections and album lists are switched off and moved with `Enter`, `K` and `J`; Local music;
+  Servers; Troubleshooting with the log, where `e` saves the error report; and About infrasonic.
+  Changes are saved in `config.toml`.
 - Android: Songs, a section with every song of the server, loaded while scrolling. Songs can be
   rated with one to five stars from their menu, and the albums can be shown by decade (Years).
 - Android: the sections and album lists can be moved and switched off in Settings › Appearance ›
@@ -137,7 +217,7 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   channel or page keys jump a letter in sorted lists. A controller's L1 and R1 skip songs, L2
   and R2 seek, Start plays and pauses; the search key, or the Search tab, opens search with
   the keyboard, since a Fire TV's voice key goes to Alexa.
-- Terminal player: `E` saves an error report for the developer next to the log file: system,
+- Terminal player: an error report for the developer, saved next to the log file: system,
   server, settings and the log, of earlier runs too. The log file is moved aside at 512 KiB.
 - Android: an error report for the developer in Settings › Troubleshooting: device, settings,
   download and streaming errors, crashes, and how each visualizer preset ran (frame rate against
@@ -298,6 +378,47 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Changed
 
+- Android: the layout follows the width of the window. From 600 dp (a tablet, a phone on its
+  side, a split screen) the sections are in a rail at the left, with Search first and More last,
+  and the player bar spans the window with the time, the previous song and the queue; from
+  1024 dp the sections are listed by name. On a wide window an album's cover stays beside its
+  songs, and on a phone on its side the player puts the cover beside the controls.
+- Web player: the layout follows the width of the window. Below 1024 px the sidebar becomes a
+  rail of icons, below 600 px a bar at the bottom (with More for the sections that do not fit),
+  the search field moves to the top and the album lists become chips. On narrow screens the
+  player bar is a small player that opens the player as a page of its own, with cover, progress
+  and controls; in a wide and low window the cover sits beside the controls. A tablet in
+  landscape shows an album's cover and its songs side by side.
+- Android: the player in the new layout: ⌄ closes it and ⋯ holds the bookmark, the speed, the
+  sleep timer, skipping a preset and the way to the album and the artist. Below the cover or the visualizer, one row switches the visualizer on, names its
+  preset, marks it as a favourite and makes it larger; then title, artist and album with the
+  favourite, the progress (with the speed and the sleep timer beside the time while they are set),
+  the controls around one large play button, and lyrics, equalizer, Play on (and, with a second
+  screen, the visualizer there) and the queue in a row at the bottom.
+- Terminal player: the palette commands `replaygain`, `bitrate` and `cache` are gone; their
+  settings are in Settings › Playback and Settings › Offline and storage.
+- All players: the German texts say the same thing the same way in every player: Titel for
+  songs (also the section), Zufällig, Zur Warteschlange, Als Nächstes, Zur Playlist, Erstellen,
+  Zuletzt hinzugefügt, Fehlerbehebung, Farbschema and Bereiche.
+- Android: Settings in the groups and order of the other players: Playback, Visualizer,
+  Appearance, Offline and storage, Local music, Servers, Devices, Troubleshooting and About
+  infrasonic. Each group shows its current values in one line, and a search field finds any
+  setting by its name and changes it right there. Where there is room (a TV, a tablet, a phone on
+  its side) the groups stay at the left and the chosen one shows beside them. On the TV, "Phone as
+  remote" is now Devices. About infrasonic shows the commit and the day the GitHub build was made
+  from. Streaming over mobile data and downloads can follow the quality over Wi-Fi.
+- Android: the settings are kept in the format all players share; the ones set so far are taken
+  over at the first start.
+- Terminal player: the sections of the other players instead of the STMPS pages, numbered `1`–`9`
+  in the order of Settings › Appearance: Albums (an album list on the left, switched with `[` and
+  `]`, and the album page on the right), Artists, Songs (all, or the favorites), Genres,
+  Playlists, Folders, Local, Bookmarks and Offline. The queue (`w`) and the lyrics (`L`) belong to
+  the player at the bottom, which shows the playing song, the progress, repeat and volume; the
+  same key or `Esc` goes back. `/` searches, `f` filters a list, `R` loads the queue saved on the
+  server, and the log is in Settings › Troubleshooting. Lists have no frames any more, favorites
+  are marked with ♥. `--tags` and `browse_mode` are gone: Artists browses by tags, Folders by
+  folders; the key contexts are `global`, `list`, `browser`, `queue`, `playlists`, `search` and
+  `settings`.
 - Android: the bottom bar holds Albums, Artists, Songs, Genres and More, as in the other players;
   Local, Playlists, Folders, Podcasts, Shares, Bookmarks and Offline are under More. The albums page
   has the search field and Settings on top and its lists as chips (All, Random, Favorites, Top
@@ -313,6 +434,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
   pages lead back to the list they were opened from, song rows show their actions only on hover
   and keep the rest (play next, playlist, rating) in a menu, and album lists filter by genre and
   decade and play random songs with Shuffle all.
+- Web player: the settings are in groups beside the page, in the order of the other players
+  (Playback, Visualizer, Appearance, Servers, Troubleshooting, About infrasonic), and a search
+  field finds any setting by its name. Each setting is a row with its control on the right. The
+  settings are kept in the format the other players share; earlier ones are taken over.
+
 - Terminal player: `config.toml` holds the settings all players share. The cache size moves to
   `cache_mb` under `[offline]`, the language to `language` under `[appearance]`, and
   `save_queue_on_exit` is now `sync_queue`; files written before still load. Where nothing is
@@ -368,6 +494,17 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Fixed
 
+- Desktop player: the play button on an album's cover, and the buttons of a song, an artist or a
+  server on hover, no longer flicker while the mouse moves over them.
+- Desktop player: after seeking, the position no longer jumps back for a moment before it moves
+  on.
+- Android: on a TV, Settings opens with the focus on the chosen group's first setting instead of
+  the list of groups; ◀ still leads to the groups.
+- Terminal player: `crossfade_secs` and `download_bit_rate` from `config.toml` are used; before,
+  songs played gaplessly and downloads came as they streamed.
+- Web player: going back from an album to the album list shows the list as it was left, with
+  every album loaded and at the same place; other pages open at the top. Album lists and Songs
+  load more while scrolling instead of with a "More" button.
 - Android: switching the theme to or from "System" no longer takes the app back to the albums
   and forgets the page it was on.
 - Android, Web player: the visualizer no longer freezes for a moment at the first blend from

@@ -1,0 +1,264 @@
+# Texts of the desktop player, English and German. Slint's `@tr("…")` finds a text by its English, so the keys
+# only sort them; `[context.<name>]` holds the texts asked for as `@tr("<name>" => "…")`, where the German differs.
+# `{0}` are placeholders, `{n}` the count of `[plurals]`. `texts/texts.py` writes `crates/desktop/lang/`.
+
+[section]
+albums = ["Albums", "Alben"]
+songs = ["Songs", "Titel"]
+artists = ["Artists", "Künstler"]
+genres = ["Genres", "Genres"]
+search = ["Search", "Suche"]
+settings = ["Settings", "Einstellungen"]
+more = ["More", "Mehr"]
+
+[list]
+all = ["All", "Alle"]
+random = ["Random", "Zufällig"]
+favorites = ["Favorites", "Favoriten"]
+recent = ["Recently added", "Zuletzt hinzugefügt"]
+played = ["Recently played", "Zuletzt gespielt"]
+frequent = ["Most played", "Meistgespielt"]
+highest = ["Top rated", "Bestbewertet"]
+years = ["Years", "Jahre"]
+decade = ["{0}s", "{0}er"]
+local = ["Local", "Lokal"]
+
+[library]
+add_folders = [
+    "Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are.",
+    "Füge die Ordner mit deiner Musik hinzu. infrasonic liest ihre Tags und Cover und lässt die Dateien, wie sie sind.",
+]
+favorite = ["Favorite", "Favorit"]
+length = ["Length", "Dauer"]
+minutes = ["{0} min", "{0} Min."]
+not_found = ["Nothing found for “{0}”", "Nichts gefunden für „{0}“"]
+playing = ["Playing", "Läuft"]
+shuffle_all = ["Shuffle all", "Alles zufällig"]
+new_selection = ["New selection", "Neue Auswahl"]
+title = ["Title", "Titel"]
+no_answer = ["The server does not answer.", "Der Server antwortet nicht."]
+retry = ["Try again", "Erneut versuchen"]
+
+[panel]
+queue = ["Queue", "Warteschlange"]
+lyrics = ["Lyrics", "Songtext"]
+close = ["Close the panel", "Seitenleiste schließen"]
+now = ["Now", "Jetzt"]
+up_next = ["Up next", "Als Nächstes"]
+clear = ["Clear", "Leeren"]
+remove = ["Remove from queue", "Aus der Warteschlange entfernen"]
+nothing_playing = ["Nothing is playing.", "Es läuft nichts."]
+no_lyrics = ["No lyrics for this song.", "Kein Songtext für diesen Titel."]
+
+[artists]
+unknown = ["Unknown artist", "Unbekannter Künstler"]
+various = ["Various artists", "Verschiedene Künstler"]
+top_songs = ["Top songs", "Beliebteste Titel"]
+similar = ["Similar artists", "Ähnliche Künstler"]
+whole_biography = ["Whole biography", "Ganze Biografie"]
+less = ["Less", "Weniger"]
+
+[genres]
+order = ["Order", "Reihenfolge"]
+most_albums = ["Most albums", "Meiste Alben"]
+
+[action]
+play = ["Play", "Abspielen"]
+play_next = ["Play next", "Als Nächstes"]
+shuffle = ["Shuffle", "Zufällig"]
+star = ["Add to favorites", "Zu Favoriten"]
+unstar = ["Remove from favorites", "Aus Favoriten entfernen"]
+
+[player]
+mute = ["Mute", "Stumm schalten"]
+next = ["Next", "Weiter"]
+pause = ["Pause", "Pause"]
+position = ["Position", "Position"]
+previous = ["Previous", "Zurück"]
+repeat_all = ["Repeat all", "Alle wiederholen"]
+repeat_off = ["Repeat off", "Wiederholen aus"]
+repeat_one = ["Repeat song", "Titel wiederholen"]
+shuffle_queue = ["Shuffle the queue", "Warteschlange mischen"]
+unmute = ["Unmute", "Ton an"]
+visualizer = ["Visualizer", "Visualizer"]
+volume = ["Volume", "Lautstärke"]
+
+[servers]
+choose = ["Choose server", "Server wählen"]
+local_only = ["Local music only", "Nur lokale Musik"]
+manage = ["Manage servers", "Server verwalten"]
+without = ["Without server", "Ohne Server"]
+
+[groups]
+about = ["About infrasonic", "Über infrasonic"]
+appearance = ["Appearance", "Darstellung"]
+local = ["Local music", "Lokale Musik"]
+playback = ["Playback", "Wiedergabe"]
+servers = ["Servers", "Server"]
+troubleshooting = ["Troubleshooting", "Fehlerbehebung"]
+
+[settings.playback]
+album = ["Album", "Album"]
+auto = ["Auto", "Auto"]
+bit_rate = ["Streaming", "Streaming"]
+bit_rate_hint = ["The quality songs from the server play in.", "In welcher Qualität Titel vom Server spielen."]
+original_quality = ["Original file", "Originaldatei"]
+format = ["Format when converting", "Format beim Umwandeln"]
+format_server = ["Server default", "Wie der Server will"]
+crossfade = ["Crossfade", "Überblenden"]
+off = ["Off", "Aus"]
+replay_gain = ["ReplayGain", "ReplayGain"]
+replay_gain_hint = [
+    "Evens out how loud songs are, by what their tags say.",
+    "Gleicht die Lautstärke der Titel an, nach dem, was ihre Tags sagen.",
+]
+replay_gain_preamp = ["ReplayGain preamp", "ReplayGain-Vorverstärkung"]
+replay_gain_preamp_hint = ["Added to what the tags say.", "Kommt zu dem dazu, was die Tags sagen."]
+replay_gain_fallback = ["Songs without ReplayGain", "Titel ohne ReplayGain"]
+replay_gain_fallback_hint = ["How much louder or quieter they play.", "Wie viel lauter oder leiser sie spielen."]
+prevent_clipping = ["Prevent clipping", "Übersteuern verhindern"]
+prevent_clipping_hint = [
+    "Raises a song only as far as it does not distort.",
+    "Hebt einen Titel nur so weit an, dass er nicht verzerrt.",
+]
+resume_long = ["Continue long tracks", "Lange Titel fortsetzen"]
+resume_long_hint = [
+    "Audio books and podcasts start where you stopped.",
+    "Hörbücher und Podcasts beginnen dort, wo du aufgehört hast.",
+]
+resume_long_from = ["From {0} minutes", "Ab {0} Minuten"]
+device = ["Output device", "Ausgabegerät"]
+lower = ["Lower {0}", "{0} senken"]
+raise = ["Raise {0}", "{0} erhöhen"]
+track = ["Track", "Titel"]
+
+[settings.appearance]
+black = ["Black", "Schwarz"]
+dark = ["Dark", "Dunkel"]
+language = ["Language", "Sprache"]
+light = ["Light", "Hell"]
+system = ["System", "System"]
+theme = ["Theme", "Farbschema"]
+
+[settings.local]
+add = ["Add folder", "Ordner hinzufügen"]
+read_again = ["Read again", "Neu einlesen"]
+reading = ["Reading…", "Wird eingelesen…"]
+reading_files = ["Reading {0} of {1} files…", "Lese {0} von {1} Dateien…"]
+remove = ["Remove", "Entfernen"]
+
+[settings.servers]
+add = ["Add server", "Server hinzufügen"]
+change = ["Change {0}", "{0} ändern"]
+from_server = [
+    "Albums and songs come from the server chosen. The folders under Local music stay with them.",
+    "Alben und Titel kommen vom gewählten Server. Die Ordner unter Lokale Musik bleiben immer dabei.",
+]
+read_server = ["Read the library on the server again", "Bibliothek auf dem Server neu einlesen"]
+remove = ["Remove {0}", "{0} entfernen"]
+report = ["Report plays", "Gehörte Titel melden"]
+report_hint = [
+    "Without a connection infrasonic keeps them and reports them later.",
+    "Ohne Verbindung merkt sich infrasonic sie und meldet sie später.",
+]
+sync_queue = ["Save the queue on the server", "Warteschlange auf dem Server speichern"]
+sync_queue_hint = ["Other players carry on where you stopped.", "Andere Player machen dort weiter, wo du aufgehört hast."]
+
+[settings.server_form]
+address = ["Server address", "Server-Adresse"]
+address_problem = ["The server does not answer at this address.", "Unter dieser Adresse antwortet kein Server."]
+advanced = ["Advanced", "Erweitert"]
+api_key = ["API key", "API-Schlüssel"]
+api_key_problem = ["The server does not take this API key.", "Der Server nimmt diesen API-Schlüssel nicht an."]
+as_before = ["As before", "Wie bisher"]
+asking = ["Asking the server…", "Frage den Server…"]
+cancel = ["Cancel", "Abbrechen"]
+certificate = ["Trust the server's own certificate", "Eigenem Zertifikat des Servers vertrauen"]
+certificate_hint = [
+    "For self-signed servers you run yourself. Only the one certificate seen at the first connection is accepted.",
+    "Für selbst signierte Server, die du selbst betreibst. Nur das Zertifikat vom ersten Verbinden wird akzeptiert.",
+]
+certificate_problem = [
+    "The server's certificate is not trusted. If you made it yourself, tick this.",
+    "Dem Zertifikat des Servers wird nicht vertraut. Wenn du es selbst ausgestellt hast, setz hier den Haken.",
+]
+change = ["Change server", "Server ändern"]
+check = ["Check connection", "Verbindung prüfen"]
+connected = ["Connected to {0}", "Verbunden mit {0}"]
+hide_password = ["Hide password", "Passwort verbergen"]
+keyring = [
+    "Kept in the system's keyring, not in the configuration file.",
+    "Liegt im Schlüsselbund des Systems, nicht in der Konfigurationsdatei.",
+]
+login = ["Login", "Anmeldung"]
+login_problem = [
+    "The server does not take this user name and password.",
+    "Der Server nimmt diesen Benutzernamen und dieses Passwort nicht an.",
+]
+name = ["Name", "Name"]
+name_hint = ["What the server is called in the sidebar.", "So heißt der Server in der Seitenleiste."]
+not_subsonic = [
+    "The server answered, but not as a Subsonic server does.",
+    "Der Server hat geantwortet, aber nicht wie ein Subsonic-Server.",
+]
+old_servers = ["Only for old servers that know no tokens.", "Nur für ältere Server, die keine Token kennen."]
+password = ["Password", "Passwort"]
+plain = ["Send the password without a token", "Passwort ohne Token senden"]
+save = ["Save", "Speichern"]
+show_password = ["Show password", "Passwort zeigen"]
+user = ["User name", "Benutzername"]
+
+[settings.about]
+build = ["Build", "Build"]
+commit = ["Commit", "Commit"]
+date = ["Date", "Datum"]
+updates = ["Updates", "Updates"]
+checking = ["Looking …", "Suche …"]
+up_to_date = ["infrasonic is up to date.", "infrasonic ist aktuell."]
+newer = ["Build {0} is out.", "Build {0} ist erschienen."]
+not_checked = ["Could not look: {0}", "Suche fehlgeschlagen: {0}"]
+check = ["Look for a new version now", "Jetzt nach einer neuen Version suchen"]
+download = ["Download", "Herunterladen"]
+licence = ["Licence", "Lizenz"]
+source = ["Source code", "Quellcode"]
+version = ["Version", "Version"]
+
+[settings.troubleshooting]
+error_report = ["Error report", "Fehlerbericht"]
+error_report_hint = [
+    "A text file for the developer: the build, the system, the settings that matter and the log",
+    "Eine Textdatei für die Entwicklerin: Build, System, die wichtigen Einstellungen und das Protokoll",
+]
+saved_as = ["Saved as {0}", "Gespeichert als {0}"]
+not_saved = ["Could not save it: {0}", "Ließ sich nicht speichern: {0}"]
+show_folder = ["Show folder", "Ordner zeigen"]
+save = ["Save", "Speichern"]
+log = ["Log", "Protokoll"]
+newest = ["Show the newest lines", "Neueste Zeilen zeigen"]
+
+[keys]
+title = ["Keyboard shortcuts", "Tastenkürzel"]
+space = ["Space", "Leertaste"]
+shift = ["Shift", "Umschalt"]
+esc = ["Esc", "Esc"]
+play_pause = ["Play / pause", "Abspielen / Pause"]
+seek = ["Back / forward {0} seconds", "{0} Sekunden zurück / vor"]
+skip = ["Previous / next song", "Voriger / nächster Titel"]
+volume = ["Volume up / down", "Lauter / leiser"]
+star = ["Favorite the playing song", "Laufenden Titel als Favorit"]
+repeat = ["Repeat: off, all, one", "Wiederholen: aus, alle, einen"]
+help = ["This help", "Diese Hilfe"]
+close = ["Close dialogs, leave a text field", "Dialoge schließen, Textfeld verlassen"]
+
+[context.action]
+search = ["Search", "Suchen"]
+
+[plurals]
+albums = [{ one = "{n} album", other = "{n} albums" }, { one = "{n} Album", other = "{n} Alben" }]
+songs = [{ one = "{n} song", other = "{n} songs" }, { one = "{n} Titel", other = "{n} Titel" }]
+artists = [{ one = "{n} artist", other = "{n} artists" }, { one = "{n} Künstler", other = "{n} Künstler" }]
+genres = [{ one = "{n} genre", other = "{n} genres" }, { one = "{n} Genre", other = "{n} Genres" }]
+reading_songs = [
+    { one = "Reading… {n} song", other = "Reading… {n} songs" },
+    { one = "Wird eingelesen… {n} Titel", other = "Wird eingelesen… {n} Titel" },
+]

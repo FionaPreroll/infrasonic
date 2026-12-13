@@ -1,29 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The command palette (`:`): every action of the current page, plus commands with arguments
-//! such as `volume 40` or `replaygain album`.
+//! such as `volume 40` or `theme light`.
 
 use crossterm::event::{KeyCode, KeyEvent};
-use infrasonic_core::config::ReplayGainSetting;
 use infrasonic_core::engine::Command;
 
-use crate::app::{App, ConfirmAction, Overlay, Page, PromptAction};
+use crate::app::{App, Overlay, PromptAction};
 use crate::keys::{Action, Context};
 use crate::list::{Filterable, ListView};
 use crate::t;
 use crate::theme::Theme;
 
 /// Commands that take an argument.
-pub const COMMANDS: &[&str] = &[
-    "volume",
-    "seek",
-    "replaygain",
-    "bitrate",
-    "theme",
-    "language",
-    "profile",
-    "years",
-    "cache",
-];
+pub const COMMANDS: &[&str] = &["volume", "seek", "theme", "language", "profile", "years"];
 
 /// A row of the palette.
 #[derive(Debug, Clone, PartialEq)]
@@ -160,43 +149,11 @@ impl App {
                 Some(t) => self.send(Command::Seek(t)),
                 None => self.error(t!("error.argument", cmd = cmd, arg = arg)),
             },
-            "replaygain" | "rg" => {
-                let s = match arg {
-                    "off" => ReplayGainSetting::Off,
-                    "track" => ReplayGainSetting::Track,
-                    "album" => ReplayGainSetting::Album,
-                    "auto" => ReplayGainSetting::Auto,
-                    _ => {
-                        self.error(t!("error.argument", cmd = cmd, arg = arg));
-                        return;
-                    }
-                };
-                self.session.set_replay_gain(s);
-                self.playback.replay_gain = s;
-                self.info(t!("status.replaygain", mode = arg));
-            }
-            "bitrate" => {
-                let mut parts = arg.split_whitespace();
-                let kbps = parts.next().and_then(|b| b.parse::<u32>().ok());
-                let format = parts.next().map(str::to_string);
-                match kbps {
-                    Some(k) => {
-                        self.session.set_max_bit_rate(k, format);
-                        self.playback.max_bit_rate = k;
-                        if k == 0 {
-                            self.info(t!("status.bitrate_original"));
-                        } else {
-                            self.info(t!("status.bitrate", n = k));
-                        }
-                    }
-                    None => self.error(t!("error.argument", cmd = cmd, arg = arg)),
-                }
-            }
             "theme" => {
                 let (theme, warnings) =
-                    Theme::load(arg, self.themes_dir.as_deref(), &self.ui.colors);
+                    Theme::load(arg, self.themes_dir.as_deref(), &self.config.ui.colors);
                 crate::theme::apply(theme);
-                self.ui.theme = Some(arg.to_string());
+                self.config.ui.theme = Some(arg.to_string());
                 match warnings.first() {
                     Some(w) => self.error(w.clone()),
                     None => self.info(t!("status.theme", name = arg)),
@@ -221,33 +178,12 @@ impl App {
                         action: PromptAction::Years,
                     });
                 } else {
-                    match crate::pages::library::parse_years(arg) {
-                        Some((from, to)) => {
-                            self.goto(Page::Library);
-                            self.library_open_years(from, to);
-                        }
+                    match crate::pages::browser::parse_years(arg) {
+                        Some((from, to)) => self.open_years(from, to),
                         None => self.error(t!("error.years", input = arg)),
                     }
                 }
             }
-            "cache" => match (arg, self.session.cache()) {
-                (_, None) => self.error(t!("error.no_store")),
-                ("clear", Some(_)) => {
-                    self.overlay = Some(Overlay::Confirm {
-                        text: t!("confirm.clear_cache").into(),
-                        action: ConfirmAction::ClearCache,
-                    });
-                }
-                (_, Some(c)) => {
-                    let u = c.usage();
-                    self.info(t!(
-                        "status.cache_usage",
-                        n = u.files,
-                        mb = u.bytes / (1 << 20),
-                        pinned = c.pinned().len()
-                    ));
-                }
-            },
             other => {
                 // An action by name, e.g. `:shuffle`.
                 match Action::parse(other) {
@@ -307,6 +243,5 @@ mod tests {
         assert_eq!(split_command("shuffle"), Some(("shuffle", "")));
         assert_eq!(split_command("shuf"), None);
         assert_eq!(split_command("volume"), None, "needs an argument");
-        assert_eq!(split_command("cache "), Some(("cache", "")));
     }
 }

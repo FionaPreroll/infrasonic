@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Where long tracks were left (podcasts, audio books), per server, so that they start there
-//! again. The engine decides which tracks count; this keeps its notes across restarts.
+//! again. The engine decides which tracks count; this keeps its notes across restarts
+//! ([`crate::Session::set_resume_store`]).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -16,14 +17,25 @@ struct Stored {
 }
 
 #[derive(Debug)]
-pub(crate) struct ResumeStore {
+pub struct ResumeStore {
     path: PathBuf,
     points: Vec<(String, f64)>,
 }
 
 impl ResumeStore {
-    pub(crate) fn load(path: PathBuf) -> Self {
-        let points = crate::app::read_json::<Stored>(&path)
+    /// The points of `server` (see [`crate::cache::server_key`]) under `data_dir`.
+    pub fn open(data_dir: &Path, server: &str) -> Self {
+        Self::load(data_dir.join("resume").join(format!("{server}.json")))
+    }
+
+    fn load(path: PathBuf) -> Self {
+        let points = std::fs::read(&path)
+            .ok()
+            .and_then(|b| {
+                serde_json::from_slice::<Stored>(&b)
+                    .inspect_err(|e| tracing::warn!("ignoring {}: {e}", path.display()))
+                    .ok()
+            })
             .map(|s| s.points)
             .unwrap_or_default()
             .into_iter()
@@ -32,16 +44,16 @@ impl ResumeStore {
         Self { path, points }
     }
 
-    pub(crate) fn points(&self) -> Vec<(String, f64)> {
+    pub fn points(&self) -> Vec<(String, f64)> {
         self.points.clone()
     }
 
-    pub(crate) fn get(&self, id: &str) -> Option<f64> {
+    pub fn get(&self, id: &str) -> Option<f64> {
         self.points.iter().find(|(i, _)| i == id).map(|(_, p)| *p)
     }
 
     /// Note a new position (or forget the track) and save.
-    pub(crate) fn set(&mut self, id: &str, position: Option<f64>) {
+    pub fn set(&mut self, id: &str, position: Option<f64>) {
         self.points.retain(|(i, _)| i != id);
         if let Some(p) = position.filter(|p| p.is_finite() && *p > 0.0) {
             self.points.push((id.to_string(), p));
@@ -53,8 +65,15 @@ impl ResumeStore {
         let stored = Stored {
             points: self.points.clone(),
         };
-        if let Err(e) = crate::app::write_json(&self.path, &stored) {
-            tracing::warn!("{e}");
+        let tmp = self.path.with_extension("json.part");
+        let res = self
+            .path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&tmp, serde_json::to_vec(&stored)?))
+            .and_then(|()| std::fs::rename(&tmp, &self.path));
+        if let Err(e) = res {
+            tracing::warn!("cannot write {}: {e}", self.path.display());
         }
     }
 }

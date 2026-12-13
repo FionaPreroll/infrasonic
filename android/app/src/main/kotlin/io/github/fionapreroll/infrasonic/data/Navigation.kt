@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.fionapreroll.infrasonic.data
 
+import io.github.fionapreroll.infrasonic.core.NavigationIds
+
 /**
  * The sections of the navigation (docs/features.md, NAV-structure), in their default order, with the ids of
  * `core::settings::Section`.
@@ -36,7 +38,7 @@ data class Shown<T>(val id: T, val shown: Boolean)
 
 /**
  * The order of the sections and album lists, and which are shown (NAV-config), as `core::settings::Navigation` has
- * them; stored as ids separated by commas, a hidden one with a leading `-`.
+ * them, which keeps them as ids, a hidden one with a leading `-`.
  */
 data class Navigation(val sections: List<Shown<Section>>, val albumLists: List<Shown<AlbumList>>) {
     /** The sections to show, in order, of those [offered]. */
@@ -47,6 +49,9 @@ data class Navigation(val sections: List<Shown<Section>>, val albumLists: List<S
     fun encodeSections() = encode(sections) { it.id }
 
     fun encodeAlbumLists() = encode(albumLists) { it.id }
+
+    /** As the core keeps it. */
+    fun ids() = NavigationIds(encodeSections().split(','), encodeAlbumLists().split(','))
 
     /** Each section and list once, the missing ones shown at the end, at least one section shown. */
     fun fixed(): Navigation {
@@ -59,6 +64,8 @@ data class Navigation(val sections: List<Shown<Section>>, val albumLists: List<S
 
     companion object {
         val Default = Navigation(emptyList(), emptyList()).fixed()
+
+        fun fromIds(ids: NavigationIds) = decode(ids.sections.joinToString(","), ids.albumLists.joinToString(","))
 
         fun decode(sections: String, albumLists: String) =
             Navigation(decode(sections, Section.entries) { it.id }, decode(albumLists, AlbumList.entries) { it.id }).fixed()

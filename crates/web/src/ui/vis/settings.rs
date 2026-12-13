@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The visualizer's section of the settings page, and the controls it shares with the preset
-//! sheet.
+//! Settings › Visualizer, and the controls of the preset sheet.
 
 use leptos::prelude::*;
 
@@ -9,6 +8,7 @@ use super::supported;
 use crate::i18n::{t, tf};
 use crate::store::{MAX_PICTURE_DELAY_MS, SceneScheme, VisPrefs};
 use crate::ui::app;
+use crate::ui::settings::{Entry, block, entry, hint, no_hint, range, segmented, select, switch};
 
 /// Buttons that pick one of `options` (value, label key) for a setting.
 pub fn choice<T: PartialEq + Copy + Send + Sync + 'static>(
@@ -72,101 +72,203 @@ pub fn schemes(
     }
 }
 
-/// A slider for a number setting, with its value shown by `show`.
-fn slider(
+/// Read a visualizer setting, as a control asks for it.
+fn read<T: 'static>(f: fn(&VisPrefs) -> T) -> impl Fn() -> T + Copy + Send + Sync + 'static {
+    let vis = app().vis;
+    move || vis.prefs.with(f)
+}
+
+fn switch_entry(
     label: &'static str,
-    range: (u32, u32, u32),
+    get: fn(&VisPrefs) -> bool,
+    set: fn(&mut VisPrefs, bool),
+) -> Entry {
+    entry(t(label), no_hint, move |l| {
+        let vis = app().vis;
+        switch(l, read(get), move |v| vis.set(|p| set(p, v)))
+    })
+}
+
+/// A slider for a number setting, with its value shown by `show`.
+fn slider_entry(
+    label: &'static str,
+    (min, max, step): (u32, u32, u32),
     get: fn(&VisPrefs) -> u32,
     set: fn(&mut VisPrefs, u32),
-    show: fn(u32) -> String,
-) -> impl IntoView {
-    let vis = app().vis;
-    let (min, max, step) = range;
-    view! {
-        <label class="vis-slider">
-            <span>{t(label)}</span>
-            <input
-                type="range"
-                min=min
-                max=max
-                step=step
-                prop:value=move || vis.prefs.with(get)
-                on:input=move |ev| {
-                    if let Ok(v) = event_target_value(&ev).parse::<u32>() {
-                        vis.set(|p| set(p, v));
-                    }
-                }
-            />
-            <span class="muted">{move || show(vis.prefs.with(get))}</span>
-        </label>
-    }
+    show: fn(f64) -> String,
+) -> Entry {
+    entry(t(label), no_hint, move |l| {
+        let vis = app().vis;
+        range(
+            l,
+            (f64::from(min), f64::from(max), f64::from(step)),
+            move || f64::from(vis.prefs.with(get)),
+            move |v| vis.set(|p| set(p, v.round() as u32)),
+            show,
+        )
+    })
 }
 
-fn percent(v: u32) -> String {
-    format!("{v} %")
+fn percent(v: f64) -> String {
+    format!("{v:.0} %")
 }
 
-/// The visualizer's part of the settings page.
-pub fn settings() -> impl IntoView {
-    let app = app();
-    let vis = app.vis;
+/// Settings › Visualizer.
+pub fn settings() -> Vec<Entry> {
     if !supported() {
-        return view! {
-            <h2>{t("vis.title")}</h2>
-            <p class="hint muted">{t("vis.unsupported")}</p>
-        }
-        .into_any();
+        return vec![entry(t("vis.title"), hint("vis.unsupported"), |_| {
+            ().into_any()
+        })];
     }
-    let on_start = move || vis.prefs.with(|p| p.on_start.clone());
     let seconds = [0u32, 10, 15, 20, 30, 45, 60, 90, 120];
-    view! {
-        <h2>{t("vis.title")}</h2>
-        <label for="vis-start">{t("vis.on_start")}</label>
-        <select id="vis-start" on:change=move |ev| { let v = event_target_value(&ev); vis.set(|p| p.on_start = v); }>
-            {[("last", "vis.open_last"), ("cover", "vis.open_cover"), ("visualizer", "vis.open_in_cover")].map(|(v, k)| view! {
-                <option value=v selected=move || on_start() == v>{t(k)}</option>
-            }).collect_view()}
-        </select>
-        {toggle("vis.keep_on", |p| p.keep_on, |p, v| p.keep_on = v)}
-        {toggle("vis.scenes_in_all", |p| p.scenes_in_all, |p, v| p.scenes_in_all = v)}
-
-        <h3>{t("vis.changing")}</h3>
-        <label for="vis-seconds">{t("vis.change")}</label>
-        <select id="vis-seconds" on:change=move |ev| if let Ok(v) = event_target_value(&ev).parse() { vis.set(|p| p.seconds = v); }>
-            {seconds.map(|s| view! {
-                <option value=s selected=move || vis.prefs.with(|p| p.seconds == s)>
-                    {if s == 0 { t("vis.by_hand") } else { tf("vis.every", &[("n", &s)]) }}
-                </option>
-            }).collect_view()}
-        </select>
-        {slider("vis.blend", (0, 50, 5), |p| p.blend, |p, v| p.blend = v, |v| format!("{:.1} s", f64::from(v) / 10.0))}
-        {toggle("vis.new_on_song", |p| p.new_on_song, |p, v| p.new_on_song = v)}
-
-        <h3>{t("vis.performance")}</h3>
-        <label class="check">
-            <input type="checkbox" prop:checked=move || vis.prefs.with(|p| p.hd)
-                on:change=move |ev| { let on = event_target_checked(&ev); vis.set(|p| p.hd = on); vis.refit(); }/>
-            {t("vis.hd")}
-        </label>
-        <p class="hint muted">{t("vis.hd_hint")}</p>
-        {choice("vis.fps", vec![(0, "vis.fps_auto"), (15, "vis.fps_15"), (20, "vis.fps_20"), (30, "vis.fps_30"), (60, "vis.fps_60")], |p| p.fps, |p, v| p.fps = v)}
-        {move || (vis.prefs.with(|p| p.fps) == 0).then(|| view! {
-            <p class="hint muted">{t("vis.fps_auto_hint")}</p>
-            <button class="chip" on:click=move |_| vis.remeasure()>{t("vis.remeasure")}</button>
-        })}
-        {slider("vis.delay", (0, MAX_PICTURE_DELAY_MS, 10), |p| p.delay_ms, |p, v| p.delay_ms = v, |v| format!("{v} ms"))}
-        <p class="hint muted">{t("vis.delay_hint")}</p>
-
-        <h3>{t("vis.controls")}</h3>
-        {slider("vis.rest", (0, 100, 5), |p| u32::from(p.rest), |p, v| p.rest = v.min(100) as u8, percent)}
-        {slider("vis.touch", (0, 100, 5), |p| u32::from(p.touch), |p, v| p.touch = v.min(100) as u8, percent)}
-        {slider("vis.title_bar", (0, 100, 5), |p| u32::from(p.title), |p, v| p.title = v.min(100) as u8, percent)}
-        {slider("vis.shade", (0, 100, 5), |p| u32::from(p.shade), |p, v| p.shade = v.min(100) as u8, percent)}
-        {slider("vis.timeout", (1, 15, 1), |p| u32::from(p.timeout), |p, v| p.timeout = v.clamp(1, 15) as u8, |v| format!("{v} s"))}
-        {toggle("vis.first_touch", |p| p.first_touch_shows, |p, v| p.first_touch_shows = v)}
-        {toggle("vis.cover_in_full", |p| p.cover_in_full, |p, v| p.cover_in_full = v)}
-
-        <Collections/>
-    }
-    .into_any()
+    vec![
+        entry(t("vis.on_start"), no_hint, |l| {
+            let vis = app().vis;
+            select(
+                l,
+                "vis-start",
+                [
+                    ("last", "vis.open_last"),
+                    ("cover", "vis.open_cover"),
+                    ("visualizer", "vis.open_in_cover"),
+                ]
+                .map(|(v, k)| (v.to_string(), t(k)))
+                .to_vec(),
+                read(|p| p.on_start.clone()),
+                move |v| vis.set(|p| p.on_start = v),
+            )
+        }),
+        switch_entry("vis.keep_on", |p| p.keep_on, |p, v| p.keep_on = v),
+        switch_entry(
+            "vis.scenes_in_all",
+            |p| p.scenes_in_all,
+            |p, v| p.scenes_in_all = v,
+        ),
+        entry(t("vis.change"), no_hint, move |l| {
+            let vis = app().vis;
+            select(
+                l,
+                "vis-seconds",
+                seconds
+                    .map(|s| {
+                        let label = if s == 0 {
+                            t("vis.by_hand")
+                        } else {
+                            tf("vis.every", &[("n", &s)])
+                        };
+                        (s.to_string(), label)
+                    })
+                    .to_vec(),
+                read(|p| p.seconds.to_string()),
+                move |v| {
+                    if let Ok(v) = v.parse() {
+                        vis.set(|p| p.seconds = v);
+                    }
+                },
+            )
+        }),
+        slider_entry(
+            "vis.blend",
+            (0, 50, 5),
+            |p| p.blend,
+            |p, v| p.blend = v,
+            |v| format!("{:.1} s", v / 10.0),
+        ),
+        switch_entry(
+            "vis.new_on_song",
+            |p| p.new_on_song,
+            |p, v| p.new_on_song = v,
+        ),
+        entry(t("vis.hd"), hint("vis.hd_hint"), |l| {
+            let vis = app().vis;
+            switch(l, read(|p| p.hd), move |v| {
+                vis.set(|p| p.hd = v);
+                vis.refit();
+            })
+        }),
+        entry(
+            t("vis.fps"),
+            || {
+                let vis = app().vis;
+                (move || (vis.prefs.with(|p| p.fps) == 0).then(|| view! {
+                    <span class="hint">{t("vis.fps_auto_hint")}</span>
+                    <button class="link" on:click=move |_| vis.remeasure()>{t("vis.remeasure")}</button>
+                }))
+                .into_any()
+            },
+            |l| {
+                let vis = app().vis;
+                segmented(
+                    l,
+                    [
+                        (0, "vis.fps_auto"),
+                        (15, "vis.fps_15"),
+                        (20, "vis.fps_20"),
+                        (30, "vis.fps_30"),
+                        (60, "vis.fps_60"),
+                    ]
+                    .map(|(v, k)| (v, t(k)))
+                    .to_vec(),
+                    read(|p| p.fps),
+                    move |v| vis.set(|p| p.fps = v),
+                )
+            },
+        ),
+        entry(t("vis.delay"), hint("vis.delay_hint"), |l| {
+            let vis = app().vis;
+            range(
+                l,
+                (0.0, f64::from(MAX_PICTURE_DELAY_MS), 10.0),
+                move || f64::from(vis.prefs.with(|p| p.delay_ms)),
+                move |v| vis.set(|p| p.delay_ms = v.round() as u32),
+                |v| format!("{v:.0} ms"),
+            )
+        }),
+        slider_entry(
+            "vis.rest",
+            (0, 100, 5),
+            |p| u32::from(p.rest),
+            |p, v| p.rest = v.min(100) as u8,
+            percent,
+        ),
+        slider_entry(
+            "vis.touch",
+            (0, 100, 5),
+            |p| u32::from(p.touch),
+            |p, v| p.touch = v.min(100) as u8,
+            percent,
+        ),
+        slider_entry(
+            "vis.title_bar",
+            (0, 100, 5),
+            |p| u32::from(p.title),
+            |p, v| p.title = v.min(100) as u8,
+            percent,
+        ),
+        slider_entry(
+            "vis.shade",
+            (0, 100, 5),
+            |p| u32::from(p.shade),
+            |p, v| p.shade = v.min(100) as u8,
+            percent,
+        ),
+        slider_entry(
+            "vis.timeout",
+            (1, 15, 1),
+            |p| u32::from(p.timeout),
+            |p, v| p.timeout = v.clamp(1, 15) as u8,
+            |v| format!("{v:.0} s"),
+        ),
+        switch_entry(
+            "vis.first_touch",
+            |p| p.first_touch_shows,
+            |p, v| p.first_touch_shows = v,
+        ),
+        switch_entry(
+            "vis.cover_in_full",
+            |p| p.cover_in_full,
+            |p, v| p.cover_in_full = v,
+        ),
+        block(t("vis.collections"), || view! { <Collections/> }.into_any()),
+    ]
 }

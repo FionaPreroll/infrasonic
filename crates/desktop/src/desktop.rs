@@ -1,0 +1,2893 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The player on the UI thread: the albums and songs of the server chosen (or of the local library alone) in the
+//! window's models, the player bar following the engine, and the settings, kept in the configuration file the
+//! terminal player shares. What the server is asked comes back as a [`Msg`]; answers to questions asked again
+//! since are left alone.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::time::Duration;
+
+use infrasonic_core::diagnostics::{self, Journal, format_time, now_ms};
+use infrasonic_core::engine::output::OutputFactory;
+use infrasonic_core::engine::{Command, PlayState, QueueEntry, RepeatMode, Snapshot, Track};
+use infrasonic_core::local::{ArtistKind, LocalLibrary, Order, artist_kind};
+use infrasonic_core::lyrics::Lyrics;
+use infrasonic_core::resume::ResumeStore;
+use infrasonic_core::scrobbles::ScrobbleStore;
+use infrasonic_core::settings::{GAIN_DB, Language, ReplayGainSetting};
+use infrasonic_core::{Config, Session, SessionEvent, is_local_item};
+use infrasonic_subsonic as ss;
+use parking_lot::Mutex;
+use rand::seq::SliceRandom;
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::about;
+use crate::covers::{Covers, Pixels};
+use crate::media::{Media, MediaAction};
+use crate::server::{Checked, Field, Form};
+use crate::ui::{
+    AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
+    ArtistSizes, GenreLine, GenreRow, Group, Jump, Library, LogLine, NowPlaying, Panel, Player,
+    Queue, QueueRow, Repeat, ServerRow, Settings, SongRow, Theme, Update, View,
+};
+
+/// The crossfades to choose from, in seconds, as the settings page lists them.
+pub const CROSSFADES: [f32; 6] = [0.0, 2.0, 4.0, 6.0, 8.0, 12.0];
+/// The bit rates songs from a server stream in, in kbit/s, as the settings page lists them; 0 plays the files.
+pub const BIT_RATES: [u32; 8] = [0, 320, 256, 192, 160, 128, 96, 64];
+/// The formats the server converts to, as the settings page lists them; "" lets it choose.
+pub const FORMATS: [&str; 4] = ["opus", "mp3", "aac", ""];
+/// From how many minutes long tracks start where they were left, as the settings page lists them; 0 never.
+pub const RESUME: [u32; 6] = [0, 5, 10, 15, 30, 60];
+/// The output device that opens: the one chosen in the settings, `None` for the system's.
+pub type Device = Arc<Mutex<Option<String>>>;
+/// Albums or songs asked of the server at a time.
+const PAGE: u32 = 200;
+/// Similar artists shown on an artist's page, and its songs played most.
+const SIMILAR: u32 = 6;
+const TOP_SONGS: u32 = 5;
+/// How often a scan on the server is asked about while it runs.
+const SCAN_POLL: Duration = Duration::from_secs(2);
+/// How long the position shown stays where it was moved to while the engine seeks.
+const SEEK_HOLD: Duration = Duration::from_secs(2);
+
+/// What the player's threads and the server's answers send to the UI thread. `asked` is the number of the
+/// question.
+#[derive(Debug)]
+pub enum Msg {
+    /// A cover made small, or none.
+    Cover(String, Option<Pixels>),
+    /// The scan of the library folders ended: the number of songs, or what went wrong.
+    Scanned(Result<usize, String>),
+    /// The folder picked to add to the library.
+    Folder(Option<PathBuf>),
+    /// The server answered on connecting.
+    Connected(u64, Result<ss::ServerInfo, String>),
+    /// A page of the open album list, from `offset` on.
+    Albums(u64, u32, Result<Vec<ss::Album>, String>),
+    /// A page of all songs, from `offset` on.
+    Songs(u64, u32, Result<Vec<ss::Child>, String>),
+    /// The album to open.
+    Album(u64, Result<ss::Album, String>),
+    /// All artists, by letter.
+    Artists(u64, Result<Vec<ss::ArtistIndex>, String>),
+    /// The artist to open.
+    Artist(u64, Result<Box<ArtistView>, String>),
+    /// All genres.
+    Genres(u64, Result<Vec<ss::Genre>, String>),
+    /// What the server found.
+    Found(u64, Result<ss::SearchResult3, String>),
+    /// Songs to play from the start.
+    Play(Result<Vec<ss::Child>, String>),
+    /// How far the server's scan is.
+    ServerScan(u64, Result<ss::ScanStatus, String>),
+    /// The lyrics of the song playing, if there are any.
+    Lyrics(u64, Result<Option<Lyrics>, String>),
+    /// A media key, or the system's player widget.
+    Media(MediaAction),
+    /// The server of the form answered; keep it where `true`.
+    Checked(u64, bool, Box<Result<Checked, (Field, String)>>),
+    /// The system's output devices, by name.
+    Devices(Vec<String>),
+    /// The build of desktop-latest.
+    Release(u64, Result<about::Release, String>),
+}
+
+/// An artist's page: the artist with its albums, what the server says of it, its songs played most and similar
+/// artists.
+#[derive(Debug, Default)]
+pub struct ArtistView {
+    artist: ss::Artist,
+    biography: String,
+    top: Vec<ss::Child>,
+    similar: Vec<ss::Artist>,
+}
+
+/// The server the library comes from.
+#[derive(Debug)]
+struct Server {
+    name: String,
+    client: ss::Client,
+    /// Its name and version, once it answered.
+    kind: String,
+}
+
+/// The numbers of the latest questions; answers to older ones are left alone.
+#[derive(Debug, Default)]
+struct Asked {
+    count: u64,
+    connect: u64,
+    list: u64,
+    album: u64,
+    artist: u64,
+    search: u64,
+    scan: u64,
+    form: u64,
+    lyrics: u64,
+    release: u64,
+}
+
+/// What the open list is, so that it can grow.
+#[derive(Debug, Clone, PartialEq)]
+enum Listing {
+    Albums(AlbumList),
+    Songs,
+    /// A genre's albums, or its songs.
+    Genre(String),
+    GenreSongs(String),
+}
+
+/// Makes the audio output of a new session.
+pub type Output = Box<dyn Fn() -> Box<dyn OutputFactory>>;
+
+pub struct Desktop {
+    app: slint::Weak<App>,
+    library: Arc<LocalLibrary>,
+    session: Arc<Session>,
+    output: Output,
+    data_dir: PathBuf,
+    config: Config,
+    config_path: PathBuf,
+    covers: Covers,
+    to: UnboundedSender<Msg>,
+    /// The server chosen; none: the local library alone.
+    server: Option<Server>,
+    asked: Asked,
+    listing: Listing,
+    /// The first year of the decade Years shows.
+    decade: i32,
+    /// Where the open list goes on, while it is not whole, and whether that is asked for already.
+    next: Option<u32>,
+    loading: bool,
+    /// The albums of the open list, and the grid's lines of them.
+    albums: Vec<ss::Album>,
+    album_rows: Vec<Rc<VecModel<AlbumCard>>>,
+    album_lines: Rc<VecModel<AlbumRow>>,
+    columns: usize,
+    /// The open album.
+    album: Option<ss::Album>,
+    album_songs: Rc<VecModel<SongRow>>,
+    /// All songs, once Songs was opened.
+    songs: Vec<ss::Child>,
+    songs_model: Rc<VecModel<SongRow>>,
+    /// All artists, and the lines of them, as many side by side as `artist_columns`.
+    artists: Vec<ss::ArtistIndex>,
+    artist_rows: Vec<Rc<VecModel<ArtistCard>>>,
+    artist_columns: usize,
+    /// The open artist, its songs played most, its albums and similar artists.
+    artist: ArtistView,
+    artist_songs: Rc<VecModel<SongRow>>,
+    artist_album_rows: Vec<Rc<VecModel<AlbumCard>>>,
+    artist_albums: Rc<VecModel<AlbumRow>>,
+    similar: Rc<VecModel<ArtistCard>>,
+    genres: Vec<ss::Genre>,
+    query: String,
+    found: ss::SearchResult3,
+    found_rows: Vec<Rc<VecModel<AlbumCard>>>,
+    found_lines: Rc<VecModel<AlbumRow>>,
+    found_songs: Rc<VecModel<SongRow>>,
+    scanning: bool,
+    server_scanning: bool,
+    /// The queue as last shown, the songs after the one playing, and their covers.
+    queue: Option<(Arc<Vec<QueueEntry>>, Option<usize>)>,
+    queue_rows: Rc<VecModel<QueueRow>>,
+    queue_covers: Vec<Option<String>>,
+    /// The lyrics shown and the song they are of.
+    lyrics: Option<Lyrics>,
+    lyrics_of: String,
+    /// The length of the song playing, and where it was moved to and when, until the engine is there.
+    duration: Option<f64>,
+    seeking: Option<(f64, std::time::Instant)>,
+    /// The song the player bar shows: id, favorite, cover.
+    now: Option<(String, bool)>,
+    now_cover: Option<String>,
+    /// The system's media controls, where there are some.
+    pub media: Option<Media>,
+    /// Passwords go to the system's keyring; else, as in tests, into the configuration file.
+    pub keyring: bool,
+    /// The output device the player's output opens, where it can change; and the system's devices.
+    pub device: Option<Device>,
+    devices: Vec<String>,
+    /// What was logged, for Troubleshooting and the error report.
+    pub journal: Arc<Journal>,
+}
+
+impl std::fmt::Debug for Desktop {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Desktop")
+            .field("server", &self.server)
+            .field("albums", &self.albums.len())
+            .field("columns", &self.columns)
+            .field("scanning", &self.scanning)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Desktop {
+    /// The player on the local library alone, until [`Desktop::start`] picks a server. Its data (the plays kept
+    /// for the server) is in `data_dir`.
+    pub fn new(
+        app: &App,
+        library: Arc<LocalLibrary>,
+        output: Output,
+        data_dir: PathBuf,
+        config: Config,
+        config_path: PathBuf,
+        to: UnboundedSender<Msg>,
+    ) -> Rc<RefCell<Self>> {
+        let side = (256.0 * app.window().scale_factor()).ceil() as u32;
+        let covers = Covers::new(Arc::clone(&library), side, to.clone());
+        let session = session(None, &config, output(), &library, &data_dir);
+        let d = Self {
+            app: app.as_weak(),
+            library,
+            session,
+            output,
+            data_dir,
+            config,
+            config_path,
+            covers,
+            to,
+            server: None,
+            asked: Asked::default(),
+            listing: Listing::Albums(AlbumList::All),
+            decade: this_year() / 10 * 10,
+            next: None,
+            loading: false,
+            albums: Vec::new(),
+            album_rows: Vec::new(),
+            album_lines: Rc::default(),
+            columns: 1,
+            album: None,
+            album_songs: Rc::default(),
+            songs: Vec::new(),
+            songs_model: Rc::default(),
+            artists: Vec::new(),
+            artist_rows: Vec::new(),
+            artist_columns: 1,
+            artist: ArtistView::default(),
+            artist_songs: Rc::default(),
+            artist_album_rows: Vec::new(),
+            artist_albums: Rc::default(),
+            similar: Rc::default(),
+            genres: Vec::new(),
+            query: String::new(),
+            found: ss::SearchResult3::default(),
+            found_rows: Vec::new(),
+            found_lines: Rc::default(),
+            found_songs: Rc::default(),
+            scanning: false,
+            server_scanning: false,
+            queue: None,
+            queue_rows: Rc::default(),
+            queue_covers: Vec::new(),
+            lyrics: None,
+            lyrics_of: String::new(),
+            duration: None,
+            seeking: None,
+            now: None,
+            now_cover: None,
+            media: None,
+            keyring: true,
+            device: None,
+            devices: Vec::new(),
+            journal: Arc::default(),
+        };
+        let lib = app.global::<Library>();
+        lib.set_album_rows(ModelRc::from(Rc::clone(&d.album_lines)));
+        lib.set_found_albums(ModelRc::from(Rc::clone(&d.found_lines)));
+        lib.set_album_songs(ModelRc::from(Rc::clone(&d.album_songs)));
+        lib.set_songs(ModelRc::from(Rc::clone(&d.songs_model)));
+        lib.set_found_songs(ModelRc::from(Rc::clone(&d.found_songs)));
+        lib.set_artist_songs(ModelRc::from(Rc::clone(&d.artist_songs)));
+        lib.set_artist_albums(ModelRc::from(Rc::clone(&d.artist_albums)));
+        lib.set_similar(ModelRc::from(Rc::clone(&d.similar)));
+        app.global::<Queue>()
+            .set_next(ModelRc::from(Rc::clone(&d.queue_rows)));
+        d.show_settings(app);
+        let this = Rc::new(RefCell::new(d));
+        connect(&this, app);
+        this
+    }
+
+    /// Handle what a thread sent.
+    pub fn handle(&mut self, msg: Msg) {
+        match msg {
+            Msg::Cover(id, pixels) => {
+                let (image, gone) = self.covers.keep(&id, pixels);
+                for id in gone {
+                    self.set_card_cover(&id, &Image::default());
+                }
+                if let Some(image) = image {
+                    self.set_cover(&id, &image);
+                }
+            }
+            Msg::Scanned(r) => self.scanned(r),
+            Msg::Folder(Some(path)) => self.add_folder(path),
+            Msg::Folder(None) => {}
+            Msg::Connected(n, r) if n == self.asked.connect => self.connected(r),
+            Msg::Albums(n, offset, r) if n == self.asked.list => {
+                let page = self.page(offset, r);
+                self.append_albums(page);
+            }
+            Msg::Songs(n, offset, r) if n == self.asked.list => {
+                let page = self.page(offset, r);
+                self.append_songs(page);
+            }
+            Msg::Album(n, r) if n == self.asked.album => match r {
+                Ok(album) => self.show_album(album),
+                Err(e) => tracing::warn!("cannot open the album: {e}"),
+            },
+            Msg::Artists(n, r) if n == self.asked.list => {
+                self.artists = self.answer(r);
+                self.lay_out_artists();
+            }
+            Msg::Artist(n, r) if n == self.asked.artist => match r {
+                Ok(view) => self.show_artist(*view),
+                Err(e) => tracing::warn!("cannot open the artist: {e}"),
+            },
+            Msg::Genres(n, r) if n == self.asked.list => {
+                self.genres = self.answer(r);
+                self.lay_out_genres();
+            }
+            Msg::Found(n, r) if n == self.asked.search => match r {
+                Ok(found) => self.show_found(found),
+                Err(e) => tracing::warn!("the server's search failed: {e}"),
+            },
+            Msg::Play(Ok(songs)) => self.session.play_songs(&songs, 0),
+            Msg::Play(Err(e)) => tracing::warn!("cannot play: {e}"),
+            Msg::ServerScan(n, r) if n == self.asked.scan => self.server_scanned(r),
+            Msg::Checked(n, keep, r) if n == self.asked.form => self.checked(keep, *r),
+            Msg::Lyrics(n, r) if n == self.asked.lyrics => self.show_lyrics(r),
+            Msg::Release(n, r) if n == self.asked.release => self.show_release(r),
+            Msg::Media(MediaAction::Command(c)) => self.send(c),
+            Msg::Media(MediaAction::Quit) => {
+                let _ = slint::quit_event_loop();
+            }
+            Msg::Devices(names) => {
+                self.devices = names;
+                if let Some(app) = self.ui() {
+                    self.show_devices(&app);
+                }
+            }
+            // An answer to a question asked again since.
+            _ => {}
+        }
+    }
+
+    fn ui(&self) -> Option<App> {
+        self.app.upgrade()
+    }
+
+    /// Ask in the background; the answer comes as the message `msg` makes of it, with the question's number.
+    fn ask<T: Send + 'static>(
+        &mut self,
+        question: impl Future<Output = T> + Send + 'static,
+        msg: impl FnOnce(u64, T) -> Msg + Send + 'static,
+    ) -> u64 {
+        self.asked.count += 1;
+        let n = self.asked.count;
+        let to = self.to.clone();
+        tokio::spawn(async move {
+            let _ = to.send(msg(n, question.await));
+        });
+        n
+    }
+
+    fn client(&self) -> Option<ss::Client> {
+        self.server.as_ref().map(|s| s.client.clone())
+    }
+
+    /// Show the page or what went wrong, and where the list goes on from.
+    fn page<T>(&mut self, offset: u32, r: Result<Vec<T>, String>) -> Vec<T> {
+        self.loading = false;
+        let page = self.answer(r);
+        let whole =
+            page.len() < PAGE as usize || self.listing == Listing::Albums(AlbumList::Random);
+        self.next = (!whole).then(|| offset + page.len() as u32);
+        page
+    }
+
+    /// The server's answer, or nothing and what went wrong shown.
+    fn answer<T>(&self, r: Result<Vec<T>, String>) -> Vec<T> {
+        r.unwrap_or_else(|e| {
+            tracing::warn!("the server does not answer: {e}");
+            if let Some(app) = self.ui() {
+                app.global::<Library>().set_problem(true);
+            }
+            Vec::new()
+        })
+    }
+
+    // ------------------------------------------------------------------ servers
+
+    /// Choose the server `name`, or none, and keep the choice.
+    pub fn choose(&mut self, name: Option<String>) {
+        match &name {
+            Some(n) => {
+                self.config.default_profile = Some(n.clone());
+                self.config.local.without_server = false;
+            }
+            None => self.config.local.without_server = true,
+        }
+        self.save();
+        self.start(name);
+    }
+
+    /// Play from the server `name`, or from the local library alone: a new session, the library pages anew.
+    pub fn start(&mut self, name: Option<String>) {
+        self.session.send(Command::Stop);
+        self.keep_queue();
+        let picked = name.and_then(|n| self.config.profiles.get(&n).cloned().map(|p| (n, p)));
+        self.server =
+            picked.and_then(
+                |(name, p)| match infrasonic_core::config::client(&name, &p) {
+                    Ok(client) => Some(Server {
+                        name,
+                        client,
+                        kind: String::new(),
+                    }),
+                    Err(e) => {
+                        tracing::warn!("cannot use the server {name}: {e}");
+                        None
+                    }
+                },
+            );
+        let client = self.client();
+        self.session = session(
+            client.as_ref(),
+            &self.config,
+            (self.output)(),
+            &self.library,
+            &self.data_dir,
+        );
+        self.covers.set_server(client.clone());
+        self.server_scanning = false;
+        if let Some(c) = client {
+            self.asked.connect = self.ask(
+                async move { c.connect().await.map_err(|e| e.to_string()) },
+                Msg::Connected,
+            );
+        }
+        let Some(app) = self.ui() else { return };
+        let lib = app.global::<Library>();
+        lib.set_problem(false);
+        self.show_servers(&app);
+        let view = lib.get_view();
+        self.search(&self.query.clone());
+        self.show_list(AlbumList::All);
+        match view {
+            View::Songs => self.show_songs(),
+            View::Artists | View::Artist => self.show_artists(),
+            View::Genres | View::Genre => self.show_genres(),
+            View::Albums | View::Album => {}
+            other => lib.set_view(other),
+        }
+    }
+
+    /// Save the queue on the server, where that is set.
+    fn keep_queue(&self) {
+        if self.server.is_some() && self.config.playback.sync_queue {
+            let session = Arc::clone(&self.session);
+            tokio::spawn(async move {
+                if let Err(e) = session.save_play_queue().await {
+                    tracing::warn!("cannot save the queue on the server: {e}");
+                }
+            });
+        }
+    }
+
+    /// The session, to save its queue on the server when the player closes, where that is set.
+    pub fn closing(&self) -> Option<Arc<Session>> {
+        (self.server.is_some() && self.config.playback.sync_queue)
+            .then(|| Arc::clone(&self.session))
+    }
+
+    fn connected(&mut self, r: Result<ss::ServerInfo, String>) {
+        let (Some(server), Some(app)) = (self.server.as_mut(), self.app.upgrade()) else {
+            return;
+        };
+        match r {
+            Ok(info) => {
+                server.kind = [info.server_type, info.server_version]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let client = server.client.clone();
+                if self.config.playback.sync_queue && self.session.snapshot().queue.is_empty() {
+                    let session = Arc::clone(&self.session);
+                    tokio::spawn(async move {
+                        if let Err(e) = session.load_play_queue().await {
+                            tracing::warn!("cannot load the queue from the server: {e}");
+                        }
+                    });
+                }
+                self.asked.scan = self.ask(
+                    async move { client.get_scan_status().await.map_err(|e| e.to_string()) },
+                    Msg::ServerScan,
+                );
+            }
+            Err(e) => {
+                tracing::warn!("the server does not answer: {e}");
+                app.global::<Library>().set_problem(true);
+            }
+        }
+        self.show_servers(&app);
+    }
+
+    fn show_servers(&self, app: &App) {
+        let s = app.global::<Settings>();
+        let current = self.server.as_ref().map(|s| s.name.as_str());
+        s.set_servers(ModelRc::new(VecModel::from(
+            self.config
+                .profiles
+                .iter()
+                .map(|(name, p)| ServerRow {
+                    name: name.as_str().into(),
+                    address: crate::server::address(p).into(),
+                    current: current == Some(name.as_str()),
+                })
+                .collect::<Vec<_>>(),
+        )));
+        s.set_server_kind(
+            self.server
+                .as_ref()
+                .map(|s| s.kind.as_str())
+                .unwrap_or_default()
+                .into(),
+        );
+        s.set_server_scanning(self.server_scanning);
+        s.set_sync_queue(self.config.playback.sync_queue);
+        s.set_scrobble(self.config.playback.scrobble);
+        let lib = app.global::<Library>();
+        lib.set_empty(
+            self.server.is_none()
+                && self.config.local.folders.is_empty()
+                && self.library.is_empty(),
+        );
+        lib.set_server(self.server.is_some());
+        s.set_with_server(self.server.is_some());
+        lib.set_server_name(current.unwrap_or_default().into());
+    }
+
+    /// The `i`th profile, or none.
+    fn profile_name(&self, i: i32) -> Option<String> {
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| self.config.profiles.keys().nth(i).cloned())
+    }
+
+    pub fn choose_server(&mut self, i: i32) {
+        let name = self.profile_name(i);
+        self.choose(name);
+    }
+
+    /// Ask the server to read its music folders again.
+    pub fn rescan_server(&mut self) {
+        let Some(c) = self.client() else { return };
+        self.asked.scan = self.ask(
+            async move { c.start_scan().await.map_err(|e| e.to_string()) },
+            Msg::ServerScan,
+        );
+    }
+
+    fn server_scanned(&mut self, r: Result<ss::ScanStatus, String>) {
+        let was = self.server_scanning;
+        let status = match r {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::warn!("no scan status: {e}");
+                ss::ScanStatus::default()
+            }
+        };
+        self.server_scanning = status.scanning;
+        if let Some(app) = self.ui() {
+            let s = app.global::<Settings>();
+            s.set_server_scanning(status.scanning);
+            s.set_server_songs(status.count.map_or(-1, |n| n.min(i32::MAX as u64) as i32));
+        }
+        if status.scanning {
+            if let Some(c) = self.client() {
+                self.asked.scan = self.ask(
+                    async move {
+                        tokio::time::sleep(SCAN_POLL).await;
+                        c.get_scan_status().await.map_err(|e| e.to_string())
+                    },
+                    Msg::ServerScan,
+                );
+            }
+        } else if was {
+            // The library changed: show it anew.
+            if let Listing::Albums(list) = self.listing {
+                self.show_list(list);
+            }
+        }
+    }
+
+    pub fn set_sync_queue(&mut self, on: bool) {
+        self.config.playback.sync_queue = on;
+        self.save();
+    }
+
+    /// Applies from the next connection on.
+    pub fn set_scrobble(&mut self, on: bool) {
+        self.config.playback.scrobble = on;
+        self.save();
+    }
+
+    /// The recent lines of the log, newest first.
+    pub fn show_log(&self) {
+        let Some(app) = self.ui() else { return };
+        let lines = self.journal.lines().into_iter().rev().map(|l| LogLine {
+            time: format_time(l.time)[11..19].into(),
+            level: match l.level {
+                tracing::Level::ERROR => 3,
+                tracing::Level::WARN => 2,
+                tracing::Level::INFO => 1,
+                _ => 0,
+            },
+            text: l.message.into(),
+        });
+        app.global::<Settings>()
+            .set_log(ModelRc::new(VecModel::from(lines.collect::<Vec<_>>())));
+    }
+
+    /// Write the error report for the developer beside the log file: the build, the system, the server, the
+    /// playback settings and the log, of earlier runs too.
+    pub fn save_report(&mut self) {
+        let dir = self
+            .journal
+            .file()
+            .and_then(|f| f.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| self.data_dir.clone());
+        let stamp = format_time(now_ms()).replace([' ', ':'], "-");
+        let path = dir.join(format!("infrasonic-report-{}.txt", &stamp[..19]));
+        let text = diagnostics::report(&self.about(), &[("Log", &self.journal.text())]);
+        let saved = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, text));
+        let Some(app) = self.ui() else { return };
+        let s = app.global::<Settings>();
+        match saved {
+            Ok(()) => {
+                s.set_report(path.to_string_lossy().as_ref().into());
+                s.set_report_problem("".into());
+            }
+            Err(e) => {
+                s.set_report("".into());
+                s.set_report_problem(e.to_string().into());
+            }
+        }
+    }
+
+    /// What the error report is about.
+    fn about(&self) -> String {
+        let p = &self.config.playback;
+        let streaming = match p.max_bit_rate {
+            0 => "original files".into(),
+            k => format!("{k} kbit/s {}", p.format),
+        };
+        let server = self
+            .server
+            .as_ref()
+            .map_or("none (the music on the computer)", |s| {
+                if s.kind.is_empty() {
+                    "not answered"
+                } else {
+                    &s.kind
+                }
+            });
+        format!(
+            "App: infrasonic {} (desktop player), build {}, commit {}, {}\nSystem: {} {}\nServer: {server}\n\
+             Local music: {} songs in {} folders\nStreaming: {streaming}\nOutput: {}\n",
+            about::VERSION,
+            about::BUILD.unwrap_or("–"),
+            about::COMMIT.unwrap_or("–"),
+            about::DATE.unwrap_or("–"),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            self.library.len(),
+            self.config.local.folders.len(),
+            p.device.as_deref().unwrap_or("default"),
+        )
+    }
+
+    /// Ask desktop-latest for its build.
+    pub fn check_updates(&mut self) {
+        if let Some(app) = self.ui() {
+            app.global::<Settings>().set_update(Update::Checking);
+        }
+        self.asked.release = self.ask(about::latest(), Msg::Release);
+    }
+
+    fn show_release(&mut self, r: Result<about::Release, String>) {
+        let Some(app) = self.ui() else { return };
+        let s = app.global::<Settings>();
+        match r {
+            Ok(r) if about::build().is_some_and(|b| r.build > b) => {
+                s.set_update_build(r.build.to_string().into());
+                s.set_update(Update::Newer);
+            }
+            Ok(_) => s.set_update(Update::Current),
+            Err(e) => {
+                tracing::warn!("cannot look for an update: {e}");
+                s.set_update_problem(e.into());
+                s.set_update(Update::Failed);
+            }
+        }
+    }
+
+    /// Open the form for a new server, or for the `i`th.
+    pub fn open_form(&mut self, i: Option<i32>) {
+        let form = i
+            .and_then(|i| self.profile_name(i))
+            .and_then(|n| self.config.profiles.get(&n).map(|p| Form::of(&n, p)))
+            .unwrap_or_default();
+        let Some(app) = self.ui() else { return };
+        let s = app.global::<Settings>();
+        s.set_form_new(form.editing.is_none());
+        s.set_form_editing(form.editing.unwrap_or_default().into());
+        s.set_form_name(form.name.into());
+        s.set_form_url(form.url.into());
+        s.set_form_api_key(form.api_key);
+        s.set_form_user(form.user.into());
+        s.set_form_password(SharedString::new());
+        s.set_form_key(form.key.into());
+        s.set_form_self_signed(form.self_signed);
+        s.set_form_plain(form.plain);
+        s.set_form_problem(0);
+        s.set_form_server(SharedString::new());
+        s.set_form_busy(false);
+        s.set_form_open(true);
+        self.asked.form = 0;
+    }
+
+    /// Check the form's server; keep it if it answers, where `keep`.
+    pub fn check_form(&mut self, keep: bool) {
+        let Some(app) = self.ui() else { return };
+        let s = app.global::<Settings>();
+        let editing = s.get_form_editing().to_string();
+        let form = Form {
+            editing: (!s.get_form_new()).then_some(editing),
+            name: s.get_form_name().into(),
+            url: s.get_form_url().into(),
+            api_key: s.get_form_api_key(),
+            user: s.get_form_user().into(),
+            password: s.get_form_password().into(),
+            key: s.get_form_key().into(),
+            self_signed: s.get_form_self_signed(),
+            plain: s.get_form_plain(),
+        };
+        let kept = form
+            .editing
+            .as_ref()
+            .and_then(|n| self.config.profiles.get(n).cloned());
+        s.set_form_busy(true);
+        self.asked.form = self.ask(form.check(kept), move |n, r| {
+            Msg::Checked(n, keep, Box::new(r))
+        });
+    }
+
+    fn checked(&mut self, keep: bool, r: Result<Checked, (Field, String)>) {
+        let Some(app) = self.ui() else { return };
+        let s = app.global::<Settings>();
+        s.set_form_busy(false);
+        let c = match r {
+            Ok(c) => c,
+            Err((field, e)) => {
+                tracing::info!("the server does not take the form: {e}");
+                s.set_form_server(SharedString::new());
+                s.set_form_problem(match field {
+                    Field::Address => 1,
+                    Field::Login => 2,
+                    Field::Certificate => 3,
+                    Field::Other => 4,
+                });
+                return;
+            }
+        };
+        s.set_form_problem(0);
+        s.set_form_server(c.server.as_str().into());
+        if !keep {
+            return;
+        }
+        let Checked {
+            name,
+            mut profile,
+            password,
+            ..
+        } = c;
+        if let Some(pw) = password.filter(|_| profile.password_command.is_none()) {
+            let stored = if self.keyring {
+                infrasonic_core::config::store_password(&profile, &pw)
+                    .inspect_err(|e| {
+                        tracing::warn!("no keyring, the password goes into the file: {e}")
+                    })
+                    .is_ok()
+            } else {
+                false
+            };
+            if !stored {
+                profile.password = Some(pw);
+            }
+        }
+        if !s.get_form_new() {
+            let old = s.get_form_editing().to_string();
+            self.config.profiles.remove(&old);
+        }
+        self.config.profiles.insert(name.clone(), profile);
+        s.set_form_open(false);
+        self.choose(Some(name));
+    }
+
+    /// Forget the `i`th server; the library comes from the folders alone if it was the one chosen.
+    pub fn remove_server(&mut self, i: i32) {
+        let Some(name) = self.profile_name(i) else {
+            return;
+        };
+        self.config.profiles.remove(&name);
+        if self.config.default_profile.as_ref() == Some(&name) {
+            self.config.default_profile = None;
+        }
+        self.save();
+        if self.server.as_ref().is_some_and(|s| s.name == name) {
+            self.choose(None);
+        } else if let Some(app) = self.ui() {
+            self.show_servers(&app);
+        }
+    }
+
+    // ------------------------------------------------------------------ library
+
+    /// Open the album list `list`: the server's, or the local library's.
+    pub fn show_list(&mut self, list: AlbumList) {
+        if list == AlbumList::Years {
+            self.show_decades();
+        }
+        self.open_listing(Listing::Albums(list));
+        if let Some(app) = self.ui() {
+            let lib = app.global::<Library>();
+            lib.set_list(list);
+            lib.set_view(View::Albums);
+        }
+    }
+
+    /// The decades Years offers: on a server all since the fifties, else those the library's albums are of.
+    fn show_decades(&mut self) {
+        let mut decades: Vec<i32> = if self.server.is_some() {
+            (195..=this_year() / 10).rev().map(|d| d * 10).collect()
+        } else {
+            self.library
+                .albums(Order::Year)
+                .iter()
+                .filter_map(|a| a.year)
+                .map(|y| y / 10 * 10)
+                .collect()
+        };
+        decades.dedup();
+        if !decades.contains(&self.decade) {
+            self.decade = decades.first().copied().unwrap_or(self.decade);
+        }
+        if let Some(app) = self.ui() {
+            let lib = app.global::<Library>();
+            lib.set_decades(ModelRc::new(VecModel::from(decades)));
+            lib.set_decade(self.decade);
+        }
+    }
+
+    /// Years: the albums of the decade beginning with `year`, the newest first.
+    pub fn show_decade(&mut self, year: i32) {
+        self.decade = year;
+        if let Some(app) = self.ui() {
+            app.global::<Library>().set_decade(year);
+        }
+        self.open_listing(Listing::Albums(AlbumList::Years));
+    }
+
+    pub fn show_songs(&mut self) {
+        self.open_listing(Listing::Songs);
+        if let Some(app) = self.ui() {
+            app.global::<Library>().set_view(View::Songs);
+        }
+    }
+
+    /// Open `listing` where it is shown: the local library's whole, the server's page by page.
+    fn open_listing(&mut self, listing: Listing) {
+        self.asked.list = 0;
+        self.next = None;
+        self.loading = false;
+        let songs = matches!(listing, Listing::Songs | Listing::GenreSongs(_));
+        if songs {
+            self.songs.clear();
+            self.songs_model.set_vec(Vec::new());
+        } else {
+            self.albums.clear();
+        }
+        // A new list starts at the top.
+        if let Some(app) = self.ui() {
+            let lib = app.global::<Library>();
+            if songs {
+                lib.set_songs_scroll(0.0);
+            } else {
+                lib.set_albums_scroll(0.0);
+            }
+        }
+        self.listing = listing.clone();
+        let genre = |g: &Option<String>, name: &str| g.as_deref() == Some(name);
+        match listing {
+            _ if self.server.is_some() && listing != Listing::Albums(AlbumList::Local) => {
+                self.next = Some(0);
+            }
+            Listing::Albums(list) => {
+                let mut albums = match list {
+                    AlbumList::Recent => self.library.albums(Order::Added),
+                    AlbumList::Years => self.library.albums(Order::Year),
+                    _ => self.library.albums(Order::Name),
+                };
+                let decade = self.decade..self.decade + 10;
+                match list {
+                    AlbumList::Random => albums.shuffle(&mut rand::rng()),
+                    AlbumList::Favorites => albums.retain(|a| a.starred.is_some()),
+                    AlbumList::Years => {
+                        albums.retain(|a| a.year.is_some_and(|y| decade.contains(&y)))
+                    }
+                    _ => {}
+                }
+                self.albums = albums;
+            }
+            Listing::Genre(g) => {
+                self.albums = self.library.albums(Order::Name);
+                self.albums.retain(|a| genre(&a.genre, &g));
+            }
+            Listing::Songs => self.append_songs(self.library.songs(Order::Name)),
+            Listing::GenreSongs(g) => {
+                let mut songs = self.library.songs(Order::Name);
+                songs.retain(|s| genre(&s.genre, &g));
+                self.append_songs(songs);
+            }
+        }
+        self.relayout();
+        if let Some(app) = self.ui() {
+            app.global::<Library>().set_problem(false);
+        }
+        self.show_count();
+        self.more();
+    }
+
+    /// The open list is scrolled near its end: ask for more of it, if there is more.
+    pub fn more(&mut self) {
+        let (Some(offset), false, Some(c)) = (self.next, self.loading, self.client()) else {
+            return;
+        };
+        self.loading = true;
+        self.asked.list = match self.listing.clone() {
+            Listing::Genre(g) => self.ask(
+                async move {
+                    c.get_albums_by_genre(&g, PAGE, offset)
+                        .await
+                        .map_err(|e| e.to_string())
+                },
+                move |n, r| Msg::Albums(n, offset, r),
+            ),
+            Listing::GenreSongs(g) => self.ask(
+                async move {
+                    c.get_songs_by_genre(&g, PAGE, offset)
+                        .await
+                        .map_err(|e| e.to_string())
+                },
+                move |n, r| Msg::Songs(n, offset, r),
+            ),
+            Listing::Albums(list) => {
+                let kind = match list {
+                    AlbumList::Random => ss::AlbumListType::Random,
+                    AlbumList::Favorites => ss::AlbumListType::Starred,
+                    AlbumList::Recent => ss::AlbumListType::Newest,
+                    AlbumList::Played => ss::AlbumListType::Recent,
+                    AlbumList::Frequent => ss::AlbumListType::Frequent,
+                    AlbumList::Highest => ss::AlbumListType::Highest,
+                    AlbumList::Years => ss::AlbumListType::ByYear {
+                        from: self.decade + 9,
+                        to: self.decade,
+                    },
+                    _ => ss::AlbumListType::AlphabeticalByName,
+                };
+                self.ask(
+                    async move {
+                        c.get_album_list2(kind, PAGE, offset)
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    move |n, r| Msg::Albums(n, offset, r),
+                )
+            }
+            Listing::Songs => self.ask(
+                async move {
+                    let opts = ss::SearchOptions {
+                        artist_count: 0,
+                        album_count: 0,
+                        song_count: PAGE,
+                        song_offset: offset,
+                        ..ss::SearchOptions::default()
+                    };
+                    // All songs: an empty search, as Navidrome and gonic answer it.
+                    c.search3("", opts)
+                        .await
+                        .map(|r| r.song)
+                        .map_err(|e| e.to_string())
+                },
+                move |n, r| Msg::Songs(n, offset, r),
+            ),
+        };
+    }
+
+    /// How many the open list holds, once it is whole.
+    fn show_count(&self) {
+        let Some(app) = self.ui() else { return };
+        let lib = app.global::<Library>();
+        lib.set_complete(self.next.is_none());
+        lib.set_album_count(self.albums.len() as i32);
+        lib.set_song_count(self.songs.len() as i32);
+    }
+
+    fn append_albums(&mut self, page: Vec<ss::Album>) {
+        // The last line may take some of them; the lines from there on are made anew.
+        let first = self.albums.len() / self.columns;
+        self.albums.extend(page);
+        self.album_rows.truncate(first);
+        while self.album_lines.row_count() > first {
+            self.album_lines.remove(first);
+        }
+        for line in self.rows(&self.albums[first * self.columns..]) {
+            self.album_lines.push(AlbumRow {
+                cards: ModelRc::from(Rc::clone(&line)),
+            });
+            self.album_rows.push(line);
+        }
+        self.show_count();
+    }
+
+    fn append_songs(&mut self, page: Vec<ss::Child>) {
+        let first = self.songs.len();
+        for (i, s) in page.iter().enumerate() {
+            self.songs_model
+                .push(song_row(s, (first + i + 1).to_string()));
+        }
+        self.songs.extend(page);
+        self.show_count();
+    }
+
+    /// The grid's lines hold `columns` covers now.
+    pub fn set_columns(&mut self, columns: usize) {
+        if columns != self.columns {
+            self.columns = columns.max(1);
+            self.relayout();
+        }
+    }
+
+    /// Cut the albums (and those found) into lines as wide as the grid.
+    fn relayout(&mut self) {
+        self.album_rows = self.rows(&self.albums);
+        self.found_rows = self.rows(&self.found.album);
+        self.artist_album_rows = self.rows(&self.artist.artist.album);
+        self.album_lines.set_vec(lines(&self.album_rows));
+        self.found_lines.set_vec(lines(&self.found_rows));
+        self.artist_albums.set_vec(lines(&self.artist_album_rows));
+    }
+
+    fn rows(&self, albums: &[ss::Album]) -> Vec<Rc<VecModel<AlbumCard>>> {
+        albums
+            .chunks(self.columns)
+            .map(|line| {
+                Rc::new(VecModel::from(
+                    line.iter()
+                        .map(|a| AlbumCard {
+                            id: a.id.as_str().into(),
+                            title: a.name.as_str().into(),
+                            meta: join(&[
+                                a.artist.clone().unwrap_or_default(),
+                                a.year.map(|y| y.to_string()).unwrap_or_default(),
+                            ])
+                            .into(),
+                            cover: self.covers.kept(cover_id(a)).unwrap_or_default(),
+                        })
+                        .collect::<Vec<_>>(),
+                ))
+            })
+            .collect()
+    }
+
+    /// A tile on screen has no cover yet.
+    pub fn wants_cover(&mut self, id: &str) {
+        let Some(cover) = self
+            .albums
+            .iter()
+            .chain(&self.found.album)
+            .chain(&self.artist.artist.album)
+            .find(|a| a.id == id)
+            .map(|a| cover_id(a).to_string())
+        else {
+            return;
+        };
+        if let Some(image) = self.covers.get(&cover) {
+            self.set_cover(&cover, &image);
+        }
+    }
+
+    /// Show the cover `id` wherever it belongs.
+    fn set_cover(&mut self, id: &str, image: &Image) {
+        self.set_card_cover(id, image);
+        let Some(app) = self.ui() else { return };
+        if let Some(a) = self.album.as_ref().filter(|a| cover_id(a) == id) {
+            let lib = app.global::<Library>();
+            let mut info = lib.get_album();
+            if info.id == a.id.as_str() {
+                info.cover = image.clone();
+                lib.set_album(info);
+            }
+        }
+        if artist_cover(&self.artist.artist) == id {
+            let lib = app.global::<Library>();
+            let mut head = lib.get_artist();
+            if head.id == self.artist.artist.id.as_str() {
+                head.cover = image.clone();
+                lib.set_artist(head);
+            }
+        }
+        if self.now_cover.as_deref() == Some(id) {
+            let player = app.global::<Player>();
+            let mut now = player.get_now();
+            now.cover = image.clone();
+            player.set_now(now);
+        }
+    }
+
+    /// Show the cover `id` on the tiles of the albums it belongs to; a server's covers have ids of their own.
+    fn set_card_cover(&self, id: &str, image: &Image) {
+        let albums: Vec<&str> = self
+            .albums
+            .iter()
+            .chain(&self.found.album)
+            .chain(&self.artist.artist.album)
+            .filter(|a| cover_id(a) == id)
+            .map(|a| a.id.as_str())
+            .collect();
+        let artists: Vec<&str> = self
+            .known_artists()
+            .filter(|a| artist_cover(a) == id)
+            .map(|a| a.id.as_str())
+            .collect();
+        for (i, cover) in self.queue_covers.iter().enumerate() {
+            if let (Some(mut row), Some(_)) = (
+                self.queue_rows.row_data(i),
+                cover.as_deref().filter(|c| *c == id),
+            ) {
+                row.cover = image.clone();
+                self.queue_rows.set_row_data(i, row);
+            }
+        }
+        for line in self.artist_rows.iter().chain([&self.similar]) {
+            for i in 0..line.row_count() {
+                if let Some(mut card) = line
+                    .row_data(i)
+                    .filter(|c| artists.contains(&c.id.as_str()))
+                {
+                    card.cover = image.clone();
+                    line.set_row_data(i, card);
+                }
+            }
+        }
+        for line in self
+            .album_rows
+            .iter()
+            .chain(&self.found_rows)
+            .chain(&self.artist_album_rows)
+        {
+            for i in 0..line.row_count() {
+                if let Some(mut card) = line.row_data(i).filter(|c| albums.contains(&c.id.as_str()))
+                {
+                    card.cover = image.clone();
+                    line.set_row_data(i, card);
+                }
+            }
+        }
+    }
+
+    /// Open the album `id`: of the local library now, of the server once it answers.
+    pub fn open(&mut self, id: &str) {
+        if is_local_item(id) {
+            match self.library.album(id) {
+                Ok(a) => self.show_album(a),
+                Err(e) => tracing::warn!("cannot open the album {id}: {e}"),
+            }
+        } else if let Some(c) = self.client() {
+            let id = id.to_string();
+            self.asked.album = self.ask(
+                async move { c.get_album(&id).await.map_err(|e| e.to_string()) },
+                Msg::Album,
+            );
+        }
+    }
+
+    fn show_album(&mut self, album: ss::Album) {
+        let Some(app) = self.ui() else { return };
+        let lib = app.global::<Library>();
+        let seconds: u32 = album.song.iter().filter_map(|s| s.duration).sum();
+        let cover = self.covers.get(cover_id(&album)).unwrap_or_default();
+        lib.set_album(AlbumInfo {
+            id: album.id.as_str().into(),
+            title: album.name.as_str().into(),
+            artist: album.artist.clone().unwrap_or_default().into(),
+            meta: join(&[
+                album.year.map(|y| y.to_string()).unwrap_or_default(),
+                album.genre.clone().unwrap_or_default(),
+            ])
+            .into(),
+            songs: album.song.len() as i32,
+            minutes: seconds.div_ceil(60) as i32,
+            starred: album.starred.is_some(),
+            cover,
+        });
+        self.album_songs.set_vec(
+            album
+                .song
+                .iter()
+                .enumerate()
+                .map(|(i, s)| song_row(s, s.track.unwrap_or(i as u32 + 1).to_string()))
+                .collect::<Vec<_>>(),
+        );
+        self.album = Some(album);
+        if lib.get_view() != View::Album {
+            lib.set_album_from(lib.get_view());
+        }
+        lib.set_view(View::Album);
+        app.global::<Player>().set_visualizer(false);
+    }
+
+    pub fn play_album(&mut self, id: &str) {
+        if is_local_item(id) {
+            match self.library.album(id) {
+                Ok(a) => self.session.play_songs(&a.song, 0),
+                Err(e) => tracing::warn!("cannot play the album {id}: {e}"),
+            }
+        } else if let Some(c) = self.client() {
+            let id = id.to_string();
+            self.ask(
+                async move {
+                    c.get_album(&id)
+                        .await
+                        .map(|a| a.song)
+                        .map_err(|e| e.to_string())
+                },
+                |_, r| Msg::Play(r),
+            );
+        }
+    }
+
+    /// Play random songs of the whole library (the server's, or the local one), as many as set.
+    pub fn shuffle_all(&mut self) {
+        let n = self.config.playback.random_songs.max(1);
+        match self.client() {
+            Some(c) if self.listing != Listing::Albums(AlbumList::Local) => {
+                self.ask(
+                    async move { c.get_random_songs(n, None).await.map_err(|e| e.to_string()) },
+                    |_, r| Msg::Play(r),
+                );
+            }
+            _ => {
+                let mut songs = self.library.songs(Order::Name);
+                songs.shuffle(&mut rand::rng());
+                songs.truncate(n as usize);
+                self.session.play_songs(&songs, 0);
+            }
+        }
+    }
+
+    pub fn album_play(&mut self, i: usize) {
+        if let Some(a) = &self.album {
+            self.session.play_songs(&a.song, i);
+        }
+    }
+
+    pub fn album_shuffle(&mut self) {
+        if let Some(a) = &self.album {
+            let mut songs = a.song.clone();
+            songs.shuffle(&mut rand::rng());
+            self.session.play_songs(&songs, 0);
+        }
+    }
+
+    /// Make an item a favorite, or no longer: in the local library, or on the server.
+    fn favor(&self, id: &str, target: ss::StarTarget, on: bool) -> bool {
+        if is_local_item(id) {
+            return self
+                .library
+                .set_favorite(id, on)
+                .inspect_err(|e| tracing::warn!("cannot keep the favorite: {e}"))
+                .is_ok();
+        }
+        let Some(c) = self.client() else { return false };
+        tokio::spawn(async move {
+            let r = if on {
+                c.star(&target).await
+            } else {
+                c.unstar(&target).await
+            };
+            if let Err(e) = r {
+                tracing::warn!("the server keeps no favorite: {e}");
+            }
+        });
+        true
+    }
+
+    pub fn album_star(&mut self) {
+        let Some(album) = &self.album else { return };
+        let on = album.starred.is_none();
+        if !self.favor(&album.id, ss::StarTarget::album(album.id.as_str()), on) {
+            return;
+        }
+        if let Some(album) = &mut self.album {
+            album.starred = on.then(|| "now".to_string());
+        }
+        if let Some(app) = self.ui() {
+            let lib = app.global::<Library>();
+            let mut info = lib.get_album();
+            info.starred = on;
+            lib.set_album(info);
+        }
+    }
+
+    pub fn play_songs(&mut self, i: usize) {
+        self.session.play_songs(&self.songs, i);
+    }
+
+    pub fn play_found(&mut self, i: usize) {
+        self.session.play_songs(&self.found.song, i);
+    }
+
+    pub fn play_next(&mut self, song: Option<ss::Child>) {
+        if let Some(song) = song {
+            self.session.enqueue_next(&[song]);
+        }
+    }
+
+    pub fn album_song(&self, i: usize) -> Option<ss::Child> {
+        self.album.as_ref().and_then(|a| a.song.get(i)).cloned()
+    }
+
+    pub fn song(&self, i: usize) -> Option<ss::Child> {
+        self.songs.get(i).cloned()
+    }
+
+    pub fn found_song(&self, i: usize) -> Option<ss::Child> {
+        self.found.song.get(i).cloned()
+    }
+
+    /// Make the song `id` a favorite, or no longer, wherever it is listed.
+    pub fn star(&mut self, id: &str, on: bool) {
+        if !self.favor(id, ss::StarTarget::id(id), on) {
+            return;
+        }
+        self.session.mark_track_starred(id, on);
+        let starred = on.then(|| "now".to_string());
+        let lists = [
+            (self.album.as_mut().map(|a| &mut a.song), &self.album_songs),
+            (Some(&mut self.songs), &self.songs_model),
+            (Some(&mut self.found.song), &self.found_songs),
+            (Some(&mut self.artist.top), &self.artist_songs),
+        ];
+        for (songs, model) in lists {
+            for (i, s) in songs.into_iter().flatten().enumerate() {
+                if s.id == id {
+                    s.starred = starred.clone();
+                    if let Some(mut row) = model.row_data(i) {
+                        row.starred = on;
+                        model.set_row_data(i, row);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Search the local library now, and the server, whose finds come first once it answers.
+    pub fn search(&mut self, query: &str) {
+        self.query = query.trim().to_string();
+        self.asked.search = 0;
+        self.show_found(ss::SearchResult3::default());
+        if let (Some(c), false) = (self.client(), self.query.is_empty()) {
+            let q = self.query.clone();
+            self.asked.search = self.ask(
+                async move {
+                    let opts = ss::SearchOptions {
+                        artist_count: 0,
+                        album_count: 20,
+                        song_count: 50,
+                        ..ss::SearchOptions::default()
+                    };
+                    c.search3(&q, opts).await.map_err(|e| e.to_string())
+                },
+                Msg::Found,
+            );
+        }
+        if let Some(app) = self.ui() {
+            app.global::<Library>().set_view(View::Search);
+            app.global::<Player>().set_visualizer(false);
+        }
+    }
+
+    /// Show what the server found, then what the local library holds.
+    fn show_found(&mut self, mut found: ss::SearchResult3) {
+        if !self.query.is_empty() {
+            let local = self.library.search(&self.query);
+            found.album.extend(local.album);
+            found.song.extend(local.song);
+        }
+        self.found = found;
+        self.found_songs.set_vec(
+            self.found
+                .song
+                .iter()
+                .enumerate()
+                .map(|(i, s)| song_row(s, (i + 1).to_string()))
+                .collect::<Vec<_>>(),
+        );
+        self.found_rows = self.rows(&self.found.album);
+        self.found_lines.set_vec(lines(&self.found_rows));
+    }
+
+    // ------------------------------------------------------------- artists, genres
+
+    /// All artists: of the server, or of the local library.
+    pub fn show_artists(&mut self) {
+        self.asked.list = 0;
+        if let Some(app) = self.ui() {
+            let lib = app.global::<Library>();
+            lib.set_problem(false);
+            lib.set_view(View::Artists);
+        }
+        match self.client() {
+            Some(c) => {
+                self.asked.list = self.ask(
+                    async move {
+                        c.get_artists()
+                            .await
+                            .map(|a| a.index)
+                            .map_err(|e| e.to_string())
+                    },
+                    Msg::Artists,
+                );
+            }
+            None => {
+                self.artists = self.library.artists();
+                self.lay_out_artists();
+            }
+        }
+    }
+
+    /// The artists' and the genres' lines hold `columns` now.
+    pub fn set_artist_columns(&mut self, columns: usize) {
+        if columns.max(1) != self.artist_columns {
+            self.artist_columns = columns.max(1);
+            self.lay_out_artists();
+            self.lay_out_genres();
+        }
+    }
+
+    /// Cut the artists into lines, a letter's head before its own, and note where each letter begins.
+    fn lay_out_artists(&mut self) {
+        let Some(app) = self.ui() else { return };
+        let sizes = app.global::<ArtistSizes>();
+        let mut lines = Vec::new();
+        let mut jumps = Vec::new();
+        let mut y = 0.0;
+        self.artist_rows.clear();
+        for group in &self.artists {
+            jumps.push(Jump {
+                letter: group.name.to_uppercase().into(),
+                y,
+            });
+            lines.push(ArtistLine {
+                letter: group.name.to_uppercase().into(),
+                cards: ModelRc::default(),
+            });
+            y += sizes.get_head();
+            for chunk in group.artist.chunks(self.artist_columns) {
+                let row = Rc::new(VecModel::from(
+                    chunk
+                        .iter()
+                        .map(|a| self.artist_card(a))
+                        .collect::<Vec<_>>(),
+                ));
+                lines.push(ArtistLine {
+                    letter: SharedString::new(),
+                    cards: ModelRc::from(Rc::clone(&row)),
+                });
+                self.artist_rows.push(row);
+                y += sizes.get_line();
+            }
+        }
+        let lib = app.global::<Library>();
+        lib.set_artist_lines(ModelRc::new(VecModel::from(lines)));
+        lib.set_artist_jumps(ModelRc::new(VecModel::from(jumps)));
+        lib.set_artist_count(self.artists.iter().map(|g| g.artist.len()).sum::<usize>() as i32);
+    }
+
+    fn artist_card(&self, a: &ss::Artist) -> ArtistCard {
+        let kind = kind(&a.id);
+        ArtistCard {
+            id: a.id.as_str().into(),
+            name: a.name.as_str().into(),
+            initials: initials(&a.name, kind).into(),
+            kind,
+            albums: a.album_count.unwrap_or(a.album.len() as u32) as i32,
+            cover: self.covers.kept(artist_cover(a)).unwrap_or_default(),
+        }
+    }
+
+    /// The artists listed: all of them, the open one and those similar to it.
+    fn known_artists(&self) -> impl Iterator<Item = &ss::Artist> {
+        self.artists
+            .iter()
+            .flat_map(|g| &g.artist)
+            .chain([&self.artist.artist])
+            .chain(&self.artist.similar)
+    }
+
+    /// An artist on screen has no picture yet.
+    pub fn wants_artist_cover(&mut self, id: &str) {
+        let Some(cover) = self
+            .known_artists()
+            .find(|a| a.id == id)
+            .map(|a| artist_cover(a).to_string())
+        else {
+            return;
+        };
+        if let Some(image) = self.covers.get(&cover) {
+            self.set_cover(&cover, &image);
+        }
+    }
+
+    /// Open the artist `id`: of the local library now, of the server once it answers.
+    pub fn open_artist(&mut self, id: &str) {
+        self.asked.artist = 0;
+        if is_local_item(id) {
+            match self.library.artist(id) {
+                Ok(artist) => {
+                    let top = Vec::new();
+                    self.show_artist(ArtistView {
+                        artist,
+                        top,
+                        ..ArtistView::default()
+                    });
+                }
+                Err(e) => tracing::warn!("cannot open the artist {id}: {e}"),
+            }
+        } else if let Some(c) = self.client() {
+            let id = id.to_string();
+            self.asked.artist = self.ask(
+                async move {
+                    let artist = c.get_artist(&id).await.map_err(|e| e.to_string())?;
+                    // What the server says of it, and its songs played most, where it knows.
+                    let info = c.get_artist_info2(&id, SIMILAR).await.unwrap_or_default();
+                    let top = c
+                        .get_top_songs(&artist.name, TOP_SONGS)
+                        .await
+                        .unwrap_or_default();
+                    Ok(Box::new(ArtistView {
+                        biography: info.biography.as_deref().map(plain).unwrap_or_default(),
+                        similar: info
+                            .similar_artist
+                            .into_iter()
+                            .filter(|a| !a.id.is_empty())
+                            .collect(),
+                        artist,
+                        top,
+                    }))
+                },
+                Msg::Artist,
+            );
+        }
+    }
+
+    fn show_artist(&mut self, view: ArtistView) {
+        let Some(app) = self.ui() else { return };
+        let lib = app.global::<Library>();
+        let a = &view.artist;
+        let kind = kind(&a.id);
+        lib.set_artist(ArtistHead {
+            id: a.id.as_str().into(),
+            name: a.name.as_str().into(),
+            initials: initials(&a.name, kind).into(),
+            kind,
+            albums: a.album.len() as i32,
+            songs: a.album.iter().filter_map(|a| a.song_count).sum::<u32>() as i32,
+            biography: view.biography.as_str().into(),
+            starred: a.starred.is_some(),
+            cover: self.covers.get(artist_cover(a)).unwrap_or_default(),
+        });
+        self.artist_songs.set_vec(
+            view.top
+                .iter()
+                .enumerate()
+                .map(|(i, s)| song_row(s, (i + 1).to_string()))
+                .collect::<Vec<_>>(),
+        );
+        self.similar.set_vec(
+            view.similar
+                .iter()
+                .map(|a| self.artist_card(a))
+                .collect::<Vec<_>>(),
+        );
+        self.artist = view;
+        self.artist_album_rows = self.rows(&self.artist.artist.album);
+        self.artist_albums.set_vec(lines(&self.artist_album_rows));
+        lib.set_view(View::Artist);
+        app.global::<Player>().set_visualizer(false);
+    }
+
+    /// Play the artist `id`'s songs, album by album, or shuffled.
+    pub fn play_artist(&mut self, id: &str, shuffled: bool) {
+        let order = move |mut songs: Vec<ss::Child>| {
+            if shuffled {
+                songs.shuffle(&mut rand::rng());
+            }
+            songs
+        };
+        if is_local_item(id) {
+            match self.library.artist_songs(id) {
+                Ok(songs) => self.session.play_songs(&order(songs), 0),
+                Err(e) => tracing::warn!("cannot play the artist {id}: {e}"),
+            }
+        } else {
+            let session = Arc::clone(&self.session);
+            let id = id.to_string();
+            self.ask(
+                async move {
+                    session
+                        .artist_songs(&id)
+                        .await
+                        .map(order)
+                        .map_err(|e| e.to_string())
+                },
+                |_, r| Msg::Play(r),
+            );
+        }
+    }
+
+    pub fn artist_star(&mut self) {
+        let a = &self.artist.artist;
+        let on = a.starred.is_none();
+        if !self.favor(&a.id, ss::StarTarget::artist(a.id.as_str()), on) {
+            return;
+        }
+        self.artist.artist.starred = on.then(|| "now".to_string());
+        if let Some(app) = self.ui() {
+            let lib = app.global::<Library>();
+            let mut head = lib.get_artist();
+            head.starred = on;
+            lib.set_artist(head);
+        }
+    }
+
+    pub fn artist_song(&self, i: usize) -> Option<ss::Child> {
+        self.artist.top.get(i).cloned()
+    }
+
+    pub fn artist_song_play(&mut self, i: usize) {
+        self.session.play_songs(&self.artist.top, i);
+    }
+
+    /// All genres: of the server, or of the local library's albums.
+    pub fn show_genres(&mut self) {
+        self.asked.list = 0;
+        if let Some(app) = self.ui() {
+            let lib = app.global::<Library>();
+            lib.set_problem(false);
+            lib.set_view(View::Genres);
+        }
+        match self.client() {
+            Some(c) => {
+                self.asked.list = self.ask(
+                    async move { c.get_genres().await.map_err(|e| e.to_string()) },
+                    Msg::Genres,
+                );
+            }
+            None => {
+                let mut genres: Vec<ss::Genre> = Vec::new();
+                for a in self.library.albums(Order::Name) {
+                    let Some(name) = a.genre.filter(|g| !g.is_empty()) else {
+                        continue;
+                    };
+                    let i = match genres.iter().position(|g| g.value == name) {
+                        Some(i) => i,
+                        None => {
+                            genres.push(ss::Genre {
+                                value: name,
+                                ..ss::Genre::default()
+                            });
+                            genres.len() - 1
+                        }
+                    };
+                    let g = &mut genres[i];
+                    g.album_count = Some(g.album_count.unwrap_or(0) + 1);
+                    g.song_count = Some(g.song_count.unwrap_or(0) + a.song_count.unwrap_or(0));
+                }
+                self.genres = genres;
+                self.lay_out_genres();
+            }
+        }
+    }
+
+    /// Order the genres by name (0) or by how many albums they hold (1).
+    pub fn sort_genres(&mut self, order: i32) {
+        if let Some(app) = self.ui() {
+            app.global::<Library>().set_genre_order(order);
+        }
+        self.lay_out_genres();
+    }
+
+    fn lay_out_genres(&mut self) {
+        let Some(app) = self.ui() else { return };
+        let lib = app.global::<Library>();
+        if lib.get_genre_order() == 1 {
+            self.genres
+                .sort_by_key(|g| std::cmp::Reverse(g.album_count.unwrap_or(0)));
+        } else {
+            self.genres.sort_by_cached_key(|g| g.value.to_lowercase());
+        }
+        let lines = self
+            .genres
+            .chunks(self.artist_columns)
+            .map(|chunk| GenreLine {
+                genres: ModelRc::new(VecModel::from(
+                    chunk
+                        .iter()
+                        .map(|g| GenreRow {
+                            name: g.value.as_str().into(),
+                            albums: g.album_count.unwrap_or(0) as i32,
+                            songs: g.song_count.unwrap_or(0) as i32,
+                        })
+                        .collect::<Vec<_>>(),
+                )),
+            })
+            .collect::<Vec<_>>();
+        lib.set_genre_lines(ModelRc::new(VecModel::from(lines)));
+        lib.set_genre_count(self.genres.len() as i32);
+    }
+
+    /// Open the genre `name` on its albums.
+    pub fn open_genre(&mut self, name: &str) {
+        let g = self.genres.iter().find(|g| g.value == name);
+        let (albums, songs) = g.map_or((0, 0), |g| {
+            (g.album_count.unwrap_or(0), g.song_count.unwrap_or(0))
+        });
+        if let Some(app) = self.ui() {
+            let lib = app.global::<Library>();
+            lib.set_genre(name.into());
+            lib.set_genre_albums(albums as i32);
+            lib.set_genre_song_count(songs as i32);
+            lib.set_genre_songs(false);
+            lib.set_view(View::Genre);
+        }
+        self.open_listing(Listing::Genre(name.to_string()));
+    }
+
+    /// Show the open genre's albums, or its songs.
+    pub fn genre_tab(&mut self, songs: bool) {
+        let Some(app) = self.ui() else { return };
+        let lib = app.global::<Library>();
+        let name = lib.get_genre().to_string();
+        lib.set_genre_songs(songs);
+        self.open_listing(if songs {
+            Listing::GenreSongs(name)
+        } else {
+            Listing::Genre(name)
+        });
+    }
+
+    /// Play random songs of the open genre.
+    pub fn genre_shuffle(&mut self) {
+        let Some(app) = self.ui() else { return };
+        let genre = app.global::<Library>().get_genre().to_string();
+        let n = self.config.playback.random_songs.max(1);
+        match self.client() {
+            Some(c) => {
+                self.ask(
+                    async move {
+                        c.get_random_songs(n, Some(&genre))
+                            .await
+                            .map_err(|e| e.to_string())
+                    },
+                    |_, r| Msg::Play(r),
+                );
+            }
+            None => {
+                let mut songs = self.library.songs(Order::Name);
+                songs.retain(|s| s.genre.as_deref() == Some(genre.as_str()));
+                songs.shuffle(&mut rand::rng());
+                songs.truncate(n as usize);
+                self.session.play_songs(&songs, 0);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ player
+
+    /// Follow the engine.
+    pub fn tick(&mut self) {
+        let snapshot = self.session.snapshot();
+        self.follow(&snapshot);
+    }
+
+    /// Show what the engine does.
+    pub fn follow(&mut self, s: &Snapshot) {
+        let Some(app) = self.ui() else { return };
+        let player = app.global::<Player>();
+        let track = s.current.as_ref().map(|e| &e.track);
+        let id = track.map(|t| t.id.clone()).unwrap_or_default();
+        let starred = track.is_some_and(|t| t.starred);
+        if self.now.as_ref() != Some(&(id.clone(), starred)) {
+            self.now = Some((id.clone(), starred));
+            self.now_cover = track.and_then(|t| t.cover_art.clone());
+            let cover = self
+                .now_cover
+                .clone()
+                .and_then(|c| self.covers.get(&c))
+                .unwrap_or_default();
+            player.set_now(NowPlaying {
+                id: id.as_str().into(),
+                title: track.map(|t| t.title.as_str()).unwrap_or_default().into(),
+                meta: track
+                    .map(|t| join(&[t.artist.clone(), t.album.clone()]))
+                    .unwrap_or_default()
+                    .into(),
+                starred,
+                cover,
+            });
+            app.global::<Library>().set_playing(id.as_str().into());
+            if app.global::<Queue>().get_panel() == Panel::Lyrics
+                && let Some(t) = track
+            {
+                self.ask_lyrics(t);
+            }
+        }
+        self.follow_queue(s);
+        let line = self
+            .lyrics
+            .as_ref()
+            .filter(|_| self.lyrics_of == id)
+            .and_then(|l| l.line_at((s.position * 1000.0) as i64))
+            .map_or(-1, |i| i as i32);
+        let queue = app.global::<Queue>();
+        if queue.get_line() != line {
+            queue.set_line(line);
+        }
+        player.set_playing(matches!(s.state, PlayState::Playing | PlayState::Buffering));
+        self.duration = s.duration;
+        let duration = s.duration.unwrap_or(0.0);
+        // Where the song was moved to, rather than where it was, until the engine is there.
+        let position = match self.seeking {
+            Some((to, since)) if (s.position - to).abs() > 0.5 && since.elapsed() < SEEK_HOLD => to,
+            _ => {
+                self.seeking = None;
+                s.position
+            }
+        };
+        player.set_progress(if duration > 0.0 {
+            (position / duration).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        });
+        player.set_position(if track.is_some() {
+            clock(position).into()
+        } else {
+            SharedString::new()
+        });
+        player.set_duration(if duration > 0.0 {
+            clock(duration).into()
+        } else {
+            SharedString::new()
+        });
+        player.set_repeat(match s.repeat {
+            RepeatMode::Off => Repeat::Off,
+            RepeatMode::All => Repeat::All,
+            RepeatMode::One => Repeat::One,
+        });
+        if let Some(media) = &mut self.media {
+            media.follow(s, Some(&player.get_now().cover));
+        }
+        if self.scanning {
+            let p = self.library.progress();
+            let settings = app.global::<Settings>();
+            settings.set_scan_done(p.done as i32);
+            settings.set_scan_total(p.total as i32);
+        }
+    }
+
+    /// Show the songs after the one playing, where the queue changed.
+    fn follow_queue(&mut self, s: &Snapshot) {
+        if self
+            .queue
+            .as_ref()
+            .is_some_and(|(q, i)| Arc::ptr_eq(q, &s.queue) && *i == s.current_index)
+        {
+            return;
+        }
+        self.queue = Some((Arc::clone(&s.queue), s.current_index));
+        let next = &s.queue[s.current_index.map_or(0, |i| i + 1).min(s.queue.len())..];
+        self.queue_covers = next.iter().map(|e| e.track.cover_art.clone()).collect();
+        self.queue_rows.set_vec(
+            next.iter()
+                .map(|e| QueueRow {
+                    title: e.track.title.as_str().into(),
+                    artist: e.track.artist.as_str().into(),
+                    time: e.track.duration.map(clock).unwrap_or_default().into(),
+                    cover: e
+                        .track
+                        .cover_art
+                        .as_deref()
+                        .and_then(|c| self.covers.kept(c))
+                        .unwrap_or_default(),
+                })
+                .collect::<Vec<_>>(),
+        );
+        let seconds: f64 = next.iter().filter_map(|e| e.track.duration).sum();
+        if let Some(app) = self.ui() {
+            app.global::<Queue>()
+                .set_minutes((seconds / 60.0).ceil() as i32);
+        }
+    }
+
+    /// Where the songs after the one playing begin in the queue, and where it ends.
+    fn next_range(&self) -> (usize, usize) {
+        let s = self.session.snapshot();
+        (s.current_index.map_or(0, |i| i + 1), s.queue.len())
+    }
+
+    /// The `i`th song after the one playing: play it, remove it, or move it to the `to`th place.
+    pub fn queue_play(&self, i: usize) {
+        self.send(Command::PlayIndex(self.next_range().0 + i));
+    }
+
+    pub fn queue_remove(&self, i: usize) {
+        self.send(Command::Remove(self.next_range().0 + i));
+    }
+
+    pub fn queue_move(&self, i: usize, to: usize) {
+        let first = self.next_range().0;
+        self.send(Command::Move {
+            from: first + i,
+            to: first + to,
+        });
+    }
+
+    /// Remove the songs after the one playing.
+    pub fn queue_clear(&self) {
+        let (first, end) = self.next_range();
+        for i in (first..end).rev() {
+            self.send(Command::Remove(i));
+        }
+    }
+
+    pub fn queue_wants_cover(&mut self, i: usize) {
+        if let Some(Some(cover)) = self.queue_covers.get(i).cloned()
+            && let Some(image) = self.covers.get(&cover)
+        {
+            self.set_cover(&cover, &image);
+        }
+    }
+
+    /// The lyrics are shown: ask for those of the song playing.
+    pub fn lyrics_shown(&mut self) {
+        if let Some(e) = self.session.snapshot().current {
+            self.ask_lyrics(&e.track);
+        }
+    }
+
+    /// Ask for the lyrics of `track`: of the local library, or of the server.
+    fn ask_lyrics(&mut self, track: &Track) {
+        if self.lyrics_of == track.id {
+            return;
+        }
+        self.lyrics_of = track.id.clone();
+        self.lyrics = None;
+        if let Some(app) = self.ui() {
+            let q = app.global::<Queue>();
+            q.set_lines(ModelRc::default());
+            q.set_line(-1);
+            q.set_loading(true);
+        }
+        let id = track.id.clone();
+        if is_local_item(&id) {
+            let library = Arc::clone(&self.library);
+            self.asked.lyrics = self.ask(
+                async move {
+                    tokio::task::spawn_blocking(move || library.lyrics(&id))
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .map_err(|e| e.to_string())
+                },
+                Msg::Lyrics,
+            );
+        } else if let Some(c) = self.client() {
+            let (artist, title) = (track.artist.clone(), track.title.clone());
+            self.asked.lyrics = self.ask(
+                async move {
+                    infrasonic_core::lyrics::fetch(&c, &id, &artist, &title)
+                        .await
+                        .map_err(|e| e.to_string())
+                },
+                Msg::Lyrics,
+            );
+        }
+    }
+
+    fn show_lyrics(&mut self, r: Result<Option<Lyrics>, String>) {
+        let lyrics = r
+            .inspect_err(|e| tracing::warn!("no lyrics: {e}"))
+            .ok()
+            .flatten();
+        if let Some(app) = self.ui() {
+            let q = app.global::<Queue>();
+            q.set_loading(false);
+            q.set_synced(lyrics.as_ref().is_some_and(|l| l.synced));
+            q.set_lines(ModelRc::new(VecModel::from(
+                lyrics
+                    .iter()
+                    .flat_map(|l| &l.lines)
+                    .map(|l| SharedString::from(l.text.as_str()))
+                    .collect::<Vec<_>>(),
+            )));
+        }
+        self.lyrics = lyrics;
+    }
+
+    /// Go to where the `i`th line of the lyrics is sung.
+    pub fn seek_line(&mut self, i: usize) {
+        if let Some(ms) = self
+            .lyrics
+            .as_ref()
+            .and_then(|l| l.lines.get(i))
+            .and_then(|l| l.start_ms)
+        {
+            self.seek_to(ms.max(0) as f64 / 1000.0);
+        }
+    }
+
+    pub fn send(&self, command: Command) {
+        self.session.send(command);
+    }
+
+    /// Go to `at` (0 to 1) of the song playing.
+    pub fn seek(&mut self, at: f32) {
+        if let Some(d) = self.duration {
+            self.seek_to(f64::from(at) * d);
+        }
+    }
+
+    fn seek_to(&mut self, seconds: f64) {
+        self.seeking = Some((seconds, std::time::Instant::now()));
+        self.send(Command::Seek(seconds));
+        if let Some(app) = self.ui() {
+            let player = app.global::<Player>();
+            if let Some(d) = self.duration.filter(|d| *d > 0.0) {
+                player.set_progress((seconds / d).clamp(0.0, 1.0) as f32);
+            }
+            player.set_position(clock(seconds).into());
+        }
+    }
+
+    pub fn repeat_next(&self) {
+        self.session
+            .send(Command::SetRepeat(match self.session.snapshot().repeat {
+                RepeatMode::Off => RepeatMode::All,
+                RepeatMode::All => RepeatMode::One,
+                RepeatMode::One => RepeatMode::Off,
+            }));
+    }
+
+    /// Back (`by` < 0) or forward by the seek step.
+    pub fn seek_by(&mut self, by: i32) {
+        let step = f64::from(self.config.playback.seek_step);
+        self.send(Command::SeekBy(f64::from(by.signum()) * step));
+    }
+
+    pub fn set_volume(&mut self, volume: f32) {
+        let v = (volume.clamp(0.0, 1.0) * 100.0).round() as u8;
+        self.session.send(Command::SetVolume(v));
+        self.config.playback.volume = v;
+        self.save();
+        if let Some(app) = self.ui() {
+            app.global::<Player>().set_volume(volume);
+        }
+    }
+
+    pub fn star_now(&mut self) {
+        if let Some((id, on)) = self.now.clone().filter(|(id, _)| !id.is_empty()) {
+            self.star(&id, !on);
+        }
+    }
+
+    // ---------------------------------------------------------------- settings
+
+    fn show_settings(&self, app: &App) {
+        let s = app.global::<Settings>();
+        let c = &self.config;
+        s.set_theme(match c.appearance.theme {
+            infrasonic_core::settings::Theme::Light => Theme::Light,
+            infrasonic_core::settings::Theme::Dark => Theme::Dark,
+            infrasonic_core::settings::Theme::Black => Theme::Black,
+            infrasonic_core::settings::Theme::System => Theme::System,
+        });
+        s.set_language(match c.appearance.language {
+            Language::Auto => 0,
+            Language::En => 1,
+            Language::De => 2,
+        });
+        s.set_replay_gain(match c.playback.replay_gain {
+            ReplayGainSetting::Off => 0,
+            ReplayGainSetting::Track => 1,
+            ReplayGainSetting::Album => 2,
+            ReplayGainSetting::Auto => 3,
+        });
+        s.set_crossfade(crossfade_index(c.playback.crossfade_secs) as i32);
+        let p = &c.playback;
+        s.set_bit_rate(nearest(&BIT_RATES, p.max_bit_rate) as i32);
+        s.set_format(
+            FORMATS
+                .iter()
+                .position(|f| *f == p.format)
+                .unwrap_or(FORMATS.len() - 1) as i32,
+        );
+        s.set_preamp(gain(p.replay_gain_preamp).into());
+        s.set_fallback(gain(p.replay_gain_fallback).into());
+        s.set_prevent_clipping(p.prevent_clipping);
+        s.set_resume(nearest(&RESUME, p.resume_after_minutes) as i32);
+        self.show_devices(app);
+        s.set_folders(ModelRc::new(VecModel::from(
+            c.local
+                .folders
+                .iter()
+                .map(|f| SharedString::from(f.to_string_lossy().as_ref()))
+                .collect::<Vec<_>>(),
+        )));
+        s.set_songs(self.library.len() as i32);
+        s.set_version(about::VERSION.into());
+        s.set_build(about::BUILD.unwrap_or("–").into());
+        s.set_commit(about::COMMIT.map_or("–", |c| &c[..c.len().min(7)]).into());
+        s.set_date(about::DATE.unwrap_or("–").into());
+        s.set_updates(about::build().is_some());
+        let player = app.global::<Player>();
+        player.set_volume(f32::from(c.playback.volume) / 100.0);
+        player.set_seek_step(c.playback.seek_step as i32);
+        self.show_servers(app);
+    }
+
+    fn save(&self) {
+        if let Err(e) = self.config.save(&self.config_path) {
+            tracing::warn!("cannot save the settings: {e}");
+        }
+    }
+
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.config.appearance.theme = match theme {
+            Theme::Light => infrasonic_core::settings::Theme::Light,
+            Theme::Dark => infrasonic_core::settings::Theme::Dark,
+            Theme::Black => infrasonic_core::settings::Theme::Black,
+            Theme::System => infrasonic_core::settings::Theme::System,
+        };
+        self.save();
+        if let Some(app) = self.ui() {
+            app.global::<Settings>().set_theme(theme);
+        }
+    }
+
+    pub fn set_language(&mut self, i: i32) {
+        self.config.appearance.language = match i {
+            1 => Language::En,
+            2 => Language::De,
+            _ => Language::Auto,
+        };
+        self.save();
+        select_language(self.config.appearance.language);
+    }
+
+    pub fn set_replay_gain(&mut self, i: i32) {
+        self.config.playback.replay_gain = match i {
+            1 => ReplayGainSetting::Track,
+            2 => ReplayGainSetting::Album,
+            3 => ReplayGainSetting::Auto,
+            _ => ReplayGainSetting::Off,
+        };
+        self.save();
+        self.session.send(Command::SetReplayGain(
+            self.config.playback.replay_gain_config(),
+        ));
+    }
+
+    pub fn set_crossfade(&mut self, i: usize) {
+        let secs = CROSSFADES.get(i).copied().unwrap_or(0.0);
+        self.config.playback.crossfade_secs = secs;
+        self.save();
+        self.session.send(Command::SetCrossfade(secs));
+    }
+
+    pub fn set_bit_rate(&mut self, i: usize) {
+        self.config.playback.max_bit_rate = BIT_RATES.get(i).copied().unwrap_or(0);
+        self.streaming_changed();
+    }
+
+    pub fn set_format(&mut self, i: usize) {
+        self.config.playback.format = FORMATS.get(i).copied().unwrap_or_default().into();
+        self.streaming_changed();
+    }
+
+    /// Songs opened from now on stream as set.
+    fn streaming_changed(&mut self) {
+        self.save();
+        let p = &self.config.playback;
+        self.session
+            .set_max_bit_rate(p.max_bit_rate, Some(p.format.clone()));
+        if let Some(app) = self.ui() {
+            self.show_settings(&app);
+        }
+    }
+
+    /// Raise (`by` > 0) or lower the ReplayGain preamp by half a dB a step.
+    pub fn step_preamp(&mut self, by: i32) {
+        let p = &mut self.config.playback;
+        p.replay_gain_preamp = step_gain(p.replay_gain_preamp, by);
+        self.replay_gain_changed();
+    }
+
+    /// Raise or lower the gain of songs without ReplayGain.
+    pub fn step_fallback(&mut self, by: i32) {
+        let p = &mut self.config.playback;
+        p.replay_gain_fallback = step_gain(p.replay_gain_fallback, by);
+        self.replay_gain_changed();
+    }
+
+    pub fn set_prevent_clipping(&mut self, on: bool) {
+        self.config.playback.prevent_clipping = on;
+        self.replay_gain_changed();
+    }
+
+    fn replay_gain_changed(&mut self) {
+        self.save();
+        self.session.send(Command::SetReplayGain(
+            self.config.playback.replay_gain_config(),
+        ));
+        if let Some(app) = self.ui() {
+            self.show_settings(&app);
+        }
+    }
+
+    pub fn set_resume(&mut self, i: usize) {
+        let minutes = RESUME.get(i).copied().unwrap_or(0);
+        self.config.playback.resume_after_minutes = minutes;
+        self.save();
+        self.session.set_resume_after(minutes);
+        if let Some(app) = self.ui() {
+            app.global::<Settings>()
+                .set_resume(nearest(&RESUME, minutes) as i32);
+        }
+    }
+
+    /// The devices to choose from: the system's, those it has, and the one chosen though it is away.
+    fn device_names(&self) -> Vec<String> {
+        let mut names = vec![String::new()];
+        names.extend(self.devices.iter().cloned());
+        if let Some(d) = &self.config.playback.device
+            && !names.contains(d)
+        {
+            names.push(d.clone());
+        }
+        names
+    }
+
+    fn show_devices(&self, app: &App) {
+        let names = self.device_names();
+        let chosen = self
+            .config
+            .playback
+            .device
+            .as_ref()
+            .and_then(|d| names.iter().position(|n| n == d));
+        let s = app.global::<Settings>();
+        s.set_devices(ModelRc::new(VecModel::from(
+            names
+                .into_iter()
+                .map(SharedString::from)
+                .collect::<Vec<_>>(),
+        )));
+        s.set_device(chosen.unwrap_or(0) as i32);
+    }
+
+    /// Play on the `i`th device of the list, at once.
+    pub fn set_device(&mut self, i: usize) {
+        let device = self
+            .device_names()
+            .get(i)
+            .filter(|n| !n.is_empty())
+            .cloned();
+        self.config.playback.device = device.clone();
+        self.save();
+        if let Some(d) = &self.device {
+            *d.lock() = device;
+            self.session.send(Command::ReopenOutput);
+        }
+        if let Some(app) = self.ui() {
+            self.show_devices(&app);
+        }
+    }
+
+    /// Ask for a folder to add, in the system's dialog.
+    pub fn pick_folder(&self) {
+        let to = self.to.clone();
+        let picked = std::thread::Builder::new()
+            .name("folder".into())
+            .spawn(move || {
+                let folder = rfd::FileDialog::new().pick_folder();
+                let _ = to.send(Msg::Folder(folder));
+            });
+        if let Err(e) = picked {
+            tracing::warn!("no folder dialog: {e}");
+        }
+    }
+
+    pub fn add_folder(&mut self, path: PathBuf) {
+        if self.config.local.folders.contains(&path) {
+            return;
+        }
+        self.config.local.folders.push(path);
+        self.save();
+        if let Some(app) = self.ui() {
+            self.show_settings(&app);
+        }
+        self.scan();
+    }
+
+    pub fn remove_folder(&mut self, i: usize) {
+        if i >= self.config.local.folders.len() {
+            return;
+        }
+        let path = self.config.local.folders.remove(i);
+        self.save();
+        if let Err(e) = self.library.forget(&path.to_string_lossy()) {
+            tracing::warn!("cannot forget {}: {e}", path.display());
+        }
+        self.scanned(Ok(self.library.len()));
+    }
+
+    /// Bring the library up to date with its folders, in the background.
+    pub fn scan(&mut self) {
+        if self.scanning {
+            return;
+        }
+        self.scanning = true;
+        if let Some(app) = self.ui() {
+            app.global::<Settings>().set_scanning(true);
+        }
+        let library = Arc::clone(&self.library);
+        let folders = self.config.local.clone();
+        let to = self.to.clone();
+        let spawned = std::thread::Builder::new()
+            .name("scan".into())
+            .spawn(move || {
+                let r = library
+                    .load()
+                    .and_then(|_| library.scan_folders(&folders.folders, &folders.excluded))
+                    .map(|_| library.len())
+                    .map_err(|e| e.to_string());
+                let _ = to.send(Msg::Scanned(r));
+            });
+        if let Err(e) = spawned {
+            self.scanned(Err(e.to_string()));
+        }
+    }
+
+    fn scanned(&mut self, r: Result<usize, String>) {
+        self.scanning = false;
+        match r {
+            Ok(n) => tracing::info!("local library: {n} songs"),
+            Err(e) => tracing::warn!("cannot read the library folders: {e}"),
+        }
+        let Some(app) = self.ui() else { return };
+        app.global::<Settings>().set_scanning(false);
+        self.show_settings(&app);
+        // The pages of the local library show it anew.
+        if self.server.is_none() || self.listing == Listing::Albums(AlbumList::Local) {
+            self.open_listing(self.listing.clone());
+        }
+    }
+}
+
+/// Connect the window's callbacks to the player.
+fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
+    let weak = Rc::downgrade(this);
+    // Each callback runs on the player, or right after the call that is running on it now (a model change can
+    // make the window ask for a cover).
+    let on = move || weak.clone();
+    let lib = app.global::<Library>();
+    let w = on();
+    lib.on_show_list(move |list| with(&w, move |d| d.show_list(list)));
+    let w = on();
+    lib.on_show_decade(move |year| with(&w, move |d| d.show_decade(year)));
+    let w = on();
+    lib.on_show_songs(move || with(&w, |d| d.show_songs()));
+    let w = on();
+    lib.on_open(move |id| with(&w, move |d| d.open(&id)));
+    let w = on();
+    lib.on_play_album(move |id| with(&w, move |d| d.play_album(&id)));
+    let w = on();
+    lib.on_shuffle_all(move || with(&w, |d| d.shuffle_all()));
+    let w = on();
+    lib.on_wants_cover(move |id| with(&w, move |d| d.wants_cover(&id)));
+    let w = on();
+    lib.on_columns(move |n| with(&w, move |d| d.set_columns(n.max(1) as usize)));
+    let w = on();
+    lib.on_album_play(move |i| with(&w, move |d| d.album_play(i as usize)));
+    let w = on();
+    lib.on_album_shuffle(move || with(&w, |d| d.album_shuffle()));
+    let w = on();
+    lib.on_album_star(move || with(&w, |d| d.album_star()));
+    let w = on();
+    lib.on_album_song_star(move |i| with(&w, move |d| toggle_star(d, d.album_song(i as usize))));
+    let w = on();
+    lib.on_album_song_next(move |i| with(&w, move |d| d.play_next(d.album_song(i as usize))));
+    let w = on();
+    lib.on_songs_play(move |i| with(&w, move |d| d.play_songs(i as usize)));
+    let w = on();
+    lib.on_songs_star(move |i| with(&w, move |d| toggle_star(d, d.song(i as usize))));
+    let w = on();
+    lib.on_songs_next(move |i| with(&w, move |d| d.play_next(d.song(i as usize))));
+    let w = on();
+    lib.on_search(move |q| with(&w, move |d| d.search(&q)));
+    let w = on();
+    lib.on_found_play(move |i| with(&w, move |d| d.play_found(i as usize)));
+    let w = on();
+    lib.on_found_star(move |i| with(&w, move |d| toggle_star(d, d.found_song(i as usize))));
+    let w = on();
+    lib.on_found_next(move |i| with(&w, move |d| d.play_next(d.found_song(i as usize))));
+    let w = on();
+    lib.on_more(move || with(&w, |d| d.more()));
+    let w = on();
+    lib.on_retry(move || {
+        with(&w, |d| {
+            match d.ui().map(|app| app.global::<Library>().get_view()) {
+                Some(View::Artists) => d.show_artists(),
+                Some(View::Genres) => d.show_genres(),
+                _ => d.open_listing(d.listing.clone()),
+            }
+        })
+    });
+    let w = on();
+    lib.on_show_artists(move || with(&w, |d| d.show_artists()));
+    let w = on();
+    lib.on_artist_columns(move |n| with(&w, move |d| d.set_artist_columns(n.max(1) as usize)));
+    let w = on();
+    lib.on_open_artist(move |id| with(&w, move |d| d.open_artist(&id)));
+    let w = on();
+    lib.on_play_artist(move |id| with(&w, move |d| d.play_artist(&id, false)));
+    let w = on();
+    lib.on_wants_artist_cover(move |id| with(&w, move |d| d.wants_artist_cover(&id)));
+    let w = on();
+    lib.on_shuffle_artists(move || with(&w, |d| d.shuffle_all()));
+    let w = on();
+    lib.on_artist_play(move || {
+        with(&w, |d| {
+            let id = d.artist.artist.id.to_string();
+            d.play_artist(&id, false)
+        })
+    });
+    let w = on();
+    lib.on_artist_shuffle(move || {
+        with(&w, |d| {
+            let id = d.artist.artist.id.to_string();
+            d.play_artist(&id, true)
+        })
+    });
+    let w = on();
+    lib.on_artist_star(move || with(&w, |d| d.artist_star()));
+    let w = on();
+    lib.on_artist_song_play(move |i| with(&w, move |d| d.artist_song_play(i as usize)));
+    let w = on();
+    lib.on_artist_song_star(move |i| with(&w, move |d| toggle_star(d, d.artist_song(i as usize))));
+    let w = on();
+    lib.on_artist_song_next(move |i| with(&w, move |d| d.play_next(d.artist_song(i as usize))));
+    let w = on();
+    lib.on_show_genres(move || with(&w, |d| d.show_genres()));
+    let w = on();
+    lib.on_sort_genres(move |i| with(&w, move |d| d.sort_genres(i)));
+    let w = on();
+    lib.on_open_genre(move |name| with(&w, move |d| d.open_genre(&name)));
+    let w = on();
+    lib.on_genre_tab(move |songs| with(&w, move |d| d.genre_tab(songs)));
+    let w = on();
+    lib.on_genre_shuffle(move || with(&w, |d| d.genre_shuffle()));
+
+    let player = app.global::<Player>();
+    let w = on();
+    player.on_previous(move || with(&w, |d| d.send(Command::Previous)));
+    let w = on();
+    player.on_toggle(move || with(&w, |d| d.send(Command::TogglePause)));
+    let w = on();
+    player.on_seek_by(move |by| with(&w, move |d| d.seek_by(by)));
+    let w = on();
+    player.on_next(move || with(&w, |d| d.send(Command::Next)));
+    let w = on();
+    player.on_shuffle(move || with(&w, |d| d.send(Command::Shuffle)));
+    let w = on();
+    player.on_repeat_next(move || with(&w, |d| d.repeat_next()));
+    let w = on();
+    player.on_seek(move |at| with(&w, move |d| d.seek(at)));
+    let w = on();
+    player.on_set_volume(move |v| with(&w, move |d| d.set_volume(v)));
+    let w = on();
+    player.on_star(move || with(&w, |d| d.star_now()));
+
+    let queue = app.global::<Queue>();
+    let w = on();
+    queue.on_play(move |i| with(&w, move |d| d.queue_play(i as usize)));
+    let w = on();
+    queue.on_remove(move |i| with(&w, move |d| d.queue_remove(i as usize)));
+    let w = on();
+    queue.on_move(move |i, to| with(&w, move |d| d.queue_move(i as usize, to as usize)));
+    let w = on();
+    queue.on_clear(move || with(&w, |d| d.queue_clear()));
+    let w = on();
+    queue.on_wants_cover(move |i| with(&w, move |d| d.queue_wants_cover(i as usize)));
+    let w = on();
+    queue.on_seek_line(move |i| with(&w, move |d| d.seek_line(i as usize)));
+    let w = on();
+    queue.on_lyrics_shown(move || with(&w, |d| d.lyrics_shown()));
+
+    let settings = app.global::<Settings>();
+    let w = on();
+    settings.on_set_theme(move |t| with(&w, move |d| d.set_theme(t)));
+    let w = on();
+    settings.on_set_language(move |i| with(&w, move |d| d.set_language(i)));
+    let w = on();
+    settings.on_set_replay_gain(move |i| with(&w, move |d| d.set_replay_gain(i)));
+    let w = on();
+    settings.on_set_crossfade(move |i| with(&w, move |d| d.set_crossfade(i as usize)));
+    let w = on();
+    settings.on_set_bit_rate(move |i| with(&w, move |d| d.set_bit_rate(i as usize)));
+    let w = on();
+    settings.on_set_format(move |i| with(&w, move |d| d.set_format(i as usize)));
+    let w = on();
+    settings.on_step_preamp(move |by| with(&w, move |d| d.step_preamp(by)));
+    let w = on();
+    settings.on_step_fallback(move |by| with(&w, move |d| d.step_fallback(by)));
+    let w = on();
+    settings.on_set_prevent_clipping(move |on| with(&w, move |d| d.set_prevent_clipping(on)));
+    let w = on();
+    settings.on_set_resume(move |i| with(&w, move |d| d.set_resume(i as usize)));
+    let w = on();
+    settings.on_set_device(move |i| with(&w, move |d| d.set_device(i as usize)));
+    let w = on();
+    settings.on_add_folder(move || with(&w, |d| d.pick_folder()));
+    let w = on();
+    settings.on_remove_folder(move |i| with(&w, move |d| d.remove_folder(i as usize)));
+    let w = on();
+    settings.on_rescan(move || with(&w, |d| d.scan()));
+    let w = on();
+    settings.on_choose_server(move |i| with(&w, move |d| d.choose_server(i)));
+    let w = on();
+    settings.on_add_server(move || with(&w, |d| d.open_form(None)));
+    let w = on();
+    settings.on_edit_server(move |i| with(&w, move |d| d.open_form(Some(i))));
+    let w = on();
+    settings.on_remove_server(move |i| with(&w, move |d| d.remove_server(i)));
+    let w = on();
+    settings.on_check_server(move || with(&w, |d| d.check_form(false)));
+    let w = on();
+    settings.on_save_server(move || with(&w, |d| d.check_form(true)));
+    let w = on();
+    settings.on_rescan_server(move || with(&w, |d| d.rescan_server()));
+    let w = on();
+    settings.on_set_sync_queue(move |on| with(&w, move |d| d.set_sync_queue(on)));
+    let w = on();
+    settings.on_set_scrobble(move |on| with(&w, move |d| d.set_scrobble(on)));
+    let w = on();
+    settings.on_show_log(move || with(&w, |d| d.show_log()));
+    let w = on();
+    settings.on_save_report(move || with(&w, |d| d.save_report()));
+    let w = on();
+    settings.on_check_updates(move || with(&w, |d| d.check_updates()));
+    settings.on_open_report_folder(|path| {
+        if let Some(dir) = Path::new(path.as_str()).parent() {
+            about::open(dir);
+        }
+    });
+    settings.on_download_update(|| about::open(about::RELEASE_PAGE));
+    // Settings open on the group the player has most to say about while there is no music.
+    let d = this.borrow();
+    if d.config.local.folders.is_empty() {
+        settings.set_group(if d.config.profiles.is_empty() {
+            Group::Local
+        } else {
+            Group::Servers
+        });
+    }
+}
+
+fn toggle_star(d: &mut Desktop, song: Option<ss::Child>) {
+    if let Some(s) = song {
+        d.star(&s.id, s.starred.is_none());
+    }
+}
+
+/// Run `f` on the player, now or, while it is busy, right after.
+fn with(weak: &Weak<RefCell<Desktop>>, f: impl FnOnce(&mut Desktop) + 'static) {
+    let Some(this) = weak.upgrade() else { return };
+    let Ok(mut d) = this.try_borrow_mut() else {
+        let weak = weak.clone();
+        slint::Timer::single_shot(Duration::ZERO, move || with(&weak, f));
+        return;
+    };
+    f(&mut d);
+}
+
+/// The lines of the grid, as the window takes them.
+fn lines(rows: &[Rc<VecModel<AlbumCard>>]) -> Vec<AlbumRow> {
+    rows.iter()
+        .map(|r| AlbumRow {
+            cards: ModelRc::from(Rc::clone(r)),
+        })
+        .collect()
+}
+
+/// A session for the server of `client`, or without a server: then it plays the songs of the local library
+/// alone and its address is never asked. The server's plays are kept in `data_dir` while it is away.
+pub fn session(
+    client: Option<&ss::Client>,
+    config: &Config,
+    output: Box<dyn OutputFactory>,
+    library: &Arc<LocalLibrary>,
+    data_dir: &std::path::Path,
+) -> Arc<Session> {
+    let (client, name) = match client {
+        Some(c) => (c.clone(), "server"),
+        None => match ss::Client::builder(
+            "http://local.invalid",
+            ss::Auth::ApiKey { key: String::new() },
+        )
+        .build()
+        {
+            Ok(c) => (c, "local"),
+            Err(e) => unreachable!("a fixed address: {e}"),
+        },
+    };
+    let key = infrasonic_core::cache::server_key(
+        client.base_url().as_str(),
+        client.auth().username().unwrap_or_default(),
+    );
+    let (session, mut events) = Session::with_client(
+        client,
+        ss::ServerInfo::default(),
+        name,
+        config.playback.clone(),
+        output,
+    );
+    session.set_local_files(Some(Arc::clone(library) as _));
+    session.set_resume_store(
+        ResumeStore::open(data_dir, &key),
+        config.playback.resume_after_minutes,
+    );
+    if name == "server" {
+        match ScrobbleStore::open(data_dir, &key) {
+            Ok(store) => session.set_scrobble_store(Some(store)),
+            Err(e) => tracing::warn!("plays are not kept while the server is away: {e}"),
+        }
+    }
+    tokio::spawn(async move {
+        while let Some(e) = events.recv().await {
+            if let SessionEvent::Error(e) = e {
+                tracing::warn!("{e}");
+            }
+        }
+    });
+    Arc::new(session)
+}
+
+/// The cover of an album: in the local library, the album's id.
+fn cover_id(a: &ss::Album) -> &str {
+    a.cover_art.as_deref().unwrap_or(&a.id)
+}
+
+/// An artist's picture: in the local library, that of its first album.
+fn artist_cover(a: &ss::Artist) -> &str {
+    a.cover_art.as_deref().unwrap_or(&a.id)
+}
+
+/// 1 for the local library's unknown artist, 2 for its various artists, whose names the window gives.
+fn kind(id: &str) -> i32 {
+    match artist_kind(id) {
+        ArtistKind::Named => 0,
+        ArtistKind::Unknown => 1,
+        ArtistKind::Various => 2,
+    }
+}
+
+/// What an artist's picture shows while there is none: the first letters of its first two words.
+fn initials(name: &str, kind: i32) -> String {
+    match kind {
+        1 => "?".into(),
+        2 => "+".into(),
+        _ => name
+            .split_whitespace()
+            .filter_map(|w| w.chars().find(|c| c.is_alphanumeric()))
+            .take(2)
+            .flat_map(char::to_uppercase)
+            .collect(),
+    }
+}
+
+/// A biography as text: without its markup and the link to where it comes from, which servers append.
+fn plain(html: &str) -> String {
+    let html = html.split("<a ").next().unwrap_or_default();
+    let mut out = String::with_capacity(html.len());
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            c if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .trim()
+        .to_string()
+}
+
+fn song_row(s: &ss::Child, number: String) -> SongRow {
+    SongRow {
+        id: s.id.as_str().into(),
+        number: number.into(),
+        title: s.title.as_str().into(),
+        artist: s.artist_name().into(),
+        time: s
+            .duration
+            .map(|d| clock(f64::from(d)))
+            .unwrap_or_default()
+            .into(),
+        starred: s.is_starred(),
+    }
+}
+
+/// The parts that are there, with ` · ` between them.
+pub fn join(parts: &[String]) -> String {
+    parts
+        .iter()
+        .filter(|p| !p.is_empty())
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// `m:ss`, from an hour on `h:mm:ss`.
+pub fn clock(seconds: f64) -> String {
+    let s = seconds.max(0.0) as u64;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// The value in `values` nearest to `v`, as an index.
+fn nearest(values: &[u32], v: u32) -> usize {
+    (0..values.len())
+        .min_by_key(|&i| values[i].abs_diff(v))
+        .unwrap_or(0)
+}
+
+/// A gain as the settings show it.
+fn gain(db: f32) -> String {
+    if db == 0.0 {
+        "0.0 dB".into()
+    } else {
+        format!("{db:+.1} dB")
+    }
+}
+
+/// A gain `by` half dB steps on, within what the settings allow.
+fn step_gain(db: f32, by: i32) -> f32 {
+    ((db * 2.0).round() / 2.0 + by as f32 * 0.5).clamp(*GAIN_DB.start(), *GAIN_DB.end())
+}
+
+/// The year it is, near enough for its decade.
+fn this_year() -> i32 {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    1970 + (secs / 31_556_952) as i32
+}
+
+/// The crossfade in [`CROSSFADES`] nearest to `secs`.
+pub fn crossfade_index(secs: f32) -> usize {
+    CROSSFADES
+        .iter()
+        .enumerate()
+        .min_by(|a, b| (a.1 - secs).abs().total_cmp(&(b.1 - secs).abs()))
+        .map_or(0, |(i, _)| i)
+}
+
+/// Show the texts in `language`; for the system's, German where the system speaks German, else English.
+pub fn select_language(language: Language) {
+    let code = match language {
+        Language::En => "en",
+        Language::De => "de",
+        Language::Auto => match sys_locale::get_locale() {
+            Some(l) if l.starts_with("de") => "de",
+            _ => "en",
+        },
+    };
+    if let Err(e) = slint::select_bundled_translation(code) {
+        tracing::warn!("no texts in {code}: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_and_lines() {
+        assert_eq!(clock(0.0), "0:00");
+        assert_eq!(clock(61.9), "1:01");
+        assert_eq!(clock(3725.0), "1:02:05");
+        assert_eq!(
+            join(&["Ada".into(), String::new(), "2021".into()]),
+            "Ada · 2021"
+        );
+        assert_eq!(crossfade_index(0.0), 0);
+        assert_eq!(crossfade_index(5.1), 3);
+        assert_eq!(crossfade_index(30.0), CROSSFADES.len() - 1);
+        assert_eq!(nearest(&BIT_RATES, 300), 1);
+        assert_eq!(nearest(&RESUME, 0), 0);
+        assert_eq!(nearest(&RESUME, 20), 3);
+        assert_eq!(step_gain(1.2, 1), 1.5);
+        assert_eq!(step_gain(14.5, 3), 15.0);
+        assert_eq!(gain(-1.5), "-1.5 dB");
+    }
+
+    #[test]
+    fn artists_and_biographies() {
+        assert_eq!(initials("The Codec Quartet", 0), "TC");
+        assert_eq!(initials("björk", 0), "B");
+        assert_eq!(initials("", 1), "?");
+        assert_eq!(
+            plain("Tones &amp; <b>noise</b>. <a href=\"https://last.fm\">Read more</a>"),
+            "Tones & noise."
+        );
+    }
+}
