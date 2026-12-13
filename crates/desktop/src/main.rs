@@ -250,8 +250,8 @@ mod tests {
     use super::*;
     use crate::desktop::Msg;
     use crate::ui::{
-        AlbumList, Ask, EqPanel, Group, Library, Offline, Panel, Pick, Queue, Settings, Songs,
-        Source, Theme, Tokens, Update, View,
+        AlbumList, Ask, Comfort, EqPanel, Group, Library, Offline, Panel, Pick, Queue, Settings,
+        Songs, Source, Theme, Tokens, Update, View,
     };
 
     /// Slint without a display: the window drawn by its software renderer, on a clock the test moves, so that
@@ -559,6 +559,30 @@ mod tests {
         assert_eq!(kept.presets[0].name, "Headphones at night");
         assert!(kept.per_device && kept.of("").on && kept.of("").gains_db[3] == 4.0);
         screen.shoot("equalizer", 1280, 800);
+        // Speed and sleep timer: the ⋯ menu with its lists, and the chips while they are set.
+        let comfort = ui.global::<Comfort>();
+        screen.desktop.borrow_mut().set_speed(3);
+        assert_eq!(comfort.get_speed(), 3);
+        assert_eq!(
+            Config::load(&config_path)
+                .expect("config")
+                .playback
+                .speed_music,
+            1.25
+        );
+        screen.desktop.borrow_mut().set_sleep(-1);
+        assert!(comfort.get_sleep_end());
+        screen.desktop.borrow_mut().set_sleep(30);
+        assert!(!comfort.get_sleep_end() && comfort.get_sleep() == 30);
+        comfort.set_menu_x(300.0);
+        comfort.set_menu_y(740.0);
+        comfort.set_sub(2);
+        comfort.set_menu(true);
+        screen.shoot("player-menu", 1280, 800);
+        comfort.set_menu(false);
+        screen.desktop.borrow_mut().set_sleep(0);
+        screen.desktop.borrow_mut().set_speed(1);
+        assert_eq!(comfort.get_sleep(), -1);
         screen.desktop.borrow_mut().set_eq_per_device(false);
         screen.desktop.borrow_mut().set_eq_on(false);
         queue.set_panel(Panel::Closed);
@@ -910,6 +934,33 @@ mod tests {
             screen.settle(1280, 800);
             assert_eq!(lib.get_album().offline, 0, "{name}: no longer kept");
             assert_eq!(kept_page.get_albums() + kept_page.get_singles(), 0);
+            // Bookmarks: one kept on the server, noted, and deleted.
+            let song = lib.get_album_songs().row_data(0).expect("a song").id;
+            screen.desktop.borrow_mut().show_bookmarks();
+            screen.desktop.borrow_mut().bookmark(song.to_string(), 1500);
+            screen.settle(1280, 800);
+            assert_eq!(lib.get_view(), View::Bookmarks);
+            let comfort = ui.global::<Comfort>();
+            assert_eq!(comfort.get_bookmarks().row_count(), 1, "{name}: a bookmark");
+            screen.desktop.borrow_mut().edit_bookmark(0);
+            assert_eq!(lib.get_ask(), Ask::NoteBookmark);
+            screen
+                .desktop
+                .borrow_mut()
+                .answer_ask(Ask::NoteBookmark, "Here it gets loud");
+            screen.settle(1280, 800);
+            let mark = comfort.get_bookmarks().row_data(0).expect("the bookmark");
+            assert_eq!(
+                (mark.comment.as_str(), mark.position.as_str(), mark.days),
+                ("Here it gets loud", "0:01", 0),
+                "{name}"
+            );
+            if name == "navidrome" {
+                screen.shoot("bookmarks", 1280, 800);
+            }
+            screen.desktop.borrow_mut().remove_bookmark(0);
+            screen.settle(1280, 800);
+            assert_eq!(comfort.get_bookmarks().row_count(), 0, "{name}: deleted");
             screen.desktop.borrow_mut().show_artists();
             screen.settle(1280, 800);
             assert!(lib.get_artist_count() >= 3, "{name}: artists");

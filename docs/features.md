@@ -94,7 +94,7 @@ in a side panel at the player.
 | LIB-podcasts | Podcasts | ✓ | – | – | – | ffi, Kotlin |
 | LIB-radio | Internet radio | – | ✓ | – | – | web |
 | LIB-shares | Shares | ✓ | ✓ | – | – | each player |
-| LIB-bookmarks | Bookmarks in songs | ✓ | – | ✓ | – | each player |
+| LIB-bookmarks | Bookmarks in songs | ✓ | – | ✓ | ✓ | each player |
 | LIB-jukebox | The server's jukebox mode | ✓ | – | – | – | ffi |
 
 ## Playback
@@ -109,8 +109,8 @@ in a side panel at the player.
 | PLAY-bitrate | Bit rate and format | ✓ (Wi-Fi, mobile, download) | ✓ | ✓ | ✓ | core |
 | PLAY-crossfade | Crossfade | ✓ | ✓ (engine) | ✓ | ✓ | engine |
 | PLAY-eq | Equalizer, 10 bands, presets | ✓ (per output) | ~ (engine, no presets) | ✓ (`E`) | ✓ (own presets, per output) | engine; presets in `core::comfort`, own presets and outputs in `core::config` |
-| PLAY-speed | Speed, separate for music and spoken word | ✓ | ~ (engine, music only) | – | – | engine; spoken-word detection and speeds in `core::comfort` |
-| PLAY-sleep | Sleep timer | ✓ | – | – | – | `core::comfort` (the player keeps the time) |
+| PLAY-speed | Speed, separate for music and spoken word | ✓ | ~ (engine, music only) | – | ✓ | engine; spoken-word detection and speeds in `core::comfort` |
+| PLAY-sleep | Sleep timer | ✓ | – | – | ✓ | `core::comfort` (the player keeps the time) |
 | PLAY-resume | Long tracks resume where they stopped | ✓ | – | ✓ | ✓ | `core::resume`, session |
 | PLAY-preload | Preload the next songs | ✓ | ~ (browser) | ✓ | ✓ | core |
 | PLAY-queue-sync | Queue saved on the server | ✓ | ✓ | ✓ | ✓ | core |

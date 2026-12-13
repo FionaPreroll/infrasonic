@@ -24,9 +24,11 @@ import { EqChoice, EqPanel } from "eq.slint";
 export { EqChoice, EqPanel }
 import { Offline, OfflineLoad, OfflinePage } from "offline.slint";
 export { Offline, OfflineLoad }
+import { BookmarkRow, BookmarksPage, Comfort, ComfortMenu } from "comfort.slint";
+export { BookmarkRow, Comfort }
 
 // `more` holds, in the compact layout, the sections the tabs have no room for.
-export enum View { albums, album, artists, artist, songs, genres, genre, playlists, playlist, offline, search, settings, more }
+export enum View { albums, album, artists, artist, songs, genres, genre, playlists, playlist, offline, bookmarks, search, settings, more }
 
 // The album lists (NAV-structure); recently played and most played are the server's alone, local the local
 // library's albums beside the server's.
@@ -84,6 +86,7 @@ export global Library {
     callback album-star;
     // Keep the open album offline, or ask whether it goes from there.
     callback album-keep;
+    callback show-bookmarks;
     callback album-song-star(int);
     callback album-song-next(int);
     callback songs-play(int);
@@ -547,6 +550,11 @@ component MoreView inherits VerticalLayout {
         name: @tr("Offline");
         clicked => { Library.view = View.offline; }
     }
+    if Library.server: NavItem {
+        icon: Icons.bookmark;
+        name: @tr("Bookmarks");
+        clicked => { Library.show-bookmarks(); }
+    }
     NavItem {
         icon: Icons.settings;
         name: @tr("Settings");
@@ -780,70 +788,84 @@ export component App inherits Window {
                         escaped => { keys.focus(); }
                     }
                     if root.expanded: Rectangle { height: 12px; }
-                    if !root.expanded: NavItem {
-                        icon: Icons.search;
-                        label: @tr("Search");
-                        current: Library.view == View.search;
-                        clicked => { Library.view = View.search; }
-                    }
-                    NavItem {
-                        icon: Icons.albums;
-                        name: root.expanded ? @tr("Albums") : "";
-                        label: @tr("Albums");
-                        current: !root.expanded && (Library.view == View.albums || Library.view == View.album) && Library.list != AlbumList.local;
-                        clicked => { Library.show-list(Library.list == AlbumList.local ? AlbumList.all : Library.list); }
-                    }
-                    if root.expanded: VerticalLayout {
-                        spacing: 2px;
-                        for list in root.lists: SubItem {
-                            name: Library.list-name(list);
-                            current: Library.view == View.albums && Library.list == list;
-                            clicked => { Library.show-list(list); }
+                    // The sections; where the window is too low for them all, they scroll.
+                    Flickable {
+                        vertical-stretch: 1;
+                        sections := VerticalLayout {
+                            spacing: 2px;
+                            alignment: start;
+                            if !root.expanded: NavItem {
+                                icon: Icons.search;
+                                label: @tr("Search");
+                                current: Library.view == View.search;
+                                clicked => { Library.view = View.search; }
+                            }
+                            NavItem {
+                                icon: Icons.albums;
+                                name: root.expanded ? @tr("Albums") : "";
+                                label: @tr("Albums");
+                                current: !root.expanded && (Library.view == View.albums || Library.view == View.album) && Library.list != AlbumList.local;
+                                clicked => { Library.show-list(Library.list == AlbumList.local ? AlbumList.all : Library.list); }
+                            }
+                            if root.expanded: VerticalLayout {
+                                spacing: 2px;
+                                for list in root.lists: SubItem {
+                                    name: Library.list-name(list);
+                                    current: Library.view == View.albums && Library.list == list;
+                                    clicked => { Library.show-list(list); }
+                                }
+                            }
+                            NavItem {
+                                icon: Icons.artists;
+                                name: root.expanded ? @tr("Artists") : "";
+                                label: @tr("Artists");
+                                current: Library.view == View.artists || Library.view == View.artist;
+                                clicked => { Library.show-artists(); }
+                            }
+                            NavItem {
+                                icon: Icons.songs;
+                                name: root.expanded ? @tr("Songs") : "";
+                                label: @tr("Songs");
+                                current: Library.view == View.songs;
+                                clicked => { Library.show-songs(); }
+                            }
+                            NavItem {
+                                icon: Icons.genres;
+                                name: root.expanded ? @tr("Genres") : "";
+                                label: @tr("Genres");
+                                current: Library.view == View.genres || Library.view == View.genre;
+                                clicked => { Library.show-genres(); }
+                            }
+                            if Library.server: NavItem {
+                                icon: Icons.playlists;
+                                name: root.expanded ? @tr("Playlists") : "";
+                                label: @tr("Playlists");
+                                current: Library.view == View.playlists || Library.view == View.playlist;
+                                clicked => { Library.show-playlists(); }
+                            }
+                            if Library.server: NavItem {
+                                icon: Icons.folder;
+                                name: root.expanded ? @tr("Local") : "";
+                                label: @tr("Local");
+                                current: Library.view == View.albums && Library.list == AlbumList.local;
+                                clicked => { Library.show-list(AlbumList.local); }
+                            }
+                            if Library.server: NavItem {
+                                icon: Icons.download;
+                                name: root.expanded ? @tr("Offline") : "";
+                                label: @tr("Offline");
+                                current: Library.view == View.offline;
+                                clicked => { Library.view = View.offline; }
+                            }
+                            if Library.server: NavItem {
+                                icon: Icons.bookmark;
+                                name: root.expanded ? @tr("Bookmarks") : "";
+                                label: @tr("Bookmarks");
+                                current: Library.view == View.bookmarks;
+                                clicked => { Library.show-bookmarks(); }
+                            }
                         }
                     }
-                    NavItem {
-                        icon: Icons.artists;
-                        name: root.expanded ? @tr("Artists") : "";
-                        label: @tr("Artists");
-                        current: Library.view == View.artists || Library.view == View.artist;
-                        clicked => { Library.show-artists(); }
-                    }
-                    NavItem {
-                        icon: Icons.songs;
-                        name: root.expanded ? @tr("Songs") : "";
-                        label: @tr("Songs");
-                        current: Library.view == View.songs;
-                        clicked => { Library.show-songs(); }
-                    }
-                    NavItem {
-                        icon: Icons.genres;
-                        name: root.expanded ? @tr("Genres") : "";
-                        label: @tr("Genres");
-                        current: Library.view == View.genres || Library.view == View.genre;
-                        clicked => { Library.show-genres(); }
-                    }
-                    if Library.server: NavItem {
-                        icon: Icons.playlists;
-                        name: root.expanded ? @tr("Playlists") : "";
-                        label: @tr("Playlists");
-                        current: Library.view == View.playlists || Library.view == View.playlist;
-                        clicked => { Library.show-playlists(); }
-                    }
-                    if Library.server: NavItem {
-                        icon: Icons.folder;
-                        name: root.expanded ? @tr("Local") : "";
-                        label: @tr("Local");
-                        current: Library.view == View.albums && Library.list == AlbumList.local;
-                        clicked => { Library.show-list(AlbumList.local); }
-                    }
-                    if Library.server: NavItem {
-                        icon: Icons.download;
-                        name: root.expanded ? @tr("Offline") : "";
-                        label: @tr("Offline");
-                        current: Library.view == View.offline;
-                        clicked => { Library.view = View.offline; }
-                    }
-                    Rectangle { vertical-stretch: 1; }
                     if Settings.servers.length > 0: ServerSwitch {
                         expanded: root.expanded;
                     }
@@ -974,6 +996,9 @@ export component App inherits Window {
                     remove(i) => { Library.playlist-remove(i); }
                     move(i, to) => { Library.playlist-move(i, to); }
                 }
+                if !Player.visualizer && Library.view == View.bookmarks: BookmarksPage {
+                    pad: root.pad;
+                }
                 if !Player.visualizer && Library.view == View.offline: OfflinePage {
                     pad: root.pad;
                     tile: root.tile;
@@ -1063,7 +1088,7 @@ export component App inherits Window {
                 Tab {
                     icon: Icons.more;
                     name: @tr("More");
-                    current: Library.view == View.more || Library.view == View.settings || Library.view == View.genres || Library.view == View.genre || Library.view == View.playlists || Library.view == View.playlist || Library.view == View.offline || (Library.view == View.albums && Library.list == AlbumList.local);
+                    current: Library.view == View.more || Library.view == View.settings || Library.view == View.genres || Library.view == View.genre || Library.view == View.playlists || Library.view == View.playlist || Library.view == View.offline || Library.view == View.bookmarks || (Library.view == View.albums && Library.list == AlbumList.local);
                     clicked => { Player.visualizer = false; Library.view = View.more; }
                 }
             }
@@ -1081,6 +1106,7 @@ export component App inherits Window {
         }
     }
     if Songs.menu: SongMenu { }
+    if Comfort.menu: ComfortMenu { }
     if Library.ask != Ask.none: Prompt {
         ask: Library.ask;
         subject: Library.ask-subject;
