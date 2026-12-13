@@ -1,0 +1,630 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Playlists (LIB-playlists): the server's playlists as a grid, a new one named in its first tile, a playlist with
+// its songs to play, move and remove, and the dialog that names, describes or deletes one.
+
+import { ListView } from "std-widgets.slint";
+import { Tokens } from "tokens.slint";
+import { Button, Cover, Icon, IconButton, Icons, Switch } from "widgets.slint";
+import { AlbumTile, Page, PageTitle, Playing, SongHeads, SongRow } from "library.slint";
+import { BackLink } from "artists.slint";
+
+// An open playlist: what it holds, whose it is and whether this user may change it.
+export struct PlaylistInfo {
+    id: string,
+    name: string,
+    comment: string,
+    songs: int,
+    minutes: int,
+    // Whose it is, where not this user's.
+    owner: string,
+    public: bool,
+    own: bool,
+    cover: image,
+}
+
+// A playlist in the grid, and a line of them as wide as the window allows.
+export struct PlaylistCard {
+    id: string,
+    name: string,
+    songs: int,
+    minutes: int,
+    cover: image,
+}
+
+export struct PlaylistLine {
+    cards: [PlaylistCard],
+}
+
+// What the dialog asks: a name for the queue as a playlist, a new name or description, or whether to delete.
+export enum Ask { none, name-queue, rename, describe, delete }
+
+// The heights of a playlist's rows, which moving one counts on.
+global Rows {
+    out property <length> height: 56px;
+}
+
+// A text to type a name into: Enter keeps it, Escape gives up.
+component NameInput inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    callback accepted(string);
+    callback cancelled;
+    init => { input.focus(); }
+    height: 38px;
+    border-radius: Tokens.radius-control;
+    border-width: 2px;
+    border-color: Tokens.accent;
+    background: Tokens.raised;
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        padding-right: Tokens.space * 3;
+        Rectangle {
+            input := TextInput {
+                text <=> root.text;
+                color: Tokens.text;
+                font-size: 14px;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: Tokens.accent.with-alpha(0.35);
+                accessible-label: root.placeholder;
+                accepted => { root.accepted(self.text); }
+                key-pressed(e) => {
+                    if e.text == Key.Escape {
+                        root.cancelled();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            if root.text == "": Text {
+                text: root.placeholder;
+                color: Tokens.text-3;
+                font-size: 14px;
+                vertical-alignment: center;
+                x: 0;
+                width: parent.width;
+            }
+        }
+    }
+}
+
+// The first tile while a new playlist is named: an empty square, the field below it.
+component NewTile inherits VerticalLayout {
+    in property <length> size;
+    callback create(string);
+    callback cancel;
+    property <string> name;
+    width: size;
+    spacing: 10px;
+    alignment: start;
+    Rectangle {
+        width: root.size;
+        height: root.size;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Tokens.line.mix(Tokens.text-3, 0.6);
+        Icon {
+            icon: Icons.playlists;
+            color: Tokens.text-3;
+            width: 28px;
+            height: 28px;
+        }
+    }
+    NameInput {
+        text <=> root.name;
+        placeholder: @tr("Name of the playlist");
+        accepted(name) => { root.create(name); }
+        cancelled => { root.cancel(); }
+    }
+    Text {
+        text: @tr("Enter creates it, Esc cancels");
+        color: Tokens.text-3;
+        font-size: Tokens.size-meta;
+        overflow: elide;
+    }
+}
+
+// All playlists, a new one first while it is named.
+export component PlaylistsPage inherits Rectangle {
+    in property <[PlaylistLine]> rows;
+    in property <int> count;
+    in property <bool> loaded;
+    in property <bool> naming;
+    in property <length> pad;
+    in property <length> tile;
+    callback new-playlist;
+    callback create(string);
+    callback cancel;
+    callback open(string);
+    callback play(string);
+    callback wants-cover(string);
+    VerticalLayout {
+        padding-top: 28px;
+        spacing: 24px;
+        HorizontalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            PageTitle {
+                title: @tr("Playlists");
+                count: root.loaded ? @tr("{n} playlist" | "{n} playlists" % root.count) : "";
+                if !root.naming: Button {
+                    text: @tr("New playlist");
+                    icon: Icons.plus;
+                    clicked => { root.new-playlist(); }
+                }
+            }
+        }
+        if root.loaded && root.count == 0 && !root.naming: Text {
+            x: root.pad;
+            width: parent.width - 2 * root.pad;
+            text: @tr("No playlists yet.");
+            color: Tokens.text-2;
+            font-size: Tokens.size-body;
+            wrap: word-wrap;
+        }
+        if root.naming && root.rows.length == 0: HorizontalLayout {
+            padding-left: root.pad;
+            alignment: start;
+            NewTile {
+                size: root.tile;
+                create(name) => { root.create(name); }
+                cancel => { root.cancel(); }
+            }
+        }
+        ListView {
+            vertical-stretch: 1;
+            for row[i] in root.rows: HorizontalLayout {
+                padding-left: root.pad;
+                padding-bottom: Page.gap-y;
+                spacing: Page.gap-x;
+                alignment: start;
+                if root.naming && i == 0: NewTile {
+                    size: root.tile;
+                    create(name) => { root.create(name); }
+                    cancel => { root.cancel(); }
+                }
+                for card in row.cards: AlbumTile {
+                    card: {
+                        id: card.id,
+                        title: card.name,
+                        meta: @tr("{n} song" | "{n} songs" % card.songs) + " · " + @tr("{0} min", card.minutes),
+                        cover: card.cover,
+                    };
+                    size: root.tile;
+                    open => { root.open(card.id); }
+                    play => { root.play(card.id); }
+                    wants-cover => { root.wants-cover(card.id); }
+                }
+            }
+        }
+    }
+}
+
+// A line of the playlist's menu.
+component MenuLine inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    in property <bool> danger;
+    callback clicked;
+    height: 36px;
+    border-radius: 5px;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Icon {
+            icon: root.icon;
+            color: root.danger ? Tokens.danger : Tokens.text-2;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.name;
+            color: root.danger ? Tokens.danger : Tokens.text;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+        @children
+    }
+}
+
+// A song of a playlist: number, or the grip to move it on hover; title and artist; on hover favorite, play next
+// and remove; the time. A double click plays from there.
+component PlaylistSong inherits Rectangle {
+    in property <SongRow> song;
+    in property <bool> playing;
+    in property <bool> own;
+    callback play;
+    callback star;
+    callback play-next;
+    callback remove;
+    // Moved by this many rows when let go.
+    callback moved(int);
+    property <length> dragged;
+    out property <bool> dragging: grip.pressed;
+    height: Rows.height;
+    accessible-role: list-item;
+    accessible-label: song.title;
+    accessible-action-default => { root.play(); }
+    Rectangle {
+        y: root.dragged;
+        height: root.height;
+        border-radius: Tokens.radius-control;
+        background: touch.has-hover || root.dragging ? Tokens.hover : transparent;
+        touch := TouchArea {
+            double-clicked => { root.play(); }
+            HorizontalLayout {
+                padding-left: Tokens.space * 3;
+                padding-right: Tokens.space * 3;
+                spacing: Tokens.space * 4;
+                Rectangle {
+                    width: 28px;
+                    if root.own && (touch.has-hover || root.dragging): Icon {
+                        x: parent.width - self.width;
+                        icon: Icons.grip;
+                        color: Tokens.text-3;
+                        width: 16px;
+                        height: 16px;
+                    }
+                    if root.playing && !(root.own && (touch.has-hover || root.dragging)): Playing {
+                        x: parent.width - self.width;
+                    }
+                    if !root.playing && !(root.own && (touch.has-hover || root.dragging)): Text {
+                        width: parent.width;
+                        text: root.song.number;
+                        color: Tokens.text-3;
+                        font-size: 14px;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                    grip := TouchArea {
+                        enabled: root.own;
+                        mouse-cursor: root.own ? MouseCursor.grab : MouseCursor.default;
+                        moved => { root.dragged = self.mouse-y - self.pressed-y; }
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.up {
+                                root.moved(round(root.dragged / Rows.height));
+                                root.dragged = 0;
+                            }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.song.title;
+                        color: root.playing ? Tokens.accent : Tokens.text;
+                        font-size: Tokens.size-body;
+                        font-weight: root.playing ? 600 : 400;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.song.artist;
+                        color: Tokens.text-2;
+                        font-size: Tokens.size-meta;
+                        overflow: elide;
+                    }
+                }
+                if touch.has-hover: HorizontalLayout {
+                    spacing: 2px;
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.heart;
+                        name: root.song.starred ? @tr("Remove from favorites") : @tr("Add to favorites");
+                        solid: root.song.starred;
+                        on: root.song.starred;
+                        size: 36px;
+                        clicked => { root.star(); }
+                    }
+                    IconButton {
+                        icon: Icons.play-next;
+                        name: @tr("Play next");
+                        size: 36px;
+                        clicked => { root.play-next(); }
+                    }
+                    if root.own: IconButton {
+                        icon: Icons.remove;
+                        name: @tr("Remove from playlist");
+                        size: 36px;
+                        clicked => { root.remove(); }
+                    }
+                }
+                if !touch.has-hover && root.song.starred: Icon {
+                    icon: Icons.heart;
+                    solid: true;
+                    color: Tokens.accent;
+                    width: 16px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+                    accessible-role: image;
+                    accessible-label: @tr("Favorite");
+                }
+                Text {
+                    width: 48px;
+                    text: root.song.time;
+                    color: Tokens.text-2;
+                    font-size: 14px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// A playlist's name, description, what it holds and the main actions; its own also the menu.
+component PlaylistHead inherits VerticalLayout {
+    in property <PlaylistInfo> playlist;
+    in property <length> size: Tokens.size-album;
+    callback play;
+    callback shuffle;
+    callback ask(Ask);
+    callback set-public(bool);
+    alignment: end;
+    spacing: Tokens.space * 2;
+    Text {
+        text: root.playlist.name;
+        color: Tokens.text;
+        font-size: root.size;
+        font-weight: 700;
+        letter-spacing: -0.025 * self.font-size;
+        wrap: word-wrap;
+        accessible-role: text;
+    }
+    if root.playlist.comment != "": Text {
+        text: root.playlist.comment;
+        color: Tokens.text;
+        font-size: 15px;
+        wrap: word-wrap;
+    }
+    Text {
+        text: @tr("{n} song" | "{n} songs" % root.playlist.songs) + " · " + @tr("{0} min", root.playlist.minutes) + (root.playlist.owner == "" ? "" : " · " + root.playlist.owner);
+        color: Tokens.text-2;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        padding-top: 12px;
+        spacing: Tokens.space * 2;
+        alignment: start;
+        Button {
+            main: true;
+            text: @tr("Play");
+            icon: Icons.play;
+            solid: true;
+            clicked => { root.play(); }
+        }
+        Button {
+            text: @tr("Shuffle");
+            icon: Icons.shuffle;
+            clicked => { root.shuffle(); }
+        }
+        if root.playlist.own: Rectangle {
+            width: 40px;
+            height: 40px;
+            IconButton {
+                icon: Icons.more;
+                name: @tr("Playlist menu");
+                clicked => { menu.show(); }
+            }
+            menu := PopupWindow {
+                x: 0;
+                y: parent.height + 6px;
+                width: 232px;
+                Rectangle {
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Tokens.line;
+                    background: Tokens.raised;
+                    drop-shadow-blur: 32px;
+                    drop-shadow-offset-y: 12px;
+                    drop-shadow-color: #00000080;
+                    VerticalLayout {
+                        padding: 6px;
+                        spacing: 1px;
+                        MenuLine {
+                            icon: Icons.edit;
+                            name: @tr("Rename");
+                            clicked => { root.ask(Ask.rename); }
+                        }
+                        MenuLine {
+                            icon: Icons.description;
+                            name: @tr("Edit description");
+                            clicked => { root.ask(Ask.describe); }
+                        }
+                        MenuLine {
+                            icon: Icons.globe;
+                            name: @tr("Public");
+                            clicked => { root.set-public(!root.playlist.public); }
+                            Switch {
+                                name: @tr("Public");
+                                on: root.playlist.public;
+                                y: (parent.height - self.height) / 2;
+                                toggled(on) => { root.set-public(on); }
+                            }
+                        }
+                        Rectangle {
+                            height: 11px;
+                            Rectangle {
+                                height: 1px;
+                                background: Tokens.line;
+                            }
+                        }
+                        MenuLine {
+                            icon: Icons.delete;
+                            name: @tr("Delete …");
+                            danger: true;
+                            clicked => { root.ask(Ask.delete); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A playlist: back to all of them, the cover beside its name and actions, the songs below.
+export component PlaylistPage inherits Rectangle {
+    in property <PlaylistInfo> playlist;
+    in property <[SongRow]> songs;
+    in property <string> playing;
+    in property <length> pad;
+    callback back;
+    callback play(int);
+    callback shuffle;
+    callback ask(Ask);
+    callback set-public(bool);
+    callback star(int);
+    callback play-next(int);
+    callback remove(int);
+    callback move(int, int);
+    property <bool> stacked: root.width < Tokens.layout-medium;
+    Flickable {
+        VerticalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            padding-top: 20px;
+            padding-bottom: 40px;
+            alignment: start;
+            BackLink {
+                to: @tr("Playlists");
+                clicked => { root.back(); }
+            }
+            Rectangle { height: 12px; }
+            if !root.stacked: HorizontalLayout {
+                spacing: 32px;
+                Cover {
+                    width: 220px;
+                    height: 220px;
+                    source: root.playlist.cover;
+                    name: root.playlist.name;
+                }
+                PlaylistHead {
+                    playlist: root.playlist;
+                    play => { root.play(0); }
+                    shuffle => { root.shuffle(); }
+                    ask(a) => { root.ask(a); }
+                    set-public(on) => { root.set-public(on); }
+                }
+            }
+            if root.stacked: VerticalLayout {
+                spacing: 20px;
+                Cover {
+                    width: 160px;
+                    height: 160px;
+                    source: root.playlist.cover;
+                    name: root.playlist.name;
+                }
+                PlaylistHead {
+                    playlist: root.playlist;
+                    size: Tokens.size-page;
+                    play => { root.play(0); }
+                    shuffle => { root.shuffle(); }
+                    ask(a) => { root.ask(a); }
+                    set-public(on) => { root.set-public(on); }
+                }
+            }
+            Rectangle { height: 28px; }
+            if root.songs.length == 0: Text {
+                text: @tr("No songs yet.");
+                color: Tokens.text-2;
+                font-size: Tokens.size-body;
+            }
+            if root.songs.length > 0: SongHeads { }
+            // The row moved is drawn over the others.
+            for song[i] in root.songs: Rectangle {
+                height: Rows.height;
+                z: item.dragging ? 1 : 0;
+                item := PlaylistSong {
+                    song: song;
+                    own: root.playlist.own;
+                    playing: song.id == root.playing;
+                    play => { root.play(i); }
+                    star => { root.star(i); }
+                    play-next => { root.play-next(i); }
+                    remove => { root.remove(i); }
+                    moved(by) => {
+                        if by != 0 {
+                            root.move(i, max(0, min(root.songs.length - 1, i + by)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Over the window: a name or description to type, or whether to delete a playlist.
+export component Prompt inherits Rectangle {
+    in property <Ask> ask;
+    // The playlist it is about.
+    in property <string> subject;
+    in-out property <string> text;
+    callback answered(Ask, string);
+    callback cancelled;
+    background: #00000099;
+    TouchArea {
+        clicked => { root.cancelled(); }
+    }
+    Rectangle {
+        width: min(440px, root.width - 32px);
+        height: box.preferred-height;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Tokens.line;
+        background: Tokens.raised;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #00000080;
+        accessible-role: groupbox;
+        accessible-label: title.text;
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            title := Text {
+                text: root.ask == Ask.name-queue ? @tr("Save the queue as a playlist") : root.ask == Ask.rename ? @tr("Rename the playlist") : root.ask == Ask.describe ? @tr("Describe the playlist") : @tr("Delete “{0}”?", root.subject);
+                color: Tokens.text;
+                font-size: 17px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            if root.ask == Ask.delete: Text {
+                text: @tr("The playlist goes from the server; its songs stay.");
+                color: Tokens.text-2;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+            if root.ask != Ask.delete: NameInput {
+                text <=> root.text;
+                placeholder: root.ask == Ask.describe ? @tr("Description") : @tr("Name of the playlist");
+                accepted(t) => { root.answered(root.ask, t); }
+                cancelled => { root.cancelled(); }
+            }
+            HorizontalLayout {
+                spacing: Tokens.space * 2;
+                alignment: end;
+                Button {
+                    text: @tr("Cancel");
+                    clicked => { root.cancelled(); }
+                }
+                Button {
+                    main: true;
+                    text: root.ask == Ask.delete ? @tr("Delete") : root.ask == Ask.name-queue ? @tr("Create") : @tr("Save");
+                    clicked => { root.answered(root.ask, root.text); }
+                }
+            }
+        }
+    }
+}

@@ -248,7 +248,7 @@ mod tests {
     use super::*;
     use crate::desktop::Msg;
     use crate::ui::{
-        AlbumList, Group, Library, Panel, Queue, Settings, Theme, Tokens, Update, View,
+        AlbumList, Ask, Group, Library, Panel, Queue, Settings, Theme, Tokens, Update, View,
     };
 
     /// Slint without a display: the window drawn by its software renderer, on a clock the test moves, so that
@@ -776,6 +776,101 @@ mod tests {
                 lib.get_found_songs().row_count() > local,
                 "{name}: found on the server too"
             );
+            // Playlists: the queue saved as one, renamed, described, reordered and cut on the server, a new
+            // empty one named in the grid, and both deleted.
+            screen.desktop.borrow_mut().show_songs();
+            screen.settle(1280, 800);
+            screen.desktop.borrow_mut().play_songs(0);
+            screen.settle(1280, 800);
+            assert!(ui.global::<Queue>().get_can_save());
+            screen.desktop.borrow_mut().save_queue();
+            assert_eq!(lib.get_ask(), Ask::NameQueue);
+            if name == "navidrome" {
+                lib.set_ask_text("Sunday morning".into());
+                screen.shoot("playlist-save-queue", 1280, 800);
+            }
+            screen
+                .desktop
+                .borrow_mut()
+                .answer_ask(Ask::NameQueue, "Sunday morning");
+            screen.settle(1280, 800);
+            assert_eq!(lib.get_ask(), Ask::None);
+            assert_eq!(lib.get_view(), View::Playlist, "{name}: the queue saved");
+            let playlist = lib.get_playlist();
+            assert_eq!(playlist.songs, 9, "{name}: the whole queue");
+            assert!(playlist.own);
+            let songs = |lib: &Library| -> Vec<String> {
+                lib.get_playlist_songs()
+                    .iter()
+                    .map(|s| s.id.to_string())
+                    .collect()
+            };
+            let mut kept = songs(&lib);
+            screen
+                .desktop
+                .borrow_mut()
+                .answer_ask(Ask::Rename, "Evening");
+            screen
+                .desktop
+                .borrow_mut()
+                .answer_ask(Ask::Describe, "Quiet ones");
+            screen.desktop.borrow_mut().playlist_move(0, 2);
+            screen.settle(1280, 800);
+            screen.desktop.borrow_mut().playlist_remove(1);
+            screen.settle(1280, 800);
+            let first = kept.remove(0);
+            kept.insert(2, first);
+            kept.remove(1);
+            screen.desktop.borrow_mut().open_playlist(&playlist.id);
+            screen.settle(1280, 800);
+            let again = lib.get_playlist();
+            assert_eq!(
+                (again.name.as_str(), again.comment.as_str(), songs(&lib)),
+                ("Evening", "Quiet ones", kept),
+                "{name}: kept on the server"
+            );
+            if name == "navidrome" {
+                screen.shoot("playlist", 1280, 800);
+            }
+            screen.desktop.borrow_mut().show_playlists();
+            lib.set_naming(true);
+            screen.desktop.borrow_mut().show_playlists();
+            screen.settle(1280, 800);
+            assert_eq!(lib.get_playlist_count(), 1, "{name}: one playlist");
+            if name == "navidrome" {
+                screen.shoot("playlists-new", 1280, 800);
+            }
+            screen.desktop.borrow_mut().name_playlist("Empty");
+            screen.settle(1280, 800);
+            assert!(!lib.get_naming());
+            assert_eq!(lib.get_playlist_count(), 2, "{name}: a new playlist");
+            if name == "navidrome" {
+                screen.shoot("playlists", 1280, 800);
+            }
+            for _ in 0..2 {
+                let id = lib
+                    .get_playlist_rows()
+                    .row_data(0)
+                    .and_then(|line| line.cards.row_data(0))
+                    .expect("a playlist")
+                    .id;
+                screen.desktop.borrow_mut().open_playlist(&id);
+                screen.settle(1280, 800);
+                lib.set_ask(Ask::Delete);
+                if name == "navidrome" && id == playlist.id {
+                    screen.shoot("playlist-delete", 1280, 800);
+                }
+                screen.desktop.borrow_mut().answer_ask(Ask::Delete, "");
+                screen.settle(1280, 800);
+            }
+            assert_eq!(lib.get_view(), View::Playlists);
+            assert_eq!(lib.get_playlist_count(), 0, "{name}: deleted");
+            assert!(lib.get_playlists_loaded());
+            screen
+                .desktop
+                .borrow()
+                .send(infrasonic_core::engine::Command::Clear);
+
             screen.desktop.borrow_mut().show_list(AlbumList::Local);
             screen.settle(1280, 800);
             assert_eq!(

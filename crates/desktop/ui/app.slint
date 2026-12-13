@@ -17,9 +17,11 @@ import { ArtistCard, ArtistHead, ArtistLine, ArtistPage, ArtistSizes, ArtistsPag
 export { ArtistCard, ArtistHead, ArtistLine, ArtistSizes, GenreLine, GenreRow, Jump }
 import { Group, LogLine, ServerRow, Settings, SettingsPage, Theme, Update } from "settings.slint";
 export { Group, LogLine, ServerRow, Settings, Theme, Update }
+import { Ask, PlaylistCard, PlaylistInfo, PlaylistLine, PlaylistPage, PlaylistsPage, Prompt } from "playlists.slint";
+export { Ask, PlaylistCard, PlaylistInfo, PlaylistLine }
 
 // `more` holds, in the compact layout, the sections the tabs have no room for.
-export enum View { albums, album, artists, artist, songs, genres, genre, search, settings, more }
+export enum View { albums, album, artists, artist, songs, genres, genre, playlists, playlist, search, settings, more }
 
 // The album lists (NAV-structure); recently played and most played are the server's alone, local the local
 // library's albums beside the server's.
@@ -114,6 +116,30 @@ export global Library {
     callback open-genre(string);
     callback genre-tab(bool);
     callback genre-shuffle;
+    // The server's playlists, a new one while it is named, and the open one with its songs.
+    in property <[PlaylistLine]> playlist-rows;
+    in property <int> playlist-count;
+    in property <bool> playlists-loaded;
+    in-out property <bool> naming;
+    in property <PlaylistInfo> playlist;
+    in property <[SongRow]> playlist-songs;
+    callback show-playlists;
+    callback create-playlist(string);
+    callback open-playlist(string);
+    callback play-playlist(string);
+    callback wants-playlist-cover(string);
+    callback playlist-play(int);
+    callback playlist-shuffle;
+    callback playlist-public(bool);
+    callback playlist-song-star(int);
+    callback playlist-song-next(int);
+    callback playlist-remove(int);
+    callback playlist-move(int, int);
+    // The dialog over the window, about the playlist `ask-subject`, and its answer.
+    in-out property <Ask> ask;
+    in property <string> ask-subject;
+    in-out property <string> ask-text;
+    callback answer(Ask, string);
 
     public pure function list-name(list: AlbumList) -> string {
         return list == AlbumList.random ? @tr("Random") : list == AlbumList.favorites ? @tr("Favorites") : list == AlbumList.recent ? @tr("Recently added") : list == AlbumList.played ? @tr("Recently played") : list == AlbumList.frequent ? @tr("Most played") : list == AlbumList.highest ? @tr("Top rated") : list == AlbumList.years ? @tr("Years") : list == AlbumList.local ? @tr("Local") : @tr("All");
@@ -491,6 +517,11 @@ component MoreView inherits VerticalLayout {
         clicked => { Library.show-genres(); }
     }
     if Library.server: NavItem {
+        icon: Icons.playlists;
+        name: @tr("Playlists");
+        clicked => { Library.show-playlists(); }
+    }
+    if Library.server: NavItem {
         icon: Icons.folder;
         name: @tr("Local");
         clicked => { Library.show-list(AlbumList.local); }
@@ -766,6 +797,13 @@ export component App inherits Window {
                         clicked => { Library.show-genres(); }
                     }
                     if Library.server: NavItem {
+                        icon: Icons.playlists;
+                        name: root.expanded ? @tr("Playlists") : "";
+                        label: @tr("Playlists");
+                        current: Library.view == View.playlists || Library.view == View.playlist;
+                        clicked => { Library.show-playlists(); }
+                    }
+                    if Library.server: NavItem {
                         icon: Icons.folder;
                         name: root.expanded ? @tr("Local") : "";
                         label: @tr("Local");
@@ -868,6 +906,38 @@ export component App inherits Window {
                     pad: root.pad;
                     tile: root.tile;
                 }
+                if !Player.visualizer && Library.view == View.playlists: PlaylistsPage {
+                    rows: Library.playlist-rows;
+                    count: Library.playlist-count;
+                    loaded: Library.playlists-loaded;
+                    naming: Library.naming;
+                    pad: root.pad;
+                    tile: root.tile;
+                    new-playlist => { Library.naming = true; Library.show-playlists(); }
+                    create(name) => { Library.create-playlist(name); }
+                    cancel => { Library.naming = false; Library.show-playlists(); }
+                    open(id) => { Library.open-playlist(id); }
+                    play(id) => { Library.play-playlist(id); }
+                    wants-cover(id) => { Library.wants-playlist-cover(id); }
+                }
+                if !Player.visualizer && Library.view == View.playlist: PlaylistPage {
+                    playlist: Library.playlist;
+                    songs: Library.playlist-songs;
+                    playing: Library.playing;
+                    pad: root.pad;
+                    back => { Library.show-playlists(); }
+                    play(i) => { Library.playlist-play(i); }
+                    shuffle => { Library.playlist-shuffle(); }
+                    ask(a) => {
+                        Library.ask-text = a == Ask.rename ? Library.playlist.name : a == Ask.describe ? Library.playlist.comment : "";
+                        Library.ask = a;
+                    }
+                    set-public(on) => { Library.playlist-public(on); }
+                    star(i) => { Library.playlist-song-star(i); }
+                    play-next(i) => { Library.playlist-song-next(i); }
+                    remove(i) => { Library.playlist-remove(i); }
+                    move(i, to) => { Library.playlist-move(i, to); }
+                }
                 if !Player.visualizer && Library.view == View.more: MoreView {
                     pad: root.pad;
                 }
@@ -952,10 +1022,20 @@ export component App inherits Window {
                 Tab {
                     icon: Icons.more;
                     name: @tr("More");
-                    current: Library.view == View.more || Library.view == View.settings || Library.view == View.genres || Library.view == View.genre || (Library.view == View.albums && Library.list == AlbumList.local);
+                    current: Library.view == View.more || Library.view == View.settings || Library.view == View.genres || Library.view == View.genre || Library.view == View.playlists || Library.view == View.playlist || (Library.view == View.albums && Library.list == AlbumList.local);
                     clicked => { Player.visualizer = false; Library.view = View.more; }
                 }
             }
+        }
+    }
+    if Library.ask != Ask.none: Prompt {
+        ask: Library.ask;
+        subject: Library.ask-subject;
+        text <=> Library.ask-text;
+        answered(a, t) => { Library.answer(a, t); }
+        cancelled => {
+            Library.ask = Ask.none;
+            keys.focus();
         }
     }
     if root.keys-shown: KeysHelp {

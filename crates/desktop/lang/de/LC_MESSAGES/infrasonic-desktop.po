@@ -112,6 +112,9 @@ msgstr "Suche fehlgeschlagen: {0}"
 msgid "Could not save it: {0}"
 msgstr "Ließ sich nicht speichern: {0}"
 
+msgid "Create"
+msgstr "Erstellen"
+
 msgid "Crossfade"
 msgstr "Überblenden"
 
@@ -121,8 +124,29 @@ msgstr "Dunkel"
 msgid "Date"
 msgstr "Datum"
 
+msgid "Delete"
+msgstr "Löschen"
+
+msgid "Delete “{0}”?"
+msgstr "„{0}“ löschen?"
+
+msgid "Delete …"
+msgstr "Löschen …"
+
+msgid "Describe the playlist"
+msgstr "Playlist beschreiben"
+
+msgid "Description"
+msgstr "Beschreibung"
+
 msgid "Download"
 msgstr "Herunterladen"
+
+msgid "Edit description"
+msgstr "Beschreibung bearbeiten"
+
+msgid "Enter creates it, Esc cancels"
+msgstr "Enter legt sie an, Esc bricht ab"
 
 msgid "Error report"
 msgstr "Fehlerbericht"
@@ -226,6 +250,12 @@ msgstr "Stumm schalten"
 msgid "Name"
 msgstr "Name"
 
+msgid "Name of the playlist"
+msgstr "Name der Playlist"
+
+msgid "New playlist"
+msgstr "Neue Playlist"
+
 msgid "New selection"
 msgstr "Neue Auswahl"
 
@@ -234,6 +264,12 @@ msgstr "Weiter"
 
 msgid "No lyrics for this song."
 msgstr "Kein Songtext für diesen Titel."
+
+msgid "No playlists yet."
+msgstr "Noch keine Playlists."
+
+msgid "No songs yet."
+msgstr "Noch keine Titel."
 
 msgid "Nothing found for “{0}”"
 msgstr "Nichts gefunden für „{0}“"
@@ -283,6 +319,12 @@ msgstr "Wiedergabe"
 msgid "Playing"
 msgstr "Läuft"
 
+msgid "Playlist menu"
+msgstr "Playlist-Menü"
+
+msgid "Playlists"
+msgstr "Playlists"
+
 msgid "Position"
 msgstr "Position"
 
@@ -294,6 +336,9 @@ msgstr "Zurück"
 
 msgid "Previous / next song"
 msgstr "Voriger / nächster Titel"
+
+msgid "Public"
+msgstr "Öffentlich"
 
 msgid "Queue"
 msgstr "Warteschlange"
@@ -331,11 +376,20 @@ msgstr "Entfernen"
 msgid "Remove from favorites"
 msgstr "Aus Favoriten entfernen"
 
+msgid "Remove from playlist"
+msgstr "Aus Playlist entfernen"
+
 msgid "Remove from queue"
 msgstr "Aus der Warteschlange entfernen"
 
 msgid "Remove {0}"
 msgstr "{0} entfernen"
+
+msgid "Rename"
+msgstr "Umbenennen"
+
+msgid "Rename the playlist"
+msgstr "Playlist umbenennen"
 
 msgid "Repeat all"
 msgstr "Alle wiederholen"
@@ -360,6 +414,12 @@ msgstr "Gehörte Titel melden"
 
 msgid "Save"
 msgstr "Speichern"
+
+msgid "Save as playlist"
+msgstr "Als Playlist speichern"
+
+msgid "Save the queue as a playlist"
+msgstr "Warteschlange als Playlist speichern"
 
 msgid "Save the queue on the server"
 msgstr "Warteschlange auf dem Server speichern"
@@ -426,6 +486,9 @@ msgstr "Streaming"
 
 msgid "System"
 msgstr "System"
+
+msgid "The playlist goes from the server; its songs stay."
+msgstr "Die Playlist verschwindet vom Server, ihre Titel bleiben."
 
 msgid "The quality songs from the server play in."
 msgstr "In welcher Qualität Titel vom Server spielen."
@@ -552,6 +615,11 @@ msgid "{n} genre"
 msgid_plural "{n} genres"
 msgstr[0] "{n} Genre"
 msgstr[1] "{n} Genres"
+
+msgid "{n} playlist"
+msgid_plural "{n} playlists"
+msgstr[0] "{n} Playlist"
+msgstr[1] "{n} Playlists"
 
 msgid "Reading… {n} song"
 msgid_plural "Reading… {n} songs"
