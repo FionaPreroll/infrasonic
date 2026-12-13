@@ -90,6 +90,7 @@ in a side panel at the player.
 | LIB-lyrics | Lyrics, synchronised where the server has them | ✓ | ✓ | ✓ | ✓ | `core::lyrics` |
 | LIB-playlists | Playlists: view and edit | ✓ | ✓ | ✓ | ✓ | each player |
 | LIB-select | Several songs picked at once, and a menu on them: play, queue, add to a playlist or the favourites | – | – | – | ✓ | each player |
+| LIB-cover | An album's cover shown large, to copy or save | – | – | – | ✓ | each player |
 | LIB-podcasts | Podcasts | ✓ | – | – | – | ffi, Kotlin |
 | LIB-radio | Internet radio | – | ✓ | – | – | web |
 | LIB-shares | Shares | ✓ | ✓ | – | – | each player |
@@ -115,6 +116,7 @@ in a side panel at the player.
 | PLAY-queue-sync | Queue saved on the server | ✓ | ✓ | ✓ | ✓ | core |
 | PLAY-scrobble | Scrobbling, sent later when offline | ✓ | ~ (not later) | ✓ | ✓ | `core::scrobbles` |
 | PLAY-volume | Volume in the player | ✗ (system) | ✓ | ✓ | ✓ | engine |
+| PLAY-goto | The song playing leads on: its album (with the song picked), its artist, its place in the queue | ~ (album, artist) | ~ (album) | – | ✓ | each player |
 | PLAY-repeat | Repeat and shuffle | ✓ | ✓ | ✓ | ✓ | engine |
 | PLAY-media | Media keys, lock screen | ✓ | ✓ | ✓ | ✓ | each platform (desktop: MPRIS, Now Playing, the media overlay) |
 | PLAY-duck | Pause while another app plays | ✓ | ✗ (browser) | ✗ (no audio focus) | ✗ (no audio focus) | Kotlin |

@@ -10,6 +10,12 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: the song in the player bar leads on. Its cover opens the album, the artist's
+  name the artist, the album's name the album with the song picked and scrolled to, and the title
+  opens the queue, where the song lights up a moment.
+- Desktop player: a click on the cover of an album page shows it as large as the window allows,
+  with buttons to copy it as a picture and to save it as it came from the library or the server.
+- Desktop player: the mouse wheel over the volume slider and the mute button sets the volume.
 - Desktop player: songs can be picked several at a time (Ctrl-click adds one, Shift-click a
   range), and a right click opens a menu on them: play, play next, add to the queue, add to a
   playlist (or a new one) and add to the favorites.

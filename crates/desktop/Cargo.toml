@@ -38,6 +38,8 @@ slint = { version = "~1.19", default-features = false, features = [
     "unstable-winit-030",
     "raw-window-handle-06",
 ] }
+# The clipboard, for a cover copied as a picture (Slint's own takes text only); Slint uses it already.
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 # The system's media controls: MPRIS over zbus (pure Rust) on Linux, Now Playing on macOS, SMTC on Windows.
 souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
 anyhow.workspace = true

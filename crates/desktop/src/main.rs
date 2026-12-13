@@ -535,6 +535,52 @@ mod tests {
         assert!(lib.get_album().cover.size().width > 0, "the album's cover");
         screen.shoot("album-compact", 390, 844);
 
+        // A song's actions on hover sit at the end of its row, before its length.
+        let pointer = |x: f32, y: f32| {
+            ui.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                    position: slint::LogicalPosition::new(x, y),
+                });
+        };
+        screen.settle(1280, 800);
+        pointer(600.0, 420.0);
+        screen.shoot("album-hover", 1280, 800);
+        // The album's name in the player bar, a link.
+        pointer(160.0, 768.0);
+        screen.shoot("player-link", 1280, 800);
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerExited);
+
+        // The player's song: its album opens with the song picked, its title lights it up in the queue.
+        let now = ui.global::<Player>().get_now();
+        assert_eq!(now.album_id, album.id.as_str());
+        assert_eq!(
+            (now.artist.as_str(), now.album.as_str()),
+            (song.artist.as_deref().unwrap_or_default(), "Waves")
+        );
+        screen.desktop.borrow_mut().show_songs();
+        screen.desktop.borrow_mut().open_at(&now.album_id, &now.id);
+        assert_eq!(lib.get_view(), View::Album);
+        let picked: Vec<bool> = lib.get_album_songs().iter().map(|s| s.selected).collect();
+        assert_eq!(picked.iter().filter(|p| **p).count(), 1);
+        assert!(picked[1], "the song playing is picked");
+        screen.settle(1280, 800);
+        assert_eq!(lib.get_album_reveal(), -1, "scrolled to it");
+        let queue = ui.global::<Queue>();
+        queue.set_panel(Panel::Queue);
+        queue.set_flash(true);
+        screen.settle(1280, 800);
+        assert!(!queue.get_flash(), "lit up a moment");
+        queue.set_panel(Panel::Closed);
+
+        // The album's cover over the window, as large as it is.
+        screen.desktop.borrow_mut().enlarge();
+        assert!(lib.get_zoom());
+        screen.settle(1280, 800);
+        assert!(lib.get_zoom_cover().size().width > 0, "the whole cover");
+        screen.shoot("album-cover", 1280, 800);
+        lib.set_zoom(false);
+
         screen.desktop.borrow_mut().show_songs();
         assert_eq!(lib.get_songs().row_count(), library.len());
         playing.state = PlayState::Playing;
