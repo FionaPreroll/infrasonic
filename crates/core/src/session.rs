@@ -2,6 +2,7 @@
 //! A connected session: Subsonic client + playback engine + scrobbling + queue sync.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use infrasonic_engine::output::OutputFactory;
@@ -52,6 +53,8 @@ pub struct Session {
     /// Asks the task that submits the kept plays to try now.
     submit: mpsc::UnboundedSender<()>,
     resume: Arc<parking_lot::Mutex<Option<ResumeStore>>>,
+    /// How many songs after the next one are loaded ahead into the cache.
+    preload: Arc<AtomicUsize>,
 }
 
 fn now_ms() -> u64 {
@@ -138,6 +141,7 @@ impl Session {
         let (tx, rx) = mpsc::unbounded_channel();
         let scrobbles = Arc::default();
         let resume = Arc::default();
+        let preload = Arc::new(AtomicUsize::new(playback.preload_songs as usize));
         let (submit, wake) = mpsc::unbounded_channel();
         handle.spawn(scrobbles::run(
             client.clone(),
@@ -155,7 +159,7 @@ impl Session {
             submit: submit.clone(),
             provider: provider.clone(),
             snapshot: engine.snapshot_reader(),
-            preload: playback.preload_songs as usize,
+            preload: Arc::clone(&preload),
             resume: Arc::clone(&resume),
         });
         (
@@ -170,6 +174,7 @@ impl Session {
                 scrobbles,
                 submit,
                 resume,
+                preload,
             },
             rx,
         )
@@ -291,6 +296,11 @@ impl Session {
         p.max_bit_rate = kbps;
         p.format = format.unwrap_or_default();
         self.provider.set_options(stream_options(&p));
+    }
+
+    /// Load `songs` after the next one ahead into the cache, from the next song on.
+    pub fn set_preload(&self, songs: u32) {
+        self.preload.store(songs as usize, Ordering::Relaxed);
     }
 
     /// Change the quality of songs pinned from now on; `None` pins like streaming.
@@ -522,18 +532,19 @@ struct Pump {
     provider: HttpSourceProvider,
     snapshot: SnapshotReader,
     resume: Arc<parking_lot::Mutex<Option<ResumeStore>>>,
-    preload: usize,
+    preload: Arc<AtomicUsize>,
 }
 
 /// Download the songs after the next one into the cache, one at a time once the playing and
 /// the next song are in (the engine opens the next one itself, and that download is cached
 /// too).
 fn prefetch(p: &Pump, playing: &QueueEntry) {
-    if p.preload == 0 || p.provider.cache().is_none_or(|c| !c.enabled()) {
+    let preload = p.preload.load(Ordering::Relaxed);
+    if preload == 0 || p.provider.cache().is_none_or(|c| !c.enabled()) {
         return;
     }
     // The queue is read when the chain starts: the snapshot may not show it yet.
-    let (snapshot, uid, preload) = (p.snapshot.clone(), playing.uid, p.preload);
+    let (snapshot, uid) = (p.snapshot.clone(), playing.uid);
     p.provider.prefetch(&playing.track.id, move || {
         let snap = snapshot.get();
         let Some(i) = snap.queue.iter().position(|e| e.uid == uid) else {

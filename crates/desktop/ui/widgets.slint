@@ -49,6 +49,8 @@ export global Icons {
     out property <string> playlists: "M16 6l4 14 M12 6v14 M8 8v12 M4 4v16";
     out property <string> globe: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20 M2 12h20";
     out property <string> description: "M17 6H3 M21 12H3 M15 18H3";
+    out property <string> kept: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0 M9 12l2 2 4-4";
+    out property <string> loading: "M21 12a9 9 0 1 1-6.2-8.6";
     out property <string> rescan: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8 M21 3v5h-5 M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16 M8 16H3v5";
 }
 
@@ -154,13 +156,17 @@ export component Button inherits Rectangle {
     in property <string> icon;
     in property <bool> solid;
     in property <bool> main;
+    // The icon turns: something is under way.
+    in property <bool> spinning;
+    // It deletes something.
+    in property <bool> danger;
     callback clicked;
     height: 40px;
     horizontal-stretch: 0;
     border-radius: self.height / 2;
     background: main ? (touch.has-hover ? Tokens.accent.mix(Tokens.text, 0.85) : Tokens.accent) : touch.has-hover ? Tokens.hover : transparent;
     border-width: main ? 0 : 1px;
-    border-color: Tokens.line;
+    border-color: root.danger ? Tokens.danger.with-alpha(0.5) : Tokens.line;
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => { root.clicked(); }
@@ -180,10 +186,11 @@ export component Button inherits Rectangle {
             width: 16px;
             height: 16px;
             y: (parent.height - self.height) / 2;
+            transform-rotation: root.spinning ? mod(animation-tick() / 1ms * 0.36, 360) * 1deg : 0deg;
         }
         Text {
             text: root.text;
-            color: root.main ? Tokens.on-accent : Tokens.text;
+            color: root.main ? Tokens.on-accent : root.danger ? Tokens.danger : Tokens.text;
             font-size: 14px;
             font-weight: root.main ? 600 : 400;
             vertical-alignment: center;

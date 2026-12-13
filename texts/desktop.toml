@@ -125,6 +125,49 @@ classical = ["Classical", "Klassik"]
 electronic = ["Electronic", "Elektronisch"]
 acoustic = ["Acoustic", "Akustisch"]
 
+[offline]
+title = ["Offline", "Offline"]
+mode = ["Play only offline music", "Nur Offline-Musik spielen"]
+favorites_on = ["Favorites stay offline by themselves.", "Favoriten bleiben von selbst offline."]
+favorites_off = ["Favorites can stay offline by themselves.", "Favoriten können von selbst offline bleiben."]
+downloading = ["Downloading", "Wird geladen"]
+downloading_album = ["Downloading · {0} of {1}", "Wird geladen · {0} von {1}"]
+paused = ["Paused", "Pausiert"]
+resume = ["Resume", "Fortsetzen"]
+cancel_all = ["Cancel all", "Alle abbrechen"]
+of = ["{0} of {1}", "{0} von {1}"]
+of_songs = ["{0} of {1} songs", "{0} von {1} Titeln"]
+waiting = ["Waiting", "Wartet"]
+singles = ["Single songs", "Einzelne Titel"]
+empty = [
+    "Nothing is kept offline yet. Keep an album from its page, or songs from their menu (right click).",
+    "Noch ist nichts offline. Ein Album behältst du auf seiner Seite offline, Titel über ihr Menü (Rechtsklick).",
+]
+keep = ["Keep offline", "Offline behalten"]
+unkeep = ["Remove from offline", "Nicht mehr offline"]
+unkeep_title = ["Remove “{0}” from offline?", "„{0}“ nicht mehr offline behalten?"]
+unkeep_all_title = ["Remove all songs kept offline?", "Alle Offline-Titel entfernen?"]
+unkeep_hint = [
+    "The files go from this computer; the songs stay on the server.",
+    "Die Dateien gehen von diesem Computer; die Titel bleiben auf dem Server.",
+]
+megabytes = ["{0} MB", "{0} MB"]
+gigabytes = ["{0}.{1} GB", "{0},{1} GB"]
+
+[settings.offline]
+title = ["Offline and storage", "Offline und Speicher"]
+favorites = ["Keep favorites offline", "Favoriten offline behalten"]
+favorites_hint = ["New favorites are downloaded by themselves.", "Neue Favoriten werden von selbst geladen."]
+quality = ["Quality when downloading", "Qualität beim Laden"]
+as_streaming = ["As when streaming", "Wie beim Streaming"]
+preload = ["Load ahead", "Vorladen"]
+preload_hint = ["The next songs are ready before their turn.", "Die nächsten Titel liegen bereit, bevor sie dran sind."]
+cache = ["Song cache", "Titel-Cache"]
+cache_hint = ["Songs streamed, to play them again. In use: {0}.", "Gestreamte Titel, zum erneuten Abspielen. Belegt: {0}."]
+kept = ["Kept offline", "Offline behalten"]
+kept_hint = ["They are never deleted by themselves.", "Sie werden nie von selbst gelöscht."]
+unkeep_all = ["Remove all …", "Alle entfernen …"]
+
 [action]
 play = ["Play", "Abspielen"]
 play_next = ["Play next", "Als Nächstes"]
@@ -325,6 +368,11 @@ songs = [{ one = "{n} song", other = "{n} songs" }, { one = "{n} Titel", other =
 artists = [{ one = "{n} artist", other = "{n} artists" }, { one = "{n} Künstler", other = "{n} Künstler" }]
 genres = [{ one = "{n} genre", other = "{n} genres" }, { one = "{n} Genre", other = "{n} Genres" }]
 playlists = [{ one = "{n} playlist", other = "{n} playlists" }, { one = "{n} Playlist", other = "{n} Playlists" }]
+singles = [{ one = "{n} single song", other = "{n} single songs" }, { one = "{n} einzelner Titel", other = "{n} einzelne Titel" }]
+failed = [
+    { one = "{n} song could not be downloaded.", other = "{n} songs could not be downloaded." },
+    { one = "{n} Titel ließ sich nicht laden.", other = "{n} Titel ließen sich nicht laden." },
+]
 selected = [{ one = "{n} song selected", other = "{n} songs selected" }, { one = "{n} Titel ausgewählt", other = "{n} Titel ausgewählt" }]
 reading_songs = [
     { one = "Reading… {n} song", other = "Reading… {n} songs" },
