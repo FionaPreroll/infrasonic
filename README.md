@@ -15,8 +15,13 @@ output are done in Rust.
 
 ## Terminal player
 
+To install the latest build, download the archive for your system from
+[`terminal-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/terminal-latest) (Linux
+x86_64, macOS on Apple silicon, Windows); every push to `main` that passes CI and changes the
+player replaces it. Or build it yourself:
+
 ```sh
-cargo install --locked --path crates/tui     # or download a release build
+cargo install --locked --path crates/tui
 infrasonic                                   # first start asks for your server
 infrasonic https://user:password@music.example.org   # STMPS-style one-off connection
 ```
@@ -415,7 +420,7 @@ heading with its tag and date, e.g. `## android-v0.1.0 - 2026-12-01`, raises the
 (`version` in the workspace `Cargo.toml` for the terminal and web player, `appVersion` in
 `android/app/build.gradle.kts` for the app) in the same commit, and pushes the tag: `vX.Y.Z`
 for the terminal player, `web-vX.Y.Z` for the web player, `android-vX.Y.Z` for the app. The
-rolling builds `android-latest` and `desktop-latest` are no releases and get no heading.
+rolling builds `android-latest`, `desktop-latest` and `terminal-latest` are no releases and get no heading.
 
 ## License
 
