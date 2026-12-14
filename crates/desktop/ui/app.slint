@@ -32,9 +32,11 @@ import { Crumb, FolderLine, FolderList, FolderMenu, Folders } from "folders.slin
 export { Crumb, FolderLine, Folders }
 import { MbLine, MbRelease, MbState, SavedNote, TagEditor, TagLine, TagProblem, Tags, TagValue } from "tags.slint";
 export { MbLine, MbRelease, MbState, TagLine, TagProblem, Tags, TagValue }
+import { EpisodeLine, EpisodeState, PodcastCard, PodcastHead, PodcastMenu, PodcastPage, PodcastRow, Podcasts, PodcastsPage } from "podcasts.slint";
+export { EpisodeLine, EpisodeState, PodcastCard, PodcastHead, PodcastRow, Podcasts }
 
 // `more` holds, in the compact layout, the sections the tabs have no room for.
-export enum View { albums, album, artists, artist, songs, genres, genre, playlists, playlist, folders, offline, bookmarks, search, settings, more }
+export enum View { albums, album, artists, artist, songs, genres, genre, playlists, playlist, folders, podcasts, podcast, offline, bookmarks, search, settings, more }
 
 // The album lists (NAV-structure); recently played and most played are the server's alone, local the local
 // library's albums beside the server's.
@@ -651,6 +653,11 @@ component MoreView inherits VerticalLayout {
         name: @tr("Local");
         clicked => { Library.show-list(AlbumList.local); }
     }
+    if Library.server && Podcasts.can: NavItem {
+        icon: Icons.podcast;
+        name: @tr("Podcasts");
+        clicked => { Podcasts.show(); }
+    }
     if !Library.server: NavItem {
         icon: Icons.folder;
         name: @tr("Folders");
@@ -1008,6 +1015,13 @@ export component App inherits Window {
                                 current: (Library.view == View.albums && Library.list == AlbumList.local) || (Library.view == View.folders && !Folders.server) || ((Library.view == View.artists || Library.view == View.artist) && Library.artists-local);
                                 clicked => { Library.show-list(AlbumList.local); }
                             }
+                            if Library.server && Podcasts.can: NavItem {
+                                icon: Icons.podcast;
+                                name: root.expanded ? @tr("Podcasts") : "";
+                                label: @tr("Podcasts");
+                                current: Library.view == View.podcasts || Library.view == View.podcast;
+                                clicked => { Podcasts.show(); }
+                            }
                             if !Library.server: NavItem {
                                 icon: Icons.folder;
                                 name: root.expanded ? @tr("Folders") : "";
@@ -1177,6 +1191,13 @@ export component App inherits Window {
                 if !Player.visualizer && Library.view == View.bookmarks: BookmarksPage {
                     pad: root.pad;
                 }
+                if !Player.visualizer && Library.view == View.podcasts: PodcastsPage {
+                    pad: root.pad;
+                    tile: root.tile;
+                }
+                if !Player.visualizer && Library.view == View.podcast: PodcastPage {
+                    pad: root.pad;
+                }
                 if !Player.visualizer && Library.view == View.offline: OfflinePage {
                     pad: root.pad;
                     tile: root.tile;
@@ -1266,7 +1287,7 @@ export component App inherits Window {
                 Tab {
                     icon: Icons.more;
                     name: @tr("More");
-                    current: Library.view == View.more || Library.view == View.settings || Library.view == View.genres || Library.view == View.genre || Library.view == View.playlists || Library.view == View.playlist || Library.view == View.offline || Library.view == View.bookmarks || Library.view == View.folders || Library.artists-local || (Library.view == View.albums && Library.list == AlbumList.local);
+                    current: Library.view == View.more || Library.view == View.settings || Library.view == View.genres || Library.view == View.genre || Library.view == View.playlists || Library.view == View.playlist || Library.view == View.offline || Library.view == View.bookmarks || Library.view == View.folders || Library.view == View.podcasts || Library.view == View.podcast || Library.artists-local || (Library.view == View.albums && Library.list == AlbumList.local);
                     clicked => { Player.visualizer = false; Library.view = View.more; }
                 }
             }
@@ -1303,6 +1324,7 @@ export component App inherits Window {
     if Vis.list-menu: ListMenu { }
     if Comfort.menu: ComfortMenu { }
     if Folders.menu: FolderMenu { }
+    if Podcasts.menu: PodcastMenu { }
     if Tags.open: TagEditor { }
     if Tags.saved > 0 && !Tags.open: SavedNote {
         x: (root.width - self.width) / 2;

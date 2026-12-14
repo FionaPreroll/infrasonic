@@ -373,14 +373,14 @@ impl Desktop {
 }
 
 /// Today as "YYYY-MM-DD" (UTC).
-fn now_date() -> String {
+pub(super) fn now_date() -> String {
     let days = (now_ms() / 86_400_000) as i64;
     let (y, m, d) = civil(days);
     format!("{y:04}-{m:02}-{d:02}")
 }
 
 /// The days since 1970 of a date that starts "YYYY-MM-DD".
-fn day_number(date: &str) -> Option<i64> {
+pub(super) fn day_number(date: &str) -> Option<i64> {
     let y: i64 = date.get(0..4)?.parse().ok()?;
     let m: i64 = date.get(5..7)?.parse().ok()?;
     let d: i64 = date.get(8..10)?.parse().ok()?;

@@ -25,8 +25,14 @@ msgstr "Über infrasonic"
 msgid "Acoustic"
 msgstr "Akustisch"
 
+msgid "Add"
+msgstr "Hinzufügen"
+
 msgid "Add folder"
 msgstr "Ordner hinzufügen"
+
+msgid "Add podcast"
+msgstr "Podcast hinzufügen"
 
 msgid "Add server"
 msgstr "Server hinzufügen"
@@ -48,6 +54,9 @@ msgstr "Zur Warteschlange"
 
 msgid "Added to what the tags say."
 msgstr "Kommt zu dem dazu, was die Tags sagen."
+
+msgid "Address of the feed"
+msgstr "Adresse des Feeds"
 
 msgid "Advanced"
 msgstr "Erweitert"
@@ -226,6 +235,9 @@ msgstr "Compilation (verschiedene Künstler)"
 msgid "Connected to {0}"
 msgstr "Verbunden mit {0}"
 
+msgid "Continue"
+msgstr "Weiterhören"
+
 msgid "Continue long tracks"
 msgstr "Lange Titel fortsetzen"
 
@@ -234,6 +246,12 @@ msgstr "Kopiert"
 
 msgid "Copy"
 msgstr "Kopieren"
+
+msgid "Copy feed address"
+msgstr "Feed-Adresse kopieren"
+
+msgid "Could not be fetched"
+msgstr "Laden fehlgeschlagen"
 
 msgid "Could not load it: {0}"
 msgstr "Konnte nicht geladen werden: {0}"
@@ -270,6 +288,9 @@ msgstr "Dez."
 
 msgid "Delete"
 msgstr "Löschen"
+
+msgid "Delete podcast …"
+msgstr "Podcast löschen …"
 
 msgid "Delete the list"
 msgstr "Liste löschen"
@@ -358,6 +379,12 @@ msgstr "Favoriten bleiben von selbst offline."
 msgid "Feb"
 msgstr "Feb."
 
+msgid "Fetch onto the server"
+msgstr "Auf den Server laden"
+
+msgid "Fetching …"
+msgstr "Wird geladen …"
+
 msgid "File"
 msgstr "Datei"
 
@@ -439,6 +466,9 @@ msgstr "Zum Album"
 msgid "Go to artist"
 msgstr "Zum Künstler"
 
+msgid "Go to podcast"
+msgstr "Zum Podcast"
+
 msgid "Gray"
 msgstr "Grau"
 
@@ -462,6 +492,9 @@ msgstr "Wie viel lauter oder leiser sie spielen."
 
 msgid "Ice"
 msgstr "Eis"
+
+msgid "Its episodes go from the server."
+msgstr "Seine Folgen verschwinden vom Server."
 
 msgid "Jan"
 msgstr "Jan."
@@ -553,6 +586,9 @@ msgstr "Jetzt nach einer neuen Version suchen"
 msgid "Look for new collections"
 msgstr "Nach neuen Sammlungen suchen"
 
+msgid "Look for new episodes"
+msgstr "Nach neuen Folgen sehen"
+
 msgid "Look up on MusicBrainz"
 msgstr "Bei MusicBrainz nachschlagen"
 
@@ -589,6 +625,12 @@ msgstr "Gerät neu messen"
 msgid "More"
 msgstr "Mehr"
 
+msgid "More on the episode"
+msgstr "Mehr zur Folge"
+
+msgid "More on the podcast"
+msgstr "Mehr zum Podcast"
+
 msgid "More on {0}"
 msgstr "Mehr zu {0}"
 
@@ -622,6 +664,9 @@ msgstr "Name der Playlist"
 msgid "Name of the preset"
 msgstr "Name des Presets"
 
+msgid "New"
+msgstr "Neu"
+
 msgid "New favorites are downloaded by themselves."
 msgstr "Neue Favoriten werden von selbst geladen."
 
@@ -643,6 +688,9 @@ msgstr "Neues Preset bei neuem Song"
 msgid "New selection"
 msgstr "Neue Auswahl"
 
+msgid "Newest episodes"
+msgstr "Neueste Folgen"
+
 msgid "Next"
 msgstr "Weiter"
 
@@ -660,6 +708,9 @@ msgstr "Kein Songtext für diesen Titel."
 
 msgid "No playlists yet."
 msgstr "Noch keine Playlists."
+
+msgid "No podcasts yet. Add podcast takes the address of its feed."
+msgstr "Noch keine Podcasts. Podcast hinzufügen nimmt die Adresse seines Feeds."
 
 msgid "No presets found"
 msgstr "Keine Presets gefunden"
@@ -708,6 +759,9 @@ msgstr "Offline"
 
 msgid "Offline and storage"
 msgstr "Offline und Speicher"
+
+msgid "Only at the provider"
+msgstr "Nur beim Anbieter"
 
 msgid "Only for old servers that know no tokens."
 msgstr "Nur für ältere Server, die keine Token kennen."
@@ -789,6 +843,9 @@ msgstr "Playlists"
 
 msgid "Plays from"
 msgstr "Spielt aus"
+
+msgid "Podcasts"
+msgstr "Podcasts"
 
 msgid "Podcasts and audio books have a speed of their own."
 msgstr "Podcasts und Hörbücher haben ein eigenes Tempo."
@@ -1096,6 +1153,9 @@ msgstr "Stereo"
 msgid "Streaming"
 msgstr "Streaming"
 
+msgid "Subscribed"
+msgstr "Abonniert"
+
 msgid "System"
 msgstr "System"
 
@@ -1137,6 +1197,9 @@ msgstr "In welcher Qualität Titel vom Server spielen."
 
 msgid "The server answered, but not as a Subsonic server does."
 msgstr "Der Server hat geantwortet, aber nicht wie ein Subsonic-Server."
+
+msgid "The server could not add a podcast at that address."
+msgstr "Der Server konnte unter dieser Adresse keinen Podcast hinzufügen."
 
 msgid "The server does not answer at this address."
 msgstr "Unter dieser Adresse antwortet kein Server."
@@ -1466,3 +1529,23 @@ msgid "{n} song changes"
 msgid_plural "{n} songs change"
 msgstr[0] "{n} Titel ändert sich"
 msgstr[1] "{n} Titel ändern sich"
+
+msgid "{n} podcast"
+msgid_plural "{n} podcasts"
+msgstr[0] "{n} Podcast"
+msgstr[1] "{n} Podcasts"
+
+msgid "{n} episode"
+msgid_plural "{n} episodes"
+msgstr[0] "{n} Folge"
+msgstr[1] "{n} Folgen"
+
+msgid "{n} on the server"
+msgid_plural "{n} on the server"
+msgstr[0] "{n} auf dem Server"
+msgstr[1] "{n} auf dem Server"
+
+msgid "{n} min left"
+msgid_plural "{n} min left"
+msgstr[0] "noch {n} Min."
+msgstr[1] "noch {n} Min."
