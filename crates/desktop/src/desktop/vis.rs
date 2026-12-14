@@ -704,10 +704,13 @@ impl Desktop {
         }
     }
 
-    /// Forget how fast presets ran and measure again.
+    /// Forget how fast presets ran and measure again, which Settings says until the measuring begins.
     pub fn remeasure(&self) {
         if let Some(vis) = &self.vis {
             vis.visualizer.remeasure();
+            if let Some(app) = self.ui() {
+                app.global::<VisUi>().set_remeasure_asked(true);
+            }
         }
     }
 
@@ -736,7 +739,8 @@ impl Desktop {
         self.send_vis_settings();
     }
 
-    /// Follow full screen, which the system may leave too, and show the frame rate where it is asked for.
+    /// Follow full screen, which the system may leave too, show the frame rate where it is asked for and whether Auto
+    /// measures this device.
     fn follow_full(&mut self, app: &crate::ui::App, showing: bool) {
         let ui = app.global::<VisUi>();
         let show_fps = self.config.visualizer.show_fps;
@@ -756,6 +760,13 @@ impl Desktop {
         };
         if ui.get_fps() != fps.as_str() {
             ui.set_fps(fps.into());
+        }
+        let measuring = showing && vis.visualizer.benchmarking();
+        if ui.get_measuring() != measuring {
+            ui.set_measuring(measuring);
+        }
+        if measuring {
+            ui.set_remeasure_asked(false);
         }
     }
 }

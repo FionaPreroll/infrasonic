@@ -6,7 +6,6 @@ brackets are those of [`docs/features.md`](docs/features.md).
 
 ## Bugs
 
-- Desktop: "Measure this device" in the visualizer settings gives no feedback. [VIS-fps]
 - Desktop: the artist page always shows the whole biography; "Whole biography" / "Less" does
   nothing. [LIB-artist]
 - Desktop, macOS: after a while, the system's media keys no longer resume playback. [PLAY-media]
