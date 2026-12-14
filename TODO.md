@@ -14,8 +14,6 @@ brackets are those of [`docs/features.md`](docs/features.md).
 
 ## Features
 
-- Android: export the settings as a file for the desktop and terminal players, with a warning
-  about the password (or without it).
 - Tests: the soak test for every build, not only the core.
 - Coverage: once the numbers have settled, make the Codecov targets binding (drop
   `informational` in `codecov.yml`).

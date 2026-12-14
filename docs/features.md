@@ -70,6 +70,7 @@ in a side panel at the player.
 | CON-offline | Offline mode | ✓ | – | ✓ | ✓ | core cache, Kotlin |
 | CON-localonly | Without a server, local music only | ✓ | ✗ (no folders) | – | ✓ | ffi → core |
 | CON-scan | Start a library scan on the server | ✓ | – | ✓ | ✓ | subsonic |
+| CON-export | Export the servers and settings as `config.toml` for the desktop and terminal players (Settings › Troubleshooting; passwords and API keys only when asked for) | ✓ | – | – (reads it) | – (reads it) | `ffi::export` |
 
 ## Library
 

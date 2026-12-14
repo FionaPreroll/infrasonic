@@ -439,6 +439,19 @@ error_report_share_failed = [
     "The error report could not be shared",
     "Der Fehlerbericht konnte nicht geteilt werden",
 ]
+export_config = ["Export for desktop and terminal", "Für Desktop und Terminal exportieren"]
+export_config_hint = [
+    "Settings, servers and equalizer as config.toml for the desktop and terminal players",
+    "Einstellungen, Server und Equalizer als config.toml für den Desktop- und Terminal-Player",
+]
+export_config_passwords = [
+    "With passwords, the file holds the passwords and API keys in plain text: keep it safe and delete it once copied. Servers with token login keep no password; the players ask for it.",
+    "Mit Passwörtern stehen Passwörter und API-Keys im Klartext in der Datei: gut aufbewahren und nach dem Kopieren löschen. Server mit Token-Anmeldung haben kein Passwort gespeichert; die Player fragen danach.",
+]
+export_config_without = ["Without passwords", "Ohne Passwörter"]
+export_config_with = ["With passwords", "Mit Passwörtern"]
+export_config_saved = ["Settings exported", "Einstellungen exportiert"]
+export_config_failed = ["Could not export the settings", "Einstellungen konnten nicht exportiert werden"]
 about = ["About infrasonic", "Über infrasonic"]
 about_version = ["Version", "Version"]
 about_build = ["Build", "Build"]

@@ -11,6 +11,11 @@ takes [two variables](#web-player-container)).
 | Linux, macOS | `~/.config/infrasonic/config.toml` (or `$XDG_CONFIG_HOME/infrasonic/config.toml`) |
 | Windows | `%APPDATA%\infrasonic\config.toml` |
 
+The Android app writes such a file with its servers, settings and equalizer (Settings ›
+Troubleshooting › Export for desktop and terminal), to move to the other players: put it where the
+table says. Passwords and API keys only go in when you ask for them; a server with token login
+has no password in the app, so the players ask for it.
+
 `--config FILE` (or `INFRASONIC_CONFIG`) uses another file. A missing file is the same as an
 empty one: every setting takes its default. On Linux and macOS the file is readable only by you,
 as it may hold a password. Values out of range are brought into range when the file is read. An

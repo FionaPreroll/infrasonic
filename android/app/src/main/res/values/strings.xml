@@ -303,6 +303,13 @@
     <string name="error_report_wormhole">Send error report with Flexwormhole</string>
     <string name="error_report_wormhole_hint">Flexwormhole shows a code; receive it on your computer with wormhole receive</string>
     <string name="error_report_share_failed">The error report could not be shared</string>
+    <string name="export_config">Export for desktop and terminal</string>
+    <string name="export_config_hint">Settings, servers and equalizer as config.toml for the desktop and terminal players</string>
+    <string name="export_config_passwords">With passwords, the file holds the passwords and API keys in plain text: keep it safe and delete it once copied. Servers with token login keep no password; the players ask for it.</string>
+    <string name="export_config_without">Without passwords</string>
+    <string name="export_config_with">With passwords</string>
+    <string name="export_config_saved">Settings exported</string>
+    <string name="export_config_failed">Could not export the settings</string>
     <string name="about">About infrasonic</string>
     <string name="about_version">Version</string>
     <string name="about_build">Build</string>
