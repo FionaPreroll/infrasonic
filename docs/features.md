@@ -92,7 +92,7 @@ in a side panel at the player.
 | LIB-select | Several songs picked at once, and a menu on them: play, queue, add to a playlist or the favourites | – | – | – | ✓ | each player |
 | LIB-cover | An album's cover shown large, to copy or save | – | – | – | ✓ | each player |
 | LIB-podcasts | Podcasts | ✓ | – | – | ✓ | ffi, Kotlin, desktop |
-| LIB-radio | Internet radio | – | ✓ | – | – | web |
+| LIB-radio | Internet radio | – | ✓ | – | ✓ | web; desktop through `core` (`radio:` tracks, live streams) |
 | LIB-shares | Shares | ✓ | ✓ | – | – | each player |
 | LIB-bookmarks | Bookmarks in songs | ✓ | – | ✓ | ✓ | each player |
 | LIB-jukebox | The server's jukebox mode | ✓ | – | – | – | ffi |

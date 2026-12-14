@@ -255,8 +255,8 @@ mod tests {
     use crate::desktop::Msg;
     use crate::ui::{
         AlbumList, Ask, Comfort, EpisodeState, EqPanel, Folders, Group, Library, MbState, Offline,
-        Panel, Pick, Podcasts, Queue, Settings, Songs, Source, TagProblem, Tags, Theme, Tokens,
-        Update, View, Vis, VisSetting,
+        Panel, Pick, Player, Podcasts, Queue, Radio, Settings, Songs, Source, TagProblem, Tags,
+        Theme, Tokens, Update, View, Vis, VisSetting,
     };
     use infrasonic_core::local::musicbrainz::MusicBrainz;
 
@@ -1645,12 +1645,19 @@ mod tests {
             );
         }
 
-        podcasts(&mut screen, &ui, &rt, &dir.path().join("data"));
+        podcasts_and_radio(&mut screen, &ui, &rt, &dir.path().join("data"), &testdata);
     }
 
     /// The podcasts of a server of the test's: the newest episodes and those subscribed to, a podcast's page with
-    /// where an episode was left, Continue, fetching from the provider, adding and deleting.
-    fn podcasts(screen: &mut Screen, ui: &App, rt: &tokio::runtime::Runtime, data: &Path) {
+    /// where an episode was left, Continue, fetching from the provider, adding and deleting. Then its radio
+    /// stations: one plays, live, from where it streams; one is changed and removed.
+    fn podcasts_and_radio(
+        screen: &mut Screen,
+        ui: &App,
+        rt: &tokio::runtime::Runtime,
+        data: &Path,
+        testdata: &Path,
+    ) {
         use wiremock::matchers::{method, path, query_param};
         use wiremock::{Mock, MockServer, ResponseTemplate};
         let server = rt.block_on(MockServer::start());
@@ -1714,6 +1721,27 @@ mod tests {
             for done in ["downloadPodcastEpisode", "deletePodcastChannel", "refreshPodcasts"] {
                 Mock::given(method("GET"))
                     .and(path(format!("/rest/{done}")))
+                    .respond_with(ok(""))
+                    .mount(&server)
+                    .await;
+            }
+            let station = format!(
+                r#","internetRadioStations":{{"internetRadioStation":[{{"id":"r1","name":"Sine Radio",
+                    "streamUrl":"{}/live","homePageUrl":"https://radio.example.org/"}}]}}"#,
+                server.uri()
+            );
+            Mock::given(path("/rest/getInternetRadioStations"))
+                .respond_with(ok(&station))
+                .mount(&server)
+                .await;
+            let song = std::fs::read(testdata.join("music/The Codec Quartet/Formats Live (2025)/01 - MP3 Song.mp3"))
+                .expect("a song to stream");
+            Mock::given(path("/live"))
+                .respond_with(ResponseTemplate::new(200).set_body_raw(song, "audio/mpeg"))
+                .mount(&server)
+                .await;
+            for done in ["updateInternetRadioStation", "deleteInternetRadioStation"] {
+                Mock::given(path(format!("/rest/{done}")))
                     .respond_with(ok(""))
                     .mount(&server)
                     .await;
@@ -1824,13 +1852,47 @@ mod tests {
             .answer_ask(Ask::DeletePodcast, "");
         assert_eq!(lib.get_view(), View::Podcasts);
         screen.settle(1280, 800);
+
+        // A station plays live: no previous, next or seeking, its line marked.
+        let radio = ui.global::<Radio>();
+        assert!(radio.get_can());
+        radio.invoke_show();
+        screen.until("the stations", || {
+            radio.get_loaded() && radio.get_stations().row_count() == 1
+        });
+        assert_eq!(
+            radio.get_stations().row_data(0).map(|s| s.home),
+            Some("radio.example.org".into())
+        );
+        radio.invoke_play("r1".into());
+        let player = ui.global::<Player>();
+        let desktop = Rc::clone(&screen.desktop);
+        screen.until("the station plays", || {
+            desktop.borrow_mut().tick();
+            player.get_live() && player.get_position() != "0:00"
+        });
+        assert!(radio.get_stations().row_data(0).is_some_and(|s| s.playing));
+        radio.invoke_edit("r1".into());
+        assert!(radio.get_form() && radio.get_form_name() == "Sine Radio");
+        screen.shoot("radio", 1280, 800);
+        radio.invoke_save("Sine Radio HQ".into(), "notanaddress".into());
+        assert!(radio.get_refused() && radio.get_form());
+        radio.invoke_save(
+            "Sine Radio HQ".into(),
+            format!("{}/live", server.uri()).into(),
+        );
+        screen.until("changed", || !radio.get_form());
+        radio.invoke_remove("r1".into());
+        assert_eq!(radio.get_stations().row_count(), 0);
+        screen.settle(1280, 800);
+
         screen
             .desktop
             .borrow()
             .send(infrasonic_core::engine::Command::Clear);
         screen.desktop.borrow_mut().choose_server(-1);
         screen.settle(1280, 800);
-        assert!(!podcasts.get_can());
+        assert!(!podcasts.get_can() && !radio.get_can());
     }
 
     /// The servers `scripts/e2e-servers.sh` started, by name.

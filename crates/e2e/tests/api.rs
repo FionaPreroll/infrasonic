@@ -344,6 +344,15 @@ async fn check_radio_and_shares(s: &Server) {
         .find(|x| x.name == name)
         .unwrap_or_else(|| panic!("{}: station missing in {stations:?}", s.name));
     assert_eq!(st.stream_url, "https://radio.example.org/stream");
+    c.update_internet_radio_station(&st.id, &name, "https://radio.example.org/hq", None)
+        .await
+        .expect("update station");
+    let stations = c.get_internet_radio_stations().await.expect("stations");
+    let st = stations
+        .iter()
+        .find(|x| x.id == st.id)
+        .unwrap_or_else(|| panic!("{}: station gone in {stations:?}", s.name));
+    assert_eq!(st.stream_url, "https://radio.example.org/hq", "{}", s.name);
     c.delete_internet_radio_station(&st.id)
         .await
         .expect("delete station");

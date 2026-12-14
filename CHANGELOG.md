@@ -10,6 +10,10 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: internet radio. The Radio section lists the server's stations with their home
+  pages; a station plays straight from where it streams, live, without previous, next or
+  seeking. Stations are added, changed and removed there for every player, where the server
+  allows it (most only for admins).
 - Desktop player: podcasts, where the server has them (gonic does, Navidrome not yet). The
   newest episodes come above the podcasts subscribed to; a podcast's page has Continue, which
   picks up the episode begun, and each episode shows how much is left of it or that it is new.

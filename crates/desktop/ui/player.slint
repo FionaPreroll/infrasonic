@@ -69,6 +69,8 @@ export global Player {
     in property <string> position;
     in property <string> duration;
     in property <Repeat> repeat;
+    // A station plays: no previous, next or seeking.
+    in property <bool> live;
     in property <float> volume: 1;
     in-out property <bool> visualizer;
     callback previous;
@@ -196,7 +198,7 @@ export component PlayerBar inherits Rectangle {
             if Player.now.id != "": Song {
                 horizontal-stretch: 1;
             }
-            if Player.now.id != "": IconButton {
+            if Player.now.id != "" && !Player.live: IconButton {
                 icon: Icons.heart;
                 name: Player.now.starred ? @tr("Remove from favorites") : @tr("Add to favorites");
                 solid: Player.now.starred;
@@ -224,13 +226,13 @@ export component PlayerBar inherits Rectangle {
             HorizontalLayout {
                 alignment: center;
                 spacing: Tokens.space * 2;
-                IconButton {
+                if !Player.live: IconButton {
                     icon: Icons.shuffle;
                     name: @tr("Shuffle the queue");
                     y: (parent.height - self.height) / 2;
                     clicked => { Player.shuffle(); }
                 }
-                IconButton {
+                if !Player.live: IconButton {
                     icon: Icons.previous;
                     name: @tr("Previous");
                     solid: true;
@@ -244,14 +246,14 @@ export component PlayerBar inherits Rectangle {
                     primary: true;
                     clicked => { Player.toggle(); }
                 }
-                IconButton {
+                if !Player.live: IconButton {
                     icon: Icons.next;
                     name: @tr("Next");
                     solid: true;
                     y: (parent.height - self.height) / 2;
                     clicked => { Player.next(); }
                 }
-                IconButton {
+                if !Player.live: IconButton {
                     icon: Player.repeat == Repeat.one ? Icons.repeat-one : Icons.repeat;
                     name: Player.repeat == Repeat.off ? @tr("Repeat off") : Player.repeat == Repeat.all ? @tr("Repeat all") : @tr("Repeat song");
                     on: Player.repeat != Repeat.off;
@@ -259,7 +261,15 @@ export component PlayerBar inherits Rectangle {
                     clicked => { Player.repeat-next(); }
                 }
             }
-            HorizontalLayout {
+            if Player.live: Text {
+                height: 20px;
+                text: @tr("Live") + " · " + Player.position;
+                color: Tokens.text-3;
+                font-size: 12px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if !Player.live: HorizontalLayout {
                 spacing: 10px;
                 Text {
                     min-width: 32px;
@@ -381,7 +391,7 @@ export component MiniPlayer inherits Rectangle {
         height: 1px;
         background: Tokens.line;
     }
-    Rectangle {
+    if !Player.live: Rectangle {
         x: 0;
         y: 0;
         height: 2px;
@@ -417,7 +427,7 @@ export component MiniPlayer inherits Rectangle {
             y: (parent.height - self.height) / 2;
             clicked => { Player.toggle(); }
         }
-        IconButton {
+        if !Player.live: IconButton {
             icon: Icons.next;
             name: @tr("Next");
             solid: true;

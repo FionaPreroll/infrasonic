@@ -4,8 +4,10 @@
 //! A [`StreamWriter`] is fed by whoever downloads the audio (core uses an async HTTP client),
 //! the matching [`StreamReader`] implements `Read + Seek` for the decoder and blocks until the
 //! requested bytes have arrived. This keeps the engine independent of any HTTP stack or async
-//! runtime.
+//! runtime. Internet radio has no end: a [`LiveWriter`] and [`LiveReader`] keep only what is not
+//! read yet.
 
+use std::collections::VecDeque;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
 use std::time::Duration;
@@ -277,6 +279,148 @@ impl MediaSource for StreamReader {
     }
 }
 
+/// The most bytes of a live stream that wait unread; the writer waits while there are as many.
+pub const LIVE_BYTES: usize = 1 << 20;
+
+#[derive(Debug, Default)]
+struct LiveState {
+    data: VecDeque<u8>,
+    /// Bytes read so far.
+    read: u64,
+    done: bool,
+    error: Option<String>,
+    cancelled: bool,
+}
+
+#[derive(Debug, Default)]
+struct LiveShared {
+    state: Mutex<LiveState>,
+    cond: Condvar,
+}
+
+/// A connected pair for a stream without end or length (internet radio): what was read is
+/// forgotten, and there is no seeking.
+pub fn live_pair() -> (LiveWriter, LiveReader) {
+    let shared = Arc::new(LiveShared::default());
+    (
+        LiveWriter {
+            shared: Arc::clone(&shared),
+        },
+        LiveReader {
+            shared,
+            timeout: STALL_TIMEOUT,
+        },
+    )
+}
+
+/// Producer side of a live stream. Dropping it ends the stream.
+#[derive(Debug)]
+pub struct LiveWriter {
+    shared: Arc<LiveShared>,
+}
+
+impl LiveWriter {
+    /// Append bytes. Returns `false` if the reader is gone.
+    pub fn push(&self, bytes: &[u8]) -> bool {
+        let mut st = self.shared.state.lock();
+        if st.cancelled {
+            return false;
+        }
+        st.data.extend(bytes);
+        drop(st);
+        self.shared.cond.notify_all();
+        true
+    }
+
+    /// Whether [`LIVE_BYTES`] wait unread: then the writer waits before it pushes more.
+    pub fn is_full(&self) -> bool {
+        self.shared.state.lock().data.len() >= LIVE_BYTES
+    }
+
+    /// The stream broke; the reader hears it once it has read what came before.
+    pub fn fail(self, message: impl Into<String>) {
+        self.shared.state.lock().error = Some(message.into());
+    }
+}
+
+impl Drop for LiveWriter {
+    fn drop(&mut self) {
+        self.shared.state.lock().done = true;
+        self.shared.cond.notify_all();
+    }
+}
+
+/// Consumer side of a live stream. Implements [`MediaSource`] for Symphonia, without seeking.
+#[derive(Debug)]
+pub struct LiveReader {
+    shared: Arc<LiveShared>,
+    timeout: Duration,
+}
+
+impl Drop for LiveReader {
+    fn drop(&mut self) {
+        let mut st = self.shared.state.lock();
+        st.cancelled = true;
+        st.data.clear();
+    }
+}
+
+impl Read for LiveReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let mut st = self.shared.state.lock();
+        loop {
+            if !st.data.is_empty() {
+                let n = st.data.read(buf)?;
+                st.read += n as u64;
+                return Ok(n);
+            }
+            if st.done {
+                return match &st.error {
+                    Some(e) => Err(io::Error::new(io::ErrorKind::UnexpectedEof, e.clone())),
+                    None => Ok(0),
+                };
+            }
+            if self.shared.cond.wait_for(&mut st, self.timeout).timed_out()
+                && st.data.is_empty()
+                && !st.done
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "stream stalled: no data received",
+                ));
+            }
+        }
+    }
+}
+
+impl Seek for LiveReader {
+    /// Only where it is: a live stream cannot seek.
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        let read = self.shared.state.lock().read;
+        match pos {
+            SeekFrom::Current(0) => Ok(read),
+            SeekFrom::Start(p) if p == read => Ok(read),
+            _ => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "a live stream cannot seek",
+            )),
+        }
+    }
+}
+
+impl MediaSource for LiveReader {
+    fn is_seekable(&self) -> bool {
+        false
+    }
+
+    fn byte_len(&self) -> Option<u64> {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,5 +512,40 @@ mod tests {
     fn seek_before_start_is_error() {
         let mut r = StreamReader::from_bytes(vec![1, 2, 3]);
         assert!(r.seek(SeekFrom::Current(-1)).is_err());
+    }
+
+    #[test]
+    fn a_live_stream_forgets_what_was_read_and_cannot_seek() {
+        let (w, mut r) = live_pair();
+        assert!(w.push(b"abcdef"));
+        let mut buf = [0; 4];
+        assert_eq!(r.read(&mut buf).unwrap(), 4);
+        assert_eq!(&buf, b"abcd");
+        assert_eq!(r.stream_position().unwrap(), 4);
+        assert!(r.seek(SeekFrom::Start(0)).is_err());
+        assert!(!r.is_seekable() && r.byte_len().is_none());
+        assert!(!w.is_full());
+        assert!(w.push(&vec![0; LIVE_BYTES]));
+        assert!(w.is_full());
+        let mut rest = Vec::new();
+        drop(w);
+        r.read_to_end(&mut rest).unwrap();
+        assert_eq!(rest.len(), 2 + LIVE_BYTES);
+    }
+
+    #[test]
+    fn a_live_stream_ends_with_its_failure_and_stops_its_writer() {
+        let (w, mut r) = live_pair();
+        w.push(b"ab");
+        w.fail("gone");
+        let mut buf = [0; 4];
+        assert_eq!(r.read(&mut buf).unwrap(), 2);
+        assert_eq!(
+            r.read(&mut buf).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        let (w, r) = live_pair();
+        drop(r);
+        assert!(!w.push(b"ab"));
     }
 }

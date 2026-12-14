@@ -37,6 +37,9 @@ msgstr "Podcast hinzufügen"
 msgid "Add server"
 msgstr "Server hinzufügen"
 
+msgid "Add station"
+msgstr "Sender hinzufügen"
+
 msgid "Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are."
 msgstr "Füge die Ordner mit deiner Musik hinzu. infrasonic liest ihre Tags und Cover und lässt die Dateien, wie sie sind."
 
@@ -57,6 +60,9 @@ msgstr "Kommt zu dem dazu, was die Tags sagen."
 
 msgid "Address of the feed"
 msgstr "Adresse des Feeds"
+
+msgid "Address of the stream"
+msgstr "Adresse des Streams"
 
 msgid "Advanced"
 msgstr "Erweitert"
@@ -553,6 +559,9 @@ msgstr "Hell"
 msgid "Lists"
 msgstr "Listen"
 
+msgid "Live"
+msgstr "Live"
+
 msgid "Load"
 msgstr "Laden"
 
@@ -664,6 +673,9 @@ msgstr "Name der Playlist"
 msgid "Name of the preset"
 msgstr "Name des Presets"
 
+msgid "Name of the station"
+msgstr "Name des Senders"
+
 msgid "New"
 msgstr "Neu"
 
@@ -718,6 +730,9 @@ msgstr "Keine Presets gefunden"
 msgid "No songs yet."
 msgstr "Noch keine Titel."
 
+msgid "No stations yet. Add station takes the address a station streams at."
+msgstr "Noch keine Sender. Sender hinzufügen nimmt die Adresse, unter der ein Sender streamt."
+
 msgid "None of the songs fits this release"
 msgstr "Keiner der Titel passt zu dieser Veröffentlichung"
 
@@ -765,6 +780,9 @@ msgstr "Nur beim Anbieter"
 
 msgid "Only for old servers that know no tokens."
 msgstr "Nur für ältere Server, die keine Token kennen."
+
+msgid "Open {0}"
+msgstr "{0} öffnen"
 
 msgid "Order"
 msgstr "Reihenfolge"
@@ -891,6 +909,9 @@ msgstr "Qualität beim Laden"
 
 msgid "Queue"
 msgstr "Warteschlange"
+
+msgid "Radio"
+msgstr "Radio"
 
 msgid "Rainbow"
 msgstr "Regenbogen"
@@ -1201,6 +1222,9 @@ msgstr "Der Server hat geantwortet, aber nicht wie ein Subsonic-Server."
 msgid "The server could not add a podcast at that address."
 msgstr "Der Server konnte unter dieser Adresse keinen Podcast hinzufügen."
 
+msgid "The server did not take the change. Most servers let only admins change stations."
+msgstr "Der Server hat die Änderung nicht übernommen. Die meisten Server lassen nur Admins Sender ändern."
+
 msgid "The server does not answer at this address."
 msgstr "Unter dieser Adresse antwortet kein Server."
 
@@ -1215,6 +1239,9 @@ msgstr "Der Server nimmt diesen Benutzernamen und dieses Passwort nicht an."
 
 msgid "The server's certificate is not trusted. If you made it yourself, tick this."
 msgstr "Dem Zertifikat des Servers wird nicht vertraut. Wenn du es selbst ausgestellt hast, setz hier den Haken."
+
+msgid "The stations are on the server, for every player."
+msgstr "Die Sender stehen auf dem Server und gelten für alle Player."
 
 msgid "The tags could not be read: {0}"
 msgstr "Die Tags ließen sich nicht lesen: {0}"
@@ -1549,3 +1576,8 @@ msgid "{n} min left"
 msgid_plural "{n} min left"
 msgstr[0] "noch {n} Min."
 msgstr[1] "noch {n} Min."
+
+msgid "{n} station"
+msgid_plural "{n} stations"
+msgstr[0] "{n} Sender"
+msgstr[1] "{n} Sender"
