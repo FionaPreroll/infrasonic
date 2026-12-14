@@ -474,6 +474,21 @@ mod tests {
         };
         screen.desktop.borrow_mut().follow(&playing);
         screen.shoot("albums", 1280, 800);
+        {
+            let p = ui.global::<Player>();
+            p.set_skipped("Too Close".into());
+            p.set_skipped_why("the file is damaged".into());
+            p.set_skipped_count(1);
+            screen.shoot("skipped", 1280, 800);
+            p.set_skipped_count(1);
+            screen.shoot("skipped-compact", 390, 844);
+            p.set_skipped_why("".into());
+            p.set_skipped_count(1);
+            screen.shoot("skipped-unknown", 1280, 800);
+            p.set_skipped_count(3);
+            screen.shoot("skipped-several", 1280, 800);
+            p.set_skipped_count(0);
+        }
         assert!(
             lib.get_album_rows()
                 .iter()

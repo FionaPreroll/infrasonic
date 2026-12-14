@@ -9,7 +9,7 @@ import "../../../android/app/src/main/res/font/figtree.ttf";
 import { Button, Icon, Icons, NavItem, SearchField, Segmented, SubItem, Tab } from "widgets.slint";
 import { AlbumCard, AlbumGrid, AlbumInfo, AlbumPage, CoverView, AlbumRow, Page, PageTitle, Pick, PlaylistChoice, SearchPage, SongList, SongMenu, SongRow, Songs, Source } from "library.slint";
 export { AlbumCard, AlbumInfo, AlbumRow, SongRow }
-import { MiniPlayer, NowPlaying, Player, PlayerBar, Repeat } from "player.slint";
+import { MiniPlayer, NowPlaying, Player, PlayerBar, Repeat, SkippedNote } from "player.slint";
 export { NowPlaying, Player, Repeat }
 import { Panel, Queue, QueueRow, SidePanel } from "panel.slint";
 export { Panel, Queue, QueueRow }
@@ -1365,6 +1365,10 @@ export component App inherits Window {
         y: root.height - (root.compact ? 140px : 80px) - self.height - 16px;
     }
     if Shares.editing != "": ShareDialog { }
+    if Player.skipped-count > 0: SkippedNote {
+        x: (root.width - self.width) / 2;
+        y: root.height - (root.compact ? 140px : 80px) - self.height - 16px;
+    }
     if Tags.saved > 0 && !Tags.open: SavedNote {
         x: (root.width - self.width) / 2;
         y: root.height - (root.compact ? 140px : 80px) - self.height - 16px;

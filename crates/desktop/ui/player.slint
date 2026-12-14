@@ -88,6 +88,73 @@ export global Player {
     callback open-album(string);
     callback open-artist(string);
     callback show-song(string, string);
+    // Songs the engine could not play and skipped: the last one's title, and how many in a row.
+    in-out property <string> skipped;
+    in-out property <int> skipped-count;
+    // The reason in a few words ("the file is damaged"), "" when the engine gave none to show.
+    in-out property <string> skipped-why;
+    callback show-log;
+}
+
+// A song that could not play was skipped: what and why, and the way to the log.
+export component SkippedNote inherits Rectangle {
+    width: min(line.preferred-width, 640px);
+    height: 40px;
+    border-radius: 8px;
+    background: Tokens.raised;
+    border-width: 1px;
+    border-color: Tokens.line;
+    drop-shadow-blur: 16px;
+    drop-shadow-color: #00000050;
+    Timer {
+        interval: 600s;
+        running: Player.skipped-count > 0;
+        triggered => { Player.skipped-count = 0; }
+    }
+    line := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 6px;
+        spacing: 10px;
+        Icon {
+            icon: Icons.alert;
+            color: Tokens.danger;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: Player.skipped-count > 1
+                ? @tr("{0} songs skipped: they could not be played", Player.skipped-count)
+                : Player.skipped-why != ""
+                ? @tr("Skipped \u{201c}{0}\u{201d}: {1}", Player.skipped, Player.skipped-why)
+                : @tr("Skipped \u{201c}{0}\u{201d}: it could not be played", Player.skipped);
+            color: Tokens.text;
+            font-size: Tokens.size-meta;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            width: log.preferred-width + 20px;
+            y: 5px;
+            height: 30px;
+            border-radius: 15px;
+            background: log-touch.has-hover ? Tokens.hover : transparent;
+            accessible-role: button;
+            accessible-label: log.text;
+            accessible-action-default => { Player.show-log(); }
+            log-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Player.show-log(); }
+            }
+            log := Text {
+                text: @tr("Show log");
+                color: Tokens.accent;
+                font-size: Tokens.size-meta;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
 }
 
 // A name in the player that opens what it names, underlined on hover; without anything to open, plain text.
