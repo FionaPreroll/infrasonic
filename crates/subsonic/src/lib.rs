@@ -988,6 +988,25 @@ impl Client {
         self.call_unit("createInternetRadioStation", &p).await
     }
 
+    /// `updateInternetRadioStation` (admins only on most servers).
+    pub async fn update_internet_radio_station(
+        &self,
+        id: &str,
+        name: &str,
+        stream_url: &str,
+        home_page_url: Option<&str>,
+    ) -> Result<()> {
+        let mut p: Params = vec![
+            ("id", id.into()),
+            ("name", name.into()),
+            ("streamUrl", stream_url.into()),
+        ];
+        if let Some(h) = home_page_url {
+            p.push(("homepageUrl", h.into()));
+        }
+        self.call_unit("updateInternetRadioStation", &p).await
+    }
+
     /// `deleteInternetRadioStation`.
     pub async fn delete_internet_radio_station(&self, id: &str) -> Result<()> {
         self.call_unit("deleteInternetRadioStation", &[("id", id.into())])
