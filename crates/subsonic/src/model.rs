@@ -108,6 +108,16 @@ impl Child {
     }
 }
 
+/// A music folder of the server (`getMusicFolders`).
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicFolder {
+    #[serde(deserialize_with = "id")]
+    pub id: Id,
+    #[serde(default)]
+    pub name: String,
+}
+
 /// An artist in the folder index (`getIndexes`).
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

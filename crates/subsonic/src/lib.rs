@@ -642,6 +642,17 @@ impl Client {
         Ok(info)
     }
 
+    /// `getMusicFolders`: the server's music folders, to browse one at a time.
+    pub async fn get_music_folders(&self) -> Result<Vec<MusicFolder>> {
+        self.call(
+            "getMusicFolders",
+            &[],
+            &["musicFolders", "musicFolder"],
+            false,
+        )
+        .await
+    }
+
     /// `getIndexes`: the folder based artist index.
     pub async fn get_indexes(&self, music_folder_id: Option<&str>) -> Result<Indexes> {
         let mut p: Params = Vec::new();
