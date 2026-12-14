@@ -11,7 +11,8 @@ use std::path::Path;
 
 use infrasonic_core::settings::{
     Afterglow, Appearance, Language, MAX_BYTES, Navigation, Offline, OnOpen, Playback,
-    ReplayGainSetting, Scheme, ScopeView, Settings, Show, Shown, Theme, Visualizer,
+    ReplayGainSetting, Scheme, ScopeView, Settings, Show, Shown, Theme, Troubleshooting,
+    Visualizer,
 };
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +23,7 @@ pub struct Settings {
     pub appearance: Appearance,
     pub offline: Offline,
     pub visualizer: Visualizer,
+    pub troubleshooting: Troubleshooting,
 }
 
 #[uniffi::remote(Record)]
@@ -80,6 +82,12 @@ pub enum Language {
     En,
     De,
     Auto,
+}
+
+#[uniffi::remote(Record)]
+#[uniffi(name = "SettingsTroubleshooting")]
+pub struct Troubleshooting {
+    pub anonymize_file_names: bool,
 }
 
 #[uniffi::remote(Record)]

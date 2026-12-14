@@ -309,6 +309,8 @@ read_again = ["Read again", "Neu einlesen"]
 reading = ["Reading…", "Wird eingelesen…"]
 reading_files = ["Reading {0} of {1} files…", "Lese {0} von {1} Dateien…"]
 remove = ["Remove", "Entfernen"]
+unreadable = ["Unreadable files", "Nicht lesbare Dateien"]
+more_unreadable = ["And {0} more; the log names them all.", "Und {0} weitere; das Protokoll nennt alle."]
 
 [settings.servers]
 add = ["Add server", "Server hinzufügen"]
@@ -398,6 +400,11 @@ show_folder = ["Show folder", "Ordner zeigen"]
 save = ["Save", "Speichern"]
 log = ["Log", "Protokoll"]
 newest = ["Show the newest lines", "Neueste Zeilen zeigen"]
+anonymize = ["Anonymize file names", "Dateinamen anonymisieren"]
+anonymize_hint = [
+    "The error report shows <path 1>.mp3 instead of each path, so no names of files, folders or users. The log below keeps them.",
+    "Der Fehlerbericht zeigt <path 1>.mp3 statt jedes Pfads, also keine Namen von Dateien, Ordnern oder Nutzern. Das Protokoll unten behält sie.",
+]
 
 [settings.visualizer]
 changing = ["Changing presets", "Wechsel"]
@@ -675,6 +682,10 @@ in_folder = [
 playlists = [{ one = "{n} playlist", other = "{n} playlists" }, { one = "{n} Playlist", other = "{n} Playlists" }]
 bookmarks = [{ one = "{n} bookmark", other = "{n} bookmarks" }, { one = "{n} Lesezeichen", other = "{n} Lesezeichen" }]
 singles = [{ one = "{n} single song", other = "{n} single songs" }, { one = "{n} einzelner Titel", other = "{n} einzelne Titel" }]
+unreadable = [
+    { one = "The tags of {n} file could not be read. It is in the library with what its path says.", other = "The tags of {n} files could not be read. They are in the library with what their paths say." },
+    { one = "Die Tags von {n} Datei ließen sich nicht lesen. Sie steht mit dem, was ihr Pfad sagt, in der Bibliothek.", other = "Die Tags von {n} Dateien ließen sich nicht lesen. Sie stehen mit dem, was ihre Pfade sagen, in der Bibliothek." },
+]
 failed = [
     { one = "{n} song could not be downloaded.", other = "{n} songs could not be downloaded." },
     { one = "{n} Titel ließ sich nicht laden.", other = "{n} Titel ließen sich nicht laden." },

@@ -81,6 +81,17 @@ pub struct LocalScan {
     pub songs: u32,
 }
 
+/// A file of the library whose tags could not be read (LOC-unreadable).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LocalUnreadable {
+    /// How [`LocalFileOpener::open`] opens it.
+    pub location: String,
+    /// Below its library folder, with `/` between the folders.
+    pub path: String,
+    /// What went wrong.
+    pub reason: String,
+}
+
 /// How far the running scan is: files read of those to read. Both 0 while it lists or groups.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
 pub struct LocalScanProgress {
@@ -201,6 +212,20 @@ impl Infrasonic {
             done: p.done as u32,
             total: p.total as u32,
         }
+    }
+
+    /// The files whose tags could not be read, after the last scan or as the last one left them.
+    pub fn local_unreadable(&self) -> Vec<LocalUnreadable> {
+        self.local
+            .view()
+            .unreadable
+            .iter()
+            .map(|u| LocalUnreadable {
+                location: u.location.clone(),
+                path: u.path.clone(),
+                reason: u.reason.clone(),
+            })
+            .collect()
     }
 
     /// Forget the songs of a library folder the user removed.
@@ -421,6 +446,12 @@ mod tests {
         let app = app(&dir);
         let scan = block(app.local_scan(vec!["Collection".into()], entries("Collection"))).unwrap();
         assert_eq!((scan.added, scan.songs, scan.unreadable.len()), (13, 13, 1));
+        let unreadable = app.local_unreadable();
+        assert_eq!(unreadable.len(), 1);
+        assert!(
+            unreadable[0].path.ends_with("not audio.mp3"),
+            "{unreadable:?}"
+        );
 
         let albums = block(app.local_albums(LocalOrder::Name));
         let waves = albums.iter().find(|a| a.name == "Waves").unwrap();

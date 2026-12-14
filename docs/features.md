@@ -143,6 +143,7 @@ in a side panel at the player.
 | LOC-mixed | One queue of local and server songs | ✓ | ✗ (no folders) | ✓ | ✓ | core |
 | LOC-tags | Tag editor, several songs at once, file name patterns | ✓ | ✗ (no folders) | – | ✓ | `library::edit`, `core::local::edit` |
 | LOC-mb | Look albums up on MusicBrainz | ✓ | ✗ (no folders) | – | ✓ | `library::musicbrainz`, `core::local::musicbrainz` |
+| LOC-unreadable | The files whose tags could not be read, and why, in Settings › Local music (kept across restarts) | ✓ | ✗ (no folders) | ✓ | ✓ (the first 200) | `library::index`, `core::local::View::unreadable` |
 
 ## Visualizer
 
@@ -173,6 +174,7 @@ in a side panel at the player.
 | UI-language | English, German | ✓ | ✓ | ✓ | ✓ | `texts/` → each player's format |
 | UI-keys | Configurable keys, command palette | ✗ (touch) | ~ (fixed shortcuts) | ✓ | ~ (fixed shortcuts) | tui |
 | UI-report | Error report | ✓ | ✓ | ✓ | ✓ | `core::diagnostics` |
+| UI-report-anon | Anonymize the file names in the error report (off by default): each path becomes `<path 1>.mp3`; the log the player shows keeps them | ✓ | ✓ | ✓ (`n`) | ✓ | `core::diagnostics::anonymize` |
 | UI-about | Version, build, commit | ✓ | ✓ | ~ (version) | ✓ | each player |
 | UI-updates | Check for updates | ✓ (GitHub build) | ✗ (always current) | – | ✓ (desktop-latest, download page) | Kotlin |
 | UI-widget | Home screen widget | ✓ | ✗ (Android only) | ✗ (Android only) | ✗ (Android only) | Kotlin |
@@ -220,3 +222,4 @@ Each setting of `core::settings::Settings` and the feature it belongs to. A test
 | `offline.wifi_only` | OFF-wifionly |
 | `offline.download_bit_rate` | OFF-pin |
 | `offline.cache_mb` | OFF-cache |
+| `troubleshooting.anonymize_file_names` | UI-report-anon |

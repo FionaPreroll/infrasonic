@@ -75,8 +75,9 @@ a preset, `0` resets a row and Space turns it on or off.
 
 `F9` opens Settings: Playback and Offline and storage (`Enter` or `J` steps a setting to its next
 value, `K` back), Appearance, Local music (`a` adds a folder, `x` leaves one inside it out, `d`
-removes, `R` reads them again), Servers, Troubleshooting (the log; `e` saves an error report for
-the developer next to the log file) and About infrasonic. Changes are saved in the configuration
+removes, `R` reads them again; below them the files whose tags could not be read), Servers,
+Troubleshooting (the log; `e` saves an error report for the developer next to the log file, `n`
+switches whether it anonymizes the file names, which the log here keeps) and About infrasonic. Changes are saved in the configuration
 file.
 
 ## Also included

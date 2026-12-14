@@ -128,6 +128,8 @@
  "search.title": "Suche: {q}",
  "settings.about": "Über infrasonic",
  "settings.add_server": "Server hinzufügen",
+ "settings.anonymize": "Dateinamen anonymisieren",
+ "settings.anonymize_hint": "Der Fehlerbericht zeigt <path 1>.mp3 statt jedes Pfads, also keine Namen von Dateien, Ordnern oder Nutzern.",
  "settings.as_system": "Wie das System",
  "settings.auto": "Automatisch",
  "settings.backend": "Wiedergabe über",

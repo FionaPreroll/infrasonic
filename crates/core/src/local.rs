@@ -120,16 +120,29 @@ pub struct ScanProgress {
     pub total: usize,
 }
 
+/// A file of the library whose tags could not be read (LOC-unreadable).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unreadable {
+    /// Where it is: a path, or a document URI on Android.
+    pub location: String,
+    /// Where it is below its library folder, with `/` between the folders.
+    pub path: String,
+    /// What went wrong.
+    pub reason: String,
+}
+
 /// The library as grouped after the last scan or change.
 #[derive(Debug, Default)]
 pub struct View {
     pub library: Library,
+    /// The files whose tags could not be read, by where they are.
+    pub unreadable: Vec<Unreadable>,
     /// `local-folder:` id → library folder and path.
     folders: HashMap<String, (String, String)>,
 }
 
 impl View {
-    fn new(library: Library) -> Self {
+    fn new(library: Library, unreadable: Vec<Unreadable>) -> Self {
         let mut folders = HashMap::new();
         for s in &library.songs {
             let mut dir = s.path.rsplit_once('/').map_or("", |(d, _)| d);
@@ -144,7 +157,11 @@ impl View {
                 }
             }
         }
-        Self { library, folders }
+        Self {
+            library,
+            unreadable,
+            folders,
+        }
     }
 
     fn song(&self, s: &LocalSong, favorites: &HashSet<String>) -> ss::Child {
@@ -316,7 +333,16 @@ impl LocalLibrary {
         };
         let out = f(index)?;
         let library = Library::build(index.songs(), index.sidecars());
-        *self.view.write() = Arc::new(View::new(library));
+        let unreadable = index
+            .unreadable()
+            .into_iter()
+            .map(|s| Unreadable {
+                location: s.entry.location.clone(),
+                path: s.entry.path.clone(),
+                reason: s.unreadable.clone().unwrap_or_default(),
+            })
+            .collect();
+        *self.view.write() = Arc::new(View::new(library, unreadable));
         self.loaded.store(true, Ordering::Release);
         Ok(out)
     }
@@ -691,6 +717,10 @@ mod tests {
         let entries = lib::walk(&testdata(&root), &root);
         let report = library.scan(&[root], entries).unwrap();
         assert_eq!((report.added, report.unreadable.len()), (13, 1));
+        let unreadable = &library.view().unreadable;
+        assert_eq!(unreadable.len(), 1);
+        assert!(unreadable[0].location.ends_with("not audio.mp3"));
+        assert!(!unreadable[0].reason.is_empty());
         library
     }
 

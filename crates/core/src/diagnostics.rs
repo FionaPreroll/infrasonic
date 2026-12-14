@@ -376,17 +376,126 @@ pub fn server(info: &infrasonic_subsonic::ServerInfo) -> String {
 }
 
 /// The report users export for the developer: when it was made, `about` (the app, the device and the settings that
-/// matter, a `name: value` per line), then each section under its title.
-pub fn report(about: &str, sections: &[(&str, &str)]) -> String {
-    let mut out = format!(
-        "infrasonic error report, {} UTC\n\n{}\n",
-        format_time(now_ms()),
-        about.trim_end()
-    );
+/// matter, a `name: value` per line), then each section under its title. With `anonymous`, every path in it is
+/// replaced ([`anonymize`]), so that it shows no file names, folders or user names.
+pub fn report(about: &str, sections: &[(&str, &str)], anonymous: bool) -> String {
+    let mut body = about.trim_end().to_owned();
+    if anonymous {
+        body.push_str("\nFile names: anonymized");
+    }
+    body.push('\n');
     for (title, text) in sections {
-        let _ = write!(out, "\n== {title} ==\n{}\n", text.trim_end());
+        let _ = write!(body, "\n== {title} ==\n{}\n", text.trim_end());
+    }
+    if anonymous {
+        body = anonymize(&body);
+    }
+    format!(
+        "infrasonic error report, {} UTC\n\n{body}",
+        format_time(now_ms())
+    )
+}
+
+/// `text` with each path (`/home/…`, `~/…`, `C:\…`, `content://…`, `file://…`) replaced by `<path 1>`, `<path 2>`
+/// and so on, with its extension kept: `<path 1>.mp3`. The same path gets the same number, so that the report still
+/// tells which lines are about the same file. A path ends at a quote, a bracket, `: ` or `, `, or after its file
+/// name with an extension; without one, at those marks or the end of the line, taking the words up to there.
+pub fn anonymize(text: &str) -> String {
+    let mut numbers: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let mut rest = line;
+        while let Some(start) = path_start(rest) {
+            let path = path_at(&rest[start..]);
+            let next = numbers.len() + 1;
+            let n = *numbers.entry(path).or_insert(next);
+            out.push_str(&rest[..start]);
+            let _ = write!(out, "<path {n}>{}", extension(path));
+            rest = &rest[start + path.len()..];
+        }
+        out.push_str(rest);
     }
     out
+}
+
+/// Where the first path in `line` starts: after the start or one of the marks before a path.
+fn path_start(line: &str) -> Option<usize> {
+    let mut before = None;
+    for (i, c) in line.char_indices() {
+        let free = before.is_none_or(|b: char| b.is_whitespace() || "([{<\"'=,".contains(b));
+        before = Some(c);
+        if !free {
+            continue;
+        }
+        let rest = &line[i..];
+        let mut chars = rest.chars();
+        let (second, third) = (chars.next().and(chars.next()), chars.next());
+        let starts = match c {
+            '/' => second.is_some_and(|c| !c.is_whitespace()),
+            '~' => second == Some('/'),
+            c if c.is_ascii_alphabetic() => {
+                (second == Some(':') && matches!(third, Some('\\' | '/')))
+                    || rest.starts_with("content://")
+                    || rest.starts_with("file://")
+            }
+            _ => false,
+        };
+        if starts {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// The path at the start of `s`, up to where [`anonymize`] says it ends.
+fn path_at(s: &str) -> &str {
+    let mut end = s.len();
+    let mut chars = s.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        let next = chars.peek().map(|&(_, n)| n);
+        let stop = "\"'`()[]{}<>|;\t\r\n".contains(c)
+            || (matches!(c, ':' | ',') && next.is_none_or(char::is_whitespace));
+        if stop {
+            end = i;
+            break;
+        }
+    }
+    let path = s[..end].trim_end().trim_end_matches('.');
+    // With spaces, it ends after the first word with an extension that no folder follows: `/a/b c.mp3 in 3 ms`,
+    // `/a/St.Louis Blues/x.mp3`, but `/a/x.mp3` of `/a/x.mp3 and /b/y.mp3`.
+    let words: Vec<&str> = path.split(' ').collect();
+    let folders_until = words
+        .iter()
+        .rposition(|w| {
+            w.char_indices()
+                .any(|(i, c)| i > 0 && matches!(c, '/' | '\\'))
+        })
+        .unwrap_or(0);
+    let end = words
+        .iter()
+        .enumerate()
+        .skip(folders_until)
+        .find(|(_, w)| !extension(w).is_empty())
+        .map_or(path.len(), |(k, w)| {
+            words[..k].iter().map(|w| w.len() + 1).sum::<usize>() + w.len()
+        });
+    if end == 0 { &s[..1] } else { &path[..end] }
+}
+
+/// The extension of the file `path` names, with its dot (`.mp3`), or nothing.
+fn extension(path: &str) -> &str {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    match name.rfind('.') {
+        Some(dot) if dot > 0 && (2..=6).contains(&(name.len() - dot)) => {
+            let ext = &name[dot..];
+            if ext[1..].bytes().all(|b| b.is_ascii_alphanumeric()) {
+                ext
+            } else {
+                ""
+            }
+        }
+        _ => "",
+    }
 }
 
 #[cfg(test)]
@@ -545,8 +654,82 @@ mod tests {
 
     #[test]
     fn a_report_has_its_sections_under_titles() {
-        let r = report("App: infrasonic\n", &[("Log", "a\nb\n"), ("Empty", "")]);
+        let r = report(
+            "App: infrasonic\n",
+            &[("Log", "a\nb\n"), ("Empty", "")],
+            false,
+        );
         assert!(r.starts_with("infrasonic error report, 20"));
         assert!(r.contains("\n\nApp: infrasonic\n\n== Log ==\na\nb\n\n== Empty ==\n\n"));
+    }
+
+    #[test]
+    fn an_anonymous_report_shows_no_paths() {
+        let log = "2026-12-14 20:35:31.123 WARN  infrasonic_library::index: cannot read the tags of \
+                   /Users/fiona/Music/Mr. Brown/01 Song.mp3: failed to parse Mpeg file\n";
+        let r = report(
+            "App: infrasonic\nSystem: macos aarch64\n",
+            &[("Log", log)],
+            true,
+        );
+        assert!(r.starts_with("infrasonic error report, 20"));
+        assert!(r.contains("App: infrasonic\nSystem: macos aarch64\nFile names: anonymized\n"));
+        assert!(
+            r.contains("index: cannot read the tags of <path 1>.mp3: failed to parse Mpeg file\n"),
+            "{r}"
+        );
+        assert!(!r.contains("fiona") && !r.contains("Song"));
+    }
+
+    #[test]
+    fn paths_are_numbered_and_keep_their_extension() {
+        let cases = [
+            ("open /a/b c.flac: gone", "open <path 1>.flac: gone"),
+            ("loaded /a/b c.milk in 3 ms", "loaded <path 1>.milk in 3 ms"),
+            ("dir /Music/Some Folder", "dir <path 1>"),
+            (
+                "dir \"/Music/x\" and '~/y.ogg', ok",
+                "dir \"<path 1>\" and '<path 2>.ogg', ok",
+            ),
+            (
+                r"cannot open C:\Users\f\Music\a.opus (os error 2)",
+                "cannot open <path 1>.opus (os error 2)",
+            ),
+            (
+                "content://com.android.externalstorage.documents/tree/primary%3AMusic/document/primary%3AMusic%2FA.mp3: bad",
+                "<path 1>.mp3: bad",
+            ),
+            (
+                "file:///home/f/x.wav, /home/f/x.wav",
+                "<path 1>.wav, <path 2>.wav",
+            ),
+            (
+                "a /x.mp3 b /y.mp3 c /x.mp3",
+                "a <path 1>.mp3 b <path 2>.mp3 c <path 1>.mp3",
+            ),
+            ("/M/St.Louis Blues/x.mp3 read", "<path 1>.mp3 read"),
+            ("path=/var/lib/a.lrc", "path=<path 1>.lrc"),
+            (
+                "log /home/f/.local/state/infrasonic.log.",
+                "log <path 1>.log.",
+            ),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(anonymize(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn what_is_no_path_stays() {
+        for text in [
+            "https://music.example.org/rest/ping.view?u=x: 404",
+            "Streaming: 320 kbit/s opus, I/O error, 1 / 2",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
+            "2026-12-14 20:35:31.123 INFO  infrasonic_core::session: Navidrome 0.58.0, API 1.16.1",
+            "preset Foo - Bar.milk ran at 30 fps",
+            "/",
+        ] {
+            assert_eq!(anonymize(text), text);
+        }
     }
 }

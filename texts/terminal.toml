@@ -37,6 +37,10 @@ export_log = [
     "Save an error report for the developer (system, server, log)",
     "Fehlerbericht für die Entwicklerin speichern (System, Server, Log)",
 ]
+anonymize_file_names = [
+    "Anonymize the file names in the error report, or show them",
+    "Dateinamen im Fehlerbericht anonymisieren oder zeigen",
+]
 up = ["Up", "Hoch"]
 down = ["Down", "Runter"]
 page_up = ["Page up", "Seite hoch"]
@@ -140,6 +144,11 @@ added_to_playlist_one = ["Added 1 song to {name}", "1 Titel zu {name} hinzugefü
 bookmarked = ["Bookmark saved at {time}", "Lesezeichen bei {time} gespeichert"]
 bookmark_deleted = ["Bookmark deleted", "Lesezeichen gelöscht"]
 log_exported = ["Error report saved to {path}", "Fehlerbericht gespeichert unter {path}"]
+anonymized = [
+    "The error report shows no file names now; the log here keeps them",
+    "Der Fehlerbericht zeigt jetzt keine Dateinamen; das Log hier behält sie",
+]
+not_anonymized = ["The error report shows the file names now", "Der Fehlerbericht zeigt jetzt die Dateinamen"]
 scan_started = ["Library scan started", "Einlesen der Bibliothek gestartet"]
 playlist_created = ["Created playlist {name}", "Playlist {name} angelegt"]
 queue_saved = ["Saved the queue as {name}", "Warteschlange als {name} gespeichert"]
@@ -444,8 +453,19 @@ pinned_used_one = [
 ]
 clear_song_cache = ["Clear song cache", "Titel-Cache leeren"]
 log_keys = [
-    "{report} saves an error report · times in UTC",
-    "{report} speichert einen Fehlerbericht · Zeiten in UTC",
+    "{report} saves an error report · {names} file names in it: {state} · times in UTC",
+    "{report} speichert einen Fehlerbericht · {names} Dateinamen darin: {state} · Zeiten in UTC",
+]
+anonymized = ["anonymized", "anonymisiert"]
+not_anonymized = ["shown", "sichtbar"]
+unreadable = ["Unreadable files", "Nicht lesbare Dateien"]
+unreadable_hint = [
+    "The tags of {n} files could not be read; they are in the library with what their path says.",
+    "Die Tags von {n} Dateien ließen sich nicht lesen; sie stehen mit dem, was ihr Pfad sagt, in der Bibliothek.",
+]
+unreadable_hint_one = [
+    "The tags of 1 file could not be read; it is in the library with what its path says.",
+    "Die Tags von 1 Datei ließen sich nicht lesen; sie steht mit dem, was ihr Pfad sagt, in der Bibliothek.",
 ]
 
 [equalizer]

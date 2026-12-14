@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Local music by folder and artist (LOC-browse), and the folders left out of the library (LOC-folders).
+//! Local music by folder and artist (LOC-browse), the folders left out of the library (LOC-folders) and the files
+//! whose tags could not be read (LOC-unreadable).
 
 use std::path::{Path, PathBuf};
 
@@ -9,7 +10,10 @@ use rand::seq::SliceRandom;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::{Desktop, Listing, Msg};
-use crate::ui::{Crumb, FolderLine, Folders, Library, Settings, View};
+use crate::ui::{Crumb, FolderLine, Folders, Library, Settings, UnreadableFile, View};
+
+/// The files whose tags could not be read that Settings › Local music lists; the log names all of them.
+const SHOWN_UNREADABLE: usize = 200;
 
 impl Desktop {
     /// The local library's artists, as a tab of Local beside a server.
@@ -226,7 +230,8 @@ impl Desktop {
         self.scan();
     }
 
-    /// The library folders and those left out, as Settings › Local music shows them.
+    /// The library folders, those left out and the files that could not be read, as Settings › Local music shows
+    /// them.
     pub(super) fn show_folder_settings(&self, s: &Settings) {
         let local = &self.config.local;
         let path = |p: &PathBuf| SharedString::from(p.to_string_lossy().as_ref());
@@ -243,5 +248,17 @@ impl Desktop {
         s.set_excluded(ModelRc::new(VecModel::from(
             local.excluded.iter().map(path).collect::<Vec<_>>(),
         )));
+        let view = self.library.view();
+        s.set_unreadable(ModelRc::new(VecModel::from(
+            view.unreadable
+                .iter()
+                .take(SHOWN_UNREADABLE)
+                .map(|u| UnreadableFile {
+                    location: u.location.as_str().into(),
+                    reason: u.reason.as_str().into(),
+                })
+                .collect::<Vec<_>>(),
+        )));
+        s.set_unreadable_count(view.unreadable.len().min(i32::MAX as usize) as i32);
     }
 }

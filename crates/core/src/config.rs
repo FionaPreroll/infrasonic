@@ -73,7 +73,9 @@ pub struct Profile {
     pub certificate: Option<String>,
 }
 
-pub use crate::settings::{Appearance, Offline, Playback, ReplayGainSetting, Visualizer};
+pub use crate::settings::{
+    Appearance, Offline, Playback, ReplayGainSetting, Troubleshooting, Visualizer,
+};
 
 /// Settings only the terminal player has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -265,8 +267,8 @@ impl KeyList {
     }
 }
 
-/// The whole configuration file. `playback`, `offline` and `appearance` are the settings all
-/// players share (`crate::settings`), `ui` the ones only the terminal player has.
+/// The whole configuration file. `playback`, `offline`, `appearance` and `troubleshooting` are the
+/// settings all players share (`crate::settings`), `ui` the ones only the terminal player has.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -285,6 +287,8 @@ pub struct Config {
     pub visualizer: Visualizer,
     #[serde(skip_serializing_if = "is_default")]
     pub presets: PresetCollections,
+    #[serde(skip_serializing_if = "is_default")]
+    pub troubleshooting: Troubleshooting,
     /// Key binding overrides: `"context.action" = ["key", …]`, e.g. `"queue.remove" = "x"`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub keys: BTreeMap<String, KeyList>,
@@ -716,6 +720,7 @@ mod tests {
         });
         c.visualizer.seconds = 1;
         c.presets.own.push("x".into());
+        c.troubleshooting.anonymize_file_names = true;
         c.keys
             .insert("queue.remove".into(), KeyList::One("x".into()));
 

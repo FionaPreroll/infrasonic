@@ -378,7 +378,7 @@ fun LocalSettingsScreen() {
     val unreachable by Graph.local.unreachable.collectAsState()
     val scanning by Graph.local.scanning.collectAsState()
     val songs by Graph.local.songs.collectAsState()
-    val last by Graph.local.lastScan.collectAsState()
+    val unreadable by Graph.local.unreadable.collectAsState()
     var removing by remember { mutableStateOf<LocalRoot?>(null) }
     val excluded by Graph.local.excluded.collectAsState()
     val pick = rememberLauncherForActivityResult(OpenFolder) { uri -> uri?.let { Graph.local.addTree(it) } }
@@ -391,10 +391,9 @@ fun LocalSettingsScreen() {
         if (scanning) ScanProgress()
         LazyColumn {
             item {
-                val unreadable = last?.unreadable?.size ?: 0
                 val status = when {
                     scanning -> stringResource(R.string.local_scanning)
-                    unreadable > 0 -> pluralStringResource(R.plurals.local_unreadable, unreadable, unreadable)
+                    unreadable.isNotEmpty() -> pluralStringResource(R.plurals.local_unreadable, unreadable.size, unreadable.size)
                     else -> null
                 }
                 ListItem(
@@ -477,6 +476,23 @@ fun LocalSettingsScreen() {
                         Icon(Icons.Default.FolderOff, null)
                         Text(stringResource(R.string.local_exclude), Modifier.padding(start = 8.dp))
                     }
+                }
+            }
+            if (unreadable.isNotEmpty()) {
+                item {
+                    SectionTitle(stringResource(R.string.local_unreadable_files))
+                    Text(
+                        stringResource(R.string.local_unreadable_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+                items(unreadable, key = { "unreadable:" + it.location }) { f ->
+                    ListItem(
+                        leadingContent = { Icon(Icons.Default.Warning, null) },
+                        headlineContent = { Text(f.path) },
+                        supportingContent = { Text(f.reason) },
+                    )
                 }
             }
         }

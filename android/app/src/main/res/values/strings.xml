@@ -90,6 +90,8 @@
     <string name="local_device_music_hint">Finds the music in every folder, new ones too. Covers and lyrics then only come from the files themselves.</string>
     <string name="local_folders">Library folders</string>
     <string name="local_excluded">Excluded folders</string>
+    <string name="local_unreadable_files">Unreadable files</string>
+    <string name="local_unreadable_hint">Their tags could not be read; they are in the library with what their path says.</string>
     <string name="local_excluded_hint">Music in these folders and the folders inside them stays out of the library.</string>
     <string name="local_exclude">Exclude a folder</string>
     <string name="local_rescan">Scan again</string>
@@ -303,6 +305,8 @@
     <string name="error_report_wormhole">Send error report with Flexwormhole</string>
     <string name="error_report_wormhole_hint">Flexwormhole shows a code; receive it on your computer with wormhole receive</string>
     <string name="error_report_share_failed">The error report could not be shared</string>
+    <string name="anonymize_file_names">Anonymize file names</string>
+    <string name="anonymize_file_names_hint">The error report shows &lt;path 1&gt;.mp3 instead of each path, so no names of files, folders or users.</string>
     <string name="export_config">Export for desktop and terminal</string>
     <string name="export_config_hint">Settings, servers and equalizer as config.toml for the desktop and terminal players</string>
     <string name="export_config_passwords">With passwords, the file holds the passwords and API keys in plain text: keep it safe and delete it once copied. Servers with token login keep no password; the players ask for it.</string>

@@ -110,6 +110,11 @@ local_device_music_hint = [
 ]
 local_folders = ["Library folders", "Ordner der Bibliothek"]
 local_excluded = ["Excluded folders", "Ausgeschlossene Ordner"]
+local_unreadable_files = ["Unreadable files", "Nicht lesbare Dateien"]
+local_unreadable_hint = [
+    "Their tags could not be read; they are in the library with what their path says.",
+    "Ihre Tags ließen sich nicht lesen; sie stehen mit dem, was ihr Pfad sagt, in der Bibliothek.",
+]
 local_excluded_hint = [
     "Music in these folders and the folders inside them stays out of the library.",
     "Musik in diesen Ordnern und ihren Unterordnern kommt nicht in die Bibliothek.",
@@ -438,6 +443,11 @@ error_report_wormhole_hint = [
 error_report_share_failed = [
     "The error report could not be shared",
     "Der Fehlerbericht konnte nicht geteilt werden",
+]
+anonymize_file_names = ["Anonymize file names", "Dateinamen anonymisieren"]
+anonymize_file_names_hint = [
+    "The error report shows <path 1>.mp3 instead of each path, so no names of files, folders or users.",
+    "Der Fehlerbericht zeigt <path 1>.mp3 statt jedes Pfads, also keine Namen von Dateien, Ordnern oder Nutzern.",
 ]
 export_config = ["Export for desktop and terminal", "Für Desktop und Terminal exportieren"]
 export_config_hint = [

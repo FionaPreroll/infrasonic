@@ -751,7 +751,7 @@ impl App {
     }
 
     /// Write the error report for the developer next to the log file: the system, the server, the
-    /// playback settings and the log, of earlier runs too.
+    /// playback settings and the log, of earlier runs too; without paths if the settings say so.
     pub(crate) fn export_log(&mut self) {
         let journal = &self.log.buffer;
         let dir = journal
@@ -760,7 +760,11 @@ impl App {
             .unwrap_or_default();
         let stamp = format_time(now_ms()).replace([' ', ':'], "-");
         let path = dir.join(format!("infrasonic-report-{}.txt", &stamp[..19]));
-        let text = diagnostics::report(&self.about(), &[("Log", &journal.text())]);
+        let text = diagnostics::report(
+            &self.about(),
+            &[("Log", &journal.text())],
+            self.config.troubleshooting.anonymize_file_names,
+        );
         match std::fs::write(&path, text) {
             Ok(()) => self.info(t!("status.log_exported", path = path.display())),
             Err(e) => self.error(t!("error.export_log", e = e)),

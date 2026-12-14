@@ -218,6 +218,8 @@ reporting: an error report is a file that you send yourself, if you want.
 Every player can save an error report for the developer: Settings › Troubleshooting (in the
 terminal player `F9`, then `e`). It holds the build, the system, the settings that matter and the
 recent log. Please attach it to a [bug report](https://github.com/FionaPreroll/infrasonic/issues/new?template=bug_report.yml).
+If you would rather not show the names of your files and folders, switch on "Anonymize file
+names" there first (`n` in the terminal player): each path in the report becomes `<path 1>.mp3`.
 Where the logs are is in [docs/CONFIG.md](docs/CONFIG.md#logs-and-error-reports).
 
 On a TV without a save dialog, the app writes the report to its own folder; from a computer:
