@@ -10,6 +10,10 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 
 ### Added
 
+- Android: Settings › Troubleshooting › Export for desktop and terminal saves the servers, the
+  settings and the equalizer as the `config.toml` the desktop and terminal players read, to move
+  to them. Passwords and API keys only go in when asked for, with a warning that the file then
+  holds them in plain text.
 - Terminal player: ready-made builds for Linux (x86_64), macOS (Apple silicon) and Windows in
   the release `terminal-latest`, renewed with every change of the player, so it no longer has to
   be built with Cargo.

@@ -40,6 +40,7 @@ import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.ReplayGainSetting
 import io.github.fionapreroll.infrasonic.core.SettingsLanguage
 import io.github.fionapreroll.infrasonic.core.coreVersion
+import io.github.fionapreroll.infrasonic.core.logMessage
 import io.github.fionapreroll.infrasonic.data.ErrorReport
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.data.ThemeMode
@@ -358,6 +359,51 @@ internal fun troubleshootingSettings(): List<Setting> {
         if ((shareTargets - ErrorReport.FLEXWORMHOLE).isNotEmpty()) {
             link(R.string.error_report_share, stringResource(R.string.error_report_share_hint)) { share(null) }
         }
+        if (ErrorReport.canPick(context)) {
+            val export = stringResource(R.string.export_config)
+            row(export) { ExportConfigRow(export) }
+        }
+    }
+}
+
+/**
+ * The settings and servers as the `config.toml` of the desktop and terminal players, saved where the user picks.
+ * Passwords and API keys only go in when asked for, as the file holds them in plain text.
+ */
+@Composable
+private fun ExportConfigRow(title: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var asking by remember { mutableStateOf(false) }
+    var withSecrets by remember { mutableStateOf(false) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/toml")) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val text = Graph.core.exportConfig(withSecrets)
+                        val out = context.contentResolver.openOutputStream(uri) ?: error("no stream for $uri")
+                        out.use { it.write(text.toByteArray()) }
+                    }.onFailure { logMessage("warn", "cannot export the settings: $it") }.isSuccess
+                }
+                context.toast(if (saved) R.string.export_config_saved else R.string.export_config_failed)
+            }
+        }
+    }
+    LinkRow(title, stringResource(R.string.export_config_hint)) { asking = true }
+    if (asking) {
+        fun export(secrets: Boolean) {
+            asking = false
+            withSecrets = secrets
+            save.launch("config.toml")
+        }
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            confirmButton = { TextButton(onClick = { export(false) }) { Text(stringResource(R.string.export_config_without)) } },
+            dismissButton = { TextButton(onClick = { export(true) }) { Text(stringResource(R.string.export_config_with)) } },
+            title = { Text(title) },
+            text = { Text(stringResource(R.string.export_config_passwords)) },
+        )
     }
 }
 
