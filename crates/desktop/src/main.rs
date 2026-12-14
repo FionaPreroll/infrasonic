@@ -1371,6 +1371,56 @@ mod tests {
                 ui.window().dispatch_event(event);
             }
             assert_eq!(asked.get(), 1, "{name}: bookmarked by key");
+            // The server's folders: the index of its music folder, an artist's folder, an album's folder with its
+            // songs, and back up the way.
+            screen.desktop.borrow_mut().show_server_folders();
+            let folders = ui.global::<Folders>();
+            // The index: letters, folders and no way back up.
+            screen.until(&format!("{name}: the folder index"), || {
+                let lines = folders.get_lines();
+                folders.get_crumbs().row_count() == 0
+                    && lines.iter().any(|l| l.kind == 3)
+                    && lines.iter().any(|l| l.kind == 0)
+            });
+            assert!(folders.get_server());
+            let folder = |name: &str| {
+                folders
+                    .get_lines()
+                    .iter()
+                    .find(|l| l.kind == 0 && l.name.contains(name))
+                    .map(|l| l.id.to_string())
+            };
+            if name == "navidrome" {
+                screen.shoot("server-folders", 1280, 800);
+            }
+            let quartet = folder("Codec Quartet").expect("the quartet's folder");
+            folders.invoke_open(quartet.as_str().into());
+            screen.until(&format!("{name}: the quartet's folder"), || {
+                folder("Formats Live").is_some()
+            });
+            let album = folder("Formats Live").expect("the album's folder");
+            folders.invoke_open(album.as_str().into());
+            screen.until(&format!("{name}: the album's songs"), || {
+                folders.get_songs() == 4
+            });
+            assert_eq!(folders.get_crumbs().row_count(), 3, "{name}: the way down");
+            if name == "navidrome" {
+                screen.shoot("server-folder", 1280, 800);
+            }
+            folders.invoke_open(quartet.as_str().into());
+            screen.until(&format!("{name}: back up"), || {
+                folders.get_crumbs().row_count() == 2 && folder("Formats Live").is_some()
+            });
+            // Playing a folder gathers the songs below it.
+            folders.invoke_play(quartet.as_str().into());
+            let desktop = Rc::clone(&screen.desktop);
+            screen.until(&format!("{name}: the quartet plays"), || {
+                let queue = desktop.borrow().queued();
+                // gonic names the album after its folder, "Formats Live (2025)".
+                queue.len() == 4
+                    && (queue.iter()).all(|e| e.track.album.starts_with("Formats Live"))
+            });
+
             // Local beside the server: its artists are the local library's.
             screen.desktop.borrow_mut().show_local_artists();
             screen.settle(1280, 800);

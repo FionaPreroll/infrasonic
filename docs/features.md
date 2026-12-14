@@ -77,7 +77,7 @@ in a side panel at the player.
 |---|---|---|---|---|---|---|
 | LIB-browse | Artists, albums, songs | ✓ | ✓ | ✓ | ✓ | each player |
 | LIB-songs | All songs as a section | ✓ | ✓ | ✓ | ✓ | subsonic |
-| LIB-folders | The server's folders | ✓ | – | ✓ | – | each player |
+| LIB-folders | The server's folders | ✓ | – | ✓ | ✓ | each player |
 | LIB-lists | Album lists (NAV-structure) | ✓ | ✓ | ✓ | ✓ | each player |
 | LIB-genres | Albums and songs by genre | ✓ | ✓ | ✓ | ✓ | each player |
 | LIB-years | Albums by year | ✓ (by decade) | ✓ | ✓ | ✓ (by decade) | each player |

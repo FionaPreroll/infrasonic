@@ -10,6 +10,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: the server's folders, under Folders in the sidebar. The index comes by letter,
+  with a chip for each music folder where the server has several; a folder shows its subfolders
+  and songs, and plays, shuffles or queues everything below it.
 - Desktop player: a tag editor for local music, from an album's tag button, a folder's ⋯ menu
   or the menu on songs picked. It shows what the songs share (album, album artist, artist, genre,
   year, disc, compilation, cover) and each song's number, title and artist beside its file name,

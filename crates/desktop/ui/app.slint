@@ -143,6 +143,8 @@ export global Library {
     in-out property <bool> artists-local;
     callback show-local-artists;
     callback show-folders;
+    // The server's folders (LIB-folders).
+    callback show-server-folders;
     // Back from an artist: to the artists it was opened from.
     callback artists-back;
     callback sort-genres(int);
@@ -401,14 +403,24 @@ component FoldersView inherits VerticalLayout {
         padding-right: root.pad;
         spacing: 16px;
         PageTitle {
-            title: Library.server ? @tr("Local") : @tr("Folders");
-            count: @tr("{n} song" | "{n} songs" % Folders.songs);
+            title: Library.server && !Folders.server ? @tr("Local") : @tr("Folders");
+            count: Folders.server && Folders.songs == 0 ? "" : @tr("{n} song" | "{n} songs" % Folders.songs);
         }
-        if Library.server: LocalTabs {
+        if Library.server && !Folders.server: LocalTabs {
             selected: 2;
         }
+        // The server's music folders, where it has several.
+        if Folders.server && Folders.roots.length > 1: HorizontalLayout {
+            alignment: start;
+            spacing: Tokens.space * 2;
+            for r in Folders.roots: Chip {
+                text: r.name;
+                current: r.id == Folders.root;
+                clicked => { Folders.choose-root(r.id); }
+            }
+        }
     }
-    if Library.empty: VerticalLayout {
+    if Library.empty && !Folders.server: VerticalLayout {
         padding-left: root.pad;
         padding-right: root.pad;
         spacing: Tokens.space * 4;
@@ -628,6 +640,11 @@ component MoreView inherits VerticalLayout {
         icon: Icons.playlists;
         name: @tr("Playlists");
         clicked => { Library.show-playlists(); }
+    }
+    if Library.server: NavItem {
+        icon: Icons.folder-tree;
+        name: @tr("Folders");
+        clicked => { Library.show-server-folders(); }
     }
     if Library.server: NavItem {
         icon: Icons.folder;
@@ -978,10 +995,17 @@ export component App inherits Window {
                                 clicked => { Library.show-playlists(); }
                             }
                             if Library.server: NavItem {
+                                icon: Icons.folder-tree;
+                                name: root.expanded ? @tr("Folders") : "";
+                                label: @tr("Folders");
+                                current: Library.view == View.folders && Folders.server;
+                                clicked => { Library.show-server-folders(); }
+                            }
+                            if Library.server: NavItem {
                                 icon: Icons.folder;
                                 name: root.expanded ? @tr("Local") : "";
                                 label: @tr("Local");
-                                current: (Library.view == View.albums && Library.list == AlbumList.local) || Library.view == View.folders || ((Library.view == View.artists || Library.view == View.artist) && Library.artists-local);
+                                current: (Library.view == View.albums && Library.list == AlbumList.local) || (Library.view == View.folders && !Folders.server) || ((Library.view == View.artists || Library.view == View.artist) && Library.artists-local);
                                 clicked => { Library.show-list(AlbumList.local); }
                             }
                             if !Library.server: NavItem {
