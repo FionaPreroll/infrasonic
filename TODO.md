@@ -37,9 +37,4 @@ After the items above:
   its own (`infrasonic-opus-decoder`), use it through
   `opus-decoder = { package = "infrasonic-opus-decoder", … }` and drop the patch; switch back
   once upstream releases the fixes. Offer the two fixes upstream as a pull request meanwhile.
-
-## Distribution
-
-- Android: prepare the F-Droid release (the recipe draft is in `android/fdroid`).
-- Desktop, Linux: prepare a Flatpak.
-- Homebrew (macOS, Linux): formulae for the desktop and terminal players.
+- Publish on F-Droid, Flathub and in the Homebrew tap ([docs/distribution.md](docs/distribution.md)).

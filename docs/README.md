@@ -12,6 +12,7 @@ For developers:
 - [building.md](building.md): building each player on your own machine.
 - [testing.md](testing.md): the kinds of tests and how to run them, coverage.
 - [ci.md](ci.md): the workflows, the rolling builds, releases and signing.
+- [distribution.md](distribution.md): F-Droid, Flathub and Homebrew: the recipes and how to publish.
 - [profiling.md](profiling.md): benches and the preset bench.
 - [features.md](features.md): what each player has and where (the feature catalogue).
 - [design.md](design.md): how the players look and feel.

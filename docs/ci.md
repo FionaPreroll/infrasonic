@@ -54,8 +54,8 @@ in another directory apart from the signature (the check F-Droid makes). The key
 GitHub environment `android-release` as the secrets `ANDROID_KEYSTORE_BASE64`,
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`; only jobs that set
 `environment: android-release` see them. `PLAY_SERVICE_ACCOUNT_JSON` there turns on the upload
-to Google Play. The store texts are in `fastlane/metadata/android`, the F-Droid recipe draft in
-`android/fdroid`.
+to Google Play. The store texts are in `fastlane/metadata/android`, the F-Droid recipe in
+`android/fdroid` ([distribution.md](distribution.md)).
 
 ## Good to know
 

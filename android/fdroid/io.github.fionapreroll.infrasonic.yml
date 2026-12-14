@@ -2,7 +2,9 @@
 # AllowedAPKSigningKeys is the SHA-256 of the release certificate
 #   apksigner verify --print-certs infrasonic-android-X.Y.Z.apk | grep SHA-256
 Categories:
+  - Local Media Player
   - Multimedia
+  - Online Media Player
 License: GPL-3.0-only
 SourceCode: https://github.com/FionaPreroll/infrasonic
 IssueTracker: https://github.com/FionaPreroll/infrasonic/issues
@@ -24,6 +26,8 @@ Builds:
       - apt-get update
       - apt-get install -y openjdk-21-jdk-headless libasound2-dev pkg-config
       - update-alternatives --auto java
+    gradle:
+      - store
     output: build/outputs/apk/store/release/app-store-release-unsigned.apk
     srclibs:
       - rustup@1.28.2
@@ -35,8 +39,6 @@ Builds:
       - rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
       - cargo install cargo-ndk --version 4.1.2 --locked
     ndk: 29.0.14206865
-    gradle:
-      - store
 
 AllowedAPKSigningKeys: 2d312fd69d899426f94b86ab1a0dd789a023f112c605a93c0ad621ff7a951d3d
 

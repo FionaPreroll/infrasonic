@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Flatpak of the desktop player, for Flathub. Built from source without network, as Flathub builds: the crates come
+# from cargo-sources.json, which flatpak-cargo-generator writes from Cargo.lock (docs/distribution.md). The Rust of
+# the SDK extension must be at least the version in rust-toolchain.toml.
+id: io.github.fionapreroll.infrasonic.desktop
+runtime: org.freedesktop.Platform
+runtime-version: "25.08"
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: infrasonic-desktop
+finish-args:
+  # The window: Wayland, else X11; the GPU for the visualizer.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # Sound through PulseAudio or PipeWire's PulseAudio service (cpal's ALSA goes there).
+  - --socket=pulseaudio
+  # The server.
+  - --share=network
+  # The music folders; the tag editor writes into them. Other folders: flatpak override --filesystem=…
+  - --filesystem=xdg-music
+  # The media keys and the system's player widgets (MPRIS), and passwords in the system's keyring.
+  - --own-name=org.mpris.MediaPlayer2.infrasonic
+  - --talk-name=org.freedesktop.secrets
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/infrasonic/cargo
+    CARGO_NET_OFFLINE: "true"
+modules:
+  - name: infrasonic
+    buildsystem: simple
+    build-commands:
+      - cargo --offline fetch --manifest-path Cargo.toml --verbose
+      - cargo --offline build --release --locked -p infrasonic-desktop
+      - install -Dm755 target/release/infrasonic-desktop /app/bin/infrasonic-desktop
+      - >-
+        desktop-file-edit --set-icon=io.github.fionapreroll.infrasonic.desktop
+        crates/desktop/packaging/infrasonic.desktop
+      - >-
+        install -Dm644 crates/desktop/packaging/infrasonic.desktop
+        /app/share/applications/io.github.fionapreroll.infrasonic.desktop.desktop
+      - >-
+        install -Dm644 crates/desktop/packaging/io.github.fionapreroll.infrasonic.desktop.metainfo.xml
+        /app/share/metainfo/io.github.fionapreroll.infrasonic.desktop.metainfo.xml
+      - >-
+        install -Dm644 crates/web/www/icon-512.png
+        /app/share/icons/hicolor/512x512/apps/io.github.fionapreroll.infrasonic.desktop.png
+      - install -Dm644 LICENSE /app/share/licenses/io.github.fionapreroll.infrasonic.desktop/LICENSE
+      - >-
+        install -Dm644 design/fonts/Figtree-OFL.txt
+        /app/share/licenses/io.github.fionapreroll.infrasonic.desktop/Figtree-OFL.txt
+    sources:
+      - type: git
+        url: https://github.com/FionaPreroll/infrasonic.git
+        tag: v1.0.0-rc1
+      - cargo-sources.json
