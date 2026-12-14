@@ -13,10 +13,10 @@ brackets are those of [`docs/features.md`](docs/features.md).
 
 ## Features
 
-- Tests: the soak test for every build, not only the core.
 - Coverage: once the numbers have settled, make the Codecov targets binding (drop
   `informational` in `codecov.yml`).
 - Coverage: measure the Android app's Kotlin code too (Kover).
+- Tests: a soak test of the app's Kotlin side on the emulator; the soak tests cover its Rust.
 
 ## Documentation
 

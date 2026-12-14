@@ -3007,6 +3007,11 @@ impl Desktop {
         self.session.snapshot().queue
     }
 
+    #[cfg(test)]
+    pub fn snapshot(&self) -> Snapshot {
+        self.session.snapshot()
+    }
+
     /// Follow the engine.
     pub fn tick(&mut self) {
         let snapshot = self.session.snapshot();

@@ -65,6 +65,7 @@ raw-window-handle = "0.6"
 slint-build = "~1.19"
 
 [dev-dependencies]
+infrasonic-e2e = { path = "../e2e" }
 tempfile.workspace = true
 wiremock.workspace = true
 

@@ -15,39 +15,10 @@ use std::time::{Duration, Instant};
 
 use infrasonic_core::settings::Playback;
 use infrasonic_core::{Session, SessionEvent};
+use infrasonic_e2e::soak::{Growth, Rng};
 use infrasonic_e2e::{Server, null_output, servers};
 use infrasonic_engine::{Command, Event, PlayState, RepeatMode};
 use infrasonic_subsonic::Child;
-
-/// Small deterministic PRNG (xorshift64*), so that a seed replays a run.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
-    }
-    fn below(&mut self, n: usize) -> usize {
-        (self.next() % n.max(1) as u64) as usize
-    }
-    fn unit(&mut self) -> f64 {
-        (self.next() >> 11) as f64 / (1u64 << 53) as f64
-    }
-}
-
-/// Resident memory in KiB and thread count of this process (Linux only).
-fn process_stats() -> Option<(u64, u64)> {
-    let s = std::fs::read_to_string("/proc/self/status").ok()?;
-    let field = |name: &str| {
-        s.lines()
-            .find_map(|l| l.strip_prefix(name))
-            .and_then(|v| v.split_whitespace().next())
-            .and_then(|v| v.parse().ok())
-    };
-    Some((field("VmRSS:")?, field("Threads:")?))
-}
 
 #[derive(Debug, Default)]
 struct Stats {
@@ -119,13 +90,10 @@ async fn soak(server: &Server, secs: u64, seed: u64) {
     assert!(!songs.is_empty());
     session.play_songs(&songs, 0);
 
-    let mut rng = Rng(seed | 1);
+    let mut rng = Rng::new(seed);
     let mut stats = Stats::default();
-    let start = Instant::now();
-    let deadline = start + Duration::from_secs(secs);
-    let warmup = Duration::from_secs((secs / 10).clamp(5, 120));
-    let mut baseline: Option<(u64, u64)> = None;
-    let mut peak_threads = 0;
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    let mut growth = Growth::new(secs);
     let mut last_progress = Instant::now();
     let mut last_position = (0u64, 0.0f64);
     let mut errors = Vec::new();
@@ -184,21 +152,12 @@ async fn soak(server: &Server, secs: u64, seed: u64) {
             session.play_songs(&songs, rng.below(songs.len()));
         }
 
-        if let Some((rss, threads)) = process_stats() {
-            peak_threads = peak_threads.max(threads);
-            if baseline.is_none() && start.elapsed() > warmup {
-                baseline = Some((rss, threads));
-            }
-        }
+        growth.sample();
     }
 
     session.send(Command::Stop);
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let end = process_stats();
-    eprintln!(
-        "{}: {secs}s seed {seed}: {stats:?}, baseline {baseline:?}, end {end:?}, peak threads {peak_threads}",
-        server.name
-    );
+    eprintln!("{}: {secs}s seed {seed}: {stats:?}", server.name);
     assert!(
         errors.is_empty(),
         "{}: errors (seed {seed}): {errors:#?}",
@@ -214,40 +173,15 @@ async fn soak(server: &Server, secs: u64, seed: u64) {
         "{}: engine slow to answer: {stats:?}",
         server.name
     );
-    if let (Some((rss0, threads0)), Some((rss1, threads1))) = (baseline, end) {
-        // Loader threads come and go; a steady growth means a leak.
-        assert!(
-            threads1 <= threads0 + 8,
-            "{}: threads {threads0} -> {threads1}",
-            server.name
-        );
-        assert!(
-            rss1 <= rss0 + 64 * 1024,
-            "{}: RSS {rss0} KiB -> {rss1} KiB",
-            server.name
-        );
-    }
+    growth.check(&server.name, 64 * 1024);
     session.shutdown().await.expect("shutdown");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn soak_random_commands() {
-    let Some(secs) = std::env::var("INFRASONIC_SOAK_SECS")
-        .ok()
-        .and_then(|s| s.parse::<u64>().ok())
-    else {
-        eprintln!("INFRASONIC_SOAK_SECS not set; skipping soak test");
+    let Some((secs, seed)) = infrasonic_e2e::soak::from_env() else {
         return;
     };
-    let seed = std::env::var("INFRASONIC_SOAK_SEED")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or_else(|| {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos() as u64)
-                .unwrap_or(1)
-        });
     for s in servers() {
         soak(&s, secs, seed).await;
     }

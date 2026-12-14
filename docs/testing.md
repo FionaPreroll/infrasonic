@@ -21,7 +21,7 @@ of sleeping a fixed time; CI runners are slow.
 | Android, Kotlin | `android/app/src/test` (JVM, against the servers) | `scripts/e2e-servers.sh android/gradlew -p android :app:testGithubDebugUnitTest` |
 | Android, on a device | `android/app/src/androidTest` (phone and TV, with screenshots) | `scripts/android-device-test.sh` on a running emulator; CI only |
 | Fuzzing | `fuzz/fuzz_targets` (every parser of outside input) | `scripts/fuzz.sh 60` (60 s per target; needs nightly and cargo-fuzz) |
-| Soak | `crates/e2e/tests/soak.rs` (plays, seeks and skips for a long time) | `INFRASONIC_SOAK_SECS=600 scripts/e2e-servers.sh cargo test --release -p infrasonic-e2e --test soak -- --nocapture` |
+| Soak | Each build for a long time, with random commands, keys or clicks: `crates/e2e/tests/soak.rs` (the core), `crates/ffi/tests/soak.rs` (the app's calls), `crates/tui/tests/soak.rs` (keys), `soak_random_actions` in `crates/desktop` and `crates/web/tests/soak.mjs` (Chromium). They check for errors, a consistent queue, playback that moves on, and memory and threads that stay flat. | see below |
 | Benches | `crates/engine/benches`, `crates/library/benches` | see [profiling.md](profiling.md) |
 
 `scripts/e2e-servers.sh COMMAND` starts Navidrome and gonic in Docker with `testdata/music`, runs
@@ -37,6 +37,20 @@ scripts/e2e-servers.sh node crates/web/tests/browser.mjs http://127.0.0.1:8098/ 
 ```
 
 The browsers are `chromium`, `firefox` and `webkit`; it needs Playwright.
+
+**Soak.** `INFRASONIC_SOAK_SECS` sets the seconds per server, `INFRASONIC_SOAK_SEED` replays a run (the
+nightly run uses its run id); without the first, the soak tests skip themselves.
+
+```sh
+export INFRASONIC_SOAK_SECS=600
+scripts/e2e-servers.sh cargo test --release -p infrasonic-e2e --test soak -- --nocapture    # core
+scripts/e2e-servers.sh cargo test --release -p infrasonic-ffi --test soak -- --nocapture    # app (Rust)
+scripts/e2e-servers.sh cargo test --release -p infrasonic --test soak -- --nocapture        # terminal
+scripts/e2e-servers.sh cargo test --release -p infrasonic-desktop soak -- --nocapture       # desktop, on its own
+scripts/e2e-servers.sh node crates/web/tests/soak.mjs http://127.0.0.1:8098/ chromium       # web, served as above
+```
+
+The app's Kotlin side has no soak test yet (see TODO.md): it needs the emulator for a long time.
 
 **Fuzzing.** What a fuzz target finds becomes a test. A crash's input is in
 `fuzz/artifacts/TARGET/` locally, or in the artifact `fuzz-artifacts-TARGET` of the nightly run.

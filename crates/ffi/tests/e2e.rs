@@ -10,6 +10,9 @@ use infrasonic_e2e::{library, servers};
 use infrasonic_ffi::*;
 use parking_lot::Mutex;
 
+mod common;
+use common::block;
+
 #[derive(Default)]
 struct Recorder(Mutex<Vec<PlayerEvent>>);
 
@@ -50,28 +53,6 @@ fn app(dir: &tempfile::TempDir, speed: f64) -> Arc<Infrasonic> {
         speed,
     )
     .expect("app")
-}
-
-/// Run an async call the way Kotlin does: from a thread outside the runtime.
-/// A minimal executor: the futures only wait for runtime tasks.
-fn block<T>(f: impl Future<Output = T>) -> T {
-    use std::pin::pin;
-    use std::task::{Context, Poll, Wake, Waker};
-    struct ThreadWaker(std::thread::Thread);
-    impl Wake for ThreadWaker {
-        fn wake(self: Arc<Self>) {
-            self.0.unpark();
-        }
-    }
-    let waker = Waker::from(Arc::new(ThreadWaker(std::thread::current())));
-    let mut cx = Context::from_waker(&waker);
-    let mut f = pin!(f);
-    loop {
-        if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {
-            return v;
-        }
-        std::thread::park_timeout(Duration::from_millis(50));
-    }
 }
 
 /// Poll a future once, then drop it, as a coroutine cancelled at once.

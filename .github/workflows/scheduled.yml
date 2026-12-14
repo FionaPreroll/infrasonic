@@ -50,18 +50,63 @@ jobs:
           name: fuzz-artifacts-${{ matrix.target }}
           path: fuzz/artifacts
 
+  # Each build for a long time against the servers: the core, the app's Rust (the Kotlin interface), the terminal and
+  # desktop players, and the web player in Chromium.
   soak:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [core, app, terminal, desktop, web]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo test --release --no-run -p infrasonic-e2e --test soak
+        with:
+          key: soak-${{ matrix.build }}
+      - name: wasm-bindgen CLI
+        if: matrix.build == 'web'
+        run: |
+          v=$(cargo metadata --format-version 1 --locked | jq -r '.packages[] | select(.name=="wasm-bindgen") | .version')
+          cargo install wasm-bindgen-cli --version "$v" --locked
+      - if: matrix.build == 'web'
+        run: scripts/web.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.build == 'web'
+        with:
+          node-version: 22
+      - name: Playwright
+        if: matrix.build == 'web'
+        run: |
+          npm install --no-save --prefix crates/web/tests playwright@1
+          npx --prefix crates/web/tests playwright install --with-deps chromium
+      - name: Build
+        if: matrix.build != 'web'
+        env:
+          BUILD: ${{ matrix.build }}
+        run: |
+          case "$BUILD" in
+            core) cargo test --release --no-run -p infrasonic-e2e --test soak ;;
+            app) cargo test --release --no-run -p infrasonic-ffi --test soak ;;
+            terminal) cargo test --release --no-run -p infrasonic --test soak ;;
+            desktop) cargo test --release --no-run -p infrasonic-desktop ;;
+          esac
       - name: Soak
         env:
+          BUILD: ${{ matrix.build }}
           INFRASONIC_SOAK_SECS: ${{ inputs.soak_seconds || '1800' }}
           INFRASONIC_SOAK_SEED: ${{ github.run_id }}
-        run: scripts/e2e-servers.sh cargo test --release -p infrasonic-e2e --test soak -- --nocapture
+        run: |
+          case "$BUILD" in
+            core) scripts/e2e-servers.sh cargo test --release -p infrasonic-e2e --test soak -- --nocapture ;;
+            app) scripts/e2e-servers.sh cargo test --release -p infrasonic-ffi --test soak -- --nocapture ;;
+            terminal) scripts/e2e-servers.sh cargo test --release -p infrasonic --test soak -- --nocapture ;;
+            # Slint has one platform per process: the soak test on its own.
+            desktop) scripts/e2e-servers.sh cargo test --release -p infrasonic-desktop soak -- --nocapture ;;
+            web)
+              python3 -m http.server 8098 --bind 127.0.0.1 --directory target/web &
+              scripts/e2e-servers.sh node crates/web/tests/soak.mjs http://127.0.0.1:8098/ chromium ;;
+          esac

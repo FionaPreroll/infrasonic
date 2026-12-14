@@ -13,7 +13,7 @@ are not updated by Dependabot: bump them in `android/gradle/libs.versions.toml` 
 | `web.yml` | pushes to `main` that change the web player, tags `web-v*` | Deploys the web player to GitHub Pages and publishes the container image `ghcr.io/fionapreroll/infrasonic-web` (`:snapshot` from `main`, `:<version>` and `:latest` from a tag). |
 | `release.yml` | tags `v*` | Builds the terminal player for Linux (x86_64, arm64), macOS (arm64, x86_64) and Windows and publishes them with `SHA256SUMS` as a GitHub release. |
 | `android.yml` | tags `android-v*` | The app's store build as signed APK and AAB, with a reproducibility check, checksums and build provenance; uploads to Google Play's internal track where the secret for it is set. |
-| `scheduled.yml` | nightly, by hand | Fuzzing (every target in `fuzz/`) and a 30-minute soak test against the servers. |
+| `scheduled.yml` | nightly, by hand | Fuzzing (every target in `fuzz/`) and the soak tests of the core, the app's Rust, the terminal, desktop and web players, 30 minutes per server each. |
 | `profile.yml` | by hand | The benches and the preset bench on Linux (x86_64, ARM), macOS and Windows; see [profiling.md](profiling.md). |
 
 ## Rolling builds

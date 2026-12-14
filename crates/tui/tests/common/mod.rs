@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Drives the TUI headless (ratatui `TestBackend`).
 
+// Each test binary uses part of it.
+#![allow(dead_code)]
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -104,6 +107,19 @@ impl Harness {
                 Some(m) = self.msgs.recv() => self.app.on_msg(m),
                 Some(e) = self.events.recv() => self.app.on_session(e),
                 _ = tokio::time::sleep(Duration::from_millis(50)) => self.app.on_tick(),
+            }
+        }
+    }
+
+    /// Process messages, events and ticks for `time`, as the terminal does meanwhile.
+    pub async fn run_for(&mut self, time: Duration) {
+        let until = tokio::time::Instant::now() + time;
+        loop {
+            tokio::select! {
+                Some(m) = self.msgs.recv() => self.app.on_msg(m),
+                Some(e) = self.events.recv() => self.app.on_session(e),
+                _ = tokio::time::sleep(Duration::from_millis(50)) => self.app.on_tick(),
+                _ = tokio::time::sleep_until(until) => return,
             }
         }
     }

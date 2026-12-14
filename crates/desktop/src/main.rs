@@ -246,7 +246,7 @@ mod tests {
     use std::path::Path;
 
     use infrasonic_core::engine::output::{NullOutputFactory, OutputSpec};
-    use infrasonic_core::engine::{PlayState, QueueEntry, Snapshot};
+    use infrasonic_core::engine::{Command, PlayState, QueueEntry, Snapshot};
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
     use slint::{Model, ModelRc, Rgb8Pixel, VecModel};
     use tokio::sync::mpsc::UnboundedReceiver;
@@ -1973,6 +1973,185 @@ mod tests {
     }
 
     /// The servers `scripts/e2e-servers.sh` started, by name.
+    /// Soak test: for a long time, random actions of the player against Navidrome and gonic, the window drawn after
+    /// each. Runs only when `INFRASONIC_SOAK_SECS` is set (and servers are available), and on its own, as Slint has
+    /// one platform per process:
+    ///
+    /// `INFRASONIC_SOAK_SECS=600 scripts/e2e-servers.sh cargo test --release -p infrasonic-desktop soak -- --nocapture`
+    #[test]
+    fn soak_random_actions() {
+        use infrasonic_e2e::soak::{Growth, Rng};
+        let Some((secs, seed)) = infrasonic_e2e::soak::from_env() else {
+            return;
+        };
+        let servers = e2e_servers();
+        if servers.is_empty() {
+            return;
+        }
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        let clock = Rc::new(Cell::new(Duration::ZERO));
+        slint::platform::set_platform(Box::new(Headless(window.clone(), Rc::clone(&clock))))
+            .expect("platform");
+        let app = App::new().expect("window");
+        desktop::select_language(infrasonic_core::settings::Language::En);
+        app.show().expect("show");
+        let rt = tokio::runtime::Runtime::new().expect("runtime");
+        let _rt = rt.enter();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let mut config = Config::default();
+        config.playback.scrobble = false;
+        config.playback.sync_queue = false;
+        for (name, url) in &servers {
+            config.profiles.insert(
+                name.clone(),
+                infrasonic_core::Profile {
+                    url: url.clone(),
+                    username: "admin".into(),
+                    password: Some("admin".into()),
+                    ..Default::default()
+                },
+            );
+        }
+        let library = local_library(&dir.path().join("local")).expect("library");
+        // Faster than real time, so that many songs start, preload and end.
+        let output: desktop::Output = Box::new(|| {
+            Box::new(NullOutputFactory::new(
+                OutputSpec {
+                    sample_rate: 48_000,
+                    channels: 2,
+                },
+                8.0,
+            ))
+        });
+        let (to, from) = tokio::sync::mpsc::unbounded_channel();
+        let desktop = Desktop::new(
+            &app,
+            library,
+            output,
+            &Paths {
+                config_file: dir.path().join("config.toml"),
+                cache_dir: dir.path().join("cache"),
+                data_dir: dir.path().join("data"),
+                log_file: dir.path().join("infrasonic.log"),
+            },
+            config,
+            dir.path().join("config.toml"),
+            to,
+        );
+        desktop.borrow_mut().keyring = false;
+        let ui = app.clone_strong();
+        let lib = ui.global::<Library>();
+        let mut screen = Screen {
+            window,
+            clock,
+            app,
+            desktop,
+            from,
+            shots: None,
+        };
+        for (name, _) in &servers {
+            screen.desktop.borrow_mut().start(Some(name.clone()));
+            screen.settle(1280, 800);
+            assert!(lib.get_server() && !lib.get_problem(), "{name}: connected");
+            let mut rng = Rng::new(seed);
+            let mut growth = Growth::new(secs);
+            let deadline = std::time::Instant::now() + Duration::from_secs(secs);
+            let (mut actions, mut started) = (0u64, 0u64);
+            let mut last_progress = std::time::Instant::now();
+            let mut last_position = (0u64, 0.0f64);
+            while std::time::Instant::now() < deadline {
+                // Time passes, the window draws and follows the engine and the threads, as its timer has it do.
+                for _ in 0..1 + rng.below(6) {
+                    screen
+                        .clock
+                        .set(screen.clock.get() + Duration::from_millis(50));
+                    slint::platform::update_timers_and_animations();
+                    screen.window.request_redraw();
+                    screen.window.draw_if_needed(|r| {
+                        let mut pixels = vec![Rgb8Pixel::default(); 1280 * 800];
+                        r.render(&mut pixels, 1280);
+                    });
+                    while let Ok(msg) = screen.from.try_recv() {
+                        screen.desktop.borrow_mut().handle(msg);
+                    }
+                    screen.desktop.borrow_mut().tick();
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                let snap = screen.desktop.borrow().snapshot();
+                if let Some(i) = snap.current_index {
+                    assert!(
+                        i < snap.queue.len(),
+                        "{name}: index {i} of {} (seed {seed})",
+                        snap.queue.len()
+                    );
+                }
+                let uid = snap.current.as_ref().map(|c| c.uid).unwrap_or(0);
+                if uid != last_position.0 && uid != 0 {
+                    started += 1;
+                }
+                if snap.state != PlayState::Playing || (uid, snap.position) != last_position {
+                    last_progress = std::time::Instant::now();
+                }
+                last_position = (uid, snap.position);
+                assert!(
+                    last_progress.elapsed() < Duration::from_secs(15),
+                    "{name}: playing but stuck at {last_position:?} (seed {seed})"
+                );
+                let first_album = || {
+                    lib.get_album_rows()
+                        .row_data(0)
+                        .and_then(|line| line.cards.row_data(0))
+                        .map(|card| card.id.to_string())
+                };
+                let mut d = screen.desktop.borrow_mut();
+                match rng.below(100) {
+                    0..=9 => d.show_list(
+                        [AlbumList::All, AlbumList::Random, AlbumList::Recent][rng.below(3)],
+                    ),
+                    10..=14 => d.show_songs(),
+                    15..=18 => d.show_artists(),
+                    19..=21 => d.show_genres(),
+                    22..=24 => d.show_playlists(),
+                    25..=32 => {
+                        if let Some(id) = first_album() {
+                            d.open(&id);
+                        }
+                    }
+                    33..=40 => {
+                        if let Some(id) = first_album() {
+                            d.play_album(&id);
+                        }
+                    }
+                    41..=45 if lib.get_view() == View::Songs => d.play_songs(rng.below(9)),
+                    46..=57 => d.send(Command::Next),
+                    58..=62 => d.send(Command::Previous),
+                    63..=70 => d.send(Command::TogglePause),
+                    71..=76 => d.send(Command::SeekBy(rng.unit() * 6.0 - 3.0)),
+                    77..=80 => d.send(Command::Shuffle),
+                    81..=83 => lib.set_view(View::Settings),
+                    84..=86 => ui
+                        .global::<Queue>()
+                        .set_panel([Panel::Queue, Panel::Lyrics, Panel::Closed][rng.below(3)]),
+                    87..=89 => d.set_crossfade(rng.below(3)),
+                    _ => {}
+                }
+                drop(d);
+                if snap.queue.is_empty()
+                    && rng.below(3) == 0
+                    && let Some(id) = first_album()
+                {
+                    screen.desktop.borrow_mut().play_album(&id);
+                }
+                actions += 1;
+                growth.sample();
+            }
+            screen.desktop.borrow().send(Command::Stop);
+            eprintln!("{name}: {secs}s seed {seed}: {actions} actions, {started} songs started");
+            assert!(started > 10, "{name}: too little playback");
+            growth.check(name, 128 * 1024);
+        }
+    }
+
     fn e2e_servers() -> Vec<(String, String)> {
         std::env::var("INFRASONIC_E2E_SERVERS")
             .unwrap_or_default()
