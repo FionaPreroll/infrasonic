@@ -39,6 +39,7 @@ mod podcasts;
 mod presets;
 mod radio;
 mod server_folders;
+mod shares;
 mod tags;
 mod vis;
 
@@ -51,7 +52,7 @@ use crate::ui::{
     ArtistSizes, Ask, Comfort, EqChoice, EqPanel, Folders, GenreLine, GenreRow, Group, Jump,
     Library, LogLine, NowPlaying, Offline, Panel, Pick, Player, PlaylistCard, PlaylistChoice,
     PlaylistInfo, PlaylistLine, Podcasts, Queue, QueueRow, Radio, Repeat, ServerRow, Settings,
-    SongRow, Songs, Source, Tags, Theme, Update, View,
+    Shares, SongRow, Songs, Source, Tags, Theme, Update, View,
 };
 use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
 use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
@@ -154,6 +155,8 @@ pub enum Msg {
     Can(String, Can),
     Stations(u64, Result<Vec<ss::InternetRadioStation>, String>),
     StationsChanged(Result<(), String>),
+    Shares(u64, Result<Vec<ss::Share>, String>),
+    Shared(Result<ss::Share, String>),
     Podcasts(
         u64,
         Result<(Vec<ss::PodcastChannel>, Vec<ss::PodcastEpisode>), String>,
@@ -199,6 +202,7 @@ struct Server {
 pub struct Can {
     podcasts: bool,
     radio: bool,
+    shares: bool,
 }
 
 #[derive(Debug, Default)]
@@ -346,6 +350,7 @@ pub struct Desktop {
     browse: server_folders::Browse,
     casts: podcasts::Casts,
     stations: radio::Stations,
+    links: shares::Links,
     /// MusicBrainz, for the tag editor; another address in tests.
     pub musicbrainz: Arc<MusicBrainz>,
 }
@@ -454,6 +459,7 @@ impl Desktop {
             browse: server_folders::Browse::default(),
             casts: podcasts::Casts::default(),
             stations: radio::Stations::default(),
+            links: shares::Links::default(),
             musicbrainz: Arc::default(),
         };
         let lib = app.global::<Library>();
@@ -563,6 +569,8 @@ impl Desktop {
             Msg::Can(server, can) => self.can(&server, can),
             Msg::Stations(n, r) if n == self.asked.list => self.stations_came(r),
             Msg::StationsChanged(r) => self.stations_changed(r),
+            Msg::Shares(n, r) if n == self.asked.list => self.shares_came(r),
+            Msg::Shared(r) => self.shared(r),
             Msg::Podcasts(n, r) if n == self.asked.list => self.podcasts_came(r),
             Msg::Podcast(n, r) if n == self.asked.list => self.podcast_came(r),
             Msg::PodcastDone(r, done) => self.podcast_done(r, done),
@@ -689,6 +697,9 @@ impl Desktop {
         app.global::<Podcasts>().set_loaded(false);
         app.global::<Radio>().set_can(false);
         app.global::<Radio>().set_loaded(false);
+        app.global::<Shares>().set_can(false);
+        app.global::<Shares>().set_loaded(false);
+        app.global::<Songs>().set_can_share(false);
         self.show_servers(&app);
         let view = lib.get_view();
         self.search(&self.query.clone());
@@ -700,9 +711,12 @@ impl Desktop {
             View::Playlists | View::Playlist if self.server.is_some() => self.show_playlists(),
             View::Playlists | View::Playlist => lib.set_view(View::Albums),
             View::Bookmarks if self.server.is_some() => self.show_bookmarks(),
-            View::Bookmarks | View::Offline | View::Podcasts | View::Podcast | View::Radio => {
-                lib.set_view(View::Albums)
-            }
+            View::Bookmarks
+            | View::Offline
+            | View::Podcasts
+            | View::Podcast
+            | View::Radio
+            | View::Shares => lib.set_view(View::Albums),
             // The folders of the server before are no more.
             View::Folders if app.global::<Folders>().get_server() => match self.server {
                 Some(_) => self.show_server_folders(),
@@ -743,6 +757,7 @@ impl Desktop {
                 Can {
                     podcasts: c.get_podcasts(false, None).await.is_ok(),
                     radio: c.get_internet_radio_stations().await.is_ok(),
+                    shares: c.get_shares().await.is_ok(),
                 }
             },
             move |_, can| Msg::Can(name, can),
@@ -755,6 +770,8 @@ impl Desktop {
         {
             app.global::<Podcasts>().set_can(can.podcasts);
             app.global::<Radio>().set_can(can.radio);
+            app.global::<Shares>().set_can(can.shares);
+            app.global::<Songs>().set_can_share(can.shares);
         }
     }
 
@@ -1412,6 +1429,7 @@ impl Desktop {
         self.offline_cover(id, image);
         self.bookmark_cover(id, image);
         self.podcast_cover(id, image);
+        self.share_cover(id, image);
         let Some(app) = self.ui() else { return };
         if let Some(a) = self.album.as_ref().filter(|a| cover_id(a) == id) {
             let lib = app.global::<Library>();
@@ -3664,6 +3682,28 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     folders.on_choose_root(move |id| with(&w, move |d| d.choose_root(&id)));
     let w = on();
     lib.on_show_server_folders(move || with(&w, |d| d.show_server_folders()));
+    let shares = app.global::<Shares>();
+    let w = on();
+    shares.on_show(move || with(&w, |d| d.show_shares()));
+    let w = on();
+    shares.on_copy(move |id| with(&w, move |d| d.copy_share(&id)));
+    let w = on();
+    shares.on_edit(move |id| with(&w, move |d| d.edit_share(&id)));
+    let w = on();
+    shares.on_delete(move |id| with(&w, move |d| d.delete_share(&id)));
+    let w = on();
+    shares.on_save(move |text, expiry| {
+        with(&w, move |d| d.save_share(&text, expiry.max(0) as usize))
+    });
+    let w = on();
+    shares.on_wants_cover(move |id| with(&w, move |d| d.share_wants_cover(&id)));
+    let songs_global = app.global::<Songs>();
+    let w = on();
+    songs_global.on_share(move || with(&w, |d| d.share_picked()));
+    let w = on();
+    songs_global.on_share_album(move || with(&w, |d| d.share_album()));
+    let w = on();
+    songs_global.on_share_playlist(move || with(&w, |d| d.share_playlist()));
     let radio = app.global::<Radio>();
     let w = on();
     radio.on_show(move || with(&w, |d| d.show_radio()));

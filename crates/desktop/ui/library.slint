@@ -65,6 +65,11 @@ export global Songs {
     callback keep;
     callback unkeep;
     callback edit-tags;
+    // The server makes public links (LIB-shares): of the songs picked, the album or the playlist open.
+    in property <bool> can-share;
+    callback share;
+    callback share-album;
+    callback share-playlist;
 }
 
 export struct AlbumInfo {
@@ -556,6 +561,11 @@ component AlbumHead inherits VerticalLayout {
             spinning: root.album.offline == 1;
             clicked => { root.keep(); }
         }
+        if root.album.offline >= 0 && Songs.can-share: IconButton {
+            icon: Icons.share;
+            name: @tr("Share");
+            clicked => { Songs.share-album(); }
+        }
         // The local library's albums have their tags in the files.
         if root.album.offline < 0: IconButton {
             icon: Icons.tag;
@@ -896,6 +906,12 @@ export component SongMenu inherits Rectangle {
                 name: @tr("Keep offline");
                 changed hovered => { if self.hovered { root.sub = false; } }
                 clicked => { Songs.menu = false; Songs.keep(); }
+            }
+            if Songs.server && Songs.can-share: MenuLine {
+                icon: Icons.share;
+                name: @tr("Share");
+                changed hovered => { if self.hovered { root.sub = false; } }
+                clicked => { Songs.menu = false; Songs.share(); }
             }
             if Songs.local: Rectangle {
                 height: 9px;

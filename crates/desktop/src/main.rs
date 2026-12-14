@@ -255,8 +255,8 @@ mod tests {
     use crate::desktop::Msg;
     use crate::ui::{
         AlbumList, Ask, Comfort, EpisodeState, EqPanel, Folders, Group, Library, MbState, Offline,
-        Panel, Pick, Player, Podcasts, Queue, Radio, Settings, Songs, Source, TagProblem, Tags,
-        Theme, Tokens, Update, View, Vis, VisSetting,
+        Panel, Pick, Player, Podcasts, Queue, Radio, Settings, Shares, Songs, Source, TagProblem,
+        Tags, Theme, Tokens, Update, View, Vis, VisSetting,
     };
     use infrasonic_core::local::musicbrainz::MusicBrainz;
 
@@ -1430,6 +1430,44 @@ mod tests {
                 name == "gonic",
                 "{name}: podcasts"
             );
+            assert!(ui.global::<Radio>().get_can(), "{name}: radio");
+            // Shares (Navidrome; gonic has none): an album shared and its link copied, then changed and deleted.
+            let shares = ui.global::<Shares>();
+            assert_eq!(shares.get_can(), name == "navidrome", "{name}: shares");
+            if shares.get_can() {
+                screen.desktop.borrow_mut().open(&first.id);
+                screen.until("navidrome: the album to share", || {
+                    lib.get_album().id == first.id
+                });
+                ui.global::<Songs>().invoke_share_album();
+                screen.until("navidrome: shared", || shares.get_copied() != "");
+                let url = shares.get_copied();
+                assert!(url.starts_with("http"), "{url}");
+                shares.invoke_show();
+                screen.until("navidrome: the shares", || {
+                    shares.get_loaded() && shares.get_lines().row_count() == 1
+                });
+                let line = shares.get_lines().row_data(0).expect("a share");
+                // Navidrome lets a share expire after a year unless told otherwise.
+                assert_eq!((line.title.as_str(), line.days), (first.title.as_str(), 0));
+                assert!(line.expires >= 0, "{}", line.expires);
+                assert!(line.songs > 0 && line.album == first.title);
+                shares.set_copied(url);
+                screen.shoot("shares", 1280, 800);
+                shares.invoke_edit(line.id.clone());
+                assert_eq!(shares.get_editing(), line.id);
+                shares.invoke_save("For Jonas".into(), 3);
+                screen.until("navidrome: the share changed", || {
+                    shares
+                        .get_lines()
+                        .row_data(0)
+                        .is_some_and(|l| l.title == "For Jonas" && (6..=7).contains(&l.expires))
+                });
+                shares.invoke_delete(line.id);
+                screen.until("navidrome: the share deleted", || {
+                    shares.get_lines().row_count() == 0
+                });
+            }
 
             // Local beside the server: its artists are the local library's.
             screen.desktop.borrow_mut().show_local_artists();

@@ -93,7 +93,7 @@ in a side panel at the player.
 | LIB-cover | An album's cover shown large, to copy or save | – | – | – | ✓ | each player |
 | LIB-podcasts | Podcasts | ✓ | – | – | ✓ | ffi, Kotlin, desktop |
 | LIB-radio | Internet radio | – | ✓ | – | ✓ | web; desktop through `core` (`radio:` tracks, live streams) |
-| LIB-shares | Shares | ✓ | ✓ | – | – | each player |
+| LIB-shares | Shares | ✓ | ✓ | – | ✓ | each player |
 | LIB-bookmarks | Bookmarks in songs | ✓ | – | ✓ | ✓ | each player |
 | LIB-jukebox | The server's jukebox mode | ✓ | – | – | – | ffi |
 

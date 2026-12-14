@@ -118,6 +118,9 @@ msgstr "Artists"
 msgid "As before"
 msgstr "As before"
 
+msgid "As it is"
+msgstr "As it is"
+
 msgid "As when streaming"
 msgstr "As when streaming"
 
@@ -186,6 +189,9 @@ msgstr "Cancel all"
 
 msgid "Cannot be read: choose it again."
 msgstr "Cannot be read: choose it again."
+
+msgid "Change description and expiry"
+msgstr "Change description and expiry"
 
 msgid "Change preset"
 msgstr "Change preset"
@@ -256,6 +262,9 @@ msgstr "Copy"
 msgid "Copy feed address"
 msgstr "Copy feed address"
 
+msgid "Copy link"
+msgstr "Copy link"
+
 msgid "Could not be fetched"
 msgstr "Could not be fetched"
 
@@ -297,6 +306,9 @@ msgstr "Delete"
 
 msgid "Delete podcast …"
 msgstr "Delete podcast …"
+
+msgid "Delete share"
+msgstr "Delete share"
 
 msgid "Delete the list"
 msgstr "Delete the list"
@@ -366,6 +378,12 @@ msgstr "Exclude folder"
 
 msgid "Excluded folders"
 msgstr "Excluded folders"
+
+msgid "Expired"
+msgstr "Expired"
+
+msgid "Expires"
+msgstr "Expires"
 
 msgid "Favorite"
 msgstr "Favorite"
@@ -499,6 +517,15 @@ msgstr "How much louder or quieter they play."
 msgid "Ice"
 msgstr "Ice"
 
+msgid "In a day"
+msgstr "In a day"
+
+msgid "In a month"
+msgstr "In a month"
+
+msgid "In a week"
+msgstr "In a week"
+
 msgid "Its episodes go from the server."
 msgstr "Its episodes go from the server."
 
@@ -555,6 +582,9 @@ msgstr "Licence"
 
 msgid "Light"
 msgstr "Light"
+
+msgid "Link copied: {0}"
+msgstr "Link copied: {0}"
 
 msgid "Lists"
 msgstr "Lists"
@@ -616,6 +646,9 @@ msgstr "Lower {0}"
 msgid "Lyrics"
 msgstr "Lyrics"
 
+msgid "Made"
+msgstr "Made"
+
 msgid "Magma"
 msgstr "Magma"
 
@@ -675,6 +708,9 @@ msgstr "Name of the preset"
 
 msgid "Name of the station"
 msgstr "Name of the station"
+
+msgid "Never"
+msgstr "Never"
 
 msgid "New"
 msgstr "New"
@@ -1090,6 +1126,15 @@ msgstr "Servers"
 msgid "Settings"
 msgstr "Settings"
 
+msgid "Share"
+msgstr "Share"
+
+msgid "Share in the menu of an album, a playlist or songs picked makes a link and copies it."
+msgstr "Share in the menu of an album, a playlist or songs picked makes a link and copies it."
+
+msgid "Shares"
+msgstr "Shares"
+
 msgid "Shift"
 msgstr "Shift"
 
@@ -1221,6 +1266,9 @@ msgstr "The server answered, but not as a Subsonic server does."
 
 msgid "The server could not add a podcast at that address."
 msgstr "The server could not add a podcast at that address."
+
+msgid "The server did not make a link."
+msgstr "The server did not make a link."
 
 msgid "The server did not take the change. Most servers let only admins change stations."
 msgstr "The server did not take the change. Most servers let only admins change stations."
@@ -1463,6 +1511,10 @@ msgctxt "action"
 msgid "Search"
 msgstr "Search"
 
+msgctxt "column"
+msgid "Share"
+msgstr "Share"
+
 msgctxt "equalizer"
 msgid "Preamp"
 msgstr "Preamp"
@@ -1581,3 +1633,18 @@ msgid "{n} station"
 msgid_plural "{n} stations"
 msgstr[0] "{n} station"
 msgstr[1] "{n} stations"
+
+msgid "{n} share"
+msgid_plural "{n} shares"
+msgstr[0] "{n} share"
+msgstr[1] "{n} shares"
+
+msgid "in {n} day"
+msgid_plural "in {n} days"
+msgstr[0] "in {n} day"
+msgstr[1] "in {n} days"
+
+msgid "Opened {n}×"
+msgid_plural "Opened {n}×"
+msgstr[0] "Opened {n}×"
+msgstr[1] "Opened {n}×"

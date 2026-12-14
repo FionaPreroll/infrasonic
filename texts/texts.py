@@ -23,6 +23,7 @@ CONTEXT = {
     "Stop": "Stopp for playback, Beenden for the relay to the TV",
     "Track": "Titel for ReplayGain, Track for the track number in the tag editor",
     "Preamp": "the Android equalizer has a narrow column for it",
+    "Share": "Teilen as an action, Freigabe as the column of the desktop's shares",
 }
 
 

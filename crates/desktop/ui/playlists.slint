@@ -386,6 +386,11 @@ component PlaylistHead inherits VerticalLayout {
             icon: Icons.shuffle;
             clicked => { root.shuffle(); }
         }
+        if Songs.can-share: IconButton {
+            icon: Icons.share;
+            name: @tr("Share");
+            clicked => { Songs.share-playlist(); }
+        }
         if root.playlist.own: Rectangle {
             width: 40px;
             height: 40px;
