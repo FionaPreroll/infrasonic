@@ -35,6 +35,7 @@ mod comfort;
 mod folders;
 mod musicbrainz;
 mod offline;
+mod opened;
 mod podcasts;
 mod presets;
 mod radio;
@@ -110,6 +111,10 @@ pub enum Msg {
     Found(u64, Result<ss::SearchResult3, String>),
     /// Songs to play from the start.
     Play(Result<Vec<ss::Child>, String>),
+    /// Files to play and folders to add to the library, handed to the player by the system.
+    Open(Vec<PathBuf>),
+    /// No more files came: play those handed over.
+    OpenNow(u64),
     /// How far the server's scan is.
     ServerScan(u64, Result<ss::ScanStatus, String>),
     /// The lyrics of the song playing, if there are any.
@@ -220,6 +225,7 @@ struct Asked {
     playlist: u64,
     choices: u64,
     zoom: u64,
+    open: u64,
 }
 
 /// What the open list is, so that it can grow.
@@ -309,7 +315,12 @@ pub struct Desktop {
     found_lines: Rc<VecModel<AlbumRow>>,
     found_songs: Rc<VecModel<SongRow>>,
     scanning: bool,
+    /// A folder was added while the library was read: read it again afterwards.
+    scan_again: bool,
     server_scanning: bool,
+    /// Files handed to the player, to play once no more come; and whether some were, since it started.
+    opening: Vec<PathBuf>,
+    opened: bool,
     /// The queue as last shown, the songs after the one playing, and their covers.
     queue: Option<(Arc<Vec<QueueEntry>>, Option<usize>)>,
     queue_rows: Rc<VecModel<QueueRow>>,
@@ -433,7 +444,10 @@ impl Desktop {
             found_lines: Rc::default(),
             found_songs: Rc::default(),
             scanning: false,
+            scan_again: false,
             server_scanning: false,
+            opening: Vec::new(),
+            opened: false,
             queue: None,
             queue_rows: Rc::default(),
             queue_covers: Vec::new(),
@@ -530,6 +544,8 @@ impl Desktop {
                 Err(e) => tracing::warn!("the server's search failed: {e}"),
             },
             Msg::Play(Ok(songs)) => self.play(&songs, 0),
+            Msg::Open(paths) => self.open_paths(paths),
+            Msg::OpenNow(n) if n == self.asked.open => self.open_now(),
             Msg::Play(Err(e)) => tracing::warn!("cannot play: {e}"),
             Msg::ServerScan(n, r) if n == self.asked.scan => self.server_scanned(r),
             Msg::Checked(n, keep, r) if n == self.asked.form => self.checked(keep, *r),
@@ -787,7 +803,10 @@ impl Desktop {
                     .collect::<Vec<_>>()
                     .join(" ");
                 let client = server.client.clone();
-                if self.config.playback.sync_queue && self.session.snapshot().queue.is_empty() {
+                if self.config.playback.sync_queue
+                    && !self.opened
+                    && self.session.snapshot().queue.is_empty()
+                {
                     let session = Arc::clone(&self.session);
                     tokio::spawn(async move {
                         if let Err(e) = session.load_play_queue().await {
@@ -3581,6 +3600,7 @@ impl Desktop {
     /// Bring the library up to date with its folders, in the background.
     pub fn scan(&mut self) {
         if self.scanning {
+            self.scan_again = true;
             return;
         }
         self.scanning = true;
@@ -3610,6 +3630,10 @@ impl Desktop {
         match r {
             Ok(n) => tracing::info!("local library: {n} songs"),
             Err(e) => tracing::warn!("cannot read the library folders: {e}"),
+        }
+        if std::mem::take(&mut self.scan_again) {
+            self.scan();
+            return;
         }
         let Some(app) = self.ui() else { return };
         app.global::<Settings>().set_scanning(false);

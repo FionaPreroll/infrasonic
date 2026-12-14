@@ -119,7 +119,9 @@ design tokens. `desktop.rs` holds the state and answers the window's callbacks; 
 loop, each with the number of the question it answers, so a late answer to an old question is
 dropped. The visualizer renders with Lactea into a ring of textures on the window's own GPU
 device (`visualizer.rs`), which Slint shows as images. Settings and servers are those of
-`config.toml`.
+`config.toml`. Files the system opens with the player come as arguments, or on macOS as an
+Apple event (`macos.rs`); a second start with the same `config.toml` hands its arguments to the
+first over a local socket and ends (`instance.rs`).
 
 ## Web player
 
