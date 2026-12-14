@@ -701,6 +701,20 @@ mod tests {
         screen.settle(1280, 800);
         assert!(!vis.get_full());
 
+        // Settings in the side bar leaves the visualizer for its page, as every section there does.
+        ui.global::<Player>().set_visualizer(true);
+        screen.settle(1280, 800);
+        let position = slint::LogicalPosition::new(80.0, 682.0);
+        let button = slint::platform::PointerEventButton::Left;
+        for event in [
+            slint::platform::WindowEvent::PointerPressed { position, button },
+            slint::platform::WindowEvent::PointerReleased { position, button },
+        ] {
+            ui.window().dispatch_event(event);
+        }
+        assert!(!ui.global::<Player>().get_visualizer());
+        assert_eq!(lib.get_view(), View::Settings);
+
         // Settings › Visualizer: what is chosen is kept and shown.
         {
             let mut d = screen.desktop.borrow_mut();

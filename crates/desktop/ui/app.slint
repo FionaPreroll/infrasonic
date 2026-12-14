@@ -970,21 +970,21 @@ export component App inherits Window {
                                 icon: Icons.search;
                                 label: @tr("Search");
                                 current: Library.view == View.search;
-                                clicked => { Library.view = View.search; }
+                                clicked => { Player.visualizer = false; Library.view = View.search; }
                             }
                             NavItem {
                                 icon: Icons.albums;
                                 name: root.expanded ? @tr("Albums") : "";
                                 label: @tr("Albums");
                                 current: !root.expanded && (Library.view == View.albums || Library.view == View.album) && Library.list != AlbumList.local;
-                                clicked => { Library.show-list(Library.list == AlbumList.local ? AlbumList.all : Library.list); }
+                                clicked => { Player.visualizer = false; Library.show-list(Library.list == AlbumList.local ? AlbumList.all : Library.list); }
                             }
                             if root.expanded: VerticalLayout {
                                 spacing: 2px;
                                 for list in root.lists: SubItem {
                                     name: Library.list-name(list);
                                     current: Library.view == View.albums && Library.list == list;
-                                    clicked => { Library.show-list(list); }
+                                    clicked => { Player.visualizer = false; Library.show-list(list); }
                                 }
                             }
                             NavItem {
@@ -992,84 +992,84 @@ export component App inherits Window {
                                 name: root.expanded ? @tr("Artists") : "";
                                 label: @tr("Artists");
                                 current: (Library.view == View.artists || Library.view == View.artist) && !Library.artists-local;
-                                clicked => { Library.show-artists(); }
+                                clicked => { Player.visualizer = false; Library.show-artists(); }
                             }
                             NavItem {
                                 icon: Icons.songs;
                                 name: root.expanded ? @tr("Songs") : "";
                                 label: @tr("Songs");
                                 current: Library.view == View.songs;
-                                clicked => { Library.show-songs(); }
+                                clicked => { Player.visualizer = false; Library.show-songs(); }
                             }
                             NavItem {
                                 icon: Icons.genres;
                                 name: root.expanded ? @tr("Genres") : "";
                                 label: @tr("Genres");
                                 current: Library.view == View.genres || Library.view == View.genre;
-                                clicked => { Library.show-genres(); }
+                                clicked => { Player.visualizer = false; Library.show-genres(); }
                             }
                             if Library.server: NavItem {
                                 icon: Icons.playlists;
                                 name: root.expanded ? @tr("Playlists") : "";
                                 label: @tr("Playlists");
                                 current: Library.view == View.playlists || Library.view == View.playlist;
-                                clicked => { Library.show-playlists(); }
+                                clicked => { Player.visualizer = false; Library.show-playlists(); }
                             }
                             if Library.server: NavItem {
                                 icon: Icons.folder-tree;
                                 name: root.expanded ? @tr("Folders") : "";
                                 label: @tr("Folders");
                                 current: Library.view == View.folders && Folders.server;
-                                clicked => { Library.show-server-folders(); }
+                                clicked => { Player.visualizer = false; Library.show-server-folders(); }
                             }
                             if Library.server: NavItem {
                                 icon: Icons.folder;
                                 name: root.expanded ? @tr("Local") : "";
                                 label: @tr("Local");
                                 current: (Library.view == View.albums && Library.list == AlbumList.local) || (Library.view == View.folders && !Folders.server) || ((Library.view == View.artists || Library.view == View.artist) && Library.artists-local);
-                                clicked => { Library.show-list(AlbumList.local); }
+                                clicked => { Player.visualizer = false; Library.show-list(AlbumList.local); }
                             }
                             if Library.server && Podcasts.can: NavItem {
                                 icon: Icons.podcast;
                                 name: root.expanded ? @tr("Podcasts") : "";
                                 label: @tr("Podcasts");
                                 current: Library.view == View.podcasts || Library.view == View.podcast;
-                                clicked => { Podcasts.show(); }
+                                clicked => { Player.visualizer = false; Podcasts.show(); }
                             }
                             if Library.server && Radio.can: NavItem {
                                 icon: Icons.radio;
                                 name: root.expanded ? @tr("Radio") : "";
                                 label: @tr("Radio");
                                 current: Library.view == View.radio;
-                                clicked => { Radio.show(); }
+                                clicked => { Player.visualizer = false; Radio.show(); }
                             }
                             if Library.server && Shares.can: NavItem {
                                 icon: Icons.share;
                                 name: root.expanded ? @tr("Shares") : "";
                                 label: @tr("Shares");
                                 current: Library.view == View.shares;
-                                clicked => { Shares.show(); }
+                                clicked => { Player.visualizer = false; Shares.show(); }
                             }
                             if !Library.server: NavItem {
                                 icon: Icons.folder;
                                 name: root.expanded ? @tr("Folders") : "";
                                 label: @tr("Folders");
                                 current: Library.view == View.folders;
-                                clicked => { Library.show-folders(); }
+                                clicked => { Player.visualizer = false; Library.show-folders(); }
                             }
                             if Library.server: NavItem {
                                 icon: Icons.download;
                                 name: root.expanded ? @tr("Offline") : "";
                                 label: @tr("Offline");
                                 current: Library.view == View.offline;
-                                clicked => { Library.view = View.offline; }
+                                clicked => { Player.visualizer = false; Library.view = View.offline; }
                             }
                             if Library.server: NavItem {
                                 icon: Icons.bookmark;
                                 name: root.expanded ? @tr("Bookmarks") : "";
                                 label: @tr("Bookmarks");
                                 current: Library.view == View.bookmarks;
-                                clicked => { Library.show-bookmarks(); }
+                                clicked => { Player.visualizer = false; Library.show-bookmarks(); }
                             }
                         }
                     }
@@ -1081,7 +1081,7 @@ export component App inherits Window {
                         name: root.expanded ? @tr("Settings") : "";
                         label: @tr("Settings");
                         current: Library.view == View.settings;
-                        clicked => { Library.view = View.settings; }
+                        clicked => { Player.visualizer = false; Library.view = View.settings; }
                     }
                 }
             }
