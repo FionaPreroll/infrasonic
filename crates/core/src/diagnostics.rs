@@ -396,8 +396,8 @@ pub fn report(about: &str, sections: &[(&str, &str)], anonymous: bool) -> String
     )
 }
 
-/// `text` with each path (`/home/…`, `~/…`, `C:\…`, `content://…`, `file://…`) replaced by `<path 1>`, `<path 2>`
-/// and so on, with its extension kept: `<path 1>.mp3`. The same path gets the same number, so that the report still
+/// `text` with each path (`/home/…`, `~/…`, `C:\…`, `\\server\…`, `content://…`, `file://…`) replaced by
+/// `<path 1>`, `<path 2>` and so on, with its extension kept: `<path 1>.mp3`. The same path gets the same number, so that the report still
 /// tells which lines are about the same file. A path ends at a quote, a bracket, `: ` or `, `, or after its file
 /// name with an extension; without one, at those marks or the end of the line, taking the words up to there.
 pub fn anonymize(text: &str) -> String {
@@ -433,6 +433,8 @@ fn path_start(line: &str) -> Option<usize> {
         let starts = match c {
             '/' => second.is_some_and(|c| !c.is_whitespace()),
             '~' => second == Some('/'),
+            // `\\server\share` and Windows' verbatim `\\?\C:\`.
+            '\\' => second == Some('\\'),
             c if c.is_ascii_alphabetic() => {
                 (second == Some(':') && matches!(third, Some('\\' | '/')))
                     || rest.starts_with("content://")
@@ -709,6 +711,11 @@ mod tests {
             ),
             ("/M/St.Louis Blues/x.mp3 read", "<path 1>.mp3 read"),
             ("path=/var/lib/a.lrc", "path=<path 1>.lrc"),
+            (
+                r"of \\?\D:\a\testdata\local/Loose/x.mp3: bad",
+                "of <path 1>.mp3: bad",
+            ),
+            (r"open \\nas\Music\b.flac", "open <path 1>.flac"),
             (
                 "log /home/f/.local/state/infrasonic.log.",
                 "log <path 1>.log.",
