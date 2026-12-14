@@ -653,6 +653,85 @@ mod tests {
     use super::*;
     use crate::settings::Language;
 
+    /// docs/CONFIG.md names every key the file may hold.
+    #[test]
+    fn every_key_is_in_the_documentation() {
+        fn walk(table: &toml::Table, keys: &mut Vec<String>) {
+            for (k, v) in table {
+                match (k.as_str(), v) {
+                    // Tables of names: the profiles' keys count, a binding's, a colour's or a device's not.
+                    ("profiles", toml::Value::Table(t)) => t
+                        .values()
+                        .filter_map(toml::Value::as_table)
+                        .for_each(|t| walk(t, keys)),
+                    ("keys" | "colors" | "navigation", _) => keys.push(k.clone()),
+                    ("devices", _) => {}
+                    (_, toml::Value::Table(t)) => walk(t, keys),
+                    (_, v) => {
+                        keys.push(k.clone());
+                        for t in v
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(toml::Value::as_table)
+                        {
+                            walk(t, keys);
+                        }
+                    }
+                }
+            }
+        }
+        let doc = include_str!("../../../docs/CONFIG.md");
+        // Every value that is left out of the file while unset or default, set.
+        let mut c = Config {
+            default_profile: Some("home".into()),
+            ..Config::default()
+        };
+        let set = Some(String::from("x"));
+        c.profiles.insert(
+            "home".into(),
+            Profile {
+                password: set.clone(),
+                password_command: set.clone(),
+                api_key: set.clone(),
+                certificate: set.clone(),
+                ..Profile::default()
+            },
+        );
+        c.playback.mobile_bit_rate = Some(128);
+        c.playback.device = set.clone();
+        c.offline.download_bit_rate = Some(128);
+        c.appearance
+            .navigation
+            .set_shown(crate::settings::Section::Radio, false);
+        c.ui.theme = set;
+        c.ui.colors.insert("accent".into(), "red".into());
+        c.local.without_server = true;
+        c.equalizer.on = true;
+        c.equalizer.per_device = true;
+        c.equalizer.spectrum = true;
+        c.equalizer.presets.push(EqPreset {
+            name: "x".into(),
+            gains_db: vec![0.0],
+        });
+        c.visualizer.seconds = 1;
+        c.presets.own.push("x".into());
+        c.keys
+            .insert("queue.remove".into(), KeyList::One("x".into()));
+
+        let mut keys = Vec::new();
+        walk(&toml::from_str(&c.to_toml()).unwrap(), &mut keys);
+        let missing: Vec<_> = keys
+            .iter()
+            .filter(|k| {
+                ![format!("`{k}`"), format!("[{k}]"), format!(".{k}]")]
+                    .iter()
+                    .any(|p| doc.contains(p.as_str()))
+            })
+            .collect();
+        assert!(missing.is_empty(), "docs/CONFIG.md misses {missing:?}");
+    }
+
     #[test]
     fn default_config_roundtrips() {
         let mut c = Config::default();
