@@ -1,0 +1,35 @@
+# Security
+
+## Reporting a vulnerability
+
+Please report security problems privately, through
+[Report a vulnerability](https://github.com/FionaPreroll/infrasonic/security/advisories/new) on
+GitHub, not in a public issue. Say which player and build you use (Settings › About) and how to
+reproduce it.
+
+Fixes go into the rolling builds (`android-latest`, `desktop-latest`, `terminal-latest`, the web
+player on GitHub Pages and `:snapshot`) as soon as they are on `main`.
+
+## What infrasonic protects, and how
+
+- **Passwords.** The players keep a password in the system keyring, a password command or an
+  environment variable; in `config.toml` only if you put it there, and the file is readable only
+  by you. The web player keeps an API key or a salted token, not the password, except for the
+  legacy login of old servers. The token login never sends the password itself.
+- **Connections.** HTTPS is checked against the system's certificate authorities. A self-signed
+  server is trusted only by the SHA-256 fingerprint of its own certificate.
+- **Input from outside.** Server responses, audio files, tags, playlists, lyrics, configuration
+  and streams are read with limits for size and count, and fuzzed nightly. Nothing from outside
+  may bring a player down.
+- **Visualizer presets** are code from many authors. Lactea bounds what one may do (nesting,
+  loops and memory of expressions, shader loops, image sizes); the full collection is checked
+  against the SHA-256 of its release before it is used.
+- **Phone and TV.** The remote protocol runs over TLS 1.3 with the TV's own key, pinned by the
+  phone at pairing; pairing uses a six-digit code with SPAKE2, so a listener gets one guess per
+  code. The TV keeps only a hash of each phone's token. Details in `crates/remote/src/lib.rs`.
+- **Updates.** The Android app installs an update only if its size and SHA-256 match the
+  release's `version.json`, and Android only if it is signed with the same key. Release builds
+  carry build provenance (`gh attestation verify FILE --repo FionaPreroll/infrasonic`).
+- **Builds.** Actions are pinned to commits, base images to digests, Rust dependencies by
+  `Cargo.lock` and checked by `cargo deny`, Android dependencies by their SHA-256. The signing
+  key is seen only by the job that signs, which runs nothing from the repository.

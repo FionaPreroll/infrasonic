@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Bug report
+description: Something in a player does not work as it should.
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: player
+    attributes:
+      label: Player
+      multiple: true
+      options:
+        - Android (phone or tablet)
+        - Android TV, Google TV, Fire TV
+        - Web player
+        - Desktop player
+        - Terminal player
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Build
+      description: Settings › About infrasonic shows the version, build and commit (`infrasonic --version` in the terminal).
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System and server
+      placeholder: e.g. Pixel 8 with Android 16, Navidrome 0.58
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: "1. …\n2. …"
+  - type: textarea
+    id: report
+    attributes:
+      label: Error report
+      description: >
+        Please attach the error report: Settings › Troubleshooting › Error report in every player
+        (`e` there in the terminal player). Drag the file here. It holds the build, the system,
+        the settings that matter and the log; read it before you attach it, as it may name your
+        server.
+    validations:
+      required: true

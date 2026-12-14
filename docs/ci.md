@@ -1,0 +1,74 @@
+# CI and releases
+
+Everything runs on GitHub Actions. Actions are pinned to a commit and Docker base images to a
+digest; Dependabot (`.github/dependabot.yml`) proposes updates once a week. Gradle dependencies
+are not updated by Dependabot: bump them in `android/gradle/libs.versions.toml` and run
+`scripts/gradle-verification.sh` (see [building.md](building.md#android-app)).
+
+## Workflows
+
+| Workflow | Runs on | What it does |
+|---|---|---|
+| `ci.yml` | every push to `main`, every pull request | Format and clippy; checks that generated tokens and texts are current; tests on Linux, macOS and Windows (with the desktop screenshots and the desktop and terminal packages); end-to-end tests against Navidrome and gonic with coverage for [Codecov](https://app.codecov.io/gh/FionaPreroll/infrasonic); the web player in Chromium, Firefox, WebKit and mobile Chromium; the Android app (build, lint, Kotlin tests, emulator test); `cargo deny`. On `main` it also publishes the rolling builds (below). A new push cancels the run of the one before. |
+| `web.yml` | pushes to `main` that change the web player, tags `web-v*` | Deploys the web player to GitHub Pages and publishes the container image `ghcr.io/fionapreroll/infrasonic-web` (`:snapshot` from `main`, `:<version>` and `:latest` from a tag). |
+| `release.yml` | tags `v*` | Builds the terminal player for Linux (x86_64, arm64), macOS (arm64, x86_64) and Windows and publishes them with `SHA256SUMS` as a GitHub release. |
+| `android.yml` | tags `android-v*` | The app's store build as signed APK and AAB, with a reproducibility check, checksums and build provenance; uploads to Google Play's internal track where the secret for it is set. |
+| `scheduled.yml` | nightly, by hand | Fuzzing (every target in `fuzz/`) and a 30-minute soak test against the servers. |
+| `profile.yml` | by hand | The benches and the preset bench on Linux (x86_64, ARM), macOS and Windows; see [profiling.md](profiling.md). |
+
+## Rolling builds
+
+Each is a GitHub release that is replaced, not a version. A job on `main` moves it once every
+other job is green and only when something that goes into that player changed since its tag.
+
+| Release | What | Made by |
+|---|---|---|
+| [`android-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/android-latest) | `infrasonic.apk`, the signed `github` build, and its `version.json`, which the app's update check reads. Its versionCode is 1000000 plus the number of commits, above every store build's. | jobs `android-release-apk` and `android-latest` |
+| [`desktop-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/desktop-latest) | The desktop player for Linux x86_64, macOS arm64 and Windows x86_64 (`scripts/desktop-package.sh`), with `version.json`, which Settings › About compares with its own build. | test jobs, then job `latest` |
+| [`terminal-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/terminal-latest) | The terminal player for the same systems (`scripts/terminal-package.sh`). | test jobs, then job `latest` |
+
+The release notes of `desktop-latest` and `terminal-latest` are in
+`crates/desktop/packaging/latest.md` and `crates/tui/packaging/latest.md`. Every rolling build
+carries build provenance: `gh attestation verify FILE --repo FionaPreroll/infrasonic`.
+
+## Releases
+
+The terminal player, the web player and the Android app are released on their own, and only when
+a release is asked for. A release:
+
+1. moves the lines of its part in [CHANGELOG.md](../CHANGELOG.md) from `Unreleased` under a
+   heading with its tag and date, such as `## android-v0.1.0 - 2026-12-01`;
+2. raises the version in the same commit: `version` in the workspace `Cargo.toml` for the
+   terminal and web players, `appVersion` in `android/app/build.gradle.kts` for the app
+   (versionCode is `X*10000 + Y*100 + Z`);
+3. pushes the tag: `vX.Y.Z` for the terminal player, `web-vX.Y.Z` for the web player,
+   `android-vX.Y.Z` for the app.
+
+The rolling builds get no heading in the changelog.
+
+## Signing the app
+
+The signing key never meets Gradle or a build script. `android.yml` builds unsigned, signs in a
+job of its own that runs nothing from the repository, and checks that the signed APK is a rebuild
+in another directory apart from the signature (the check F-Droid makes). The key lives in the
+GitHub environment `android-release` as the secrets `ANDROID_KEYSTORE_BASE64`,
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`; only jobs that set
+`environment: android-release` see them. `PLAY_SERVICE_ACCOUNT_JSON` there turns on the upload
+to Google Play. The store texts are in `fastlane/metadata/android`, the F-Droid recipe draft in
+`android/fdroid`.
+
+## Good to know
+
+- **Caches.** Rust caches are only saved on `main` (`save-if`), since a pull request's or a
+  tag's cache serves nothing later and GitHub keeps 10 GB per repository.
+- **Maven Central** answers 429 at times. `android/settings.gradle.kts` asks Google's mirror
+  first, and `GRADLE_OPTS` in the workflows retries a request five times with growing pauses.
+  Retrying more only makes the block last longer.
+- **Emulator.** The emulator test runs only in CI (it needs KVM). Before it, the build's Gradle
+  and Kotlin daemons are stopped to free memory, and error dialogs of other apps are hidden. On a
+  failure, the artifact `android-app` holds screenshots, `reports/host-vmstat.txt` and
+  `device-logcat.txt`.
+- **GPU tests** of the visualizer skip themselves without a wgpu adapter. Locally,
+  `mesa-vulkan-drivers` gives them lavapipe.
+- **Codecov** gets the coverage by OIDC, without a token; the targets are in `codecov.yml`
+  (see [CONTRIBUTING.md](../CONTRIBUTING.md#coverage)).

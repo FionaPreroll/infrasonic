@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-only
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/FionaPreroll/infrasonic/security/advisories/new
+    about: Please report security problems privately.
