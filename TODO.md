@@ -34,7 +34,10 @@ brackets are those of [`docs/features.md`](docs/features.md).
 After the items above:
 
 - Tag `v1.0.0-rc1` ([docs/ci.md](docs/ci.md#releases)).
-- Publish the terminal player on crates.io (`cargo install infrasonic`).
+- Publish on crates.io: the terminal player as an app (`cargo install infrasonic`) and the core as
+  a library, with the crates it needs (`subsonic`, `engine`, `library`). The patched opus-decoder
+  in `vendor/` does not go along (`[patch]` only applies here), so upstream's fixes must be out
+  first.
 
 ## Distribution
 
