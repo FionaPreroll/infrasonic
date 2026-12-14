@@ -186,8 +186,22 @@ async fn local_music_without_a_server() {
     let all = h.app.local.as_ref().expect("local").len();
     h.wait_for(&format!("{all} songs")).await;
     // The file whose tags could not be read, below the folders.
-    let s = h.wait_for("Unreadable files").await;
-    assert!(s.contains("not audio.mp3"), "{s}");
+    h.wait_for("Unreadable files").await;
+    let unreadable: Vec<_> = h
+        .app
+        .settings
+        .items
+        .items()
+        .iter()
+        .filter_map(|i| match i {
+            Item::Unreadable(location, _) => Some(location.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        unreadable.len() == 1 && unreadable[0].ends_with("not audio.mp3"),
+        "{unreadable:?}"
+    );
     // Leave the loose files out.
     let loose = local_folders().folders[0].join("Loose");
     h.key(KeyCode::Enter);
