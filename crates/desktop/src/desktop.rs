@@ -37,6 +37,7 @@ mod musicbrainz;
 mod offline;
 mod podcasts;
 mod presets;
+mod radio;
 mod server_folders;
 mod tags;
 mod vis;
@@ -49,8 +50,8 @@ use crate::ui::{
     AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
     ArtistSizes, Ask, Comfort, EqChoice, EqPanel, Folders, GenreLine, GenreRow, Group, Jump,
     Library, LogLine, NowPlaying, Offline, Panel, Pick, Player, PlaylistCard, PlaylistChoice,
-    PlaylistInfo, PlaylistLine, Podcasts, Queue, QueueRow, Repeat, ServerRow, Settings, SongRow,
-    Songs, Source, Tags, Theme, Update, View,
+    PlaylistInfo, PlaylistLine, Podcasts, Queue, QueueRow, Radio, Repeat, ServerRow, Settings,
+    SongRow, Songs, Source, Tags, Theme, Update, View,
 };
 use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
 use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
@@ -150,7 +151,9 @@ pub enum Msg {
     MbRelease(u64, Result<(MbTags, Option<Vec<u8>>), String>),
     /// A page of the server's folders.
     ServerFolder(u64, Result<server_folders::ServerPage, String>),
-    PodcastsCan(String, bool),
+    Can(String, Can),
+    Stations(u64, Result<Vec<ss::InternetRadioStation>, String>),
+    StationsChanged(Result<(), String>),
     Podcasts(
         u64,
         Result<(Vec<ss::PodcastChannel>, Vec<ss::PodcastEpisode>), String>,
@@ -191,6 +194,13 @@ struct Server {
 }
 
 /// The numbers of the latest questions; answers to older ones are left alone.
+/// What the server has besides music.
+#[derive(Debug, Clone, Copy)]
+pub struct Can {
+    podcasts: bool,
+    radio: bool,
+}
+
 #[derive(Debug, Default)]
 struct Asked {
     count: u64,
@@ -335,6 +345,7 @@ pub struct Desktop {
     /// The way through the server's folders.
     browse: server_folders::Browse,
     casts: podcasts::Casts,
+    stations: radio::Stations,
     /// MusicBrainz, for the tag editor; another address in tests.
     pub musicbrainz: Arc<MusicBrainz>,
 }
@@ -442,6 +453,7 @@ impl Desktop {
             tags: None,
             browse: server_folders::Browse::default(),
             casts: podcasts::Casts::default(),
+            stations: radio::Stations::default(),
             musicbrainz: Arc::default(),
         };
         let lib = app.global::<Library>();
@@ -548,7 +560,9 @@ impl Desktop {
             Msg::MbFound(n, r) => self.mb_found(n, r),
             Msg::MbRelease(n, r) => self.mb_release(n, r),
             Msg::ServerFolder(n, r) if n == self.asked.list => self.server_folder(r),
-            Msg::PodcastsCan(server, can) => self.podcasts_can(&server, can),
+            Msg::Can(server, can) => self.can(&server, can),
+            Msg::Stations(n, r) if n == self.asked.list => self.stations_came(r),
+            Msg::StationsChanged(r) => self.stations_changed(r),
             Msg::Podcasts(n, r) if n == self.asked.list => self.podcasts_came(r),
             Msg::Podcast(n, r) if n == self.asked.list => self.podcast_came(r),
             Msg::PodcastDone(r, done) => self.podcast_done(r, done),
@@ -673,6 +687,8 @@ impl Desktop {
         lib.set_playlists_loaded(false);
         app.global::<Podcasts>().set_can(false);
         app.global::<Podcasts>().set_loaded(false);
+        app.global::<Radio>().set_can(false);
+        app.global::<Radio>().set_loaded(false);
         self.show_servers(&app);
         let view = lib.get_view();
         self.search(&self.query.clone());
@@ -684,7 +700,7 @@ impl Desktop {
             View::Playlists | View::Playlist if self.server.is_some() => self.show_playlists(),
             View::Playlists | View::Playlist => lib.set_view(View::Albums),
             View::Bookmarks if self.server.is_some() => self.show_bookmarks(),
-            View::Bookmarks | View::Offline | View::Podcasts | View::Podcast => {
+            View::Bookmarks | View::Offline | View::Podcasts | View::Podcast | View::Radio => {
                 lib.set_view(View::Albums)
             }
             // The folders of the server before are no more.
@@ -715,6 +731,33 @@ impl Desktop {
             .then(|| Arc::clone(&self.session))
     }
 
+    /// Ask what the server has besides music, as some servers have no podcasts or stations: their sections show
+    /// only where it has them.
+    fn probe(&mut self) {
+        let (Some(c), Some(server)) = (self.client(), self.server.as_ref()) else {
+            return;
+        };
+        let name = server.name.clone();
+        self.ask(
+            async move {
+                Can {
+                    podcasts: c.get_podcasts(false, None).await.is_ok(),
+                    radio: c.get_internet_radio_stations().await.is_ok(),
+                }
+            },
+            move |_, can| Msg::Can(name, can),
+        );
+    }
+
+    fn can(&mut self, server: &str, can: Can) {
+        if self.server.as_ref().is_some_and(|s| s.name == server)
+            && let Some(app) = self.ui()
+        {
+            app.global::<Podcasts>().set_can(can.podcasts);
+            app.global::<Radio>().set_can(can.radio);
+        }
+    }
+
     fn connected(&mut self, r: Result<ss::ServerInfo, String>) {
         let (Some(server), Some(app)) = (self.server.as_mut(), self.app.upgrade()) else {
             return;
@@ -739,7 +782,7 @@ impl Desktop {
                     async move { client.get_scan_status().await.map_err(|e| e.to_string()) },
                     Msg::ServerScan,
                 );
-                self.probe_podcasts();
+                self.probe();
             }
             Err(e) => {
                 tracing::warn!("the server does not answer: {e}");
@@ -2973,6 +3016,8 @@ impl Desktop {
         let starred = track.is_some_and(|t| t.starred);
         if self.now.as_ref() != Some(&(id.clone(), starred)) {
             self.now = Some((id.clone(), starred));
+            self.show_live(&id);
+            self.show_stations();
             self.now_cover = track.and_then(|t| t.cover_art.clone());
             let cover = self
                 .now_cover
@@ -3619,6 +3664,21 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     folders.on_choose_root(move |id| with(&w, move |d| d.choose_root(&id)));
     let w = on();
     lib.on_show_server_folders(move || with(&w, |d| d.show_server_folders()));
+    let radio = app.global::<Radio>();
+    let w = on();
+    radio.on_show(move || with(&w, |d| d.show_radio()));
+    let w = on();
+    radio.on_play(move |id| with(&w, move |d| d.play_station(&id)));
+    let w = on();
+    radio.on_add(move || with(&w, |d| d.add_station()));
+    let w = on();
+    radio.on_edit(move |id| with(&w, move |d| d.edit_station(&id)));
+    let w = on();
+    radio.on_remove(move |id| with(&w, move |d| d.remove_station(&id)));
+    let w = on();
+    radio.on_open_home(move |id| with(&w, move |d| d.open_station_home(&id)));
+    let w = on();
+    radio.on_save(move |name, stream| with(&w, move |d| d.save_station(&name, &stream)));
     let podcasts = app.global::<Podcasts>();
     let w = on();
     podcasts.on_show(move || with(&w, |d| d.show_podcasts()));
@@ -3761,19 +3821,31 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
 
     let player = app.global::<Player>();
     let w = on();
-    player.on_previous(move || with(&w, |d| d.send(Command::Previous)));
+    player.on_previous(move || with(&w, |d| d.unless_live(Command::Previous)));
     let w = on();
     player.on_toggle(move || with(&w, |d| d.send(Command::TogglePause)));
     let w = on();
-    player.on_seek_by(move |by| with(&w, move |d| d.seek_by(by)));
+    player.on_seek_by(move |by| {
+        with(&w, move |d| {
+            if !d.live() {
+                d.seek_by(by)
+            }
+        })
+    });
     let w = on();
-    player.on_next(move || with(&w, |d| d.send(Command::Next)));
+    player.on_next(move || with(&w, |d| d.unless_live(Command::Next)));
     let w = on();
     player.on_shuffle(move || with(&w, |d| d.send(Command::Shuffle)));
     let w = on();
     player.on_repeat_next(move || with(&w, |d| d.repeat_next()));
     let w = on();
-    player.on_seek(move |at| with(&w, move |d| d.seek(at)));
+    player.on_seek(move |at| {
+        with(&w, move |d| {
+            if !d.live() {
+                d.seek(at)
+            }
+        })
+    });
     let w = on();
     player.on_set_volume(move |v| with(&w, move |d| d.set_volume(v)));
     let w = on();

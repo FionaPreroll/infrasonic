@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The server's internet radio stations (LIB-radio): play one, add, change or remove them. A station plays like a song,
+// without previous and next; the stations are the server's, for every player.
+
+import { Tokens } from "tokens.slint";
+import { Button, Icon, IconButton, Icons } from "widgets.slint";
+import { PageTitle } from "library.slint";
+
+export struct StationLine {
+    id: string,
+    name: string,
+    // The home page without its scheme, "" for none.
+    home: string,
+    playing: bool,
+}
+
+export global Radio {
+    // The server has stations at all; the section shows only then.
+    in property <bool> can;
+    in property <bool> loaded;
+    in property <[StationLine]> stations;
+    // The form at the end: open, for a new station ("") or the one being changed, and what it starts with.
+    in-out property <bool> form;
+    in property <string> editing;
+    in property <string> form-name;
+    in property <string> form-stream;
+    // The server did not take it (most allow only admins to).
+    in property <bool> refused;
+    callback show;
+    callback play(string);
+    callback add;
+    callback edit(string);
+    callback remove(string);
+    callback open-home(string);
+    callback save(string, string);
+}
+
+// A text to type into, with a placeholder; what Rust puts in `value` replaces what is typed.
+component Entry inherits Rectangle {
+    in property <string> value;
+    in property <string> placeholder;
+    in property <bool> autofocus;
+    out property <string> text: input.text;
+    callback accepted;
+    public function take-focus() { input.focus(); }
+    changed value => { input.text = value; }
+    init => {
+        input.text = value;
+        if root.autofocus {
+            input.focus();
+        }
+    }
+    height: 38px;
+    border-radius: Tokens.radius-control;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Tokens.accent : Tokens.line.mix(Tokens.text-3, 0.7);
+    background: Tokens.raised;
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        padding-right: Tokens.space * 3;
+        Rectangle {
+            input := TextInput {
+                color: Tokens.text;
+                font-size: 14px;
+                vertical-alignment: center;
+                single-line: true;
+                selection-background-color: Tokens.accent.with-alpha(0.35);
+                accessible-label: root.placeholder;
+                accepted => { root.accepted(); }
+            }
+            if input.text == "": Text {
+                x: 0;
+                width: parent.width;
+                text: root.placeholder;
+                color: Tokens.text-3;
+                font-size: 14px;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// A station: its sign, name and home page; on hover play, change and remove, else whether it plays.
+component StationItem inherits Rectangle {
+    in property <StationLine> line;
+    in property <bool> wide;
+    height: 60px;
+    border-radius: Tokens.radius-control;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: line.name;
+    accessible-action-default => { Radio.play(line.id); }
+    touch := TouchArea {
+        double-clicked => { Radio.play(line.id); }
+    }
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        padding-right: Tokens.space * 2;
+        spacing: Tokens.space * 4;
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 20px;
+            background: Tokens.raised;
+            Icon {
+                icon: Icons.radio;
+                color: line.playing ? Tokens.accent : Tokens.text-2;
+                width: 18px;
+                height: 18px;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: line.name;
+            color: line.playing ? Tokens.accent : Tokens.text;
+            font-size: Tokens.size-body;
+            font-weight: line.playing ? 600 : 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.wide: Rectangle {
+            width: 260px;
+            if line.home != "": Text {
+                x: 0;
+                width: min(self.preferred-width, parent.width);
+                text: line.home;
+                color: home.has-hover ? Tokens.text : Tokens.text-2;
+                font-size: Tokens.size-meta;
+                vertical-alignment: center;
+                overflow: elide;
+                accessible-role: button;
+                accessible-label: @tr("Open {0}", line.home);
+                accessible-action-default => { Radio.open-home(line.id); }
+                home := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Radio.open-home(line.id); }
+                }
+            }
+        }
+        Rectangle {
+            width: 120px;
+            if !touch.has-hover && line.playing: Text {
+                width: parent.width;
+                text: @tr("Playing");
+                color: Tokens.accent;
+                font-size: Tokens.size-meta;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            if touch.has-hover: HorizontalLayout {
+                alignment: end;
+                spacing: 2px;
+                IconButton {
+                    icon: Icons.play;
+                    solid: true;
+                    name: @tr("Play {0}", line.name);
+                    size: 36px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Radio.play(line.id); }
+                }
+                IconButton {
+                    icon: Icons.edit;
+                    name: @tr("Change {0}", line.name);
+                    size: 36px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Radio.edit(line.id); }
+                }
+                IconButton {
+                    icon: Icons.remove;
+                    name: @tr("Remove {0}", line.name);
+                    size: 36px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Radio.remove(line.id); }
+                }
+            }
+        }
+    }
+}
+
+// A new station, or the one being changed: its name and the address it streams at.
+component StationForm inherits Rectangle {
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Tokens.line.mix(Tokens.text-3, 0.5);
+    height: row.preferred-height;
+    row := HorizontalLayout {
+        padding: Tokens.space * 3;
+        spacing: Tokens.space * 3;
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 20px;
+            background: Tokens.raised;
+            Icon {
+                icon: Radio.editing == "" ? Icons.plus : Icons.edit;
+                width: 18px;
+                height: 18px;
+            }
+        }
+        name := Entry {
+            horizontal-stretch: 1;
+            y: (parent.height - self.height) / 2;
+            value: Radio.form-name;
+            placeholder: @tr("Name of the station");
+            autofocus: true;
+            accepted => { stream.take-focus(); }
+        }
+        stream := Entry {
+            horizontal-stretch: 1;
+            y: (parent.height - self.height) / 2;
+            value: Radio.form-stream;
+            placeholder: @tr("Address of the stream");
+            accepted => { Radio.save(name.text, stream.text); }
+        }
+        Button {
+            text: @tr("Cancel");
+            clicked => { Radio.form = false; }
+        }
+        Button {
+            main: true;
+            text: Radio.editing == "" ? @tr("Add") : @tr("Save");
+            clicked => { Radio.save(name.text, stream.text); }
+        }
+    }
+}
+
+export component RadioPage inherits Rectangle {
+    in property <length> pad;
+    property <bool> wide: root.width >= Tokens.layout-medium;
+    Flickable {
+        VerticalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            padding-top: 28px;
+            padding-bottom: 40px;
+            alignment: start;
+            PageTitle {
+                title: @tr("Radio");
+                count: Radio.loaded ? @tr("{n} station" | "{n} stations" % Radio.stations.length) : "";
+                if !Radio.form: Button {
+                    text: @tr("Add station");
+                    icon: Icons.plus;
+                    clicked => { Radio.add(); }
+                }
+            }
+            Rectangle { height: 24px; }
+            if Radio.loaded && Radio.stations.length == 0 && !Radio.form: Text {
+                text: @tr("No stations yet. Add station takes the address a station streams at.");
+                color: Tokens.text-2;
+                font-size: Tokens.size-body;
+                wrap: word-wrap;
+            }
+            for line in Radio.stations: StationItem {
+                line: line;
+                wide: root.wide;
+            }
+            if Radio.form: Rectangle { height: 8px; }
+            if Radio.form: StationForm { }
+            if Radio.refused: Rectangle { height: 12px; }
+            if Radio.refused: Text {
+                text: @tr("The server did not take the change. Most servers let only admins change stations.");
+                color: Tokens.danger;
+                font-size: Tokens.size-meta;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 16px; }
+            if Radio.loaded: HorizontalLayout {
+                padding-left: Tokens.space * 3;
+                Text {
+                    text: @tr("The stations are on the server, for every player.");
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

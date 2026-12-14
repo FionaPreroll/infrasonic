@@ -37,6 +37,9 @@ msgstr "Add podcast"
 msgid "Add server"
 msgstr "Add server"
 
+msgid "Add station"
+msgstr "Add station"
+
 msgid "Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are."
 msgstr "Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are."
 
@@ -57,6 +60,9 @@ msgstr "Added to what the tags say."
 
 msgid "Address of the feed"
 msgstr "Address of the feed"
+
+msgid "Address of the stream"
+msgstr "Address of the stream"
 
 msgid "Advanced"
 msgstr "Advanced"
@@ -553,6 +559,9 @@ msgstr "Light"
 msgid "Lists"
 msgstr "Lists"
 
+msgid "Live"
+msgstr "Live"
+
 msgid "Load"
 msgstr "Load"
 
@@ -664,6 +673,9 @@ msgstr "Name of the playlist"
 msgid "Name of the preset"
 msgstr "Name of the preset"
 
+msgid "Name of the station"
+msgstr "Name of the station"
+
 msgid "New"
 msgstr "New"
 
@@ -718,6 +730,9 @@ msgstr "No presets found"
 msgid "No songs yet."
 msgstr "No songs yet."
 
+msgid "No stations yet. Add station takes the address a station streams at."
+msgstr "No stations yet. Add station takes the address a station streams at."
+
 msgid "None of the songs fits this release"
 msgstr "None of the songs fits this release"
 
@@ -765,6 +780,9 @@ msgstr "Only at the provider"
 
 msgid "Only for old servers that know no tokens."
 msgstr "Only for old servers that know no tokens."
+
+msgid "Open {0}"
+msgstr "Open {0}"
 
 msgid "Order"
 msgstr "Order"
@@ -891,6 +909,9 @@ msgstr "Quality when downloading"
 
 msgid "Queue"
 msgstr "Queue"
+
+msgid "Radio"
+msgstr "Radio"
 
 msgid "Rainbow"
 msgstr "Rainbow"
@@ -1201,6 +1222,9 @@ msgstr "The server answered, but not as a Subsonic server does."
 msgid "The server could not add a podcast at that address."
 msgstr "The server could not add a podcast at that address."
 
+msgid "The server did not take the change. Most servers let only admins change stations."
+msgstr "The server did not take the change. Most servers let only admins change stations."
+
 msgid "The server does not answer at this address."
 msgstr "The server does not answer at this address."
 
@@ -1215,6 +1239,9 @@ msgstr "The server does not take this user name and password."
 
 msgid "The server's certificate is not trusted. If you made it yourself, tick this."
 msgstr "The server's certificate is not trusted. If you made it yourself, tick this."
+
+msgid "The stations are on the server, for every player."
+msgstr "The stations are on the server, for every player."
 
 msgid "The tags could not be read: {0}"
 msgstr "The tags could not be read: {0}"
@@ -1549,3 +1576,8 @@ msgid "{n} min left"
 msgid_plural "{n} min left"
 msgstr[0] "{n} min left"
 msgstr[1] "{n} min left"
+
+msgid "{n} station"
+msgid_plural "{n} stations"
+msgstr[0] "{n} station"
+msgstr[1] "{n} stations"

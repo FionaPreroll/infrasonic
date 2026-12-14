@@ -40,26 +40,6 @@ pub enum Done {
 }
 
 impl Desktop {
-    /// Ask whether the server has podcasts: the section shows only then.
-    pub(super) fn probe_podcasts(&mut self) {
-        let (Some(c), Some(server)) = (self.client(), self.server.as_ref()) else {
-            return;
-        };
-        let name = server.name.clone();
-        self.ask(
-            async move { c.get_podcasts(false, None).await.is_ok() },
-            move |_, can| Msg::PodcastsCan(name, can),
-        );
-    }
-
-    pub(super) fn podcasts_can(&mut self, server: &str, can: bool) {
-        if self.server.as_ref().is_some_and(|s| s.name == server)
-            && let Some(app) = self.ui()
-        {
-            app.global::<Podcasts>().set_can(can);
-        }
-    }
-
     /// The podcasts subscribed to and the newest episodes, asked again; those known stay until the server answers.
     pub fn show_podcasts(&mut self) {
         let Some(c) = self.client() else { return };

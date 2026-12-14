@@ -619,6 +619,20 @@ new = ["New", "Neu"]
 go_to = ["Go to podcast", "Zum Podcast"]
 
 
+[radio]
+title = ["Radio", "Radio"]
+add = ["Add station", "Sender hinzufügen"]
+name = ["Name of the station", "Name des Senders"]
+stream = ["Address of the stream", "Adresse des Streams"]
+empty = ["No stations yet. Add station takes the address a station streams at.", "Noch keine Sender. Sender hinzufügen nimmt die Adresse, unter der ein Sender streamt."]
+refused = [
+    "The server did not take the change. Most servers let only admins change stations.",
+    "Der Server hat die Änderung nicht übernommen. Die meisten Server lassen nur Admins Sender ändern.",
+]
+note = ["The stations are on the server, for every player.", "Die Sender stehen auf dem Server und gelten für alle Player."]
+open = ["Open {0}", "{0} öffnen"]
+live = ["Live", "Live"]
+
 [plurals]
 albums = [{ one = "{n} album", other = "{n} albums" }, { one = "{n} Album", other = "{n} Alben" }]
 songs = [{ one = "{n} song", other = "{n} songs" }, { one = "{n} Titel", other = "{n} Titel" }]
@@ -666,3 +680,4 @@ podcasts = [{ one = "{n} podcast", other = "{n} podcasts" }, { one = "{n} Podcas
 episodes = [{ one = "{n} episode", other = "{n} episodes" }, { one = "{n} Folge", other = "{n} Folgen" }]
 on_server = [{ one = "{n} on the server", other = "{n} on the server" }, { one = "{n} auf dem Server", other = "{n} auf dem Server" }]
 min_left = [{ one = "{n} min left", other = "{n} min left" }, { one = "noch {n} Min.", other = "noch {n} Min." }]
+stations = [{ one = "{n} station", other = "{n} stations" }, { one = "{n} Sender", other = "{n} Sender" }]
