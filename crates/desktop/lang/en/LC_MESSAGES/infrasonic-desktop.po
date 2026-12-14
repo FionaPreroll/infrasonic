@@ -664,6 +664,12 @@ msgstr "May"
 msgid "Measure this device again"
 msgstr "Measure this device again"
 
+msgid "Measured anew the next time the visualizer shows."
+msgstr "Measured anew the next time the visualizer shows."
+
+msgid "Measuring this device …"
+msgstr "Measuring this device …"
+
 msgid "More"
 msgstr "More"
 

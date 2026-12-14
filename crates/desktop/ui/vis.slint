@@ -92,6 +92,9 @@ export global Vis {
     in property <int> timeout-choice;
     // Choices by index, switches as 0 and 1, steppers by the step.
     callback set(VisSetting, int);
+    // Auto measures this device; asked to measure it again, and not begun yet (it begins once the visualizer shows).
+    in property <bool> measuring;
+    in property <bool> remeasure-asked;
     callback remeasure;
     callback find-screens;
     // The collections: the starter presets, the full collection (its version kept, 0 none, and its presets) and how
@@ -311,6 +314,22 @@ export component VisOverlay inherits Rectangle {
         background: @linear-gradient(180deg, #00000000 0%, #00000080 100%);
         opacity: root.shown ? 1 : 0;
         animate opacity { duration: 300ms; }
+    }
+    // While Auto measures this device, as the other players say.
+    if Vis.measuring: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height * 0.4;
+        width: measuring.preferred-width + 32px;
+        height: 36px;
+        border-radius: 8px;
+        background: #000000bf;
+        measuring := Text {
+            text: @tr("Measuring this device …");
+            color: #ffffff;
+            font-size: 14px;
+            vertical-alignment: center;
+            accessible-role: text;
+        }
     }
     if root.title: HorizontalLayout {
         x: 32px;
@@ -1180,11 +1199,11 @@ export component VisualizerGroup inherits VerticalLayout {
     }
     SettingRow {
         name: @tr("Frame rate");
-        hint: @tr("Auto measures how fast each preset runs here.");
+        hint: Vis.rate != 0 ? @tr("Auto measures how fast each preset runs here.") : Vis.measuring ? @tr("Measuring this device …") : Vis.remeasure-asked ? @tr("Measured anew the next time the visualizer shows.") : @tr("Auto measures how fast each preset runs here.");
         HorizontalLayout {
             spacing: Tokens.space * 2;
             alignment: end;
-            if Vis.rate == 0: Button {
+            if Vis.rate == 0 && !Vis.measuring && !Vis.remeasure-asked: Button {
                 y: (parent.height - self.height) / 2;
                 text: @tr("Measure this device again");
                 clicked => { Vis.remeasure(); }

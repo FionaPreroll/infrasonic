@@ -664,6 +664,12 @@ msgstr "Mai"
 msgid "Measure this device again"
 msgstr "Gerät neu messen"
 
+msgid "Measured anew the next time the visualizer shows."
+msgstr "Wird neu gemessen, sobald der Visualizer das nächste Mal läuft."
+
+msgid "Measuring this device …"
+msgstr "Misst dieses Gerät …"
+
 msgid "More"
 msgstr "Mehr"
 

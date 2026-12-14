@@ -416,6 +416,11 @@ picture = ["Picture", "Bild"]
 fps = ["Frame rate", "Bildrate"]
 fps_hint = ["Auto measures how fast each preset runs here.", "Auto misst, wie schnell jedes Preset hier läuft."]
 remeasure = ["Measure this device again", "Gerät neu messen"]
+measuring = ["Measuring this device …", "Misst dieses Gerät …"]
+remeasure_asked = [
+    "Measured anew the next time the visualizer shows.",
+    "Wird neu gemessen, sobald der Visualizer das nächste Mal läuft.",
+]
 hd = ["Full resolution", "Volle Auflösung"]
 hd_hint = [
     "Otherwise at most 1,280 pixels, scaled up. Saves graphics power.",

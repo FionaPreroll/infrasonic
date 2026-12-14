@@ -753,6 +753,9 @@ mod tests {
             Config::load(&config_path).expect("config").visualizer.fps,
             0
         );
+        // Measuring again is asked for, and Settings says so until it begins.
+        screen.desktop.borrow_mut().remeasure();
+        assert!(vis.get_remeasure_asked() && !vis.get_measuring());
         lib.set_view(View::Settings);
         ui.global::<Settings>().set_group(Group::Visualizer);
         screen.desktop.borrow_mut().find_screens();

@@ -588,6 +588,9 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   downloading, ReplayGain, crossfade and the language show what was chosen. They kept showing
   the choice before (the song cache stayed at 2 GB, for one), although the new one was saved
   and used.
+- Desktop player: "Measure this device again" in Settings › Visualizer says what it does: until
+  the measuring begins, the next time the visualizer shows, the row says so, and while it
+  measures, the visualizer says "Measuring this device …", as in the other players.
 - Desktop player: the keyboard shortcuts work again right after a question with a text field, such as
   a playlist's name, is answered; before, they waited for a click into the window.
 - Desktop player: a song's buttons on hover (favorite, play next) sit at the end of its row, before
