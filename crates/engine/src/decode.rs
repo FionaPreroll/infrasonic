@@ -302,8 +302,8 @@ impl TrackDecoder {
                 // A file whose audio is gone (zeros where the packets should be) would
                 // otherwise end at once without a word.
                 self.eof = true;
-                return Err(Error::Decode(format!(
-                    "the file is damaged: {} audio packets in a row could not be decoded",
+                return Err(Error::Damaged(format!(
+                    "{} audio packets in a row could not be decoded",
                     self.broken_in_row
                 )));
             }

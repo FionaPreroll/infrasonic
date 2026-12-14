@@ -516,6 +516,25 @@ mod tests {
         };
         screen.desktop.borrow_mut().follow(&playing);
         screen.shoot("albums", 1280, 800);
+        // A song that could not be played: a note over the player, which counts the ones after it and goes.
+        let player = ui.global::<Player>();
+        screen
+            .desktop
+            .borrow_mut()
+            .handle(Msg::Unplayable("Too Close".into(), true));
+        assert_eq!(player.get_unplayable_count(), 1);
+        assert_eq!(player.get_unplayable(), "Too Close");
+        assert!(player.get_unplayable_damaged());
+        screen.shoot("unplayable", 1280, 800);
+        player.set_unplayable_count(0);
+        for title in ["One", "Two", "Three"] {
+            screen
+                .desktop
+                .borrow_mut()
+                .handle(Msg::Unplayable(title.into(), false));
+        }
+        assert_eq!(player.get_unplayable_count(), 3);
+        screen.until("the note goes", || player.get_unplayable_count() == 0);
         assert!(
             lib.get_album_rows()
                 .iter()

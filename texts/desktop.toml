@@ -233,6 +233,9 @@ shuffle_queue = ["Shuffle the queue", "Warteschlange mischen"]
 unmute = ["Unmute", "Ton an"]
 visualizer = ["Visualizer", "Visualizer"]
 volume = ["Volume", "Lautstärke"]
+unplayable = ["“{0}” could not be played", "„{0}“ ließ sich nicht abspielen"]
+damaged = ["“{0}” could not be played: the file is damaged", "„{0}“ ließ sich nicht abspielen: Die Datei ist beschädigt"]
+show_log = ["Show log", "Protokoll anzeigen"]
 
 [servers]
 choose = ["Choose server", "Server wählen"]
@@ -681,6 +684,10 @@ in_folder = [
 ]
 playlists = [{ one = "{n} playlist", other = "{n} playlists" }, { one = "{n} Playlist", other = "{n} Playlists" }]
 bookmarks = [{ one = "{n} bookmark", other = "{n} bookmarks" }, { one = "{n} Lesezeichen", other = "{n} Lesezeichen" }]
+unplayable = [
+    { one = "{n} song could not be played", other = "{n} songs could not be played" },
+    { one = "{n} Titel ließ sich nicht abspielen", other = "{n} Titel ließen sich nicht abspielen" },
+]
 singles = [{ one = "{n} single song", other = "{n} single songs" }, { one = "{n} einzelner Titel", other = "{n} einzelne Titel" }]
 unreadable = [
     { one = "The tags of {n} file could not be read. It is in the library with what its path says.", other = "The tags of {n} files could not be read. They are in the library with what their paths say." },

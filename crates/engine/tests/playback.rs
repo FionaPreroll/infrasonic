@@ -169,6 +169,15 @@ fn file_provider() -> Arc<dyn infrasonic_engine::SourceProvider> {
         if t.id == "broken" {
             return Ok(Box::new(StreamReader::from_bytes(vec![7; 10_000])));
         }
+        if t.id == "damaged" {
+            // A copy that never finished: the header is there, the audio data is zeros.
+            let mut bytes = std::fs::read(file(&format!("{FORMATS}/04 - AAC Song.m4a")))
+                .map_err(|e| Error::Source(e.to_string()))?;
+            let mdat = bytes.windows(4).position(|w| w == b"mdat").expect("mdat");
+            let size = u32::from_be_bytes(bytes[mdat - 4..mdat].try_into().expect("size")) as usize;
+            bytes[mdat + 4..mdat - 4 + size].fill(0);
+            return Ok(Box::new(StreamReader::from_bytes(bytes)));
+        }
         let bytes = std::fs::read(&t.id).map_err(|e| Error::Source(e.to_string()))?;
         Ok(Box::new(StreamReader::from_bytes(bytes)))
     })
@@ -543,6 +552,36 @@ fn broken_track_is_skipped() {
     });
     let events = wait_for(&e, Duration::from_secs(10), |ev| *ev == Event::QueueEnded);
     assert!(events.iter().any(|ev| matches!(ev, Event::Error(_))));
+    assert!(events.iter().any(|ev| matches!(
+        ev,
+        Event::Unplayable { track, damaged: false } if track.title == "Broken"
+    )));
+    assert!(
+        events.iter().any(
+            |ev| matches!(ev, Event::TrackChanged(Some(t)) if t.track.title.contains("Low A"))
+        )
+    );
+}
+
+#[test]
+fn a_song_whose_audio_is_gone_is_skipped_as_damaged() {
+    let e = engine(20.0, None);
+    let mut damaged = Track::new("damaged", "Damaged");
+    damaged.suffix = Some("m4a".into());
+    e.send(Command::SetQueue {
+        tracks: vec![damaged, track(&format!("{SINE}/01 - Low A.flac"))],
+        start: 0,
+        position: 0.0,
+        play: true,
+    });
+    let events = wait_for(&e, Duration::from_secs(10), |ev| *ev == Event::QueueEnded);
+    assert!(
+        events.iter().any(|ev| matches!(
+            ev,
+            Event::Unplayable { track, damaged: true } if track.title == "Damaged"
+        )),
+        "{events:?}"
+    );
     assert!(
         events.iter().any(
             |ev| matches!(ev, Event::TrackChanged(Some(t)) if t.track.title.contains("Low A"))

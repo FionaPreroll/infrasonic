@@ -174,6 +174,7 @@ in a side panel at the player.
 | UI-dyncolor | Colours from the wallpaper | ✓ | ✗ (Android only) | ✗ (Android only) | ✗ (Android only) | Kotlin |
 | UI-language | English, German | ✓ | ✓ | ✓ | ✓ | `texts/` → each player's format |
 | UI-keys | Configurable keys, command palette | ✗ (touch) | ~ (fixed shortcuts) | ✓ | ~ (fixed shortcuts) | tui |
+| UI-unplayable | A song that cannot be played: which, and why in plain words | ~ (the engine's message) | ~ (the engine's message) | ~ (the engine's message) | ✓ (note over the player, Show log) | engine `Event::Unplayable` |
 | UI-report | Error report | ✓ | ✓ | ✓ | ✓ | `core::diagnostics` |
 | UI-report-anon | Anonymize the file names in the error report (off by default): each path becomes `<path 1>.mp3`; the log the player shows keeps them | ✓ | ✓ | ✓ (`n`) | ✓ | `core::diagnostics::anonymize` |
 | UI-about | Version, build, commit | ✓ | ✓ | ~ (version) | ✓ | each player |

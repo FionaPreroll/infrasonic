@@ -88,6 +88,68 @@ export global Player {
     callback open-album(string);
     callback open-artist(string);
     callback show-song(string, string);
+    // The songs that could not be played in a row, for the note over the player (0: no note), the
+    // last one's title, and whether its file is damaged.
+    in-out property <int> unplayable-count;
+    in property <string> unplayable;
+    in property <bool> unplayable-damaged;
+}
+
+// Songs that could not be played: which and why, and the way to the log.
+export component UnplayableNote inherits Rectangle {
+    callback show-log;
+    width: min(line.preferred-width, 640px);
+    height: 40px;
+    border-radius: 8px;
+    background: Tokens.raised;
+    border-width: 1px;
+    border-color: Tokens.line;
+    drop-shadow-blur: 16px;
+    drop-shadow-color: #00000050;
+    line := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 6px;
+        spacing: 10px;
+        Icon {
+            icon: Icons.alert;
+            color: Tokens.danger;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: Player.unplayable-count > 1
+                ? @tr("{n} song could not be played" | "{n} songs could not be played" % Player.unplayable-count)
+                : Player.unplayable-damaged
+                ? @tr("“{0}” could not be played: the file is damaged", Player.unplayable)
+                : @tr("“{0}” could not be played", Player.unplayable);
+            color: Tokens.text;
+            font-size: Tokens.size-meta;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            width: log.preferred-width + 20px;
+            y: 5px;
+            height: 30px;
+            border-radius: 15px;
+            background: log-touch.has-hover ? Tokens.hover : transparent;
+            accessible-role: button;
+            accessible-label: log.text;
+            accessible-action-default => { root.show-log(); }
+            log-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.show-log(); }
+            }
+            log := Text {
+                text: @tr("Show log");
+                color: Tokens.accent;
+                font-size: Tokens.size-meta;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
 }
 
 // A name in the player that opens what it names, underlined on hover; without anything to open, plain text.

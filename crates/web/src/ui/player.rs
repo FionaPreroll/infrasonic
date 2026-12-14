@@ -527,7 +527,10 @@ impl Player {
                 }
                 s.current = entry;
             }),
-            Event::QueueChanged | Event::QueueEnded | Event::ResumePoint { .. } => {}
+            Event::QueueChanged
+            | Event::QueueEnded
+            | Event::ResumePoint { .. }
+            | Event::Unplayable { .. } => {}
         }
     }
 

@@ -78,6 +78,8 @@ const TOP_SONGS: u32 = 5;
 const SCAN_POLL: Duration = Duration::from_secs(2);
 /// How long the position shown stays where it was moved to while the engine seeks.
 const SEEK_HOLD: Duration = Duration::from_secs(2);
+/// How long the note on a song that could not be played stays.
+const UNPLAYABLE_NOTE: Duration = Duration::from_secs(12);
 /// The largest side of a cover shown over the window, and copied.
 const ZOOM_SIDE: u32 = 2048;
 
@@ -172,6 +174,8 @@ pub enum Msg {
     FolderSongs(Result<Vec<ss::Child>, String>, server_folders::FolderThen),
     /// The visualizer's presets were read, or the full collection is on its way.
     Presets(presets::PresetsMsg),
+    /// A song could not be played: its title, and whether its file is damaged.
+    Unplayable(String, bool),
 }
 
 /// What to show once a playlist changed on the server.
@@ -263,6 +267,8 @@ pub struct Desktop {
     config_path: PathBuf,
     covers: Covers,
     to: UnboundedSender<Msg>,
+    /// Takes the note on songs that could not be played away again.
+    unplayable_note: slint::Timer,
     /// The server chosen; none: the local library alone.
     server: Option<Server>,
     asked: Asked,
@@ -393,7 +399,7 @@ impl Desktop {
         let side = (256.0 * app.window().scale_factor()).ceil() as u32;
         let covers = Covers::new(Arc::clone(&library), side, to.clone());
         let data_dir = paths.data_dir.clone();
-        let session = session(None, &config, output(), &library, &data_dir);
+        let session = session(None, &config, output(), &library, &data_dir, to.clone());
         let d = Self {
             app: app.as_weak(),
             library,
@@ -405,6 +411,7 @@ impl Desktop {
             config_path,
             covers,
             to,
+            unplayable_note: slint::Timer::default(),
             server: None,
             asked: Asked::default(),
             listing: Listing::Albums(AlbumList::All),
@@ -498,6 +505,25 @@ impl Desktop {
     }
 
     /// Handle what a thread sent.
+    /// A song could not be played: a note over the player for a while, counting the songs that
+    /// follow it into the same note.
+    fn unplayable(&mut self, title: String, damaged: bool) {
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        let player = app.global::<Player>();
+        player.set_unplayable_count(player.get_unplayable_count() + 1);
+        player.set_unplayable(title.into());
+        player.set_unplayable_damaged(damaged);
+        let weak = self.app.clone();
+        self.unplayable_note
+            .start(slint::TimerMode::SingleShot, UNPLAYABLE_NOTE, move || {
+                if let Some(app) = weak.upgrade() {
+                    app.global::<Player>().set_unplayable_count(0);
+                }
+            });
+    }
+
     pub fn handle(&mut self, msg: Msg) {
         match msg {
             Msg::Cover(id, pixels) => {
@@ -552,6 +578,7 @@ impl Desktop {
             Msg::Lyrics(n, r) if n == self.asked.lyrics => self.show_lyrics(r),
             Msg::Release(n, r) if n == self.asked.release => self.show_release(r),
             Msg::Presets(m) => self.handle_presets(m),
+            Msg::Unplayable(title, damaged) => self.unplayable(title, damaged),
             Msg::Playlists(n, Ok(playlists)) if n == self.asked.choices => {
                 self.playlists = playlists;
                 self.show_choices();
@@ -691,6 +718,7 @@ impl Desktop {
             (self.output)(),
             &self.library,
             &self.data_dir,
+            self.to.clone(),
         );
         self.covers.set_server(client.clone());
         self.send_eq();
@@ -4276,6 +4304,7 @@ pub fn session(
     output: Box<dyn OutputFactory>,
     library: &Arc<LocalLibrary>,
     data_dir: &std::path::Path,
+    to: UnboundedSender<Msg>,
 ) -> Arc<Session> {
     let (client, name) = match client {
         Some(c) => (c.clone(), "server"),
@@ -4313,9 +4342,14 @@ pub fn session(
     }
     tokio::spawn(async move {
         while let Some(e) = events.recv().await {
-            // A song that cannot play is skipped; the log says why.
-            if let SessionEvent::Error(e) | SessionEvent::Engine(Event::Error(e)) = e {
-                tracing::warn!("{e}");
+            match e {
+                SessionEvent::Error(e) | SessionEvent::Engine(Event::Error(e)) => {
+                    tracing::warn!("{e}");
+                }
+                SessionEvent::Engine(Event::Unplayable { track, damaged }) => {
+                    let _ = to.send(Msg::Unplayable(track.title, damaged));
+                }
+                _ => {}
             }
         }
     });

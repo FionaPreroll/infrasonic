@@ -116,6 +116,12 @@ pub enum Event {
     QueueEnded,
     /// A recoverable problem, e.g. a track that could not be decoded.
     Error(String),
+    /// A song could not be played (it was skipped, unless the player was paused), after the
+    /// `Error` that says why. `damaged`: the file is there but its audio is not.
+    Unplayable {
+        track: Track,
+        damaged: bool,
+    },
     /// Where a long track was left (`None`: from the start again), for frontends to keep.
     ResumePoint {
         id: String,
@@ -1152,7 +1158,7 @@ impl Worker {
                         if waiting {
                             self.waiting_next = None;
                             self.flush_tail();
-                            self.emit(Event::Error(e.to_string()));
+                            self.unplayable(l.uid, &e);
                             // Skip the broken track once it would have started.
                             if let Some(idx) = self.queue.index_of(l.uid)
                                 && let Some(n) = self.queue.next_index(Some(idx), false)
@@ -1171,8 +1177,20 @@ impl Worker {
         }
     }
 
-    fn track_failed(&mut self, uid: u64, e: Error) {
+    /// Say that the song `uid` cannot be played, and why.
+    fn unplayable(&mut self, uid: u64, e: &Error) {
         self.emit(Event::Error(e.to_string()));
+        if let Some(entry) = self.queue.index_of(uid).and_then(|i| self.queue.get(i)) {
+            let track = entry.track.clone();
+            self.emit(Event::Unplayable {
+                track,
+                damaged: matches!(e, Error::Damaged(_)),
+            });
+        }
+    }
+
+    fn track_failed(&mut self, uid: u64, e: Error) {
+        self.unplayable(uid, &e);
         self.failures_in_row += 1;
         let idx = self.queue.index_of(uid);
         let next = self.queue.next_index(idx, false);
@@ -1486,9 +1504,9 @@ impl Worker {
                 }
                 Ok(None) => a.done = true,
                 Err(e) => {
-                    let msg = e.to_string();
                     a.done = true;
-                    self.emit(Event::Error(msg));
+                    let uid = a.uid;
+                    self.unplayable(uid, &e);
                 }
             }
         }

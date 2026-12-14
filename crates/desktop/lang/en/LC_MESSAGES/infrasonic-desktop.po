@@ -1156,6 +1156,9 @@ msgstr "Short"
 msgid "Show folder"
 msgstr "Show folder"
 
+msgid "Show log"
+msgstr "Show log"
+
 msgid "Show password"
 msgstr "Show password"
 
@@ -1522,6 +1525,12 @@ msgstr "{1} {0}"
 msgid "“{0}”"
 msgstr "“{0}”"
 
+msgid "“{0}” could not be played"
+msgstr "“{0}” could not be played"
+
+msgid "“{0}” could not be played: the file is damaged"
+msgstr "“{0}” could not be played: the file is damaged"
+
 msgid "“{0}” is skipped"
 msgstr "“{0}” is skipped"
 
@@ -1576,6 +1585,11 @@ msgid "{n} bookmark"
 msgid_plural "{n} bookmarks"
 msgstr[0] "{n} bookmark"
 msgstr[1] "{n} bookmarks"
+
+msgid "{n} song could not be played"
+msgid_plural "{n} songs could not be played"
+msgstr[0] "{n} song could not be played"
+msgstr[1] "{n} songs could not be played"
 
 msgid "{n} single song"
 msgid_plural "{n} single songs"
