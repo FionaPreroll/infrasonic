@@ -1,5 +1,6 @@
 // Local music by folder (LOC-browse): the way down from the library folders, a folder's folders, then its songs.
-// Each folder plays, shuffles, queues or is left out of the library (LOC-folders) from its ⋯ menu.
+// Each folder plays, shuffles, queues or is left out of the library (LOC-folders) from its ⋯ menu. The server's
+// folders (LIB-folders) show the same way, from the index of a music folder down.
 
 import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
@@ -12,9 +13,9 @@ export struct Crumb {
     name: string,
 }
 
-// A line of the folder page: a folder with what it holds, the head of the songs, or a song.
+// A line of the folder page: a folder with what it holds, the head of the songs, a song, or a letter of the index.
 export struct FolderLine {
-    // 0 a folder, 1 the head of the songs, 2 a song.
+    // 0 a folder, 1 the head of the songs, 2 a song, 3 a letter.
     kind: int,
     id: string,
     name: string,
@@ -25,6 +26,11 @@ export struct FolderLine {
 }
 
 export global Folders {
+    // The server's folders, not the local library's; the server's music folders and the one shown.
+    in property <bool> server;
+    in property <[Crumb]> roots;
+    in property <string> root;
+    callback choose-root(string);
     in property <[Crumb]> crumbs;
     in property <[FolderLine]> lines;
     // All songs below the folder shown, for its title.
@@ -83,7 +89,7 @@ component FolderItem inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        Text {
+        if line.folders > 0 || line.songs > 0: Text {
             width: 200px;
             text: (line.folders > 0 ? @tr("{n} folder" | "{n} folders" % line.folders) + " · " : "") + @tr("{n} song" | "{n} songs" % line.songs);
             color: Tokens.text-3;
@@ -135,11 +141,11 @@ component Trail inherits HorizontalLayout {
         Rectangle {
             height: 28px;
             accessible-role: button;
-            accessible-label: crumb.id == "" ? @tr("All folders") : crumb.name;
+            accessible-label: crumb.id == "" && crumb.name == "" ? @tr("All folders") : crumb.name;
             accessible-action-default => { Folders.open(crumb.id); }
             HorizontalLayout {
                 Text {
-                    text: crumb.id == "" ? @tr("All folders") : crumb.name;
+                    text: crumb.id == "" && crumb.name == "" ? @tr("All folders") : crumb.name;
                     color: i + 1 == Folders.crumbs.length || touch.has-hover ? Tokens.text : Tokens.text-2;
                     font-size: 14px;
                     font-weight: i + 1 == Folders.crumbs.length ? 600 : 400;
@@ -207,6 +213,17 @@ export component FolderList inherits VerticalLayout {
                     font-weight: 600;
                 }
             }
+            if line.kind == 3: HorizontalLayout {
+                padding-left: Tokens.space * 3;
+                padding-top: 16px;
+                padding-bottom: 4px;
+                Text {
+                    text: line.name;
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    font-weight: 600;
+                }
+            }
             if line.kind == 2: SongItem {
                 song: root.songs[line.index];
                 source: Source.songs;
@@ -259,26 +276,26 @@ export component FolderMenu inherits Rectangle {
                 name: @tr("Add to queue");
                 clicked => { Folders.menu = false; Folders.enqueue(Folders.menu-id); }
             }
-            Rectangle {
+            if !Folders.server: Rectangle {
                 height: 9px;
                 Rectangle {
                     height: 1px;
                     background: Tokens.line;
                 }
             }
-            MenuLine {
+            if !Folders.server: MenuLine {
                 icon: Icons.tag;
                 name: @tr("Edit tags …");
                 clicked => { Folders.menu = false; Folders.edit-tags(Folders.menu-id); }
             }
-            Rectangle {
+            if !Folders.server: Rectangle {
                 height: 9px;
                 Rectangle {
                     height: 1px;
                     background: Tokens.line;
                 }
             }
-            MenuLine {
+            if !Folders.server: MenuLine {
                 icon: Icons.folder-x;
                 name: @tr("Exclude folder");
                 clicked => { Folders.menu = false; Folders.exclude(Folders.menu-id); }

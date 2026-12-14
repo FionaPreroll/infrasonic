@@ -36,6 +36,7 @@ mod folders;
 mod musicbrainz;
 mod offline;
 mod presets;
+mod server_folders;
 mod tags;
 mod vis;
 
@@ -52,6 +53,7 @@ use crate::ui::{
 };
 use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
 use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
+use server_folders::FolderThen;
 
 /// The crossfades to choose from, in seconds, as the settings page lists them.
 pub const CROSSFADES: [f32; 6] = [0.0, 2.0, 4.0, 6.0, 8.0, 12.0];
@@ -145,6 +147,10 @@ pub enum Msg {
     MbFound(u64, Result<Vec<MbReleaseFound>, String>),
     /// What the release chosen gives the songs, and its cover.
     MbRelease(u64, Result<(MbTags, Option<Vec<u8>>), String>),
+    /// A page of the server's folders.
+    ServerFolder(u64, Result<server_folders::ServerPage, String>),
+    /// The songs in a folder of the server and below, and what to do with them.
+    FolderSongs(Result<Vec<ss::Child>, String>, server_folders::FolderThen),
     /// The visualizer's presets were read, or the full collection is on its way.
     Presets(presets::PresetsMsg),
 }
@@ -204,6 +210,8 @@ enum Listing {
     GenreSongs(String),
     /// A folder of the local library, "" all library folders.
     Folder(String),
+    /// A folder of the server, "" the index of its music folder.
+    ServerFolder(String),
 }
 
 impl Listing {
@@ -316,6 +324,8 @@ pub struct Desktop {
     comfort: comfort::Comforts,
     /// The tag editor, while it is open.
     tags: Option<tags::Editor>,
+    /// The way through the server's folders.
+    browse: server_folders::Browse,
     /// MusicBrainz, for the tag editor; another address in tests.
     pub musicbrainz: Arc<MusicBrainz>,
 }
@@ -421,6 +431,7 @@ impl Desktop {
             kept: offline::Kept::default(),
             comfort: comfort::Comforts::default(),
             tags: None,
+            browse: server_folders::Browse::default(),
             musicbrainz: Arc::default(),
         };
         let lib = app.global::<Library>();
@@ -526,6 +537,8 @@ impl Desktop {
             Msg::TagsSaved(r, undo) => self.tags_saved(r, undo),
             Msg::MbFound(n, r) => self.mb_found(n, r),
             Msg::MbRelease(n, r) => self.mb_release(n, r),
+            Msg::ServerFolder(n, r) if n == self.asked.list => self.server_folder(r),
+            Msg::FolderSongs(r, then) => self.folder_songs_came(r, then),
             Msg::Media(MediaAction::Command(c)) => self.send(c),
             Msg::Media(MediaAction::Quit) => {
                 let _ = slint::quit_event_loop();
@@ -656,6 +669,11 @@ impl Desktop {
             View::Playlists | View::Playlist => lib.set_view(View::Albums),
             View::Bookmarks if self.server.is_some() => self.show_bookmarks(),
             View::Bookmarks | View::Offline => lib.set_view(View::Albums),
+            // The folders of the server before are no more.
+            View::Folders if app.global::<Folders>().get_server() => match self.server {
+                Some(_) => self.show_server_folders(),
+                None => lib.set_view(View::Albums),
+            },
             View::Albums | View::Album => {}
             other => lib.set_view(other),
         }
@@ -1095,7 +1113,7 @@ impl Desktop {
         self.loading = false;
         let songs = matches!(
             listing,
-            Listing::Songs | Listing::GenreSongs(_) | Listing::Folder(_)
+            Listing::Songs | Listing::GenreSongs(_) | Listing::Folder(_) | Listing::ServerFolder(_)
         );
         if songs {
             self.songs.clear();
@@ -1146,6 +1164,7 @@ impl Desktop {
                 self.append_songs(songs);
             }
             Listing::Folder(id) => self.fill_folder(&id),
+            Listing::ServerFolder(_) => {}
         }
         self.relayout();
         if let Some(app) = self.ui() {
@@ -1167,6 +1186,7 @@ impl Desktop {
                 self.loading = false;
                 return;
             }
+            Listing::ServerFolder(id) => self.ask_server_folder(c, id),
             Listing::Genre(g) => self.ask(
                 async move {
                     c.get_albums_by_genre(&g, PAGE, offset)
@@ -2897,6 +2917,12 @@ impl Desktop {
 
     // ------------------------------------------------------------------ player
 
+    /// The engine's queue, for the tests.
+    #[cfg(test)]
+    pub fn queued(&self) -> Arc<Vec<QueueEntry>> {
+        self.session.snapshot().queue
+    }
+
     /// Follow the engine.
     pub fn tick(&mut self) {
         let snapshot = self.session.snapshot();
@@ -3557,13 +3583,19 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     lib.on_show_folders(move || with(&w, |d| d.show_folders()));
     let folders = app.global::<Folders>();
     let w = on();
-    folders.on_open(move |id| with(&w, move |d| d.show_folder(id.to_string())));
+    folders.on_open(move |id| with(&w, move |d| d.folder_action(&id, None)));
     let w = on();
-    folders.on_play(move |id| with(&w, move |d| d.folder_play(&id, false)));
+    folders.on_play(move |id| with(&w, move |d| d.folder_action(&id, Some(FolderThen::Play))));
     let w = on();
-    folders.on_shuffle(move |id| with(&w, move |d| d.folder_play(&id, true)));
+    folders
+        .on_shuffle(move |id| with(&w, move |d| d.folder_action(&id, Some(FolderThen::Shuffle))));
     let w = on();
-    folders.on_enqueue(move |id| with(&w, move |d| d.folder_enqueue(&id)));
+    folders
+        .on_enqueue(move |id| with(&w, move |d| d.folder_action(&id, Some(FolderThen::Enqueue))));
+    let w = on();
+    folders.on_choose_root(move |id| with(&w, move |d| d.choose_root(&id)));
+    let w = on();
+    lib.on_show_server_folders(move || with(&w, |d| d.show_server_folders()));
     let w = on();
     folders.on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
     let w = on();

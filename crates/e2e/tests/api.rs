@@ -54,7 +54,9 @@ async fn check_server(s: &Server) {
     assert!(bad.ping().await.expect_err("bad login").is_auth_error());
 
     // Folder browsing.
-    let idx = c.get_indexes(None).await.expect("indexes");
+    let folders = c.get_music_folders().await.expect("music folders");
+    assert_eq!(folders.len(), 1, "{}", s.name);
+    let idx = c.get_indexes(Some(&folders[0].id)).await.expect("indexes");
     let mut names: Vec<String> = idx
         .index
         .iter()

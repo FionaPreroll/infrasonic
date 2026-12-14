@@ -51,6 +51,7 @@ impl Desktop {
     pub fn show_folder(&mut self, id: String) {
         self.open_listing(Listing::Folder(id));
         if let Some(app) = self.ui() {
+            app.global::<Folders>().set_server(false);
             let lib = app.global::<Library>();
             lib.set_artists_local(false);
             lib.set_view(View::Folders);
