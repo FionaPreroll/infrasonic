@@ -52,6 +52,19 @@ pub fn is_local_item(id: &str) -> bool {
     is_local(id) || id.starts_with("local-")
 }
 
+/// Internet radio: the station streaming at `url` plays as a track with the id `radio:<url>`.
+pub const RADIO_PREFIX: &str = "radio:";
+
+/// The address a station streams at, where `id` is one ([`RADIO_PREFIX`]).
+pub fn radio_url(id: &str) -> Option<&str> {
+    id.strip_prefix(RADIO_PREFIX)
+}
+
+/// Whether the server knows the song `id`: neither of the local library nor a station.
+pub fn on_server(id: &str) -> bool {
+    !is_local(id) && radio_url(id).is_none()
+}
+
 /// On a TV, the item `id` of the local library of the paired phone `phone`, which the TV plays
 /// through the phone's relay (`crates/remote`).
 pub fn on_phone(id: &str, phone: &str) -> String {

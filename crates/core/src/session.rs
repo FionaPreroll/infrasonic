@@ -425,7 +425,7 @@ impl Session {
             .current
             .as_ref()
             .map(|e| e.track.id.clone())
-            .filter(|id| !crate::is_local(id));
+            .filter(|id| crate::on_server(id));
         let pos = (snap.position * 1000.0) as u64;
         self.client
             .save_play_queue(&ids, current.as_deref(), Some(pos))
@@ -494,12 +494,12 @@ impl Session {
     }
 }
 
-/// The songs of the queue the server knows: all but those of the local library.
+/// The songs of the queue the server knows: all but those of the local library and stations.
 fn server_ids(snap: &Snapshot) -> Vec<String> {
     snap.queue
         .iter()
         .map(|e| e.track.id.clone())
-        .filter(|id| !crate::is_local(id))
+        .filter(|id| crate::on_server(id))
         .collect()
 }
 
@@ -617,12 +617,12 @@ fn spawn_event_pump(p: Pump) {
                     Event::Position { position, .. } => tracker.position(*position),
                     _ => None,
                 };
-                let local = |a: &ScrobbleAction| match a {
+                let known = |a: &ScrobbleAction| match a {
                     ScrobbleAction::NowPlaying { id } | ScrobbleAction::Submit { id, .. } => {
-                        crate::is_local(id)
+                        crate::on_server(id)
                     }
                 };
-                if scrobble && let Some(action) = action.filter(|a| !local(a)) {
+                if scrobble && let Some(action) = action.filter(known) {
                     submit(&p, action);
                 }
                 if tx.send(SessionEvent::Engine(ev)).is_err() {

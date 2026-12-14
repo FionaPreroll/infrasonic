@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use infrasonic_engine::source::{StreamWriter, stream_pair};
+use infrasonic_engine::source::{LiveWriter, StreamWriter, live_pair, stream_pair};
 use infrasonic_engine::{Error as EngineError, MediaSource, SourceProvider, Track};
 use infrasonic_subsonic::{Client, StreamOptions};
 use parking_lot::RwLock;
@@ -97,7 +97,7 @@ impl HttpSourceProvider {
                 let v = variant(&this.options.read());
                 wait_for.is_none_or(|p| cache.contains(p, &v)) && cache.downloads() == 0
             };
-            let mut wait_for = Some(playing.as_str()).filter(|id| !crate::is_local(id));
+            let mut wait_for = Some(playing.as_str()).filter(|id| crate::on_server(id));
             let mut ids = Some(ids);
             let mut list = Vec::new();
             loop {
@@ -118,7 +118,7 @@ impl HttpSourceProvider {
                 let Some(id) = list.pop() else {
                     return;
                 };
-                if crate::is_local(&id) {
+                if !crate::on_server(&id) {
                     continue;
                 }
                 let opts = this.options.read().clone();
@@ -192,6 +192,11 @@ impl SourceProvider for HttpSourceProvider {
                 .open(&track.id)
                 .map_err(|e| EngineError::Source(format!("cannot open {}: {e}", track.title)));
         }
+        if let Some(url) = crate::radio_url(&track.id) {
+            let url = url::Url::parse(url)
+                .map_err(|e| EngineError::Source(format!("no station at {url}: {e}")))?;
+            return Ok(self.live(url));
+        }
         let opts = self.options.read().clone();
         let v = variant(&opts);
         let cache = self.cache();
@@ -228,6 +233,51 @@ impl HttpSourceProvider {
         });
         Box::new(reader)
     }
+}
+
+impl HttpSourceProvider {
+    /// Play the station at `url` as it streams, keeping only what is not heard yet. A station is
+    /// on a host of its own, so it goes through a client of its own, without the server's
+    /// certificate pin.
+    fn live(&self, url: url::Url) -> Box<dyn MediaSource> {
+        let (writer, reader) = live_pair();
+        self.handle.spawn(async move {
+            if let Err(e) = listen(url, &writer).await {
+                tracing::warn!("the station stopped: {e}");
+                writer.fail(e);
+            }
+        });
+        Box::new(reader)
+    }
+}
+
+/// Hand what the station sends to `writer` until it ends or nobody listens.
+async fn listen(url: url::Url, writer: &LiveWriter) -> Result<(), String> {
+    let http = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(20))
+        .user_agent(concat!("infrasonic/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut resp = http
+        .get(url)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|e| e.without_url().to_string())?;
+    while let Some(bytes) = resp
+        .chunk()
+        .await
+        .map_err(|e| e.without_url().to_string())?
+    {
+        while writer.is_full() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        if !writer.push(&bytes) {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Counts a download for playback while it runs.
@@ -722,6 +772,45 @@ mod tests {
         let (r, got, _) = get(&url).await;
         assert!(matches!(r, Ok(Fetched::Complete(Some(1000)))));
         assert_eq!(got.len(), 1000);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_station_plays_from_where_it_streams_and_is_not_kept() {
+        let station = wiremock::MockServer::start().await;
+        let sound = vec![3u8; 3 * infrasonic_engine::source::LIVE_BYTES];
+        wiremock::Mock::given(wiremock::matchers::path("/live"))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_bytes(sound.clone()))
+            .mount(&station)
+            .await;
+        let auth = infrasonic_subsonic::Auth::ApiKey { key: "k".into() };
+        let client = Client::builder("http://music.invalid", auth)
+            .build()
+            .unwrap();
+        let provider = HttpSourceProvider::new(
+            client,
+            tokio::runtime::Handle::current(),
+            StreamOptions::default(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Arc::new(AudioCache::new(dir.path(), dir.path(), "server", 1 << 30));
+        provider.set_cache(Some(cache.clone()));
+        let track = Track {
+            id: format!("{}{}/live", crate::RADIO_PREFIX, station.uri()),
+            ..Track::default()
+        };
+        let mut reader = provider.open(&track).unwrap();
+        assert!(!reader.is_seekable() && reader.byte_len().is_none());
+        let heard = tokio::task::spawn_blocking(move || {
+            let mut heard = Vec::new();
+            std::io::Read::read_to_end(&mut reader, &mut heard).map(|_| heard)
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(heard, sound);
+        assert!(cache.lookup(&track.id, "raw").is_none());
+        assert!(!crate::on_server(&track.id) && crate::on_server("song-1"));
+        assert!(!crate::on_server("local:1"));
     }
 
     #[tokio::test(flavor = "multi_thread")]
