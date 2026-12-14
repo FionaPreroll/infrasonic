@@ -35,9 +35,11 @@ After the items above:
 
 - Tag `v1.0.0-rc1` ([docs/ci.md](docs/ci.md#releases)).
 - Publish on crates.io: the terminal player as an app (`cargo install infrasonic`) and the core as
-  a library, with the crates it needs (`subsonic`, `engine`, `library`). The patched opus-decoder
-  in `vendor/` does not go along (`[patch]` only applies here), so upstream's fixes must be out
-  first.
+  a library, with the crates it needs (`subsonic`, `engine`, `library`). `[patch]` only applies
+  in this workspace, so first publish the patched copy in `vendor/opus-decoder` as a crate of
+  its own (`infrasonic-opus-decoder`), use it through
+  `opus-decoder = { package = "infrasonic-opus-decoder", … }` and drop the patch; switch back
+  once upstream releases the fixes. Offer the two fixes upstream as a pull request meanwhile.
 
 ## Distribution
 
