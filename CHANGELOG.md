@@ -578,6 +578,8 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 
 ### Fixed
 
+- Desktop player: the sections in the side bar, Settings among them, leave the visualizer and show
+  their page. Before, the page opened behind the visualizer, which stayed in front.
 - Desktop player: the keyboard shortcuts work again right after a question with a text field, such as
   a playlist's name, is answered; before, they waited for a click into the window.
 - Desktop player: a song's buttons on hover (favorite, play next) sit at the end of its row, before
