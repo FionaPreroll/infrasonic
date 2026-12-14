@@ -959,6 +959,20 @@ mod tests {
                 "USB Audio".into(),
             ]));
         assert_eq!(settings.get_devices().row_count(), 3);
+        // The menus show what was chosen in them.
+        let (gain_before, fade_before) = (settings.get_replay_gain(), settings.get_crossfade());
+        settings.invoke_set_replay_gain(2);
+        settings.invoke_set_crossfade(1);
+        assert_eq!(
+            (settings.get_replay_gain(), settings.get_crossfade()),
+            (2, 1)
+        );
+        settings.invoke_set_replay_gain(gain_before);
+        settings.invoke_set_crossfade(fade_before);
+        assert_eq!(
+            (settings.get_replay_gain(), settings.get_crossfade()),
+            (gain_before, fade_before)
+        );
         {
             let mut d = screen.desktop.borrow_mut();
             for _ in 0..3 {
@@ -1320,8 +1334,19 @@ mod tests {
                 screen.shoot("settings-offline", 1280, 800);
             }
             assert_eq!(settings.get_kept_songs(), album.songs);
-            screen.desktop.borrow_mut().set_preload(4);
-            screen.desktop.borrow_mut().set_cache_size(1);
+            // Chosen as in the menus, which show what was chosen.
+            settings.invoke_set_preload(4);
+            settings.invoke_set_cache(1);
+            settings.invoke_set_keep_quality(2);
+            assert_eq!(
+                (
+                    settings.get_preload(),
+                    settings.get_cache(),
+                    settings.get_keep_quality()
+                ),
+                (4, 1, 2)
+            );
+            screen.desktop.borrow_mut().set_keep_quality(0);
             screen.desktop.borrow_mut().set_offline_mode(true);
             let saved = Config::load(&config_path).expect("config");
             assert_eq!(

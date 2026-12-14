@@ -580,6 +580,10 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 
 - Desktop player: the sections in the side bar, Settings among them, leave the visualizer and show
   their page. Before, the page opened behind the visualizer, which stayed in front.
+- Desktop player: the menus in Settings for the song cache, loading ahead, the quality when
+  downloading, ReplayGain, crossfade and the language show what was chosen. They kept showing
+  the choice before (the song cache stayed at 2 GB, for one), although the new one was saved
+  and used.
 - Desktop player: the keyboard shortcuts work again right after a question with a text field, such as
   a playlist's name, is answered; before, they waited for a click into the window.
 - Desktop player: a song's buttons on hover (favorite, play next) sit at the end of its row, before
