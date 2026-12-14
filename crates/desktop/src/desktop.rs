@@ -17,7 +17,7 @@ use infrasonic_core::engine::output::OutputFactory;
 use infrasonic_core::engine::output::OutputSpec;
 use infrasonic_core::engine::scope::{Scope, ScopeReader};
 use infrasonic_core::engine::spectrum::{Ballistics, Spectrum};
-use infrasonic_core::engine::{Command, PlayState, QueueEntry, RepeatMode, Snapshot, Track};
+use infrasonic_core::engine::{Command, Event, PlayState, QueueEntry, RepeatMode, Snapshot, Track};
 use infrasonic_core::local::{ArtistKind, LocalLibrary, Order, artist_kind};
 use infrasonic_core::lyrics::Lyrics;
 use infrasonic_core::offline::Run;
@@ -4276,7 +4276,8 @@ pub fn session(
     }
     tokio::spawn(async move {
         while let Some(e) = events.recv().await {
-            if let SessionEvent::Error(e) = e {
+            // A song that cannot play is skipped; the log says why.
+            if let SessionEvent::Error(e) | SessionEvent::Engine(Event::Error(e)) = e {
                 tracing::warn!("{e}");
             }
         }
