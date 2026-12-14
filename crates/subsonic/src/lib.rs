@@ -1120,6 +1120,21 @@ impl Client {
             })
     }
 
+    /// `updateShare`: its description, and when it expires (`Some(0)`: never; `None`: as it
+    /// is), a Unix time in ms.
+    pub async fn update_share(
+        &self,
+        id: &str,
+        description: &str,
+        expires_ms: Option<u64>,
+    ) -> Result<()> {
+        let mut p: Params = vec![("id", id.into()), ("description", description.into())];
+        if let Some(e) = expires_ms {
+            p.push(("expires", e.to_string()));
+        }
+        self.call_unit("updateShare", &p).await
+    }
+
     /// `deleteShare`.
     pub async fn delete_share(&self, id: &str) -> Result<()> {
         self.call_unit("deleteShare", &[("id", id.into())]).await
