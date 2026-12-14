@@ -725,6 +725,21 @@ for (const [name, server] of servers) {
       // a phone on its side: the cover beside the controls
       await page.setViewportSize({ width: 844, height: 390 });
       await page.click(".player .open-player");
+      // failed twice in CI without a trace (2026-12-14): say what the page showed instead
+      if (!(await page.waitForSelector(".player.sheet .now", { timeout: 10000 }).catch(() => null))) {
+        const seen = await page.evaluate(() => {
+          const b = document.querySelector(".player .open-player")?.getBoundingClientRect();
+          const hit = b && document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+          return {
+            hash: location.hash,
+            sheet: !!document.querySelector(".player.sheet"),
+            track: !!document.querySelector(".player .now"),
+            toast: document.querySelector(".toast")?.textContent ?? null,
+            hit: hit ? `${hit.tagName.toLowerCase()}.${hit.className}` : null,
+          };
+        });
+        throw new Error(`landscape: the player did not open: ${JSON.stringify(seen)}`);
+      }
       const [cover, now] = await Promise.all([".player.sheet .thumb", ".player.sheet .now"].map((s) => page.locator(s).boundingBox()));
       if (!(cover && now && now.x > cover.x + cover.width)) throw new Error(`landscape: title at ${now?.x}, cover ends at ${cover && cover.x + cover.width}`);
       await shoot("landscape-player");
