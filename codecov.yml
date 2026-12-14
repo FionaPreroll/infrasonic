@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Coverage targets for the Rust code, measured by the e2e job in ci.yml (CONTRIBUTING.md, "Coverage").
+# Informational until the numbers have settled; then drop the two `informational` lines so a pull request that
+# misses a target turns its check red.
+coverage:
+  status:
+    project:
+      default:
+        target: auto # the coverage of main ...
+        threshold: 1% # ... may drop by at most one percentage point
+        informational: true
+    patch:
+      default:
+        target: 80% # of the lines a pull request adds or changes
+        informational: true
+
+ignore:
+  - fuzz
+  - vendor # opus-decoder, until the fixes are upstream
+  - "crates/*/benches"
+  - crates/e2e # the end-to-end tests' helpers
+  - crates/ffi # tested through the Android app's Kotlin tests, which Codecov does not see
