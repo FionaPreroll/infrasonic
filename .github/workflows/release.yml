@@ -41,21 +41,11 @@ jobs:
       - run: cargo build --release --locked -p infrasonic --target ${{ matrix.target }}
       - name: Package
         shell: bash
-        run: |
-          name="infrasonic-${GITHUB_REF_NAME}-${{ matrix.target }}"
-          mkdir "$name"
-          cp LICENSE README.md "$name/"
-          if [ "$RUNNER_OS" = Windows ]; then
-            cp "target/${{ matrix.target }}/release/infrasonic.exe" "$name/"
-            7z a "$name.zip" "$name" >/dev/null
-          else
-            cp "target/${{ matrix.target }}/release/infrasonic" "$name/"
-            tar czf "$name.tar.gz" "$name"
-          fi
+        run: scripts/terminal-package.sh "infrasonic-${GITHUB_REF_NAME}-${{ matrix.target }}" ${{ matrix.target }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
-          path: infrasonic-*.*
+          path: dist/
 
   release:
     needs: build
