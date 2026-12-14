@@ -3325,6 +3325,28 @@ impl Desktop {
     fn show_settings(&self, app: &App) {
         let s = app.global::<Settings>();
         let c = &self.config;
+        self.show_menus(&s);
+        s.set_preamp(gain(c.playback.replay_gain_preamp).into());
+        s.set_fallback(gain(c.playback.replay_gain_fallback).into());
+        s.set_prevent_clipping(c.playback.prevent_clipping);
+        self.show_devices(app);
+        self.show_folder_settings(&s);
+        s.set_songs(self.library.len() as i32);
+        s.set_version(about::VERSION.into());
+        s.set_build(about::BUILD.unwrap_or("–").into());
+        s.set_commit(about::COMMIT.map_or("–", |c| &c[..c.len().min(7)]).into());
+        s.set_date(about::DATE.unwrap_or("–").into());
+        s.set_updates(about::build().is_some());
+        let player = app.global::<Player>();
+        player.set_volume(f32::from(c.playback.volume) / 100.0);
+        player.set_seek_step(c.playback.seek_step as i32);
+        self.show_servers(app);
+    }
+
+    /// What the settings' menus show as chosen. A menu shows only what it is given, so each setter
+    /// calls this after saving, or the menu keeps showing the choice before.
+    fn show_menus(&self, s: &Settings) {
+        let c = &self.config;
         s.set_theme(match c.appearance.theme {
             infrasonic_core::settings::Theme::Light => Theme::Light,
             infrasonic_core::settings::Theme::Dark => Theme::Dark,
@@ -3351,28 +3373,21 @@ impl Desktop {
                 .position(|f| *f == p.format)
                 .unwrap_or(FORMATS.len() - 1) as i32,
         );
-        s.set_preamp(gain(p.replay_gain_preamp).into());
-        s.set_fallback(gain(p.replay_gain_fallback).into());
-        s.set_prevent_clipping(p.prevent_clipping);
         s.set_resume(nearest(&RESUME, p.resume_after_minutes) as i32);
-        self.show_offline_settings(&s);
-        self.show_devices(app);
-        self.show_folder_settings(&s);
-        s.set_songs(self.library.len() as i32);
-        s.set_version(about::VERSION.into());
-        s.set_build(about::BUILD.unwrap_or("–").into());
-        s.set_commit(about::COMMIT.map_or("–", |c| &c[..c.len().min(7)]).into());
-        s.set_date(about::DATE.unwrap_or("–").into());
-        s.set_updates(about::build().is_some());
-        let player = app.global::<Player>();
-        player.set_volume(f32::from(c.playback.volume) / 100.0);
-        player.set_seek_step(c.playback.seek_step as i32);
-        self.show_servers(app);
+        self.show_offline_settings(s);
     }
 
     fn save(&self) {
         if let Err(e) = self.config.save(&self.config_path) {
             tracing::warn!("cannot save the settings: {e}");
+        }
+    }
+
+    /// Save a choice made in a menu and show it as chosen.
+    fn chosen(&self) {
+        self.save();
+        if let Some(app) = self.ui() {
+            self.show_menus(&app.global::<Settings>());
         }
     }
 
@@ -3395,7 +3410,7 @@ impl Desktop {
             2 => Language::De,
             _ => Language::Auto,
         };
-        self.save();
+        self.chosen();
         select_language(self.config.appearance.language);
     }
 
@@ -3406,7 +3421,7 @@ impl Desktop {
             3 => ReplayGainSetting::Auto,
             _ => ReplayGainSetting::Off,
         };
-        self.save();
+        self.chosen();
         self.session.send(Command::SetReplayGain(
             self.config.playback.replay_gain_config(),
         ));
@@ -3415,7 +3430,7 @@ impl Desktop {
     pub fn set_crossfade(&mut self, i: usize) {
         let secs = CROSSFADES.get(i).copied().unwrap_or(0.0);
         self.config.playback.crossfade_secs = secs;
-        self.save();
+        self.chosen();
         self.session.send(Command::SetCrossfade(secs));
     }
 
@@ -3431,13 +3446,10 @@ impl Desktop {
 
     /// Songs opened from now on stream as set.
     fn streaming_changed(&mut self) {
-        self.save();
+        self.chosen();
         let p = &self.config.playback;
         self.session
             .set_max_bit_rate(p.max_bit_rate, Some(p.format.clone()));
-        if let Some(app) = self.ui() {
-            self.show_settings(&app);
-        }
     }
 
     /// Raise (`by` > 0) or lower the ReplayGain preamp by half a dB a step.
@@ -3472,12 +3484,8 @@ impl Desktop {
     pub fn set_resume(&mut self, i: usize) {
         let minutes = RESUME.get(i).copied().unwrap_or(0);
         self.config.playback.resume_after_minutes = minutes;
-        self.save();
+        self.chosen();
         self.session.set_resume_after(minutes);
-        if let Some(app) = self.ui() {
-            app.global::<Settings>()
-                .set_resume(nearest(&RESUME, minutes) as i32);
-        }
     }
 
     /// The devices to choose from: the system's, those it has, and the one chosen though it is away.

@@ -626,19 +626,19 @@ impl Desktop {
     pub fn set_keep_quality(&mut self, i: usize) {
         self.config.offline.download_bit_rate =
             i.checked_sub(1).and_then(|i| BIT_RATES.get(i)).copied();
-        self.save();
+        self.chosen();
         self.session.set_pin_bit_rate(self.keep_quality());
     }
 
     pub fn set_preload(&mut self, i: usize) {
         self.config.playback.preload_songs = PRELOAD.get(i).copied().unwrap_or(0);
-        self.save();
+        self.chosen();
         self.session.set_preload(self.config.playback.preload_songs);
     }
 
     pub fn set_cache_size(&mut self, i: usize) {
         self.config.offline.cache_mb = CACHE_MB.get(i).copied().unwrap_or(0);
-        self.save();
+        self.chosen();
         if let Some(c) = self.client() {
             let key = server_key(
                 c.base_url().as_str(),

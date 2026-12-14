@@ -6,7 +6,6 @@ brackets are those of [`docs/features.md`](docs/features.md).
 
 ## Bugs
 
-- Desktop: changing the song cache size has no effect; it stays at 2 GB. [OFF-cache]
 - Desktop: "Measure this device" in the visualizer settings gives no feedback. [VIS-fps]
 - Desktop: the artist page always shows the whole biography; "Whole biography" / "Less" does
   nothing. [LIB-artist]
