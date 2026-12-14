@@ -10,6 +10,12 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: podcasts, where the server has them (gonic does, Navidrome not yet). The
+  newest episodes come above the podcasts subscribed to; a podcast's page has Continue, which
+  picks up the episode begun, and each episode shows how much is left of it or that it is new.
+  Episodes only at the provider are fetched onto the server from their row or ⋯ menu. A
+  podcast's ⋯ menu looks for new episodes, copies the feed's address or deletes it, and Add
+  podcast takes the address of a feed.
 - Desktop player: the server's folders, under Folders in the sidebar. The index comes by letter,
   with a chip for each music folder where the server has several; a folder shows its subfolders
   and songs, and plays, shuffles or queues everything below it.

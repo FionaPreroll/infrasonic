@@ -595,6 +595,30 @@ mb_reading = ["Reading the release …", "Die Veröffentlichung wird gelesen …
 mb_cover = ["Take its cover too", "Auch das Cover übernehmen"]
 mb_matched = ["{0} of {1} songs matched", "{0} von {1} Titeln zugeordnet"]
 
+[podcasts]
+title = ["Podcasts", "Podcasts"]
+add = ["Add podcast", "Podcast hinzufügen"]
+add_button = ["Add", "Hinzufügen"]
+feed = ["Address of the feed", "Adresse des Feeds"]
+not_added = ["The server could not add a podcast at that address.", "Der Server konnte unter dieser Adresse keinen Podcast hinzufügen."]
+empty = ["No podcasts yet. Add podcast takes the address of its feed.", "Noch keine Podcasts. Podcast hinzufügen nimmt die Adresse seines Feeds."]
+newest = ["Newest episodes", "Neueste Folgen"]
+subscribed = ["Subscribed", "Abonniert"]
+continue = ["Continue", "Weiterhören"]
+more_podcast = ["More on the podcast", "Mehr zum Podcast"]
+more_episode = ["More on the episode", "Mehr zur Folge"]
+refresh = ["Look for new episodes", "Nach neuen Folgen sehen"]
+copy_feed = ["Copy feed address", "Feed-Adresse kopieren"]
+delete = ["Delete podcast …", "Podcast löschen …"]
+delete_note = ["Its episodes go from the server.", "Seine Folgen verschwinden vom Server."]
+fetch = ["Fetch onto the server", "Auf den Server laden"]
+fetching = ["Fetching …", "Wird geladen …"]
+failed = ["Could not be fetched", "Laden fehlgeschlagen"]
+remote = ["Only at the provider", "Nur beim Anbieter"]
+new = ["New", "Neu"]
+go_to = ["Go to podcast", "Zum Podcast"]
+
+
 [plurals]
 albums = [{ one = "{n} album", other = "{n} albums" }, { one = "{n} Album", other = "{n} Alben" }]
 songs = [{ one = "{n} song", other = "{n} songs" }, { one = "{n} Titel", other = "{n} Titel" }]
@@ -638,3 +662,7 @@ mb_changes = [
     { one = "{n} song changes", other = "{n} songs change" },
     { one = "{n} Titel ändert sich", other = "{n} Titel ändern sich" },
 ]
+podcasts = [{ one = "{n} podcast", other = "{n} podcasts" }, { one = "{n} Podcast", other = "{n} Podcasts" }]
+episodes = [{ one = "{n} episode", other = "{n} episodes" }, { one = "{n} Folge", other = "{n} Folgen" }]
+on_server = [{ one = "{n} on the server", other = "{n} on the server" }, { one = "{n} auf dem Server", other = "{n} auf dem Server" }]
+min_left = [{ one = "{n} min left", other = "{n} min left" }, { one = "noch {n} Min.", other = "noch {n} Min." }]

@@ -254,9 +254,9 @@ mod tests {
     use super::*;
     use crate::desktop::Msg;
     use crate::ui::{
-        AlbumList, Ask, Comfort, EqPanel, Folders, Group, Library, MbState, Offline, Panel, Pick,
-        Queue, Settings, Songs, Source, TagProblem, Tags, Theme, Tokens, Update, View, Vis,
-        VisSetting,
+        AlbumList, Ask, Comfort, EpisodeState, EqPanel, Folders, Group, Library, MbState, Offline,
+        Panel, Pick, Podcasts, Queue, Settings, Songs, Source, TagProblem, Tags, Theme, Tokens,
+        Update, View, Vis, VisSetting,
     };
     use infrasonic_core::local::musicbrainz::MusicBrainz;
 
@@ -1201,6 +1201,10 @@ mod tests {
             assert_eq!(kept.default_profile.as_deref(), Some(name.as_str()));
             assert_eq!(kept.profiles[&name].password.as_deref(), Some("admin"));
             assert!(settings.get_server_kind() != "", "{name}: answered");
+            // Navidrome has no podcasts, gonic has.
+            if name == "gonic" {
+                screen.until("gonic: podcasts", || ui.global::<Podcasts>().get_can());
+            }
             if name == "navidrome" {
                 screen.shoot("settings-servers", 1280, 800);
                 // A server streams in the quality chosen, and in the format chosen for it.
@@ -1421,6 +1425,12 @@ mod tests {
                     && (queue.iter()).all(|e| e.track.album.starts_with("Formats Live"))
             });
 
+            assert_eq!(
+                ui.global::<Podcasts>().get_can(),
+                name == "gonic",
+                "{name}: podcasts"
+            );
+
             // Local beside the server: its artists are the local library's.
             screen.desktop.borrow_mut().show_local_artists();
             screen.settle(1280, 800);
@@ -1634,6 +1644,193 @@ mod tests {
                     .without_server
             );
         }
+
+        podcasts(&mut screen, &ui, &rt, &dir.path().join("data"));
+    }
+
+    /// The podcasts of a server of the test's: the newest episodes and those subscribed to, a podcast's page with
+    /// where an episode was left, Continue, fetching from the provider, adding and deleting.
+    fn podcasts(screen: &mut Screen, ui: &App, rt: &tokio::runtime::Runtime, data: &Path) {
+        use wiremock::matchers::{method, path, query_param};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let server = rt.block_on(MockServer::start());
+        let ok = |body: &str| {
+            ResponseTemplate::new(200).set_body_raw(
+                format!(r#"{{"subsonic-response":{{"status":"ok","version":"1.16.1"{body}}}}}"#),
+                "application/json",
+            )
+        };
+        let episode = |id: &str, channel: &str, title: &str, date: &str, status: &str| {
+            let stream = match status {
+                "completed" => format!(r#","streamId":"s{id}""#),
+                _ => String::new(),
+            };
+            format!(
+                r#"{{"id":"{id}","channelId":"{channel}","title":"{title}","publishDate":"{date}T06:00:00Z",
+                    "status":"{status}","duration":3480,"coverArt":"pod-{channel}"{stream}}}"#
+            )
+        };
+        let e = [
+            ("e1", "ch1", "Old churches", "2026-12-12", "completed"),
+            ("e2", "ch1", "Concert hall", "2026-12-05", "completed"),
+            ("e3", "ch1", "Under the earth", "2026-11-21", "skipped"),
+            ("e4", "ch1", "Cathedral", "2026-11-14", "downloading"),
+            ("e5", "ch2", "A composer", "2026-12-08", "completed"),
+        ]
+        .map(|(id, channel, title, date, status)| episode(id, channel, title, date, status));
+        let raumklang = format!(
+            r#"{{"id":"ch1","url":"https://feeds.example.org/raumklang.xml","title":"Raumklang Radio",
+                "description":"<p>Walks through churches, halls &amp; caves: how rooms sound, and why.</p>",
+                "coverArt":"pod-ch1","status":"completed","episode":[{}]}}"#,
+            e[..4].join(",")
+        );
+        let notenwerk = format!(
+            r#"{{"id":"ch2","url":"https://feeds.example.org/notenwerk.xml","title":"Notenwerk",
+                "coverArt":"pod-ch2","status":"completed","episode":[{}]}}"#,
+            e[4]
+        );
+        let newest = [&e[0], &e[4], &e[1]].map(String::as_str).join(",");
+        rt.block_on(async {
+            Mock::given(path("/rest/ping"))
+                .respond_with(ok(""))
+                .mount(&server)
+                .await;
+            Mock::given(path("/rest/getPodcasts"))
+                .and(query_param("id", "ch1"))
+                .respond_with(ok(&format!(r#","podcasts":{{"channel":[{raumklang}]}}"#)))
+                .with_priority(1)
+                .mount(&server)
+                .await;
+            Mock::given(path("/rest/getPodcasts"))
+                .respond_with(ok(&format!(
+                    r#","podcasts":{{"channel":[{raumklang},{notenwerk}]}}"#
+                )))
+                .mount(&server)
+                .await;
+            Mock::given(path("/rest/getNewestPodcasts"))
+                .respond_with(ok(&format!(r#","newestPodcasts":{{"episode":[{newest}]}}"#)))
+                .mount(&server)
+                .await;
+            for done in ["downloadPodcastEpisode", "deletePodcastChannel", "refreshPodcasts"] {
+                Mock::given(method("GET"))
+                    .and(path(format!("/rest/{done}")))
+                    .respond_with(ok(""))
+                    .mount(&server)
+                    .await;
+            }
+            Mock::given(path("/rest/createPodcastChannel"))
+                .respond_with(ResponseTemplate::new(200).set_body_raw(
+                    r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":0,"message":"no feed"}}}"#,
+                    "application/json",
+                ))
+                .mount(&server)
+                .await;
+        });
+        // Where the second episode was left: ten minutes in.
+        let key = infrasonic_core::cache::server_key(&server.uri(), "admin");
+        std::fs::create_dir_all(data.join("resume")).expect("resume");
+        std::fs::write(
+            data.join("resume").join(format!("{key}.json")),
+            r#"{"points":[["se2",600.0]]}"#,
+        )
+        .expect("resume point");
+
+        let settings = ui.global::<Settings>();
+        let lib = ui.global::<Library>();
+        let podcasts = ui.global::<Podcasts>();
+        settings.set_group(Group::Servers);
+        screen.desktop.borrow_mut().open_form(None);
+        settings.set_form_url(server.uri().into());
+        settings.set_form_user("admin".into());
+        settings.set_form_password("admin".into());
+        settings.set_form_name("podcasts".into());
+        screen.desktop.borrow_mut().check_form(true);
+        screen.until("a server with podcasts", || podcasts.get_can());
+
+        podcasts.invoke_show();
+        screen.until("the podcasts", || {
+            podcasts.get_loaded() && podcasts.get_count() == 2
+        });
+        assert_eq!(lib.get_view(), View::Podcasts);
+        let newest: Vec<_> = podcasts.get_newest().iter().collect();
+        assert_eq!(newest.len(), 3);
+        assert_eq!(newest[1].podcast.as_str(), "Notenwerk");
+        // 58 minutes long, left at 10.
+        assert_eq!((newest[2].left, newest[0].left), (48, -1));
+        screen.shoot("podcasts", 1280, 800);
+
+        podcasts.invoke_open("ch1".into());
+        screen.until("the podcast's episodes", || {
+            podcasts.get_episodes().row_count() == 4
+        });
+        let head = podcasts.get_head();
+        assert_eq!(
+            (head.title.as_str(), head.episodes, head.ready),
+            ("Raumklang Radio", 4, 2)
+        );
+        assert!(
+            head.description
+                .starts_with("Walks through churches, halls & caves")
+        );
+        let states: Vec<_> = podcasts.get_episodes().iter().map(|e| e.state).collect();
+        assert_eq!(
+            states,
+            [
+                EpisodeState::Ready,
+                EpisodeState::Ready,
+                EpisodeState::Remote,
+                EpisodeState::Loading
+            ]
+        );
+        podcasts.set_menu_x(700.0);
+        podcasts.set_menu_y(262.0);
+        podcasts.set_menu(true);
+        screen.shoot("podcast", 1280, 800);
+        podcasts.set_menu(false);
+
+        // Continue: the episode begun.
+        podcasts.invoke_continue();
+        let desktop = Rc::clone(&screen.desktop);
+        screen.until("the episode begun plays", || {
+            desktop
+                .borrow()
+                .queued()
+                .iter()
+                .any(|e| e.track.id == "se2")
+        });
+        // An episode only at the provider is fetched.
+        podcasts.invoke_fetch("e3".into());
+        assert_eq!(
+            podcasts.get_episodes().row_data(2).map(|e| e.state),
+            Some(EpisodeState::Loading)
+        );
+        screen.settle(1280, 800);
+        // A feed the server does not take.
+        podcasts.invoke_add();
+        assert_eq!(lib.get_ask(), Ask::AddPodcast);
+        screen
+            .desktop
+            .borrow_mut()
+            .answer_ask(Ask::AddPodcast, "https://feeds.example.org/none.xml");
+        screen.until("not added", || podcasts.get_not_added());
+        // Deleted, after asking.
+        podcasts.invoke_open("ch1".into());
+        screen.settle(1280, 800);
+        podcasts.invoke_delete();
+        assert_eq!(lib.get_ask(), Ask::DeletePodcast);
+        screen
+            .desktop
+            .borrow_mut()
+            .answer_ask(Ask::DeletePodcast, "");
+        assert_eq!(lib.get_view(), View::Podcasts);
+        screen.settle(1280, 800);
+        screen
+            .desktop
+            .borrow()
+            .send(infrasonic_core::engine::Command::Clear);
+        screen.desktop.borrow_mut().choose_server(-1);
+        screen.settle(1280, 800);
+        assert!(!podcasts.get_can());
     }
 
     /// The servers `scripts/e2e-servers.sh` started, by name.

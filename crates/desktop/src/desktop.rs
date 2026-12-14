@@ -35,6 +35,7 @@ mod comfort;
 mod folders;
 mod musicbrainz;
 mod offline;
+mod podcasts;
 mod presets;
 mod server_folders;
 mod tags;
@@ -48,8 +49,8 @@ use crate::ui::{
     AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
     ArtistSizes, Ask, Comfort, EqChoice, EqPanel, Folders, GenreLine, GenreRow, Group, Jump,
     Library, LogLine, NowPlaying, Offline, Panel, Pick, Player, PlaylistCard, PlaylistChoice,
-    PlaylistInfo, PlaylistLine, Queue, QueueRow, Repeat, ServerRow, Settings, SongRow, Songs,
-    Source, Tags, Theme, Update, View,
+    PlaylistInfo, PlaylistLine, Podcasts, Queue, QueueRow, Repeat, ServerRow, Settings, SongRow,
+    Songs, Source, Tags, Theme, Update, View,
 };
 use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
 use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
@@ -149,6 +150,13 @@ pub enum Msg {
     MbRelease(u64, Result<(MbTags, Option<Vec<u8>>), String>),
     /// A page of the server's folders.
     ServerFolder(u64, Result<server_folders::ServerPage, String>),
+    PodcastsCan(String, bool),
+    Podcasts(
+        u64,
+        Result<(Vec<ss::PodcastChannel>, Vec<ss::PodcastEpisode>), String>,
+    ),
+    Podcast(u64, Result<ss::PodcastChannel, String>),
+    PodcastDone(Result<(), String>, podcasts::Done),
     /// The songs in a folder of the server and below, and what to do with them.
     FolderSongs(Result<Vec<ss::Child>, String>, server_folders::FolderThen),
     /// The visualizer's presets were read, or the full collection is on its way.
@@ -326,6 +334,7 @@ pub struct Desktop {
     tags: Option<tags::Editor>,
     /// The way through the server's folders.
     browse: server_folders::Browse,
+    casts: podcasts::Casts,
     /// MusicBrainz, for the tag editor; another address in tests.
     pub musicbrainz: Arc<MusicBrainz>,
 }
@@ -432,6 +441,7 @@ impl Desktop {
             comfort: comfort::Comforts::default(),
             tags: None,
             browse: server_folders::Browse::default(),
+            casts: podcasts::Casts::default(),
             musicbrainz: Arc::default(),
         };
         let lib = app.global::<Library>();
@@ -538,6 +548,10 @@ impl Desktop {
             Msg::MbFound(n, r) => self.mb_found(n, r),
             Msg::MbRelease(n, r) => self.mb_release(n, r),
             Msg::ServerFolder(n, r) if n == self.asked.list => self.server_folder(r),
+            Msg::PodcastsCan(server, can) => self.podcasts_can(&server, can),
+            Msg::Podcasts(n, r) if n == self.asked.list => self.podcasts_came(r),
+            Msg::Podcast(n, r) if n == self.asked.list => self.podcast_came(r),
+            Msg::PodcastDone(r, done) => self.podcast_done(r, done),
             Msg::FolderSongs(r, then) => self.folder_songs_came(r, then),
             Msg::Media(MediaAction::Command(c)) => self.send(c),
             Msg::Media(MediaAction::Quit) => {
@@ -657,6 +671,8 @@ impl Desktop {
         let lib = app.global::<Library>();
         lib.set_problem(false);
         lib.set_playlists_loaded(false);
+        app.global::<Podcasts>().set_can(false);
+        app.global::<Podcasts>().set_loaded(false);
         self.show_servers(&app);
         let view = lib.get_view();
         self.search(&self.query.clone());
@@ -668,7 +684,9 @@ impl Desktop {
             View::Playlists | View::Playlist if self.server.is_some() => self.show_playlists(),
             View::Playlists | View::Playlist => lib.set_view(View::Albums),
             View::Bookmarks if self.server.is_some() => self.show_bookmarks(),
-            View::Bookmarks | View::Offline => lib.set_view(View::Albums),
+            View::Bookmarks | View::Offline | View::Podcasts | View::Podcast => {
+                lib.set_view(View::Albums)
+            }
             // The folders of the server before are no more.
             View::Folders if app.global::<Folders>().get_server() => match self.server {
                 Some(_) => self.show_server_folders(),
@@ -721,6 +739,7 @@ impl Desktop {
                     async move { client.get_scan_status().await.map_err(|e| e.to_string()) },
                     Msg::ServerScan,
                 );
+                self.probe_podcasts();
             }
             Err(e) => {
                 tracing::warn!("the server does not answer: {e}");
@@ -1300,6 +1319,7 @@ impl Desktop {
         self.found_lines.set_vec(lines(&self.found_rows));
         self.artist_albums.set_vec(lines(&self.artist_album_rows));
         self.lay_out_playlists();
+        self.lay_out_podcasts();
         self.show_offline();
     }
 
@@ -1348,6 +1368,7 @@ impl Desktop {
         self.set_card_cover(id, image);
         self.offline_cover(id, image);
         self.bookmark_cover(id, image);
+        self.podcast_cover(id, image);
         let Some(app) = self.ui() else { return };
         if let Some(a) = self.album.as_ref().filter(|a| cover_id(a) == id) {
             let lib = app.global::<Library>();
@@ -2519,6 +2540,8 @@ impl Desktop {
             Ask::NewList | Ask::RenameList | Ask::DeleteList => self.answer_list(ask, &text),
             Ask::Unkeep | Ask::UnkeepAll => self.answer_unkeep(ask),
             Ask::NoteBookmark => self.note_bookmark(text),
+            Ask::AddPodcast => self.add_podcast(text),
+            Ask::DeletePodcast => self.delete_podcast(),
             Ask::NameSongs => {
                 let ids = self
                     .picked_songs()
@@ -3596,6 +3619,40 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     folders.on_choose_root(move |id| with(&w, move |d| d.choose_root(&id)));
     let w = on();
     lib.on_show_server_folders(move || with(&w, |d| d.show_server_folders()));
+    let podcasts = app.global::<Podcasts>();
+    let w = on();
+    podcasts.on_show(move || with(&w, |d| d.show_podcasts()));
+    let w = on();
+    podcasts.on_open(move |id| with(&w, move |d| d.open_podcast(&id)));
+    let w = on();
+    podcasts.on_play_podcast(move |id| with(&w, move |d| d.continue_podcast(&id)));
+    let w = on();
+    podcasts.on_continue(move || with(&w, |d| d.continue_podcast("")));
+    let w = on();
+    podcasts.on_wants_cover(move |id| with(&w, move |d| d.podcast_wants_cover(&id)));
+    let w = on();
+    podcasts.on_play(move |id| with(&w, move |d| d.play_episode(&id, podcasts::Then::Play)));
+    let w = on();
+    podcasts.on_play_next(move |id| with(&w, move |d| d.play_episode(&id, podcasts::Then::Next)));
+    let w = on();
+    podcasts.on_enqueue(move |id| with(&w, move |d| d.play_episode(&id, podcasts::Then::Enqueue)));
+    let w = on();
+    podcasts.on_fetch(move |id| with(&w, move |d| d.fetch_episode(&id)));
+    let w = on();
+    podcasts.on_refresh(move || with(&w, |d| d.refresh_podcasts()));
+    let w = on();
+    podcasts.on_copy_feed(move || with(&w, |d| d.copy_feed()));
+    let w = on();
+    podcasts.on_delete(move || with(&w, |d| d.ask_delete_podcast()));
+    let w = on();
+    podcasts.on_add(move || {
+        with(&w, |d| {
+            if let Some(app) = d.ui() {
+                app.global::<Library>().set_ask_text("".into());
+                app.global::<Library>().set_ask(Ask::AddPodcast);
+            }
+        })
+    });
     let w = on();
     folders.on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
     let w = on();

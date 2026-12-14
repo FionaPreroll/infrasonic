@@ -1,0 +1,554 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The server's podcasts (LIB-podcasts): the newest episodes above the podcasts subscribed to, a podcast's page with
+// Continue and its episodes. Episodes that are only at the provider the server fetches when asked.
+
+import { Tokens } from "tokens.slint";
+import { Button, Cover, Icon, IconButton, Icons, MenuLine } from "widgets.slint";
+import { PageTitle } from "library.slint";
+
+// Where an episode is: on the server to play, only at the provider, being fetched, or the fetching failed.
+export enum EpisodeState { ready, remote, loading, failed }
+
+export struct EpisodeLine {
+    id: string,
+    title: string,
+    // The podcast's title where episodes of several show, else "".
+    podcast: string,
+    podcast-id: string,
+    // Days since it came out (0 today, 1 yesterday, -1 not known), else its day and month.
+    days: int,
+    day: int,
+    month: int,
+    time: string,
+    state: EpisodeState,
+    // Out in the last week and not begun.
+    fresh: bool,
+    // Minutes left where it was left off (-1 not begun), and how far.
+    left: int,
+    progress: float,
+    cover: image,
+}
+
+export struct PodcastCard {
+    id: string,
+    title: string,
+    episodes: int,
+    cover: image,
+}
+
+export struct PodcastRow {
+    cards: [PodcastCard],
+}
+
+export struct PodcastHead {
+    id: string,
+    title: string,
+    description: string,
+    episodes: int,
+    // Episodes on the server, to play.
+    ready: int,
+    cover: image,
+}
+
+export global Podcasts {
+    // The server has podcasts at all; the section shows only then.
+    in property <bool> can;
+    in property <bool> loaded;
+    in property <int> count;
+    in property <[EpisodeLine]> newest;
+    in property <[PodcastRow]> rows;
+    // A podcast's page.
+    in property <PodcastHead> head;
+    in property <[EpisodeLine]> episodes;
+    // The server could not add the podcast at that address.
+    in property <bool> not-added;
+    // The ⋯ menu of the podcast (no episode) or of an episode, where it opens.
+    in-out property <bool> menu;
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    in-out property <EpisodeLine> menu-episode;
+    callback show;
+    callback open(string);
+    callback play-podcast(string);
+    callback wants-cover(string);
+    callback continue;
+    callback play(string);
+    callback play-next(string);
+    callback enqueue(string);
+    callback fetch(string);
+    callback refresh;
+    callback copy-feed;
+    callback delete;
+    callback add;
+}
+
+// An episode: cover, title, podcast and date, where it was left or that it is new or at the provider, its length;
+// on hover play (or fetch) and ⋯. A double click plays it.
+component EpisodeItem inherits Rectangle {
+    in property <EpisodeLine> line;
+    in property <bool> wide;
+    property <bool> active: touch.has-hover || (Podcasts.menu && Podcasts.menu-episode.id == line.id);
+    property <string> date: line.days == 0 ? @tr("Today") : line.days == 1 ? @tr("Yesterday") : line.days < 0 ? "" : @tr("{1} {0}", line.day, [@tr("Jan"), @tr("Feb"), @tr("Mar"), @tr("Apr"), @tr("May"), @tr("Jun"), @tr("Jul"), @tr("Aug"), @tr("Sep"), @tr("Oct"), @tr("Nov"), @tr("Dec")][line.month - 1]);
+    function open-menu(x: length, y: length) {
+        Podcasts.menu-x = x;
+        Podcasts.menu-y = y;
+        Podcasts.menu-episode = line;
+        Podcasts.menu = true;
+    }
+    height: 64px;
+    border-radius: Tokens.radius-control;
+    background: root.active ? Tokens.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: line.title;
+    accessible-action-default => { Podcasts.play(line.id); }
+    touch := TouchArea {
+        double-clicked => {
+            if line.state == EpisodeState.ready {
+                Podcasts.play(line.id);
+            }
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.open-menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        padding-right: Tokens.space * 2;
+        spacing: Tokens.space * 4;
+        Cover {
+            width: 48px;
+            height: 48px;
+            y: (parent.height - self.height) / 2;
+            source: line.cover;
+            name: line.podcast;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: line.title;
+                color: Tokens.text;
+                font-size: Tokens.size-body;
+                font-weight: 500;
+                overflow: elide;
+            }
+            Text {
+                text: line.podcast == "" ? root.date : root.date == "" ? line.podcast : line.podcast + " · " + root.date;
+                color: Tokens.text-2;
+                font-size: Tokens.size-meta;
+                overflow: elide;
+            }
+        }
+        if root.wide: Rectangle {
+            width: 150px;
+            if line.state == EpisodeState.remote || line.state == EpisodeState.failed || line.state == EpisodeState.loading: HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Icon {
+                    icon: line.state == EpisodeState.loading ? Icons.loading : Icons.cloud;
+                    transform-rotation: line.state == EpisodeState.loading ? mod(animation-tick() / 1ms * 0.36, 360) * 1deg : 0deg;
+                    color: line.state == EpisodeState.failed ? Tokens.danger : Tokens.text-3;
+                    width: 15px;
+                    height: 15px;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: line.state == EpisodeState.loading ? @tr("Fetching …") : line.state == EpisodeState.failed ? @tr("Could not be fetched") : @tr("Only at the provider");
+                    color: line.state == EpisodeState.failed ? Tokens.danger : Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            if line.state == EpisodeState.ready && line.left >= 0: VerticalLayout {
+                alignment: center;
+                spacing: 5px;
+                Text {
+                    text: @tr("{n} min left" | "{n} min left" % line.left);
+                    color: Tokens.text-2;
+                    font-size: Tokens.size-meta;
+                }
+                Rectangle {
+                    width: 110px;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: Tokens.line;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * line.progress;
+                        border-radius: 1.5px;
+                        background: Tokens.text-2;
+                    }
+                }
+            }
+            if line.state == EpisodeState.ready && line.left < 0 && line.fresh: Text {
+                text: @tr("New");
+                color: Tokens.accent;
+                font-size: Tokens.size-meta;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            width: 84px;
+            if !root.active: Text {
+                width: parent.width;
+                text: line.time;
+                color: Tokens.text-2;
+                font-size: 14px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            if root.active: HorizontalLayout {
+                alignment: end;
+                spacing: 2px;
+                if line.state == EpisodeState.ready: IconButton {
+                    icon: Icons.play;
+                    solid: true;
+                    name: @tr("Play");
+                    size: 36px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Podcasts.play(line.id); }
+                }
+                if line.state == EpisodeState.remote || line.state == EpisodeState.failed: IconButton {
+                    icon: Icons.cloud-download;
+                    name: @tr("Fetch onto the server");
+                    size: 36px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Podcasts.fetch(line.id); }
+                }
+                IconButton {
+                    icon: Icons.more;
+                    name: @tr("More on the episode");
+                    size: 36px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { root.open-menu(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+                }
+            }
+        }
+    }
+}
+
+// A podcast subscribed to: its cover with play on hover, title and episodes below; a click opens it.
+component PodcastTile inherits VerticalLayout {
+    in property <PodcastCard> card;
+    in property <length> size;
+    property <string> id: card.id;
+    width: size;
+    spacing: 10px;
+    init => {
+        if root.card.cover.width == 0 {
+            Podcasts.wants-cover(root.card.id);
+        }
+    }
+    changed id => {
+        if root.card.cover.width == 0 {
+            Podcasts.wants-cover(root.card.id);
+        }
+    }
+    Rectangle {
+        width: root.size;
+        height: root.size;
+        accessible-role: button;
+        accessible-label: root.card.title;
+        accessible-action-default => { Podcasts.open(root.card.id); }
+        Cover {
+            source: root.card.cover;
+            name: root.card.title;
+        }
+        open-area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Podcasts.open(root.card.id); }
+            if open-area.has-hover: Rectangle {
+                x: parent.width - self.width - 10px;
+                y: parent.height - self.height - 10px;
+                width: 44px;
+                height: 44px;
+                border-radius: 22px;
+                background: Tokens.accent;
+                drop-shadow-blur: 12px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #00000059;
+                accessible-role: button;
+                accessible-label: @tr("Continue");
+                Icon {
+                    icon: Icons.play;
+                    solid: true;
+                    color: Tokens.on-accent;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Podcasts.play-podcast(root.card.id); }
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 2px;
+        Text {
+            text: root.card.title;
+            color: Tokens.text;
+            font-size: 14px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Text {
+            text: @tr("{n} episode" | "{n} episodes" % root.card.episodes);
+            color: Tokens.text-2;
+            font-size: Tokens.size-meta;
+            overflow: elide;
+        }
+    }
+}
+
+// The newest episodes, then the podcasts subscribed to as tiles.
+export component PodcastsPage inherits Rectangle {
+    in property <length> pad;
+    in property <length> tile;
+    property <bool> wide: root.width >= Tokens.layout-medium;
+    Flickable {
+        VerticalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            padding-top: 28px;
+            padding-bottom: 40px;
+            alignment: start;
+            PageTitle {
+                title: @tr("Podcasts");
+                count: Podcasts.loaded ? @tr("{n} podcast" | "{n} podcasts" % Podcasts.count) : "";
+                Button {
+                    text: @tr("Add podcast");
+                    icon: Icons.plus;
+                    clicked => { Podcasts.add(); }
+                }
+            }
+            Rectangle { height: 24px; }
+            if Podcasts.not-added: Text {
+                text: @tr("The server could not add a podcast at that address.");
+                color: Tokens.danger;
+                font-size: Tokens.size-body;
+                wrap: word-wrap;
+            }
+            if Podcasts.not-added: Rectangle { height: 16px; }
+            if Podcasts.loaded && Podcasts.count == 0: Text {
+                text: @tr("No podcasts yet. Add podcast takes the address of its feed.");
+                color: Tokens.text-2;
+                font-size: Tokens.size-body;
+                wrap: word-wrap;
+            }
+            if Podcasts.newest.length > 0: Text {
+                text: @tr("Newest episodes");
+                color: Tokens.text;
+                font-size: 17px;
+                font-weight: 600;
+            }
+            if Podcasts.newest.length > 0: Rectangle { height: 8px; }
+            for line in Podcasts.newest: EpisodeItem {
+                line: line;
+                wide: root.wide;
+            }
+            if Podcasts.count > 0: Rectangle { height: 32px; }
+            if Podcasts.count > 0: Text {
+                text: @tr("Subscribed");
+                color: Tokens.text;
+                font-size: 17px;
+                font-weight: 600;
+            }
+            if Podcasts.count > 0: Rectangle { height: 16px; }
+            for row in Podcasts.rows: HorizontalLayout {
+                padding-bottom: 28px;
+                spacing: 24px;
+                alignment: start;
+                for card in row.cards: PodcastTile {
+                    card: card;
+                    size: root.tile;
+                }
+            }
+        }
+    }
+}
+
+// A podcast: back to Podcasts, its cover beside title, description and Continue, its episodes below.
+export component PodcastPage inherits Rectangle {
+    in property <length> pad;
+    property <bool> wide: root.width >= Tokens.layout-medium;
+    Flickable {
+        VerticalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            padding-top: 20px;
+            padding-bottom: 40px;
+            alignment: start;
+            HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    height: 32px;
+                    accessible-role: button;
+                    accessible-label: @tr("Podcasts");
+                    accessible-action-default => { Podcasts.show(); }
+                    back-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Podcasts.show(); }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Icon {
+                                icon: Icons.back;
+                                color: back-touch.has-hover ? Tokens.text : Tokens.text-2;
+                                width: 16px;
+                                height: 16px;
+                                y: (parent.height - self.height) / 2;
+                            }
+                            Text {
+                                text: @tr("Podcasts");
+                                color: back-touch.has-hover ? Tokens.text : Tokens.text-2;
+                                font-size: 14px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 12px; }
+            HorizontalLayout {
+                spacing: 32px;
+                Cover {
+                    width: root.wide ? 200px : 140px;
+                    height: self.width;
+                    source: Podcasts.head.cover;
+                    name: Podcasts.head.title;
+                }
+                VerticalLayout {
+                    alignment: end;
+                    spacing: Tokens.space * 2;
+                    Text {
+                        text: Podcasts.head.title;
+                        color: Tokens.text;
+                        font-size: root.wide ? Tokens.size-album : Tokens.size-page;
+                        font-weight: 700;
+                        letter-spacing: -0.025 * self.font-size;
+                        wrap: word-wrap;
+                        accessible-role: text;
+                    }
+                    if Podcasts.head.description != "": Text {
+                        max-width: 640px;
+                        text: Podcasts.head.description;
+                        color: Tokens.text-2;
+                        font-size: 14px;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: @tr("{n} episode" | "{n} episodes" % Podcasts.head.episodes) + " · " + @tr("{n} on the server" | "{n} on the server" % Podcasts.head.ready);
+                        color: Tokens.text-3;
+                        font-size: Tokens.size-meta;
+                        overflow: elide;
+                    }
+                    HorizontalLayout {
+                        padding-top: 10px;
+                        spacing: Tokens.space * 2;
+                        alignment: start;
+                        if Podcasts.head.ready > 0: Button {
+                            main: true;
+                            text: @tr("Continue");
+                            icon: Icons.play;
+                            solid: true;
+                            clicked => { Podcasts.continue(); }
+                        }
+                        IconButton {
+                            icon: Icons.more;
+                            name: @tr("More on the podcast");
+                            clicked => {
+                                Podcasts.menu-x = self.absolute-position.x + self.width;
+                                Podcasts.menu-y = self.absolute-position.y + self.height;
+                                Podcasts.menu-episode = { };
+                                Podcasts.menu = true;
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 28px; }
+            for line in Podcasts.episodes: EpisodeItem {
+                line: line;
+                wide: root.wide;
+            }
+        }
+    }
+}
+
+// The ⋯ menu of an episode, or of the podcast when it is about no episode.
+export component PodcastMenu inherits Rectangle {
+    property <EpisodeLine> line: Podcasts.menu-episode;
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                Podcasts.menu = false;
+            }
+        }
+    }
+    Rectangle {
+        x: min(Podcasts.menu-x - self.width, root.width - self.width - 8px).max(8px);
+        y: min(Podcasts.menu-y, root.height - self.height - 8px);
+        width: 240px;
+        height: lines.preferred-height;
+        background: Tokens.raised;
+        border-radius: Tokens.radius-sheet;
+        border-width: 1px;
+        border-color: Tokens.line;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000060;
+        TouchArea { }
+        lines := VerticalLayout {
+            padding: 6px;
+            if line.id == "": MenuLine {
+                icon: Icons.rescan;
+                name: @tr("Look for new episodes");
+                clicked => { Podcasts.menu = false; Podcasts.refresh(); }
+            }
+            if line.id == "": MenuLine {
+                icon: Icons.copy;
+                name: @tr("Copy feed address");
+                clicked => { Podcasts.menu = false; Podcasts.copy-feed(); }
+            }
+            if line.id == "": Rectangle {
+                height: 9px;
+                Rectangle {
+                    height: 1px;
+                    background: Tokens.line;
+                }
+            }
+            if line.id == "": MenuLine {
+                icon: Icons.delete;
+                name: @tr("Delete podcast …");
+                danger: true;
+                clicked => { Podcasts.menu = false; Podcasts.delete(); }
+            }
+            if line.id != "" && line.state == EpisodeState.ready: MenuLine {
+                icon: Icons.play;
+                name: @tr("Play");
+                clicked => { Podcasts.menu = false; Podcasts.play(line.id); }
+            }
+            if line.id != "" && line.state == EpisodeState.ready: MenuLine {
+                icon: Icons.play-next;
+                name: @tr("Play next");
+                clicked => { Podcasts.menu = false; Podcasts.play-next(line.id); }
+            }
+            if line.id != "" && line.state == EpisodeState.ready: MenuLine {
+                icon: Icons.add-to-queue;
+                name: @tr("Add to queue");
+                clicked => { Podcasts.menu = false; Podcasts.enqueue(line.id); }
+            }
+            if line.id != "" && (line.state == EpisodeState.remote || line.state == EpisodeState.failed): MenuLine {
+                icon: Icons.cloud-download;
+                name: @tr("Fetch onto the server");
+                clicked => { Podcasts.menu = false; Podcasts.fetch(line.id); }
+            }
+            if line.podcast != "": MenuLine {
+                icon: Icons.podcast;
+                name: @tr("Go to podcast");
+                clicked => { Podcasts.menu = false; Podcasts.open(line.podcast-id); }
+            }
+        }
+    }
+}
