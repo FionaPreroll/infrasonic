@@ -479,17 +479,18 @@ impl LocalLibrary {
     /// while the player runs. Files that are not music or cannot be read are left out.
     pub fn open_files(&self, paths: &[PathBuf]) -> Vec<ss::Child> {
         let view = self.view();
-        let known: HashMap<&str, &str> = view
+        // Compared as paths, component by component: `a\b/c` is `a\b\c` on Windows.
+        let known: HashMap<&Path, &str> = view
             .library
             .songs
             .iter()
-            .map(|s| (s.location.as_str(), s.id.as_str()))
+            .map(|s| (Path::new(&s.location), s.id.as_str()))
             .collect();
         let now = now_millis();
         let mut ids = Vec::new();
         let mut read = Vec::new();
         for path in paths {
-            if let Some(id) = known.get(path.to_string_lossy().as_ref()) {
+            if let Some(id) = known.get(path.as_path()) {
                 ids.push((*id).to_string());
                 continue;
             }
