@@ -10,6 +10,9 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Terminal player: ready-made builds for Linux (x86_64), macOS (Apple silicon) and Windows in
+  the release `terminal-latest`, renewed with every change of the player, so it no longer has to
+  be built with Cargo.
 - Desktop player: shares, where the server has them (Navidrome with sharing on; gonic has
   none). Share on an album's or playlist's page, or in the menu of songs picked, makes a public
   link and copies it. The Shares section lists the links with when they were made, when they
