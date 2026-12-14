@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The server's shares (LIB-shares): public links to an album, a playlist or songs picked. Share in their menus makes
+// one and copies it; the section lists them with when they were made, when they expire and how often they were
+// opened, to copy, change or delete.
+
+import { Tokens } from "tokens.slint";
+import { Button, Cover, Icon, IconButton, Icons, Select } from "widgets.slint";
+import { PageTitle } from "library.slint";
+
+export struct ShareLine {
+    id: string,
+    // The description, else what it shares.
+    title: string,
+    // The album it shares ("" for songs of several), and how many songs.
+    album: string,
+    songs: int,
+    // Days since it was made (0 today, 1 yesterday, -1 not known), else its day and month.
+    days: int,
+    day: int,
+    month: int,
+    // Days until it expires: -1 never, -2 expired.
+    expires: int,
+    visits: int,
+    cover: image,
+}
+
+export global Shares {
+    // The server has shares at all; the section and Share in the menus show only then.
+    in property <bool> can;
+    in property <bool> loaded;
+    in property <[ShareLine]> lines;
+    // The link just made and copied, for the note; "" none.
+    in-out property <string> copied;
+    // The server did not make the link.
+    in-out property <bool> failed;
+    // The dialog that changes the share `editing`: its description, and when it expires (an index of the
+    // choices: 0 as it is, 1 never, 2 in a day, 3 a week, 4 a month).
+    in-out property <string> editing;
+    in property <string> edit-description;
+    callback show;
+    callback copy(string);
+    callback edit(string);
+    callback delete(string);
+    callback save(string, int);
+    callback wants-cover(string);
+}
+
+component ShareItem inherits Rectangle {
+    in property <ShareLine> line;
+    in property <bool> wide;
+    property <string> id: line.id;
+    init => {
+        if line.cover.width == 0 {
+            Shares.wants-cover(line.id);
+        }
+    }
+    changed id => {
+        if line.cover.width == 0 {
+            Shares.wants-cover(line.id);
+        }
+    }
+    height: 64px;
+    border-radius: Tokens.radius-control;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: line.title;
+    touch := TouchArea { }
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        padding-right: Tokens.space * 2;
+        spacing: Tokens.space * 4;
+        Cover {
+            width: 48px;
+            height: 48px;
+            y: (parent.height - self.height) / 2;
+            source: line.cover;
+            name: line.title;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: line.title;
+                color: Tokens.text;
+                font-size: Tokens.size-body;
+                font-weight: 500;
+                overflow: elide;
+            }
+            Text {
+                text: (line.album != "" && line.album != line.title ? line.album + " · " : line.album != "" ? @tr("Album") + " · " : "") + @tr("{n} song" | "{n} songs" % line.songs);
+                color: Tokens.text-2;
+                font-size: Tokens.size-meta;
+                overflow: elide;
+            }
+        }
+        if root.wide: Text {
+            width: 120px;
+            text: line.days == 0 ? @tr("Today") : line.days == 1 ? @tr("Yesterday") : line.days < 0 ? "" : @tr("{1} {0}", line.day, [@tr("Jan"), @tr("Feb"), @tr("Mar"), @tr("Apr"), @tr("May"), @tr("Jun"), @tr("Jul"), @tr("Aug"), @tr("Sep"), @tr("Oct"), @tr("Nov"), @tr("Dec")][line.month - 1]);
+            color: Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+        Text {
+            width: 130px;
+            text: line.expires == -1 ? @tr("Never") : line.expires == -2 ? @tr("Expired") : line.expires == 0 ? @tr("Today") : @tr("in {n} day" | "in {n} days" % line.expires);
+            color: line.expires == -2 ? Tokens.danger : Tokens.text-2;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            width: 130px;
+            if !touch.has-hover: Text {
+                width: parent.width;
+                text: @tr("Opened {n}×" | "Opened {n}×" % line.visits);
+                color: Tokens.text-3;
+                font-size: Tokens.size-meta;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            if touch.has-hover: HorizontalLayout {
+                alignment: end;
+                spacing: 2px;
+                IconButton {
+                    icon: Icons.copy;
+                    name: @tr("Copy link");
+                    size: 36px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Shares.copy(line.id); }
+                }
+                IconButton {
+                    icon: Icons.edit;
+                    name: @tr("Change description and expiry");
+                    size: 36px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Shares.edit(line.id); }
+                }
+                IconButton {
+                    icon: Icons.remove;
+                    name: @tr("Delete share");
+                    size: 36px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Shares.delete(line.id); }
+                }
+            }
+        }
+    }
+}
+
+export component SharesPage inherits Rectangle {
+    in property <length> pad;
+    property <bool> wide: root.width >= Tokens.layout-medium;
+    Flickable {
+        VerticalLayout {
+            padding-left: root.pad;
+            padding-right: root.pad;
+            padding-top: 28px;
+            padding-bottom: 40px;
+            alignment: start;
+            PageTitle {
+                title: @tr("Shares");
+                count: Shares.loaded ? @tr("{n} share" | "{n} shares" % Shares.lines.length) : "";
+            }
+            Rectangle { height: 12px; }
+            Text {
+                text: @tr("Share in the menu of an album, a playlist or songs picked makes a link and copies it.");
+                color: Tokens.text-3;
+                font-size: Tokens.size-meta;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 20px; }
+            if Shares.lines.length > 0: HorizontalLayout {
+                height: 32px;
+                padding-left: Tokens.space * 3;
+                padding-right: Tokens.space * 2;
+                spacing: Tokens.space * 4;
+                Rectangle { width: 48px; }
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("column" => "Share");
+                    color: Tokens.text-3;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                if root.wide: Text {
+                    width: 120px;
+                    text: @tr("Made");
+                    color: Tokens.text-3;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                Text {
+                    width: 130px;
+                    text: @tr("Expires");
+                    color: Tokens.text-3;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                Rectangle { width: 130px; }
+            }
+            if Shares.lines.length > 0: Rectangle {
+                height: 1px;
+                background: Tokens.line;
+            }
+            if Shares.lines.length > 0: Rectangle { height: 6px; }
+            for line in Shares.lines: ShareItem {
+                line: line;
+                wide: root.wide;
+            }
+        }
+    }
+}
+
+// The link just made: copied, or the server would not make it.
+export component ShareNote inherits Rectangle {
+    width: min(line.preferred-width, 640px);
+    height: 40px;
+    border-radius: 8px;
+    background: Tokens.raised;
+    border-width: 1px;
+    border-color: Tokens.line;
+    drop-shadow-blur: 16px;
+    drop-shadow-color: #00000050;
+    Timer {
+        interval: 6s;
+        running: Shares.copied != "" || Shares.failed;
+        triggered => {
+            Shares.copied = "";
+            Shares.failed = false;
+        }
+    }
+    line := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+        Icon {
+            icon: Shares.failed ? Icons.remove : Icons.link;
+            color: Shares.failed ? Tokens.danger : Tokens.text-2;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: Shares.failed ? @tr("The server did not make a link.") : @tr("Link copied: {0}", Shares.copied);
+            color: Tokens.text;
+            font-size: Tokens.size-meta;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+// The description and expiry of a share, changed.
+export component ShareDialog inherits Rectangle {
+    property <int> expiry;
+    background: #00000099;
+    TouchArea {
+        clicked => { Shares.editing = ""; }
+    }
+    Rectangle {
+        width: min(440px, root.width - 32px);
+        height: box.preferred-height;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Tokens.line;
+        background: Tokens.raised;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #00000080;
+        accessible-role: groupbox;
+        accessible-label: title.text;
+        TouchArea { }
+        box := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            title := Text {
+                text: @tr("Change description and expiry");
+                color: Tokens.text;
+                font-size: 17px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                height: 38px;
+                border-radius: Tokens.radius-control;
+                border-width: description.has-focus ? 2px : 1px;
+                border-color: description.has-focus ? Tokens.accent : Tokens.line.mix(Tokens.text-3, 0.7);
+                background: Tokens.ground;
+                HorizontalLayout {
+                    padding-left: Tokens.space * 3;
+                    padding-right: Tokens.space * 3;
+                    description := TextInput {
+                        text: Shares.edit-description;
+                        color: Tokens.text;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                        single-line: true;
+                        accessible-label: @tr("Description");
+                        init => { self.focus(); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: Tokens.space * 3;
+                Text {
+                    text: @tr("Expires");
+                    color: Tokens.text;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+                Select {
+                    name: @tr("Expires");
+                    options: [@tr("As it is"), @tr("Never"), @tr("In a day"), @tr("In a week"), @tr("In a month")];
+                    selected: root.expiry;
+                    chosen(i) => { root.expiry = i; }
+                }
+            }
+            HorizontalLayout {
+                spacing: Tokens.space * 2;
+                alignment: end;
+                Button {
+                    text: @tr("Cancel");
+                    clicked => { Shares.editing = ""; }
+                }
+                Button {
+                    main: true;
+                    text: @tr("Save");
+                    clicked => { Shares.save(description.text, root.expiry); }
+                }
+            }
+        }
+    }
+}

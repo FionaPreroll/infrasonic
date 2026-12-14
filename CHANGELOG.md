@@ -10,6 +10,11 @@ Unreleased. How versions are made is in "Changelog and versions" in the README.
 
 ### Added
 
+- Desktop player: shares, where the server has them (Navidrome with sharing on; gonic has
+  none). Share on an album's or playlist's page, or in the menu of songs picked, makes a public
+  link and copies it. The Shares section lists the links with when they were made, when they
+  expire and how often they were opened, to copy, to change their description and expiry, or to
+  delete.
 - Desktop player: internet radio. The Radio section lists the server's stations with their home
   pages; a station plays straight from where it streams, live, without previous, next or
   seeking. Stations are added, changed and removed there for every player, where the server

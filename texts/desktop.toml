@@ -487,6 +487,9 @@ search = ["Search", "Suchen"]
 [context.equalizer]
 preamp = ["Preamp", "Vorverstärkung"]
 
+[context.column]
+share = ["Share", "Freigabe"]
+
 [visualizer]
 presets = ["Presets", "Presets"]
 all = ["All presets", "Alle Presets"]
@@ -633,6 +636,27 @@ note = ["The stations are on the server, for every player.", "Die Sender stehen 
 open = ["Open {0}", "{0} öffnen"]
 live = ["Live", "Live"]
 
+[shares]
+title = ["Shares", "Freigaben"]
+share = ["Share", "Teilen"]
+hint = [
+    "Share in the menu of an album, a playlist or songs picked makes a link and copies it.",
+    "Teilen im Menü eines Albums, einer Playlist oder gewählter Titel legt einen Link an und kopiert ihn.",
+]
+made = ["Made", "Erstellt"]
+expires = ["Expires", "Läuft ab"]
+never = ["Never", "Nie"]
+expired = ["Expired", "Abgelaufen"]
+copy = ["Copy link", "Link kopieren"]
+change = ["Change description and expiry", "Beschreibung und Ablauf ändern"]
+delete = ["Delete share", "Freigabe löschen"]
+copied = ["Link copied: {0}", "Link kopiert: {0}"]
+failed = ["The server did not make a link.", "Der Server hat keinen Link angelegt."]
+as_it_is = ["As it is", "Wie bisher"]
+day = ["In a day", "In einem Tag"]
+week = ["In a week", "In einer Woche"]
+month = ["In a month", "In einem Monat"]
+
 [plurals]
 albums = [{ one = "{n} album", other = "{n} albums" }, { one = "{n} Album", other = "{n} Alben" }]
 songs = [{ one = "{n} song", other = "{n} songs" }, { one = "{n} Titel", other = "{n} Titel" }]
@@ -681,3 +705,6 @@ episodes = [{ one = "{n} episode", other = "{n} episodes" }, { one = "{n} Folge"
 on_server = [{ one = "{n} on the server", other = "{n} on the server" }, { one = "{n} auf dem Server", other = "{n} auf dem Server" }]
 min_left = [{ one = "{n} min left", other = "{n} min left" }, { one = "noch {n} Min.", other = "noch {n} Min." }]
 stations = [{ one = "{n} station", other = "{n} stations" }, { one = "{n} Sender", other = "{n} Sender" }]
+shares = [{ one = "{n} share", other = "{n} shares" }, { one = "{n} Freigabe", other = "{n} Freigaben" }]
+expires_in = [{ one = "in {n} day", other = "in {n} days" }, { one = "in {n} Tag", other = "in {n} Tagen" }]
+opened = [{ one = "Opened {n}×", other = "Opened {n}×" }, { one = "{n}× geöffnet", other = "{n}× geöffnet" }]

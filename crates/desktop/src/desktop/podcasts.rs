@@ -334,18 +334,8 @@ impl Desktop {
     }
 
     pub fn copy_feed(&mut self) {
-        let Some(url) = self.casts.channel.as_ref().map(|c| c.url.clone()) else {
-            return;
-        };
-        if self.clipboard.is_none() {
-            self.clipboard = arboard::Clipboard::new()
-                .inspect_err(|e| tracing::warn!("no clipboard: {e}"))
-                .ok();
-        }
-        if let Some(clipboard) = &mut self.clipboard
-            && let Err(e) = clipboard.set_text(url)
-        {
-            tracing::warn!("cannot copy the feed's address: {e}");
+        if let Some(url) = self.casts.channel.as_ref().map(|c| c.url.clone()) {
+            self.copy_text(&url);
         }
     }
 

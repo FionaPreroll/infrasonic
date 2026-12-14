@@ -366,6 +366,18 @@ async fn check_radio_and_shares(s: &Server) {
             assert!(share.url.starts_with("http"), "{}: {share:?}", s.name);
             let shares = c.get_shares().await.expect("shares");
             assert!(shares.iter().any(|x| x.id == share.id), "{}", s.name);
+            let week = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("now")
+                .as_millis() as u64
+                + 7 * 86_400_000;
+            c.update_share(&share.id, "changed", Some(week))
+                .await
+                .expect("update share");
+            let shares = c.get_shares().await.expect("shares");
+            let changed = shares.iter().find(|x| x.id == share.id).expect("share");
+            assert_eq!(changed.description.as_deref(), Some("changed"));
+            assert!(changed.expires.is_some(), "{}: {changed:?}", s.name);
             c.delete_share(&share.id).await.expect("delete share");
             let after = c.get_shares().await.expect("shares");
             assert!(after.iter().all(|x| x.id != share.id), "{}", s.name);

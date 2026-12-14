@@ -118,6 +118,9 @@ msgstr "Künstler"
 msgid "As before"
 msgstr "Wie bisher"
 
+msgid "As it is"
+msgstr "Wie bisher"
+
 msgid "As when streaming"
 msgstr "Wie beim Streaming"
 
@@ -186,6 +189,9 @@ msgstr "Alle abbrechen"
 
 msgid "Cannot be read: choose it again."
 msgstr "Nicht lesbar: bitte neu wählen."
+
+msgid "Change description and expiry"
+msgstr "Beschreibung und Ablauf ändern"
 
 msgid "Change preset"
 msgstr "Preset wechseln"
@@ -256,6 +262,9 @@ msgstr "Kopieren"
 msgid "Copy feed address"
 msgstr "Feed-Adresse kopieren"
 
+msgid "Copy link"
+msgstr "Link kopieren"
+
 msgid "Could not be fetched"
 msgstr "Laden fehlgeschlagen"
 
@@ -297,6 +306,9 @@ msgstr "Löschen"
 
 msgid "Delete podcast …"
 msgstr "Podcast löschen …"
+
+msgid "Delete share"
+msgstr "Freigabe löschen"
 
 msgid "Delete the list"
 msgstr "Liste löschen"
@@ -366,6 +378,12 @@ msgstr "Ordner ausschließen"
 
 msgid "Excluded folders"
 msgstr "Ausgeschlossene Ordner"
+
+msgid "Expired"
+msgstr "Abgelaufen"
+
+msgid "Expires"
+msgstr "Läuft ab"
 
 msgid "Favorite"
 msgstr "Favorit"
@@ -499,6 +517,15 @@ msgstr "Wie viel lauter oder leiser sie spielen."
 msgid "Ice"
 msgstr "Eis"
 
+msgid "In a day"
+msgstr "In einem Tag"
+
+msgid "In a month"
+msgstr "In einem Monat"
+
+msgid "In a week"
+msgstr "In einer Woche"
+
 msgid "Its episodes go from the server."
 msgstr "Seine Folgen verschwinden vom Server."
 
@@ -555,6 +582,9 @@ msgstr "Lizenz"
 
 msgid "Light"
 msgstr "Hell"
+
+msgid "Link copied: {0}"
+msgstr "Link kopiert: {0}"
 
 msgid "Lists"
 msgstr "Listen"
@@ -616,6 +646,9 @@ msgstr "{0} senken"
 msgid "Lyrics"
 msgstr "Songtext"
 
+msgid "Made"
+msgstr "Erstellt"
+
 msgid "Magma"
 msgstr "Magma"
 
@@ -675,6 +708,9 @@ msgstr "Name des Presets"
 
 msgid "Name of the station"
 msgstr "Name des Senders"
+
+msgid "Never"
+msgstr "Nie"
 
 msgid "New"
 msgstr "Neu"
@@ -1090,6 +1126,15 @@ msgstr "Server"
 msgid "Settings"
 msgstr "Einstellungen"
 
+msgid "Share"
+msgstr "Teilen"
+
+msgid "Share in the menu of an album, a playlist or songs picked makes a link and copies it."
+msgstr "Teilen im Menü eines Albums, einer Playlist oder gewählter Titel legt einen Link an und kopiert ihn."
+
+msgid "Shares"
+msgstr "Freigaben"
+
 msgid "Shift"
 msgstr "Umschalt"
 
@@ -1221,6 +1266,9 @@ msgstr "Der Server hat geantwortet, aber nicht wie ein Subsonic-Server."
 
 msgid "The server could not add a podcast at that address."
 msgstr "Der Server konnte unter dieser Adresse keinen Podcast hinzufügen."
+
+msgid "The server did not make a link."
+msgstr "Der Server hat keinen Link angelegt."
 
 msgid "The server did not take the change. Most servers let only admins change stations."
 msgstr "Der Server hat die Änderung nicht übernommen. Die meisten Server lassen nur Admins Sender ändern."
@@ -1463,6 +1511,10 @@ msgctxt "action"
 msgid "Search"
 msgstr "Suchen"
 
+msgctxt "column"
+msgid "Share"
+msgstr "Freigabe"
+
 msgctxt "equalizer"
 msgid "Preamp"
 msgstr "Vorverstärkung"
@@ -1581,3 +1633,18 @@ msgid "{n} station"
 msgid_plural "{n} stations"
 msgstr[0] "{n} Sender"
 msgstr[1] "{n} Sender"
+
+msgid "{n} share"
+msgid_plural "{n} shares"
+msgstr[0] "{n} Freigabe"
+msgstr[1] "{n} Freigaben"
+
+msgid "in {n} day"
+msgid_plural "in {n} days"
+msgstr[0] "in {n} Tag"
+msgstr[1] "in {n} Tagen"
+
+msgid "Opened {n}×"
+msgid_plural "Opened {n}×"
+msgstr[0] "{n}× geöffnet"
+msgstr[1] "{n}× geöffnet"
