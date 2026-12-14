@@ -682,8 +682,9 @@ impl OutputFactory for FlakyOutput {
         shared: Arc<OutputShared>,
         buffer: Duration,
     ) -> Result<(Box<dyn AudioOutput>, Producer<f32>), Error> {
-        self.opened.fetch_add(1, Ordering::SeqCst);
+        // `last` first: a test that sees the count go up marks this output failed, not the one before
         *self.last.lock() = Some(shared.clone());
+        self.opened.fetch_add(1, Ordering::SeqCst);
         self.inner.open(shared, buffer)
     }
 }
