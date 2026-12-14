@@ -669,6 +669,11 @@ impl Desktop {
             View::Playlists | View::Playlist => lib.set_view(View::Albums),
             View::Bookmarks if self.server.is_some() => self.show_bookmarks(),
             View::Bookmarks | View::Offline => lib.set_view(View::Albums),
+            // The folders of the server before are no more.
+            View::Folders if app.global::<Folders>().get_server() => match self.server {
+                Some(_) => self.show_server_folders(),
+                None => lib.set_view(View::Albums),
+            },
             View::Albums | View::Album => {}
             other => lib.set_view(other),
         }
