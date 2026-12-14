@@ -63,6 +63,8 @@ impl Media {
         .map_err(|e| format!("{e:?}"))?;
         controls
             .attach(move |e| {
+                // In the log, to tell a key the system no longer passes on from one the player misses.
+                tracing::info!("the system's media controls ask: {e:?}");
                 if let Some(a) = action(e) {
                     let _ = to.send(Msg::Media(a));
                 }
