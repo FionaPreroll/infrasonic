@@ -107,6 +107,7 @@ export global Library {
     callback copy-cover;
     callback save-cover;
     callback album-star;
+    callback album-rate(int);
     // Keep the open album offline, or ask whether it goes from there.
     callback album-keep;
     callback show-bookmarks;
@@ -1104,6 +1105,7 @@ export component App inherits Window {
                     play(i) => { Library.album-play(i); }
                     shuffle => { Library.album-shuffle(); }
                     star-album => { Library.album-star(); }
+                    rate-album(n) => { Library.album-rate(n); }
                     keep => { Library.album-keep(); }
                     star(i) => { Library.album-song-star(i); }
                     play-next(i) => { Library.album-song-next(i); }

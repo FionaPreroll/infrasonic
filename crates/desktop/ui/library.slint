@@ -3,7 +3,7 @@
 
 import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
-import { Button, Cover, Icon, IconButton, Icons, Jump, JumpBar, MenuLine } from "widgets.slint";
+import { Button, Cover, Icon, IconButton, Icons, Jump, JumpBar, MenuLine, Stars } from "widgets.slint";
 
 export struct AlbumCard {
     id: string,
@@ -53,6 +53,9 @@ export global Songs {
     in property <bool> kept;
     // All the songs picked are local, so their tags can be edited.
     in property <bool> local;
+    // The rating of the songs picked, where they are all the server's (0 none, or they differ); -1 otherwise.
+    in-out property <int> rating: -1;
+    callback rate(int);
     callback pick(Source, int, Pick);
     // Opens the menu at `menu-x`, `menu-y` on the song, picked alone unless it is picked already.
     callback context(Source, int);
@@ -81,6 +84,8 @@ export struct AlbumInfo {
     songs: int,
     minutes: int,
     starred: bool,
+    // 0–5 stars, -1 for the local library's albums.
+    rating: int,
     cover: image,
     // Offline (OFF-pin): -1 cannot be (the local library), 0 not, 1 downloading, 2 kept; and how many of its
     // songs are kept.
@@ -523,6 +528,7 @@ component AlbumHead inherits VerticalLayout {
     callback shuffle;
     callback star;
     callback keep;
+    callback rate(int);
     callback edit-tags;
     alignment: end;
     spacing: Tokens.space * 2;
@@ -571,6 +577,13 @@ component AlbumHead inherits VerticalLayout {
             on: root.album.starred;
             clicked => { root.star(); }
         }
+        if root.album.rating >= 0: VerticalLayout {
+            alignment: center;
+            Stars {
+                rating: root.album.rating;
+                rated(n) => { root.rate(n); }
+            }
+        }
         if root.album.offline >= 0: Button {
             text: root.album.offline == 2 ? @tr("Offline") : root.album.offline == 1 ? @tr("Downloading · {0} of {1}", root.album.kept, root.album.songs) : @tr("Keep offline");
             icon: root.album.offline == 2 ? Icons.kept : root.album.offline == 1 ? Icons.loading : Icons.download;
@@ -604,6 +617,7 @@ export component AlbumPage inherits Rectangle {
     callback shuffle;
     callback star-album;
     callback keep;
+    callback rate-album(int);
     callback star(int);
     callback play-next(int);
     // A click on the cover shows it large.
@@ -677,6 +691,7 @@ export component AlbumPage inherits Rectangle {
                     shuffle => { root.shuffle(); }
                     star => { root.star-album(); }
                     keep => { root.keep(); }
+                    rate(n) => { root.rate-album(n); }
                     edit-tags => { root.edit-tags(); }
                 }
             }
@@ -699,6 +714,7 @@ export component AlbumPage inherits Rectangle {
                     shuffle => { root.shuffle(); }
                     star => { root.star-album(); }
                     keep => { root.keep(); }
+                    rate(n) => { root.rate-album(n); }
                     edit-tags => { root.edit-tags(); }
                 }
             }
@@ -916,6 +932,33 @@ export component SongMenu inherits Rectangle {
                 name: @tr("Add to favorites");
                 changed hovered => { if self.hovered { root.sub = false; } }
                 clicked => { Songs.menu = false; Songs.favor(); }
+            }
+            // Rated here, the menu stays open.
+            if Songs.rating >= 0: HorizontalLayout {
+                height: 36px;
+                padding-left: 10px;
+                spacing: 10px;
+                Icon {
+                    icon: Icons.star;
+                    width: 16px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("Rating");
+                    color: Tokens.text;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Stars {
+                        size: 16px;
+                        rating: Songs.rating;
+                        rated(n) => { Songs.rating = n; Songs.rate(n); }
+                    }
+                }
             }
             if Songs.server && !Songs.kept: MenuLine {
                 icon: Icons.download;

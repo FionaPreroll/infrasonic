@@ -28,6 +28,7 @@ decade = ["{0}s", "{0}er"]
 local = ["Local", "Lokal"]
 
 [library]
+rating = ["Rating", "Bewertung"]
 add_folders = [
     "Add the folders that hold your music. infrasonic reads their tags and covers and keeps the files as they are.",
     "Füge die Ordner mit deiner Musik hinzu. infrasonic liest ihre Tags und Cover und lässt die Dateien, wie sie sind.",
@@ -687,6 +688,7 @@ month = ["In a month", "In einem Monat"]
 [plurals]
 albums = [{ one = "{n} album", other = "{n} albums" }, { one = "{n} Album", other = "{n} Alben" }]
 songs = [{ one = "{n} song", other = "{n} songs" }, { one = "{n} Titel", other = "{n} Titel" }]
+stars = [{ one = "{n} star", other = "{n} stars" }, { one = "{n} Stern", other = "{n} Sterne" }]
 artists = [{ one = "{n} artist", other = "{n} artists" }, { one = "{n} Künstler", other = "{n} Künstler" }]
 genres = [{ one = "{n} genre", other = "{n} genres" }, { one = "{n} Genre", other = "{n} Genres" }]
 folders = [{ one = "{n} folder", other = "{n} folders" }, { one = "{n} Ordner", other = "{n} Ordner" }]

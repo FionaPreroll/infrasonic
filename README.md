@@ -179,7 +179,7 @@ with or without a server; so do the Android app and the terminal player.
 | Several servers | ✓ | ✓ | ✓ | ✓ |
 | Albums, artists, songs, genres, folders | ✓ | ~ | ✓ | ✓ |
 | Playlists | ✓ | ✓ | ✓ | ✓ |
-| Favourites and ratings | ✓ | ✓ | ✓ | ~ |
+| Favourites and ratings | ✓ | ✓ | ✓ | ✓ |
 | Lyrics, synchronised | ✓ | ✓ | ✓ | ✓ |
 | Podcasts | ✓ | – | – | ✓ |
 | Internet radio | – | ✓ | – | ✓ |
