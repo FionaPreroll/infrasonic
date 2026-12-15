@@ -605,9 +605,10 @@ mod tests {
         singing.position = 0.7;
         queue.set_panel(Panel::Lyrics);
         screen.desktop.borrow_mut().follow(&singing);
-        screen.settle(1280, 800);
+        // Reading the lyrics runs on a thread, which slow runners finish after the window is quiet.
+        screen.until("the lyrics are read", || !queue.get_loading());
         screen.desktop.borrow_mut().follow(&singing);
-        assert!(!queue.get_loading() && queue.get_synced());
+        assert!(queue.get_synced());
         assert_eq!(queue.get_lines().row_count(), 2);
         assert_eq!(queue.get_line(), 1, "the line sung at 0.7 s");
         screen.shoot("lyrics", 1280, 800);
