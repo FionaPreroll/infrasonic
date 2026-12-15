@@ -896,3 +896,40 @@ export component JumpBar inherits Rectangle {
         return clamp(floor(y / root.step), 0, root.jumps.length - 1);
     }
 }
+
+// Five stars to rate with (LIB-rating): a click sets the rating, a click on the star of the rating set clears it.
+export component Stars inherits HorizontalLayout {
+    in property <int> rating;
+    in property <length> size: 18px;
+    callback rated(int);
+    // The star under the pointer, which the stars up to it preview.
+    property <int> hovered: -1;
+    spacing: 0;
+    alignment: start;
+    for n in 5: Rectangle {
+        width: root.size + 8px;
+        height: root.size + 8px;
+        accessible-role: button;
+        accessible-label: @tr("{n} star" | "{n} stars" % (n + 1));
+        accessible-checked: root.rating == n + 1;
+        accessible-action-default => { root.rated(root.rating == n + 1 ? 0 : n + 1); }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            changed has-hover => {
+                if self.has-hover {
+                    root.hovered = n;
+                } else if root.hovered == n {
+                    root.hovered = -1;
+                }
+            }
+            clicked => { root.rated(root.rating == n + 1 ? 0 : n + 1); }
+        }
+        Icon {
+            icon: Icons.star;
+            width: root.size;
+            height: root.size;
+            solid: root.hovered >= 0 ? n <= root.hovered : n < root.rating;
+            color: root.hovered >= 0 ? (n <= root.hovered ? Tokens.accent : Tokens.text-3) : n < root.rating ? Tokens.accent : Tokens.text-3;
+        }
+    }
+}

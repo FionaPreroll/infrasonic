@@ -1540,6 +1540,38 @@ mod tests {
             screen.settle(1280, 800);
             assert_eq!(lib.get_view(), View::Album);
             assert_eq!(lib.get_album().id, first.id);
+            // Ratings (LIB-rating): the album's on its page, a song's in its menu; the server keeps them.
+            let songs = ui.global::<Songs>();
+            assert_eq!(lib.get_album().rating, 0, "{name}: not rated yet");
+            screen.desktop.borrow_mut().album_rate(4);
+            assert_eq!(lib.get_album().rating, 4);
+            screen.desktop.borrow_mut().context(Source::Album, 0);
+            assert_eq!(songs.get_rating(), 0, "{name}: the song is not rated");
+            screen.desktop.borrow_mut().rate_picked(3);
+            songs.set_menu(false);
+            let mut kept = false;
+            for _ in 0..20 {
+                screen.desktop.borrow_mut().open(&first.id);
+                screen.settle(1280, 800);
+                screen.desktop.borrow_mut().context(Source::Album, 0);
+                songs.set_menu(false);
+                if songs.get_rating() == 3 && (name != "navidrome" || lib.get_album().rating == 4) {
+                    kept = true;
+                    break;
+                }
+            }
+            assert!(kept, "{name}: the server keeps the ratings");
+            if name == "navidrome" {
+                screen.shoot("album-rated", 1280, 800);
+                songs.set_menu_x(600.0);
+                songs.set_menu_y(420.0);
+                songs.set_menu(true);
+                screen.shoot("song-rating", 1280, 800);
+                songs.set_menu(false);
+            }
+            screen.desktop.borrow_mut().album_rate(0);
+            screen.desktop.borrow_mut().rate_picked(0);
+            assert_eq!(lib.get_album().rating, 0);
             // Offline: the album kept, its songs downloaded one after the other and marked, the Offline page
             // and settings showing them, only they playing in offline mode, and then removed again.
             let album = lib.get_album();

@@ -12,6 +12,9 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 
 - Desktop player: a search field above the settings' groups finds a setting by its name, in any
   case and without accents; a click opens its group, scrolls to it and lights it up a moment.
+- Desktop player: ratings with 0 to 5 stars for the server's albums (on the album page) and songs
+  (in the menu of a right click, also for several songs at once). A click on the set star clears
+  the rating.
 - Desktop player: Settings › Appearance › Navigation hides and moves the sections of the sidebar
   and the album lists below Albums, as in the other players; with a narrow window the first three
   sections are the tabs and the rest are under More. The album lists below Albums fold away with

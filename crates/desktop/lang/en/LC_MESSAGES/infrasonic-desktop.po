@@ -988,6 +988,9 @@ msgstr "Raises a song only as far as it does not distort."
 msgid "Random"
 msgstr "Random"
 
+msgid "Rating"
+msgstr "Rating"
+
 msgid "Read again"
 msgstr "Read again"
 
@@ -1576,6 +1579,11 @@ msgid "{n} song"
 msgid_plural "{n} songs"
 msgstr[0] "{n} song"
 msgstr[1] "{n} songs"
+
+msgid "{n} star"
+msgid_plural "{n} stars"
+msgstr[0] "{n} star"
+msgstr[1] "{n} stars"
 
 msgid "{n} artist"
 msgid_plural "{n} artists"

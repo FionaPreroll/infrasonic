@@ -1660,6 +1660,11 @@ impl Desktop {
             songs: album.song.len() as i32,
             minutes: seconds.div_ceil(60) as i32,
             starred: album.starred.is_some(),
+            rating: if is_local_item(&album.id) || self.server.is_none() {
+                -1
+            } else {
+                i32::from(album.user_rating.unwrap_or(0))
+            },
             cover,
             offline: -1,
             kept: 0,
@@ -1891,6 +1896,68 @@ impl Desktop {
             let mut info = lib.get_album();
             info.starred = on;
             lib.set_album(info);
+        }
+    }
+
+    /// Rate the open album on the server (LIB-rating), 0 clearing it.
+    pub fn album_rate(&mut self, rating: u8) {
+        let Some(album) = &mut self.album else { return };
+        album.user_rating = Some(rating);
+        let id = album.id.clone();
+        self.rate(vec![id], rating);
+        if let Some(app) = self.ui() {
+            let lib = app.global::<Library>();
+            let mut info = lib.get_album();
+            info.rating = i32::from(rating);
+            lib.set_album(info);
+        }
+    }
+
+    /// Rate the songs picked, which are all the server's.
+    pub fn rate_picked(&mut self, rating: u8) {
+        let ids: Vec<String> = self.picked_songs().into_iter().map(|s| s.id).collect();
+        for songs in [
+            self.album.as_mut().map(|a| &mut a.song),
+            Some(&mut self.songs),
+            Some(&mut self.found.song),
+            Some(&mut self.artist.top),
+            self.playlist.as_mut().map(|p| &mut p.entry),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for s in songs.iter_mut().filter(|s| ids.contains(&s.id)) {
+                s.user_rating = Some(rating);
+            }
+        }
+        self.rate(ids, rating);
+    }
+
+    /// Ask the server to rate `ids`, one after another.
+    fn rate(&self, ids: Vec<String>, rating: u8) {
+        let Some(c) = self.client() else { return };
+        tokio::spawn(async move {
+            for id in ids {
+                if let Err(e) = c.set_rating(&id, rating).await {
+                    tracing::warn!("the server keeps no rating: {e}");
+                    return;
+                }
+            }
+        });
+    }
+
+    /// The rating the menu shows for the songs picked: theirs where they agree, none where they differ; -1 where
+    /// some are the local library's, which has no ratings.
+    fn picked_rating(&self, picked: &[ss::Child]) -> i32 {
+        if self.server.is_none() || picked.is_empty() || picked.iter().any(|s| is_local_item(&s.id))
+        {
+            return -1;
+        }
+        let first = picked[0].user_rating.unwrap_or(0);
+        if picked.iter().all(|s| s.user_rating.unwrap_or(0) == first) {
+            i32::from(first)
+        } else {
+            0
         }
     }
 
@@ -2814,6 +2881,7 @@ impl Desktop {
         let picked = self.picked_songs();
         songs.set_count(picked.len() as i32);
         songs.set_local(picked.iter().all(|s| infrasonic_core::is_local(&s.id)));
+        songs.set_rating(self.picked_rating(&picked));
         self.show_choices();
         self.show_picked_kept();
         songs.set_menu(true);
@@ -3745,6 +3813,8 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     lib.on_album_star(move || with(&w, |d| d.album_star()));
     let w = on();
+    lib.on_album_rate(move |n| with(&w, move |d| d.album_rate(n.clamp(0, 5) as u8)));
+    let w = on();
     lib.on_album_keep(move || with(&w, |d| d.album_keep()));
     let w = on();
     lib.on_album_song_star(move |i| with(&w, move |d| toggle_star(d, d.album_song(i as usize))));
@@ -4075,6 +4145,8 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     songs.on_enqueue(move || with(&w, |d| d.enqueue_picked()));
     let w = on();
     songs.on_favor(move || with(&w, |d| d.favor_picked()));
+    let w = on();
+    songs.on_rate(move |n| with(&w, move |d| d.rate_picked(n.clamp(0, 5) as u8)));
     let w = on();
     songs.on_add_to(move |id| with(&w, move |d| d.add_to_playlist(&id)));
     let w = on();

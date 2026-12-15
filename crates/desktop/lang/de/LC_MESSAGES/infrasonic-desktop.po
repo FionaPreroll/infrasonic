@@ -988,6 +988,9 @@ msgstr "Hebt einen Titel nur so weit an, dass er nicht verzerrt."
 msgid "Random"
 msgstr "Zufällig"
 
+msgid "Rating"
+msgstr "Bewertung"
+
 msgid "Read again"
 msgstr "Neu einlesen"
 
@@ -1576,6 +1579,11 @@ msgid "{n} song"
 msgid_plural "{n} songs"
 msgstr[0] "{n} Titel"
 msgstr[1] "{n} Titel"
+
+msgid "{n} star"
+msgid_plural "{n} stars"
+msgstr[0] "{n} Stern"
+msgstr[1] "{n} Sterne"
 
 msgid "{n} artist"
 msgid_plural "{n} artists"
