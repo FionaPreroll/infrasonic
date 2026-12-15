@@ -4588,8 +4588,9 @@ mod tests {
     /// Every setting row and heading of the settings' groups is in the index the search looks in, and nothing else.
     #[test]
     fn the_settings_search_finds_every_setting() {
-        let settings = include_str!("../ui/settings.slint");
-        let vis = include_str!("../ui/vis.slint");
+        // Checked out on Windows, the files may end their lines with \r\n.
+        let settings = include_str!("../ui/settings.slint").replace("\r\n", "\n");
+        let vis = include_str!("../ui/vis.slint").replace("\r\n", "\n");
         let index = &settings[settings.find("global SettingIndex").expect("the index")..];
         let index = &index[..index.find("\n}\n").expect("its end")];
         let listed = names(index, &["{ group:"]);
