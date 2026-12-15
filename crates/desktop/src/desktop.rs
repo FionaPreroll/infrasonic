@@ -34,6 +34,7 @@ use tokio::sync::mpsc::UnboundedSender;
 mod comfort;
 mod folders;
 mod musicbrainz;
+mod nav;
 mod offline;
 mod opened;
 mod podcasts;
@@ -237,6 +238,8 @@ struct Asked {
 enum Listing {
     Albums(AlbumList),
     Songs,
+    /// The local library's songs beside a server.
+    LocalSongs,
     /// A genre's albums, or its songs.
     Genre(String),
     GenreSongs(String),
@@ -249,7 +252,10 @@ enum Listing {
 impl Listing {
     /// Whether it shows the local library even beside a server.
     fn local(&self) -> bool {
-        matches!(self, Listing::Albums(AlbumList::Local) | Listing::Folder(_))
+        matches!(
+            self,
+            Listing::Albums(AlbumList::Local) | Listing::LocalSongs | Listing::Folder(_)
+        )
     }
 }
 
@@ -497,6 +503,7 @@ impl Desktop {
         app.global::<Queue>()
             .set_next(ModelRc::from(Rc::clone(&d.queue_rows)));
         d.show_settings(app);
+        d.show_nav();
         d.send_eq();
         d.show_eq();
         let this = Rc::new(RefCell::new(d));
@@ -745,10 +752,15 @@ impl Desktop {
         app.global::<Shares>().set_loaded(false);
         app.global::<Songs>().set_can_share(false);
         self.show_servers(&app);
+        self.show_nav();
         let view = lib.get_view();
         self.search(&self.query.clone());
-        self.show_list(AlbumList::All);
+        let first = self.shown_lists()[0];
+        self.show_list(first);
         match view {
+            View::Songs if lib.get_songs_local() && self.server.is_some() => {
+                self.show_local_songs()
+            }
             View::Songs => self.show_songs(),
             View::Artists | View::Artist => self.show_artists(),
             View::Genres | View::Genre => self.show_genres(),
@@ -766,7 +778,8 @@ impl Desktop {
                 Some(_) => self.show_server_folders(),
                 None => lib.set_view(View::Albums),
             },
-            View::Albums | View::Album => {}
+            View::Albums => self.open_first_section(),
+            View::Album => {}
             other => lib.set_view(other),
         }
     }
@@ -816,6 +829,7 @@ impl Desktop {
             app.global::<Radio>().set_can(can.radio);
             app.global::<Shares>().set_can(can.shares);
             app.global::<Songs>().set_can_share(can.shares);
+            self.show_nav();
         }
     }
 
@@ -1239,7 +1253,9 @@ impl Desktop {
     pub fn show_songs(&mut self) {
         self.open_listing(Listing::Songs);
         if let Some(app) = self.ui() {
-            app.global::<Library>().set_view(View::Songs);
+            let lib = app.global::<Library>();
+            lib.set_songs_local(false);
+            lib.set_view(View::Songs);
         }
     }
 
@@ -1250,7 +1266,11 @@ impl Desktop {
         self.loading = false;
         let songs = matches!(
             listing,
-            Listing::Songs | Listing::GenreSongs(_) | Listing::Folder(_) | Listing::ServerFolder(_)
+            Listing::Songs
+                | Listing::LocalSongs
+                | Listing::GenreSongs(_)
+                | Listing::Folder(_)
+                | Listing::ServerFolder(_)
         );
         if songs {
             self.songs.clear();
@@ -1294,7 +1314,9 @@ impl Desktop {
                 self.albums = self.library.albums(Order::Name);
                 self.albums.retain(|a| genre(&a.genre, &g));
             }
-            Listing::Songs => self.append_songs(self.library.songs(Order::Name)),
+            Listing::Songs | Listing::LocalSongs => {
+                self.append_songs(self.library.songs(Order::Name))
+            }
             Listing::GenreSongs(g) => {
                 let mut songs = self.library.songs(Order::Name);
                 songs.retain(|s| genre(&s.genre, &g));
@@ -1307,6 +1329,7 @@ impl Desktop {
         if let Some(app) = self.ui() {
             app.global::<Library>().set_problem(false);
         }
+        self.show_song_jumps();
         self.show_count();
         self.more();
     }
@@ -1318,8 +1341,8 @@ impl Desktop {
         };
         self.loading = true;
         self.asked.list = match self.listing.clone() {
-            // The local library's folders come whole.
-            Listing::Folder(_) => {
+            // The local library's folders and songs come whole.
+            Listing::Folder(_) | Listing::LocalSongs => {
                 self.loading = false;
                 return;
             }
@@ -3740,6 +3763,10 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     lib.on_show_local_artists(move || with(&w, |d| d.show_local_artists()));
     let w = on();
+    lib.on_show_local_songs(move || with(&w, |d| d.show_local_songs()));
+    let w = on();
+    lib.on_fold(move |folded| with(&w, move |d| d.fold_lists(folded)));
+    let w = on();
     lib.on_artists_back(move || with(&w, |d| d.artists_back()));
     let w = on();
     lib.on_show_folders(move || with(&w, |d| d.show_folders()));
@@ -4095,6 +4122,14 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let settings = app.global::<Settings>();
     let w = on();
     settings.on_set_theme(move |t| with(&w, move |d| d.set_theme(t)));
+    let w = on();
+    settings.on_nav_shown(move |i, on| with(&w, move |d| d.nav_shown(i as usize, on)));
+    let w = on();
+    settings.on_nav_move(move |i, by| with(&w, move |d| d.nav_move(i as usize, by)));
+    let w = on();
+    settings.on_list_shown(move |i, on| with(&w, move |d| d.list_shown(i as usize, on)));
+    let w = on();
+    settings.on_list_move(move |i, by| with(&w, move |d| d.list_move(i as usize, by)));
     let w = on();
     settings.on_set_language(move |i| with(&w, move |d| d.set_language(i)));
     let w = on();

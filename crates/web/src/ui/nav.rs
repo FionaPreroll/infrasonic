@@ -194,7 +194,18 @@ fn section_link(app: App, s: Section, class: &'static str) -> impl IntoView {
 #[component]
 pub fn Sidebar() -> impl IntoView {
     let app = app();
-    let open = RwSignal::new(true);
+    // Whether the album lists are folded out, kept with the navigation.
+    let open = move || {
+        !app.settings
+            .with(|s| s.shared.appearance.navigation.albums_folded)
+    };
+    let fold = move || {
+        app.settings.update(|s| {
+            let nav = &mut s.shared.appearance.navigation;
+            nav.albums_folded = !nav.albums_folded;
+            s.save();
+        });
+    };
     let lists = move || {
         let current = match place(app) {
             Route::Albums(l) => list_of(&l),
@@ -224,14 +235,14 @@ pub fn Sidebar() -> impl IntoView {
                         {section_link(app, s, "section rail-only")}
                         <button
                             class="section wide-only"
-                            aria-expanded=move || open.get().to_string()
-                            on:click=move |_| open.update(|o| *o = !*o)
+                            aria-expanded=move || open().to_string()
+                            on:click=move |_| fold()
                         >
                             {icon(section_icon(s))}
                             <span class="label">{section_name(s)}</span>
-                            <span class="fold" class:closed=move || !open.get()>{icon(Icon::ChevronDown)}</span>
+                            <span class="fold" class:closed=move || !open()>{icon(Icon::ChevronDown)}</span>
                         </button>
-                        <Show when=move || open.get()>
+                        <Show when=open>
                             <div class="lists wide-only">{lists}</div>
                         </Show>
                     }

@@ -17,8 +17,10 @@ in a side panel at the player.
   Playlists, Folders, Local, Podcasts, Radio, Shares, Bookmarks and Offline.
 - **NAV-config**: in Settings › Appearance, each section and each album list can be switched off
   and moved. Android shows the first four sections in the bottom bar and the rest under More; web
-  and desktop show all in the sidebar, the album lists folded out below Albums; the terminal player
-  numbers them `1`–`9` in this order. Sections the server does not offer are hidden.
+  and desktop show all in the sidebar, the album lists below Albums, where they fold away (kept
+  across restarts; the albums page then shows them as chips); below 600 px the first sections are
+  tabs and the rest are under More. The terminal player numbers them `1`–`9` in this order.
+  Sections the server does not offer are hidden.
 - **NAV-player**: queue, lyrics, visualizer and equalizer belong to the player, not to the
   navigation.
 - **NAV-settings**: Settings can always be reached (`F9` in the terminal). The terminal and desktop players'
@@ -139,7 +141,7 @@ in a side panel at the player.
 | ID | Feature | Android | Web | Terminal | Desktop | Code |
 |---|---|---|---|---|---|---|
 | LOC-folders | Choose, exclude and scan folders | ✓ | ✗ (no folders) | ✓ | ✓ | `core::local`, library; choosing and excluding in Kotlin and tui |
-| LOC-browse | Local music by artist, album, folder | ✓ | ✗ (no folders) | ✓ | ✓ | `core::local`, `library::group` |
+| LOC-browse | Local music by artist, album, folder; on the desktop also all songs by title, with letters to jump to | ✓ | ✗ (no folders) | ✓ | ✓ | `core::local`, `library::group` |
 | LOC-mixed | One queue of local and server songs | ✓ | ✗ (no folders) | ✓ | ✓ | core |
 | LOC-tags | Tag editor, several songs at once, file name patterns | ✓ | ✗ (no folders) | – | ✓ | `library::edit`, `core::local::edit` |
 | LOC-mb | Look albums up on MusicBrainz | ✓ | ✗ (no folders) | – | ✓ | `library::musicbrainz`, `core::local::musicbrainz` |
@@ -218,7 +220,7 @@ Each setting of `core::settings::Settings` and the feature it belongs to. A test
 | `appearance.theme` | UI-theme |
 | `appearance.language` | UI-language |
 | `appearance.dynamic_color` | UI-dyncolor |
-| `appearance.navigation.sections`, `appearance.navigation.album_lists` | NAV-config |
+| `appearance.navigation.sections`, `appearance.navigation.album_lists`, `appearance.navigation.albums_folded` | NAV-config |
 | `offline.offline_mode` | CON-offline |
 | `offline.auto_favorites` | OFF-autofav |
 | `offline.wifi_only` | OFF-wifionly |

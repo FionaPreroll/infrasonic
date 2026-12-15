@@ -76,6 +76,9 @@ msgstr "Album"
 msgid "Album artist"
 msgstr "Albumkünstler"
 
+msgid "Album lists"
+msgstr "Albumlisten"
+
 msgid "Albums"
 msgstr "Alben"
 
@@ -343,6 +346,9 @@ msgstr "Wird geladen"
 msgid "Downloading · {0} of {1}"
 msgstr "Wird geladen · {0} von {1}"
 
+msgid "Drag a handle to move a section; the switch shows or hides it."
+msgstr "Zum Verschieben am Griff ziehen; der Schalter blendet ein oder aus."
+
 msgid "Edit description"
 msgstr "Beschreibung bearbeiten"
 
@@ -504,6 +510,9 @@ msgstr "Grau"
 
 msgid "Grid"
 msgstr "Raster"
+
+msgid "Hide album lists"
+msgstr "Albumlisten ausblenden"
 
 msgid "Hide password"
 msgstr "Passwort verbergen"
@@ -720,6 +729,9 @@ msgstr "Name des Presets"
 
 msgid "Name of the station"
 msgstr "Name des Senders"
+
+msgid "Navigation"
+msgstr "Navigation"
 
 msgid "Never"
 msgstr "Nie"
@@ -1152,6 +1164,9 @@ msgstr "Umschalt"
 
 msgid "Short"
 msgstr "Kurz"
+
+msgid "Show album lists"
+msgstr "Albumlisten einblenden"
 
 msgid "Show folder"
 msgstr "Ordner zeigen"
