@@ -6,8 +6,6 @@ brackets are those of [`docs/features.md`](docs/features.md).
 
 ## Bugs
 
-- Desktop: the artist page always shows the whole biography; "Whole biography" / "Less" does
-  nothing. [LIB-artist]
 - Desktop, macOS: after a while, the system's media keys no longer resume playback. [PLAY-media]
 
 ## Features

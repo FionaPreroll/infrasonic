@@ -403,13 +403,22 @@ export component ArtistPage inherits Rectangle {
                         color: Tokens.text-2;
                         font-size: 14px;
                     }
-                    if root.artist.biography != "": Text {
-                        text: root.artist.biography;
-                        color: Tokens.text-2;
-                        font-size: 14px;
-                        wrap: word-wrap;
-                        overflow: elide;
-                        max-height: root.whole-biography ? 100000px : 3 * 14px * 1.5;
+                    // Three lines of the biography, or all of it. The text's own height in the layout is all of
+                    // it, so the lines shown are cut by the height of a frame around it.
+                    if root.artist.biography != "": Rectangle {
+                        preferred-width: biography.preferred-width;
+                        height: root.whole-biography ? biography.preferred-height : min(biography.preferred-height, 3 * 14px * 1.5);
+                        clip: true;
+                        biography := Text {
+                            y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            text: root.artist.biography;
+                            color: Tokens.text-2;
+                            font-size: 14px;
+                            wrap: word-wrap;
+                            overflow: elide;
+                        }
                     }
                     HorizontalLayout {
                         padding-top: 8px;

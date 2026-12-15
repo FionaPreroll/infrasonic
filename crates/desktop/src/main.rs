@@ -908,6 +908,28 @@ mod tests {
         assert_eq!(lib.get_artist().name, named.name.as_str());
         assert!(lib.get_artist_albums().row_count() > 0, "its albums");
         screen.shoot("artist", 1280, 800);
+        // A long biography shows three lines, and all of it after "Whole biography".
+        let mut head = lib.get_artist();
+        head.biography = "The Codec Quartet began as four friends who recorded test tones in a garage. \
+            Their first album held nothing but sine waves at every pitch a piano has, and their second \
+            the same waves through every codec they could find. Critics called it a catalogue; listeners \
+            played it to check their speakers, and some of them never stopped. Later albums added a \
+            drum machine, a cello and, once, a whole choir that sang the frequencies of the first album."
+            .into();
+        lib.set_artist(head);
+        screen.shoot("artist-biography", 1280, 800);
+        let click = |x: f32, y: f32| {
+            let position = slint::LogicalPosition::new(x, y);
+            let button = slint::platform::PointerEventButton::Left;
+            for event in [
+                slint::platform::WindowEvent::PointerPressed { position, button },
+                slint::platform::WindowEvent::PointerReleased { position, button },
+            ] {
+                ui.window().dispatch_event(event);
+            }
+        };
+        click(834.0, 249.0);
+        screen.shoot("artist-biography-whole", 1280, 800);
         screen.desktop.borrow_mut().show_genres();
         assert!(lib.get_genre_count() > 0, "genres");
         screen.shoot("genres", 1280, 800);
