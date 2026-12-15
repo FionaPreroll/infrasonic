@@ -3,7 +3,9 @@
 //! favourites kept offline by themselves. [`Downloads::run`] downloads the songs one after the
 //! other, so that no song is fetched twice at once and songs queued meanwhile simply join. Songs
 //! asked for go before the favourites. Songs that fail stay, set aside until they are tried
-//! again. The queue is saved after each change, so that it survives a restart.
+//! again. The queue is saved after each change, so that it survives a restart. Playlists kept
+//! offline are remembered by their songs, so that songs added to them later follow
+//! ([`Downloads::keep_playlist`]).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -33,6 +35,17 @@ pub struct State {
     /// ([`Downloads::retry`]).
     pub failed_songs: Vec<Child>,
 }
+
+/// A playlist kept offline: its name and its songs as last seen.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptPlaylist {
+    pub id: String,
+    pub name: String,
+    pub songs: Vec<String>,
+}
+
+/// The most playlists kept offline that are remembered.
+const MAX_PLAYLISTS: usize = 1_000;
 
 /// How [`Downloads::run`] ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,6 +241,8 @@ pub struct Downloads {
     auto_path: PathBuf,
     /// Songs downloaded or queued because they are favourites; they go when unstarred.
     auto: Mutex<HashSet<String>>,
+    playlists_path: PathBuf,
+    playlists: Mutex<Vec<KeptPlaylist>>,
 }
 
 impl Downloads {
@@ -235,10 +250,90 @@ impl Downloads {
     pub fn open(data_dir: &Path, server: &str) -> Self {
         let dir = data_dir.join("downloads");
         let auto_path = dir.join(format!("{server}.favorites.json"));
+        let playlists_path = dir.join(format!("{server}.playlists.json"));
+        let mut playlists: Vec<KeptPlaylist> = read_json(&playlists_path).unwrap_or_default();
+        playlists.truncate(MAX_PLAYLISTS);
         Self {
             queue: Mutex::new(Queue::load(dir.join(format!("{server}.json")))),
             auto: Mutex::new(read_json(&auto_path).unwrap_or_default()),
             auto_path,
+            playlists_path,
+            playlists: Mutex::new(playlists),
+        }
+    }
+
+    /// The playlists kept offline, in the order they were kept.
+    pub fn playlists(&self) -> Vec<KeptPlaylist> {
+        self.playlists.lock().clone()
+    }
+
+    /// Keep the playlist `id` offline with `songs`, or bring it up to date: songs not kept yet
+    /// are queued, and the playlist is remembered with them, so that songs added later follow
+    /// once it is seen again ([`Downloads::playlist_seen`]).
+    pub fn keep_playlist(&self, id: &str, name: &str, songs: Vec<Child>, cache: &AudioCache) {
+        {
+            let mut lists = self.playlists.lock();
+            let kept = KeptPlaylist {
+                id: id.to_string(),
+                name: name.to_string(),
+                songs: {
+                    // A song a playlist holds twice is kept once.
+                    let mut seen = std::collections::HashSet::new();
+                    songs
+                        .iter()
+                        .filter(|s| seen.insert(s.id.as_str()))
+                        .map(|s| s.id.clone())
+                        .collect()
+                },
+            };
+            match lists.iter().position(|p| p.id == id) {
+                Some(at) => lists[at] = kept,
+                None if lists.len() < MAX_PLAYLISTS => lists.push(kept),
+                None => return,
+            }
+            self.save_playlists(&lists);
+        }
+        self.add(songs, cache);
+    }
+
+    /// The playlist `id` as the server has it now: where it is kept offline, its new songs are
+    /// queued and its name and songs remembered. Whether it is kept.
+    pub fn playlist_seen(
+        &self,
+        id: &str,
+        name: &str,
+        songs: Vec<Child>,
+        cache: &AudioCache,
+    ) -> bool {
+        let kept = self.playlists.lock().iter().any(|p| p.id == id);
+        if kept {
+            self.keep_playlist(id, name, songs, cache);
+        }
+        kept
+    }
+
+    /// Stop keeping the playlist `id` offline; the ids of its songs that no other playlist kept
+    /// offline holds, for the caller to remove (the songs themselves stay until then).
+    pub fn unkeep_playlist(&self, id: &str) -> Vec<String> {
+        let mut lists = self.playlists.lock();
+        let Some(at) = lists.iter().position(|p| p.id == id) else {
+            return Vec::new();
+        };
+        let gone = lists.remove(at);
+        self.save_playlists(&lists);
+        let others: HashSet<&str> = lists
+            .iter()
+            .flat_map(|p| p.songs.iter().map(String::as_str))
+            .collect();
+        gone.songs
+            .into_iter()
+            .filter(|s| !others.contains(s.as_str()))
+            .collect()
+    }
+
+    fn save_playlists(&self, lists: &[KeptPlaylist]) {
+        if let Err(e) = write_json(&self.playlists_path, &lists) {
+            tracing::warn!("cannot write {}: {e}", self.playlists_path.display());
         }
     }
 
@@ -424,6 +519,28 @@ mod tests {
             cache.note_pin(&song(id));
         }
         cache
+    }
+
+    #[test]
+    fn playlists_kept_offline_follow_their_songs_and_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = cache(&dir, &["a"]);
+        let d = Downloads::open(dir.path(), "server");
+        d.keep_playlist("p1", "Mix", vec![song("a"), song("b")], &cache);
+        d.keep_playlist("p2", "Other", vec![song("b")], &cache);
+        assert_eq!(ids(&d.queue.lock()), ["b"], "a is kept already");
+        // Seen again with a new song and a new name: the song follows.
+        assert!(d.playlist_seen("p1", "Mix 2", vec![song("a"), song("b"), song("c")], &cache));
+        assert!(!d.playlist_seen("p3", "Never kept", vec![song("d")], &cache));
+        assert_eq!(ids(&d.queue.lock()), ["b", "c"]);
+        let d = Downloads::open(dir.path(), "server");
+        let lists = d.playlists();
+        assert_eq!(lists.len(), 2);
+        assert_eq!((lists[0].name.as_str(), lists[0].songs.len()), ("Mix 2", 3));
+        // b is in the other playlist too: it stays.
+        assert_eq!(d.unkeep_playlist("p1"), ["a", "c"]);
+        assert_eq!(d.unkeep_playlist("p1"), Vec::<String>::new());
+        assert_eq!(d.playlists().len(), 1);
     }
 
     #[test]

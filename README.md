@@ -193,7 +193,7 @@ with or without a server; so do the Android app and the terminal player.
 | Queue saved on the server | ✓ | ✓ | ✓ | ✓ |
 | Scrobbling, also later when offline | ✓ | ~ | ✓ | ✓ |
 | Media keys, lock screen | ✓ | ✓ | ✓ | ✓ |
-| Songs kept offline | ✓ | – | ✓ | ~ |
+| Songs kept offline | ✓ | – | ✓ | ✓ |
 | Music in your own folders | ✓ | ✗ | ✓ | ✓ |
 | Tag editor, MusicBrainz | ✓ | ✗ | – | ✓ |
 | Visualizer (MilkDrop presets) | ✓ | ✓ | ✗ | ✓ |

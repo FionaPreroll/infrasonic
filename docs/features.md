@@ -130,10 +130,10 @@ in a side panel at the player.
 
 | ID | Feature | Android | Web | Terminal | Desktop | Code |
 |---|---|---|---|---|---|---|
-| OFF-pin | Keep songs, albums, playlists offline | ✓ | – | ✓ | ~ (songs, albums) | `core::cache`, `core::offline` |
+| OFF-pin | Keep songs, albums, playlists offline | ✓ | – | ✓ | ✓ | `core::cache`, `core::offline` |
 | OFF-autofav | Keep favourites offline by themselves | ✓ | – | ✓ | ✓ | `core::offline` |
 | OFF-cache | Song cache with a size limit | ✓ | – | ✓ | ✓ | core |
-| OFF-covers | Cover cache | ✓ | ~ (browser) | – | – | Kotlin |
+| OFF-covers | Cover cache | ✓ | ~ (browser) | – | ✓ | Kotlin, desktop `covers` |
 | OFF-wifionly | Download over Wi-Fi only | ✓ | ✗ (browser) | ✗ (no network type) | ✗ (no network type) | Kotlin |
 
 ## Local music

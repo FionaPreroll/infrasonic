@@ -144,6 +144,8 @@ pub enum Msg {
     Downloaded(Run),
     /// The server's favorite songs, to keep offline.
     Favorites(Vec<ss::Child>),
+    /// A playlist kept offline as the server has it now.
+    KeptPlaylist(ss::Playlist),
     /// The server keeps a favorite more or less.
     Starred,
     /// The bookmarks on the server.
@@ -608,6 +610,7 @@ impl Desktop {
             }
             Msg::Downloaded(run) => self.downloaded(run),
             Msg::Favorites(songs) => self.favorites(songs),
+            Msg::KeptPlaylist(p) => self.playlist_seen(&p),
             Msg::Starred => self.keep_favorites(),
             Msg::Bookmarks(n, r) if n == self.asked.list => self.bookmarks(r),
             Msg::Tags(n, r) => self.tags_read(n, r),
@@ -727,7 +730,14 @@ impl Desktop {
             &self.data_dir,
             self.to.clone(),
         );
-        self.covers.set_server(client.clone());
+        let covers = client.as_ref().map(|c| {
+            let key = infrasonic_core::cache::server_key(
+                c.base_url().as_str(),
+                c.auth().username().unwrap_or_default(),
+            );
+            self.cache_dir.join("covers").join(key)
+        });
+        self.covers.set_server(client.clone(), covers);
         self.send_eq();
         self.open_offline();
         self.show_comfort();
@@ -2638,10 +2648,14 @@ impl Desktop {
                 .as_deref()
                 .and_then(|c| self.covers.get(c))
                 .unwrap_or_default(),
+            offline: -1,
+            kept: 0,
         });
         lib.set_ask_subject(playlist.name.as_str().into());
         lib.set_view(View::Playlist);
+        self.playlist_seen(&playlist);
         self.playlist = Some(playlist);
+        self.show_offline();
     }
 
     /// Play the playlist `id` from its first song.
@@ -3817,6 +3831,8 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     lib.on_album_keep(move || with(&w, |d| d.album_keep()));
     let w = on();
+    lib.on_playlist_keep(move || with(&w, |d| d.playlist_keep()));
+    let w = on();
     lib.on_album_song_star(move |i| with(&w, move |d| toggle_star(d, d.album_song(i as usize))));
     let w = on();
     lib.on_album_song_next(move |i| with(&w, move |d| d.play_next(d.album_song(i as usize))));
@@ -4193,6 +4209,12 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     kept.on_play_album(move |id| with(&w, move |d| d.play_kept_album(&id)));
     let w = on();
     kept.on_remove_album(move |id| with(&w, move |d| d.unkeep_album(&id)));
+    let w = on();
+    kept.on_open_playlist(move |id| with(&w, move |d| d.open_playlist(&id)));
+    let w = on();
+    kept.on_play_playlist(move |id| with(&w, move |d| d.play_kept_playlist(&id)));
+    let w = on();
+    kept.on_remove_playlist(move |id| with(&w, move |d| d.unkeep_playlist(&id)));
     let w = on();
     kept.on_wants_cover(move |id| with(&w, move |d| d.wants_cover(&id)));
     let w = on();

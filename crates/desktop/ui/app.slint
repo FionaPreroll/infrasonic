@@ -25,8 +25,8 @@ import { EqChoice, EqPanel } from "eq.slint";
 export { EqChoice, EqPanel }
 import { CollectionRow, ListMenu, PresetMenu, PresetRow, PresetSource, Vis, VisOverlay, VisSetting } from "vis.slint";
 export { CollectionRow, PresetRow, PresetSource, Vis, VisSetting }
-import { Offline, OfflineLoad, OfflinePage } from "offline.slint";
-export { Offline, OfflineLoad }
+import { KeptPlaylist, Offline, OfflineLoad, OfflinePage } from "offline.slint";
+export { KeptPlaylist, Offline, OfflineLoad }
 import { BookmarkRow, BookmarksPage, Comfort, ComfortMenu } from "comfort.slint";
 export { BookmarkRow, Comfort }
 import { Crumb, FolderLine, FolderList, FolderMenu, Folders } from "folders.slint";
@@ -187,6 +187,8 @@ export global Library {
     callback playlist-play(int);
     callback playlist-shuffle;
     callback playlist-public(bool);
+    // Keep the open playlist offline, stop its downloads, or ask whether it goes from there.
+    callback playlist-keep;
     callback playlist-song-star(int);
     callback playlist-song-next(int);
     callback playlist-remove(int);
@@ -1202,6 +1204,7 @@ export component App inherits Window {
                         Library.ask = a;
                     }
                     set-public(on) => { Library.playlist-public(on); }
+                    keep => { Library.playlist-keep(); }
                     star(i) => { Library.playlist-song-star(i); }
                     play-next(i) => { Library.playlist-song-next(i); }
                     remove(i) => { Library.playlist-remove(i); }
