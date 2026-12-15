@@ -100,6 +100,12 @@ msgstr "Immer dabei"
 msgid "Amber"
 msgstr "Bernstein"
 
+msgid "And {0} more; the log names them all."
+msgstr "Und {0} weitere; das Protokoll nennt alle."
+
+msgid "Anonymize file names"
+msgstr "Dateinamen anonymisieren"
+
 msgid "Appearance"
 msgstr "Darstellung"
 
@@ -1237,6 +1243,9 @@ msgstr "Tags lassen sich für höchstens {0} Titel auf einmal bearbeiten."
 msgid "Take its cover too"
 msgstr "Auch das Cover übernehmen"
 
+msgid "The error report shows <path 1>.mp3 instead of each path, so no names of files, folders or users. The log below keeps them."
+msgstr "Der Fehlerbericht zeigt <path 1>.mp3 statt jedes Pfads, also keine Namen von Dateien, Ordnern oder Nutzern. Das Protokoll unten behält sie."
+
 msgid "The fields above apply to all {0}."
 msgstr "Die Felder oben gelten für alle {0}."
 
@@ -1359,6 +1368,9 @@ msgstr "Unbekannter Künstler"
 
 msgid "Unmute"
 msgstr "Ton an"
+
+msgid "Unreadable files"
+msgstr "Nicht lesbare Dateien"
 
 msgid "Up next"
 msgstr "Als Nächstes"
@@ -1569,6 +1581,11 @@ msgid "{n} single song"
 msgid_plural "{n} single songs"
 msgstr[0] "{n} einzelner Titel"
 msgstr[1] "{n} einzelne Titel"
+
+msgid "The tags of {n} file could not be read. It is in the library with what its path says."
+msgid_plural "The tags of {n} files could not be read. They are in the library with what their paths say."
+msgstr[0] "Die Tags von {n} Datei ließen sich nicht lesen. Sie steht mit dem, was ihr Pfad sagt, in der Bibliothek."
+msgstr[1] "Die Tags von {n} Dateien ließen sich nicht lesen. Sie stehen mit dem, was ihre Pfade sagen, in der Bibliothek."
 
 msgid "{n} song could not be downloaded."
 msgid_plural "{n} songs could not be downloaded."

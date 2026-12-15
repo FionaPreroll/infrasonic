@@ -51,12 +51,14 @@ fn config(
         appearance,
         offline,
         visualizer,
+        troubleshooting,
         ..
     } = settings.fixed();
     config.playback = playback;
     config.appearance = appearance;
     config.offline = offline;
     config.visualizer = visualizer;
+    config.troubleshooting = troubleshooting;
     if let Some(eq) = equalizer {
         config.equalizer = EqualizerConfig {
             on: true,

@@ -2,8 +2,9 @@
 //! Settings (NAV-settings, SET-order): the groups the terminal player has on the left, the
 //! group on the right. Playback and Offline and storage step through the values of their
 //! settings (see [`setting`](super::setting)), Appearance arranges the sections and album lists
-//! (NAV-config), Local music holds the folders of the local library (LOC-folders),
-//! Troubleshooting shows the log and saves the error report. Changes are written to the
+//! (NAV-config), Local music holds the folders of the local library (LOC-folders) and lists the
+//! files whose tags could not be read (LOC-unreadable), Troubleshooting shows the log and saves
+//! the error report, with or without paths (UI-report-anon). Changes are written to the
 //! configuration file at once and take effect at once where the player can.
 
 use std::path::PathBuf;
@@ -63,6 +64,8 @@ pub enum Item {
     AlbumList(AlbumList, bool),
     Folder(PathBuf),
     Excluded(PathBuf),
+    /// A file whose tags could not be read, and why.
+    Unreadable(String, String),
     /// What the keys of a group do, or that it is empty.
     Note(String),
     Profile {
@@ -83,6 +86,7 @@ impl Filterable for Item {
             Self::Section(s, _) => section_name(*s).into(),
             Self::AlbumList(l, _) => album_list_name(*l).into(),
             Self::Folder(p) | Self::Excluded(p) => p.display().to_string(),
+            Self::Unreadable(location, reason) => format!("{location} {reason}"),
             Self::Note(n) | Self::Usage(n) => n.clone(),
             Self::Profile { name, .. } => name.clone(),
             Self::Fact(k, v) => format!("{k} {v}"),
@@ -211,6 +215,20 @@ impl App {
                 } else {
                     t!("settings.local_songs", n = count)
                 }));
+                let view = self.local.as_ref().map(|l| l.view());
+                let unreadable = view.as_ref().map_or(&[][..], |v| &v.unreadable[..]);
+                if !unreadable.is_empty() {
+                    items.push(Item::Heading(t!("settings.unreadable")));
+                    items.push(Item::Note(t!(
+                        "settings.unreadable_hint",
+                        n = unreadable.len()
+                    )));
+                    items.extend(
+                        unreadable
+                            .iter()
+                            .map(|u| Item::Unreadable(u.location.clone(), u.reason.clone())),
+                    );
+                }
             }
             Group::Servers => {
                 let current = self.session.profile_name().to_string();
@@ -272,6 +290,7 @@ impl App {
                     p.focus_right = group != Group::About || !p.items.is_empty();
                 }
                 Action::ExportLog => self.export_log(),
+                Action::AnonymizeFileNames => self.anonymize_changed(),
                 _ => {}
             }
             return;
@@ -280,6 +299,7 @@ impl App {
         match a {
             Action::Left | Action::Back | Action::FocusNext => p.focus_right = false,
             Action::ExportLog => self.export_log(),
+            Action::AnonymizeFileNames => self.anonymize_changed(),
             Action::Activate | Action::MoveUp | Action::MoveDown
                 if matches!(item, Some(Item::Setting(..))) =>
             {
@@ -432,6 +452,19 @@ impl App {
         self.settings_refresh();
     }
 
+    /// Whether the error report shows paths, switched (UI-report-anon).
+    fn anonymize_changed(&mut self) {
+        let t = &mut self.config.troubleshooting;
+        t.anonymize_file_names = !t.anonymize_file_names;
+        let on = t.anonymize_file_names;
+        self.info(if on {
+            t!("status.anonymized")
+        } else {
+            t!("status.not_anonymized")
+        });
+        self.save_config();
+    }
+
     fn folders_changed(&mut self) {
         self.save_config();
         self.local_scan();
@@ -487,7 +520,16 @@ pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
             scan = keys(Action::Refresh)
         ),
         Group::Servers => t!("settings.servers_keys", switch = keys(Action::Activate)),
-        Group::Troubleshooting => t!("settings.log_keys", report = keys(Action::ExportLog)),
+        Group::Troubleshooting => t!(
+            "settings.log_keys",
+            report = keys(Action::ExportLog),
+            names = keys(Action::AnonymizeFileNames),
+            state = if app.config.troubleshooting.anonymize_file_names {
+                t!("settings.anonymized")
+            } else {
+                t!("settings.not_anonymized")
+            }
+        ),
         _ => String::new(),
     };
     let p = &mut app.settings;
@@ -546,6 +588,11 @@ pub fn draw(app: &mut App, f: &mut Frame, area: Rect) {
             Item::Excluded(p) => {
                 Line::from(Span::styled(format!("  {}", p.display()), theme::dim()))
             }
+            Item::Unreadable(location, reason) => Line::from(vec![
+                Span::styled("  ! ", theme::warn()),
+                Span::raw(location.clone()),
+                Span::styled(format!("  {reason}"), theme::dim()),
+            ]),
             Item::Note(n) => Line::from(Span::styled(format!("  {n}"), theme::dim())),
             Item::Profile { name, current } => {
                 let mut v = vec![Span::raw(format!("  {name}"))];

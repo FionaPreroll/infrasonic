@@ -89,7 +89,7 @@ pub fn log_message(level: String, message: String) {
 impl Infrasonic {
     /// The error report for the developer: `about` (the app, the device and the settings that
     /// matter, a `name: value` per line) with the plays waiting for the server, how the
-    /// visualizer's presets ran, and the log.
+    /// visualizer's presets ran, and the log; without paths if the settings say so.
     pub fn error_report(&self, about: String) -> String {
         let presets = performance::table(&self.visualizer.performance());
         let session = self.session().ok();
@@ -110,6 +110,7 @@ impl Infrasonic {
                 ("Visualizer: presets, slowest first", &presets),
                 ("Log", &log),
             ],
+            self.settings().troubleshooting.anonymize_file_names,
         )
     }
 }
@@ -159,5 +160,19 @@ mod tests {
         );
         let file = std::fs::read_to_string(dir.path().join("logs/infrasonic.log")).expect("log");
         assert!(file.contains("the app saw a problem"));
+
+        // Anonymized, the report hides the path; the log keeps it.
+        log_message(
+            "warn".into(),
+            "cannot read /Music/Somebody/a.mp3: bad".into(),
+        );
+        let mut settings = app.settings();
+        settings.troubleshooting.anonymize_file_names = true;
+        app.set_settings(settings);
+        let report = app.error_report("App: infrasonic test\n".into());
+        assert!(report.contains("app: cannot read <path "), "{report}");
+        assert!(!report.contains("Somebody"), "{report}");
+        let file = std::fs::read_to_string(dir.path().join("logs/infrasonic.log")).expect("log");
+        assert!(file.contains("/Music/Somebody/a.mp3"));
     }
 }

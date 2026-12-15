@@ -17,6 +17,12 @@ export struct LogLine {
     text: string,
 }
 
+// A file of the local library whose tags could not be read (LOC-unreadable), and why.
+export struct UnreadableFile {
+    location: string,
+    reason: string,
+}
+
 // How the look for a newer build went.
 export enum Update { idle, checking, current, newer, failed }
 
@@ -63,6 +69,9 @@ export global Settings {
     in property <bool> scanning;
     in property <int> scan-done;
     in property <int> scan-total;
+    // The files whose tags could not be read, the first of them, and how many there are.
+    in property <[UnreadableFile]> unreadable;
+    in property <int> unreadable-count;
     in property <string> version;
     in property <string> build;
     in property <string> commit;
@@ -86,6 +95,7 @@ export global Settings {
     // The error report saved last, or what kept it from being saved.
     in property <string> report;
     in property <string> report-problem;
+    in-out property <bool> anonymize;
     in property <[ServerRow]> servers;
     // The chosen server's name and version, once it answered.
     in property <string> server-kind;
@@ -145,6 +155,7 @@ export global Settings {
     callback set-scrobble(bool);
     callback show-log;
     callback save-report;
+    callback set-anonymize(bool);
     callback open-report-folder(string);
     callback check-updates;
     callback download-update;
@@ -502,6 +513,60 @@ component Local inherits VerticalLayout {
             clicked => { Settings.exclude-folder(); }
         }
     }
+    if Settings.unreadable-count > 0: VerticalLayout {
+        padding-top: Tokens.space * 6;
+        spacing: Tokens.space;
+        GroupHead {
+            text: @tr("Unreadable files");
+        }
+        Text {
+            text: @tr("The tags of {n} file could not be read. It is in the library with what its path says." | "The tags of {n} files could not be read. They are in the library with what their paths say." % Settings.unreadable-count);
+            color: Tokens.text-3;
+            font-size: Tokens.size-meta;
+            wrap: word-wrap;
+        }
+    }
+    if Settings.unreadable-count > 0: VerticalLayout {
+        for file in Settings.unreadable: Rectangle {
+            min-height: 48px;
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Tokens.line;
+            }
+            HorizontalLayout {
+                spacing: Tokens.space * 3;
+                Icon {
+                    icon: Icons.file;
+                    color: Tokens.danger;
+                    y: (parent.height - self.height) / 2;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    padding-top: Tokens.space;
+                    padding-bottom: Tokens.space;
+                    Text {
+                        text: file.location;
+                        color: Tokens.text;
+                        font-size: 14px;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: file.reason;
+                        color: Tokens.text-2;
+                        font-size: Tokens.size-meta;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+        if Settings.unreadable-count > Settings.unreadable.length: Text {
+            text: @tr("And {0} more; the log names them all.", Settings.unreadable-count - Settings.unreadable.length);
+            color: Tokens.text-3;
+            font-size: Tokens.size-meta;
+        }
+    }
 }
 
 // A server to choose: a round mark, filled for the one chosen, its name and address; on hover what changes or
@@ -767,6 +832,16 @@ component Troubleshooting inherits VerticalLayout {
                 text: @tr("Save");
                 clicked => { Settings.save-report(); }
             }
+        }
+    }
+    SettingRow {
+        name: @tr("Anonymize file names");
+        hint: @tr("The error report shows <path 1>.mp3 instead of each path, so no names of files, folders or users. The log below keeps them.");
+        Switch {
+            name: @tr("Anonymize file names");
+            y: (parent.height - self.height) / 2;
+            on: Settings.anonymize;
+            toggled(on) => { Settings.set-anonymize(on); }
         }
     }
     HorizontalLayout {

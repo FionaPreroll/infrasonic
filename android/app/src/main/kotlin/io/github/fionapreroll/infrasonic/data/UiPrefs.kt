@@ -168,6 +168,13 @@ class UiPrefs(context: Context, private val core: Infrasonic) {
     /** The download queue waits until resumed (from its notification or the downloads page). */
     val downloadsPaused = boolPref("downloads_paused", false)
 
+    // --- Settings › Troubleshooting
+
+    /** The error report shows no paths (UI-report-anon); the log keeps them. */
+    val anonymizeFileNames = shared({ it.troubleshooting.anonymizeFileNames }) {
+        copy(troubleshooting = troubleshooting.copy(anonymizeFileNames = it))
+    }
+
     // --- Local music, servers, devices, updates
 
     /** The app plays local music only, without a server (chosen at the first start, or the last server was deleted). */

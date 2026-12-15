@@ -89,6 +89,8 @@
     <string name="local_device_music_hint">Findet die Musik in allen Ordnern, auch in neuen. Cover und Liedtexte kommen dann nur aus den Dateien selbst.</string>
     <string name="local_folders">Ordner der Bibliothek</string>
     <string name="local_excluded">Ausgeschlossene Ordner</string>
+    <string name="local_unreadable_files">Nicht lesbare Dateien</string>
+    <string name="local_unreadable_hint">Ihre Tags ließen sich nicht lesen; sie stehen mit dem, was ihr Pfad sagt, in der Bibliothek.</string>
     <string name="local_excluded_hint">Musik in diesen Ordnern und ihren Unterordnern kommt nicht in die Bibliothek.</string>
     <string name="local_exclude">Ordner ausschließen</string>
     <string name="local_rescan">Neu durchsuchen</string>
@@ -302,6 +304,8 @@
     <string name="error_report_wormhole">Fehlerbericht mit Flexwormhole senden</string>
     <string name="error_report_wormhole_hint">Flexwormhole zeigt einen Code; empfange ihn am Computer mit wormhole receive</string>
     <string name="error_report_share_failed">Der Fehlerbericht konnte nicht geteilt werden</string>
+    <string name="anonymize_file_names">Dateinamen anonymisieren</string>
+    <string name="anonymize_file_names_hint">Der Fehlerbericht zeigt &lt;path 1&gt;.mp3 statt jedes Pfads, also keine Namen von Dateien, Ordnern oder Nutzern.</string>
     <string name="export_config">Für Desktop und Terminal exportieren</string>
     <string name="export_config_hint">Einstellungen, Server und Equalizer als config.toml für den Desktop- und Terminal-Player</string>
     <string name="export_config_passwords">Mit Passwörtern stehen Passwörter und API-Keys im Klartext in der Datei: gut aufbewahren und nach dem Kopieren löschen. Server mit Token-Anmeldung haben kein Passwort gespeichert; die Player fragen danach.</string>

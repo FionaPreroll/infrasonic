@@ -19,9 +19,9 @@ has no password in the app, so the players ask for it.
 `--config FILE` (or `INFRASONIC_CONFIG`) uses another file. A missing file is the same as an
 empty one: every setting takes its default. On Linux and macOS the file is readable only by you,
 as it may hold a password. Values out of range are brought into range when the file is read. An
-unknown key in the shared sections (`[playback]`, `[offline]`, `[appearance]`, `[visualizer]`) is
-left out, as a newer version may have written it; anywhere else it is an error, so a typo does
-not go unnoticed.
+unknown key in the shared sections (`[playback]`, `[offline]`, `[appearance]`, `[visualizer]`,
+`[troubleshooting]`) is left out, as a newer version may have written it; anywhere else it is an
+error, so a typo does not go unnoticed.
 
 A short example:
 
@@ -238,6 +238,12 @@ starts with the visualizer open.
 
 A log is moved aside to `.log.1` at 512 KiB. Settings › Troubleshooting shows it and saves an
 error report beside it (`e` in the terminal).
+
+`[troubleshooting]`, shared by every player:
+
+| Key | | Default |
+|---|---|---|
+| `anonymize_file_names` | The error report shows `<path 1>.mp3` instead of each path, so no file names, folders or user names; the same path gets the same number. The log in the player keeps the whole paths. (`n` in the terminal) | `false` |
 
 ## Web player container
 

@@ -60,12 +60,16 @@ pub fn push(line: Line) {
 pub fn export(app: App) {
     let presets = performance::table(&app.vis.performance.get_value());
     let log = JOURNAL.with(Journal::text);
+    let anonymous = app
+        .settings
+        .with_untracked(|s| s.shared.troubleshooting.anonymize_file_names);
     let text = diagnostics::report(
         &about(app),
         &[
             ("Visualizer: presets, slowest first", &presets),
             ("Log", &log),
         ],
+        anonymous,
     );
     let stamp = format_time(now_ms()).replace([' ', ':'], "-");
     download(&format!("infrasonic-report-{}.txt", &stamp[..16]), &text);

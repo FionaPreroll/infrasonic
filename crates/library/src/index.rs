@@ -18,7 +18,9 @@ const SONGS: TableDefinition<&str, &[u8]> = TableDefinition::new("songs");
 const SIDECARS: TableDefinition<&str, &[u8]> = TableDefinition::new("sidecars");
 /// `"version"` → [`VERSION`]: an index of another version is scanned again from scratch.
 const META: TableDefinition<&str, u32> = TableDefinition::new("meta");
-const VERSION: u32 = 1;
+/// 2: songs note why their tags could not be read ([`Song::unreadable`]); an index of version 1
+/// keeps its songs, and the next scan reads every file once more to find them.
+const VERSION: u32 = 2;
 /// Songs read between two commits of a scan, so that a scan cut short keeps most of its work.
 const COMMIT_EVERY: usize = 500;
 /// The most songs a library holds; a listing beyond it is cut off.
@@ -48,6 +50,9 @@ pub struct Song {
     pub tags: Tags,
     /// When the scan first found it, in milliseconds since 1970.
     pub added: i64,
+    /// Why its tags could not be read; it is in the library with what its path says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<String>,
 }
 
 /// The id of a song: `local:` and a hash of its library folder and path. It stays when the tags
@@ -114,15 +119,17 @@ impl Index {
     }
 
     fn load(&mut self) -> Result<()> {
+        let reread;
         let txn = self.db.begin_write().map_err(db)?;
         {
             let mut meta = txn.open_table(META).map_err(db)?;
             let version = meta.get("version").map_err(db)?.map(|v| v.value());
-            if version != Some(VERSION) {
+            reread = version == Some(1);
+            if version != Some(VERSION) && !reread {
                 txn.delete_table(SONGS).map_err(db)?;
                 txn.delete_table(SIDECARS).map_err(db)?;
-                meta.insert("version", VERSION).map_err(db)?;
             }
+            meta.insert("version", VERSION).map_err(db)?;
             txn.open_table(SONGS).map_err(db)?;
             txn.open_table(SIDECARS).map_err(db)?;
         }
@@ -133,7 +140,11 @@ impl Index {
         for row in table.iter().map_err(db)? {
             let (id, value) = row.map_err(db)?;
             match serde_json::from_slice::<Song>(value.value()) {
-                Ok(song) => {
+                Ok(mut song) => {
+                    if reread {
+                        // Changed to the next scan, which keeps when it was added.
+                        song.entry.modified = i64::MIN;
+                    }
                     self.songs.insert(id.value().to_string(), song);
                 }
                 Err(e) => tracing::warn!("index: dropping {}: {e}", id.value()),
@@ -168,6 +179,17 @@ impl Index {
 
     pub fn songs(&self) -> impl Iterator<Item = &Song> {
         self.songs.values()
+    }
+
+    /// The songs whose tags could not be read, by where they are.
+    pub fn unreadable(&self) -> Vec<&Song> {
+        let mut songs: Vec<&Song> = self
+            .songs
+            .values()
+            .filter(|s| s.unreadable.is_some())
+            .collect();
+        songs.sort_by(|a, b| a.entry.location.cmp(&b.entry.location));
+        songs
     }
 
     /// How many of `entries` a [`scan`](Self::scan) reads: the music files that are new or
@@ -231,15 +253,18 @@ impl Index {
                 .next()
                 .unwrap_or_default()
                 .to_string();
-            let tags = match open(&entry)
+            let (tags, unreadable) = match open(&entry)
                 .map_err(|e| Error::Tags(e.to_string()))
                 .and_then(|r| tags::read(r, &name))
             {
-                Ok(tags) => tags,
+                Ok(tags) => (tags, None),
                 Err(e) => {
                     tracing::warn!("cannot read the tags of {}: {e}", entry.location);
                     report.unreadable.push(entry.location.clone());
-                    Tags::default()
+                    let reason = match e {
+                        Error::Tags(r) | Error::Index(r) | Error::Write(r) => r,
+                    };
+                    (Tags::default(), Some(reason))
                 }
             };
             match old {
@@ -252,6 +277,7 @@ impl Index {
                 entry,
                 tags,
                 added,
+                unreadable,
             });
             if pending.len() >= COMMIT_EVERY {
                 self.write(std::mem::take(&mut pending), &[])?;
@@ -320,6 +346,7 @@ impl Index {
         let mut song = old.clone();
         song.tags = tags;
         song.entry.size = size;
+        song.unreadable = None;
         self.write(vec![song], &[])
     }
 
@@ -514,6 +541,68 @@ mod tests {
         assert!(index.get(&song_id("r", "a.mp3")).is_none());
         assert_eq!(index.remove_root("r").unwrap(), 1);
         assert!(index.is_empty());
+    }
+
+    #[test]
+    fn remembers_the_files_it_could_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.redb");
+        let roots = vec!["r".to_string()];
+        let mut index = Index::open(&path).unwrap();
+        index
+            .scan(&roots, vec![entry("r", "b.mp3", 1)], 0, no_audio)
+            .unwrap();
+        let unreadable = |i: &Index| -> Vec<(String, bool)> {
+            i.unreadable()
+                .iter()
+                .map(|s| (s.entry.location.clone(), s.unreadable.is_some()))
+                .collect()
+        };
+        assert_eq!(unreadable(&index), [("r/b.mp3".into(), true)]);
+
+        // Across a restart and a scan that reads nothing.
+        drop(index);
+        let mut index = Index::open(&path).unwrap();
+        let report = index
+            .scan(&roots, vec![entry("r", "b.mp3", 1)], 0, no_audio)
+            .unwrap();
+        assert!(report.unreadable.is_empty());
+        assert_eq!(unreadable(&index).len(), 1);
+
+        // Gone from the list once the file is.
+        index.scan(&roots, Vec::new(), 0, no_audio).unwrap();
+        assert!(index.unreadable().is_empty());
+    }
+
+    #[test]
+    fn an_index_of_version_1_reads_every_file_again_and_keeps_when_it_was_added() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.redb");
+        let roots = vec!["r".to_string()];
+        let mut index = Index::open(&path).unwrap();
+        index
+            .scan(&roots, vec![entry("r", "a.mp3", 1)], 10, no_audio)
+            .unwrap();
+        // As version 1 wrote it: no reason for the tags it could not read.
+        let mut song = index.get(&song_id("r", "a.mp3")).unwrap().clone();
+        song.unreadable = None;
+        index.write(vec![song], &[]).unwrap();
+        let txn = index.db.begin_write().unwrap();
+        txn.open_table(META).unwrap().insert("version", 1).unwrap();
+        txn.commit().unwrap();
+        drop(index);
+
+        let mut index = Index::open(&path).unwrap();
+        assert_eq!(index.len(), 1);
+        assert_eq!(index.to_read(&[entry("r", "a.mp3", 1)]), 1);
+        index
+            .scan(&roots, vec![entry("r", "a.mp3", 1)], 20, no_audio)
+            .unwrap();
+        let a = index.get(&song_id("r", "a.mp3")).unwrap();
+        assert_eq!((a.added, a.unreadable.is_some()), (10, true));
+        drop(index);
+        let index = Index::open(&path).unwrap();
+        assert_eq!(index.to_read(&[entry("r", "a.mp3", 1)]), 0);
     }
 
     #[test]

@@ -10,6 +10,13 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 
 ### Added
 
+- All players: Settings › Troubleshooting can anonymize the file names in the error report (off
+  by default). Each path then reads `<path 1>.mp3`, the same path with the same number, so the
+  report shows no names of files, folders or users; the log the terminal and desktop players
+  show keeps the whole paths for your own debugging.
+- Android, terminal and desktop players: Settings › Local music lists the files whose tags could
+  not be read, with the reason, also after a restart. The first scan after the update reads every
+  file once more to find them.
 - Android: Settings › Troubleshooting › Export for desktop and terminal saves the servers, the
   settings and the equalizer as the `config.toml` the desktop and terminal players read, to move
   to them. Passwords and API keys only go in when asked for, with a warning that the file then

@@ -348,6 +348,7 @@ internal fun troubleshootingSettings(): List<Setting> {
     return buildList<Setting> {
         val save = stringResource(R.string.error_report)
         row(save) { SaveReportRow(save) }
+        toggle(Graph.prefs.anonymizeFileNames, R.string.anonymize_file_names, R.string.anonymize_file_names_hint)
         // Flexwormhole on its own entry, since TVs may have no share menu; the share menu for the other apps.
         val shareTargets = remember { ErrorReport.shareTargets(context) }
         fun share(app: String?) = scope.launch {
@@ -509,7 +510,7 @@ internal fun aboutSettings(): List<Setting> {
     }
 }
 
-/** Each group's current values in one line (SET-summary); none for troubleshooting, which has no values. */
+/** Each group's current values in one line (SET-summary). */
 @Composable
 internal fun settingsSummary(group: SettingsGroup): String? {
     val context = LocalContext.current
@@ -608,7 +609,10 @@ internal fun settingsSummary(group: SettingsGroup): String? {
                 )
             }
         }
-        SettingsGroup.Troubleshooting -> emptyList()
+        SettingsGroup.Troubleshooting -> {
+            val anonymous by prefs.anonymizeFileNames.flow.collectAsState()
+            listOfNotNull(stringResource(R.string.anonymize_file_names).takeIf { anonymous })
+        }
         SettingsGroup.About -> listOfNotNull(stringResource(R.string.summary_version, BuildConfig.VERSION_NAME), buildDate())
     }
     return parts.joinToString(" · ").ifEmpty { null }

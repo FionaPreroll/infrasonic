@@ -833,6 +833,7 @@ impl Desktop {
         s.set_server_scanning(self.server_scanning);
         s.set_sync_queue(self.config.playback.sync_queue);
         s.set_scrobble(self.config.playback.scrobble);
+        s.set_anonymize(self.config.troubleshooting.anonymize_file_names);
         let lib = app.global::<Library>();
         lib.set_empty(
             self.server.is_none()
@@ -911,6 +912,12 @@ impl Desktop {
         self.save();
     }
 
+    /// Whether the error report leaves out the paths (UI-report-anon).
+    pub fn set_anonymize(&mut self, on: bool) {
+        self.config.troubleshooting.anonymize_file_names = on;
+        self.save();
+    }
+
     /// The recent lines of the log, newest first.
     pub fn show_log(&self) {
         let Some(app) = self.ui() else { return };
@@ -929,7 +936,7 @@ impl Desktop {
     }
 
     /// Write the error report for the developer beside the log file: the build, the system, the server, the
-    /// playback settings and the log, of earlier runs too.
+    /// playback settings and the log, of earlier runs too; without paths if the settings say so.
     pub fn save_report(&mut self) {
         let dir = self
             .journal
@@ -938,7 +945,11 @@ impl Desktop {
             .unwrap_or_else(|| self.data_dir.clone());
         let stamp = format_time(now_ms()).replace([' ', ':'], "-");
         let path = dir.join(format!("infrasonic-report-{}.txt", &stamp[..19]));
-        let text = diagnostics::report(&self.about(), &[("Log", &self.journal.text())]);
+        let text = diagnostics::report(
+            &self.about(),
+            &[("Log", &self.journal.text())],
+            self.config.troubleshooting.anonymize_file_names,
+        );
         let saved = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, text));
         let Some(app) = self.ui() else { return };
         let s = app.global::<Settings>();
@@ -4092,6 +4103,8 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     settings.on_set_sync_queue(move |on| with(&w, move |d| d.set_sync_queue(on)));
     let w = on();
     settings.on_set_scrobble(move |on| with(&w, move |d| d.set_scrobble(on)));
+    let w = on();
+    settings.on_set_anonymize(move |on| with(&w, move |d| d.set_anonymize(on)));
     let w = on();
     settings.on_show_log(move || with(&w, |d| d.show_log()));
     let w = on();

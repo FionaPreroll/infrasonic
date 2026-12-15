@@ -1056,6 +1056,15 @@ mod tests {
         ui.global::<Settings>().set_group(Group::Local);
         lib.set_view(View::Settings);
         screen.shoot("settings-local", 1280, 800);
+        // Below the folders, the file whose tags could not be read (LOC-unreadable).
+        let unreadable = ui
+            .global::<Settings>()
+            .get_unreadable()
+            .row_data(0)
+            .map(|u| u.location.to_string())
+            .unwrap_or_default();
+        assert!(unreadable.ends_with("not audio.mp3"), "{unreadable}");
+        screen.shoot("settings-local-unreadable", 1280, 1300);
         screen.desktop.borrow_mut().include_folder(0);
         screen.settle(1280, 800);
         assert_eq!(library.len(), before);
@@ -1198,6 +1207,25 @@ mod tests {
         let text = std::fs::read_to_string(&report).unwrap();
         assert!(text.contains("(desktop player)") && text.contains("cannot stream: timed out"));
         screen.shoot("settings-troubleshooting-saved", 1280, 800);
+        // Anonymized, the report names no file; the log keeps the paths.
+        line(
+            tracing::Level::WARN,
+            "cannot read /Users/somebody/Music/a.mp3: bad",
+        );
+        settings.set_anonymize(true);
+        settings.invoke_set_anonymize(true);
+        screen.desktop.borrow().show_log();
+        screen.desktop.borrow_mut().save_report();
+        let text = std::fs::read_to_string(settings.get_report()).unwrap();
+        assert!(text.contains("File names: anonymized") && !text.contains("somebody"));
+        assert!(journal.text().contains("somebody"));
+        assert!(
+            Config::load(&config_path)
+                .expect("config")
+                .troubleshooting
+                .anonymize_file_names
+        );
+        screen.shoot("settings-troubleshooting-anonymized", 1280, 800);
 
         // About: a build of desktop-latest that found a newer one (this build is none, so it says so itself).
         settings.set_group(Group::About);

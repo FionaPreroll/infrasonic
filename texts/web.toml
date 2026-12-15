@@ -223,6 +223,11 @@ error_report_hint = [
     "Eine Textdatei für die Entwicklerin: Browser, Einstellungen, Streaming-Fehler, Probleme des Visualizers und wie flüssig jedes seiner Presets lief. Das Log bleibt in diesem Browser.",
 ]
 error_report_title = ["Error report", "Fehlerbericht"]
+anonymize = ["Anonymize file names", "Dateinamen anonymisieren"]
+anonymize_hint = [
+    "The error report shows <path 1>.mp3 instead of each path, so no names of files, folders or users.",
+    "Der Fehlerbericht zeigt <path 1>.mp3 statt jedes Pfads, also keine Namen von Dateien, Ordnern oder Nutzern.",
+]
 format = ["Format", "Format"]
 format_hint = [
     "What the server converts to when a bit rate is set.",

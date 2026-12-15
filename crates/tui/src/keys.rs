@@ -93,6 +93,7 @@ actions! {
     SwitchProfile => "switch_profile",
     Redraw => "redraw",
     ExportLog => "export_log",
+    AnonymizeFileNames => "anonymize_file_names",
     Search => "open_search",
     Queue => "open_queue",
     Lyrics => "open_lyrics",
@@ -398,6 +399,7 @@ const DEFAULTS: &[(Context, Action, &str)] = &[
     (C::Settings, A::Remove, "d Del"),
     (C::Settings, A::Refresh, "R"),
     (C::Settings, A::ExportLog, "e"),
+    (C::Settings, A::AnonymizeFileNames, "n"),
 ];
 
 /// One binding at run time.

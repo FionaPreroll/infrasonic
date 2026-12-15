@@ -682,17 +682,30 @@ fn servers() -> Vec<Entry> {
 }
 
 fn troubleshooting() -> Vec<Entry> {
-    vec![entry(
-        t("settings.error_report_title"),
-        hint("settings.error_report_hint"),
-        |_| {
-            let app = app();
-            view! {
-                <button on:click=move |_| super::report::export(app)>{t("settings.error_report")}</button>
-            }
-            .into_any()
-        },
-    )]
+    vec![
+        entry(
+            t("settings.error_report_title"),
+            hint("settings.error_report_hint"),
+            |_| {
+                let app = app();
+                view! {
+                    <button on:click=move |_| super::report::export(app)>{t("settings.error_report")}</button>
+                }
+                .into_any()
+            },
+        ),
+        entry(
+            t("settings.anonymize"),
+            hint("settings.anonymize_hint"),
+            |l| {
+                switch(
+                    l,
+                    read(|s| s.shared.troubleshooting.anonymize_file_names),
+                    |v| update(|s| s.shared.troubleshooting.anonymize_file_names = v),
+                )
+            },
+        ),
+    ]
 }
 
 fn about() -> Vec<Entry> {

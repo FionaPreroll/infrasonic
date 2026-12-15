@@ -10,6 +10,7 @@ use infrasonic::app::View;
 use infrasonic::pages::setting::Key;
 use infrasonic::pages::settings::Item;
 use infrasonic_core::config::Playback;
+use infrasonic_core::diagnostics::Line;
 use infrasonic_core::settings::Section;
 use infrasonic_core::{Config, Profile, Session};
 
@@ -184,6 +185,23 @@ async fn local_music_without_a_server() {
     h.settle().await;
     let all = h.app.local.as_ref().expect("local").len();
     h.wait_for(&format!("{all} songs")).await;
+    // The file whose tags could not be read, below the folders.
+    h.wait_for("Unreadable files").await;
+    let unreadable: Vec<_> = h
+        .app
+        .settings
+        .items
+        .items()
+        .iter()
+        .filter_map(|i| match i {
+            Item::Unreadable(location, _) => Some(location.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        unreadable.len() == 1 && unreadable[0].ends_with("not audio.mp3"),
+        "{unreadable:?}"
+    );
     // Leave the loose files out.
     let loose = local_folders().folders[0].join("Loose");
     h.key(KeyCode::Enter);
@@ -203,6 +221,33 @@ async fn local_music_without_a_server() {
     h.wait_for("e saves an error report").await;
     h.key(KeyCode::Char('e'));
     h.wait_for("Error report saved to").await;
+    // With the file names anonymized, the report shows no paths; the log keeps them.
+    h.app.log.buffer.push(Line::now(
+        tracing::Level::WARN,
+        "test",
+        format!("cannot read the tags of {folder}/Loose/x.mp3: bad"),
+    ));
+    h.key(KeyCode::Char('n'));
+    h.wait_for("n file names in it: anonymized").await;
+    let saved = Config::load(&h.dir.path().join("config.toml")).expect("saved");
+    assert!(saved.troubleshooting.anonymize_file_names);
+    h.key(KeyCode::Char('e'));
+    h.wait_for("Error report saved to").await;
+    // The newer report, or the one it replaced within the same second.
+    let report = std::fs::read_dir(h.dir.path())
+        .expect("dir")
+        .flatten()
+        .filter(|f| {
+            f.file_name()
+                .to_string_lossy()
+                .starts_with("infrasonic-report")
+        })
+        .map(|f| std::fs::read_to_string(f.path()).expect("report"))
+        .find(|r| r.contains("File names: anonymized"))
+        .expect("an anonymous report");
+    assert!(report.contains("<path "), "{report}");
+    assert!(!report.contains(&folder), "{report}");
+    assert!(h.app.log.buffer.text().contains(&folder));
     h.key(KeyCode::F(9));
     assert_eq!(h.app.view, View::Section(Section::Local));
 

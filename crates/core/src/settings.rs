@@ -114,6 +114,7 @@ pub struct Settings {
     pub appearance: Appearance,
     pub offline: Offline,
     pub visualizer: Visualizer,
+    pub troubleshooting: Troubleshooting,
 }
 
 impl Settings {
@@ -275,6 +276,15 @@ impl Default for Appearance {
             navigation: Navigation::default(),
         }
     }
+}
+
+/// Settings › Troubleshooting.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Troubleshooting {
+    /// The error report shows no paths, so no file names, folders or user names
+    /// ([`crate::diagnostics::anonymize`]); the log the player shows keeps them.
+    pub anonymize_file_names: bool,
 }
 
 /// Settings › Offline and storage.

@@ -16,8 +16,8 @@ import androidx.core.content.edit
 import io.github.fionapreroll.infrasonic.core.Infrasonic
 import io.github.fionapreroll.infrasonic.core.LocalEntry
 import io.github.fionapreroll.infrasonic.core.LocalFileOpener
-import io.github.fionapreroll.infrasonic.core.LocalScan
 import io.github.fionapreroll.infrasonic.core.LocalScanProgress
+import io.github.fionapreroll.infrasonic.core.LocalUnreadable
 import io.github.fionapreroll.infrasonic.core.localFileWanted
 import io.github.fionapreroll.infrasonic.core.logMessage
 import kotlinx.coroutines.CoroutineScope
@@ -72,8 +72,9 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
     private val _songs = MutableStateFlow(0)
     val songs: StateFlow<Int> = _songs.asStateFlow()
 
-    private val _lastScan = MutableStateFlow<LocalScan?>(null)
-    val lastScan: StateFlow<LocalScan?> = _lastScan.asStateFlow()
+    /** The files whose tags could not be read (LOC-unreadable), by where they are. */
+    private val _unreadable = MutableStateFlow<List<LocalUnreadable>>(emptyList())
+    val unreadable: StateFlow<List<LocalUnreadable>> = _unreadable.asStateFlow()
 
     /** Library folders that could not be read at the last scan (permission taken back, card removed). */
     private val _unreachable = MutableStateFlow<Set<String>>(emptySet())
@@ -98,8 +99,10 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
     fun start() {
         core.localSetOpener(opener)
         scope.launch {
-            runCatching { core.localLoad() }.onSuccess { _songs.value = it.toInt() }
-                .onFailure { logMessage("warn", "cannot load the local library: ${it.message}") }
+            runCatching { core.localLoad() }.onSuccess {
+                _songs.value = it.toInt()
+                _unreadable.value = core.localUnreadable()
+            }.onFailure { logMessage("warn", "cannot load the local library: ${it.message}") }
             changed()
             scan()
         }
@@ -141,7 +144,7 @@ class LocalMusic(private val context: Context, private val core: Infrasonic, pri
                 // Folders that cannot be read keep their songs until they can again or are removed.
                 val readable = listed.filterValues { it != null }
                 val r = core.localScan(readable.keys.toList(), readable.values.flatMap { it.orEmpty() })
-                _lastScan.value = r
+                _unreadable.value = core.localUnreadable()
                 _songs.value = r.songs.toInt()
                 if (r.added + r.updated + r.removed > 0u) logMessage("info", "local library: ${r.added} added, ${r.updated} updated, ${r.removed} removed")
             } catch (e: Exception) {
