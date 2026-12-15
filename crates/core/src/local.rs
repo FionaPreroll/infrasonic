@@ -517,7 +517,7 @@ impl LocalLibrary {
                 sidecars.extend(sidecars_in(Path::new(folder)));
             }
             let library = Library::build(songs.iter(), sidecars.iter());
-            *self.opened_view.write() = Arc::new(View::new(library));
+            *self.opened_view.write() = Arc::new(View::new(library, Vec::new()));
         }
         let favorites = self.favorites.lock();
         ids.iter()
@@ -816,6 +816,7 @@ fn read_opened(path: &Path, now: i64) -> Result<lib::Song> {
         },
         tags,
         added: now,
+        unreadable: None,
     })
 }
 
