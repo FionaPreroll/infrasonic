@@ -1008,6 +1008,44 @@ mod tests {
             ]
         );
         screen.shoot("settings-navigation", 1280, 1100);
+        // The settings search (SET-search): the names that hold the words, in any case; without a server not the
+        // offline group's. A setting found opens its group, lights up and is scrolled to.
+        let settings = ui.global::<Settings>();
+        let found = |q: &str| {
+            settings.set_query(q.into());
+            screen.desktop.borrow().search_settings(q);
+            settings
+                .get_hits()
+                .iter()
+                .map(|h| h.name.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            found("replay"),
+            [
+                "ReplayGain",
+                "ReplayGain preamp",
+                "Songs without ReplayGain"
+            ]
+        );
+        assert!(found("song cache").is_empty(), "offline is the server's");
+        assert_eq!(
+            found("FULL"),
+            ["Full resolution", "Full screen", "Full collection"]
+        );
+        screen.shoot("settings-search", 1280, 800);
+        let reveals = ui.global::<crate::ui::Find>().get_reveals();
+        let hit = settings.get_hits().row_data(2).expect("a setting found");
+        settings.invoke_go(hit);
+        assert_eq!(settings.get_group(), Group::Visualizer);
+        assert_eq!(settings.get_query(), "");
+        assert_eq!(ui.global::<crate::ui::Find>().get_lit(), "Full collection");
+        screen.settle(1280, 800);
+        assert!(
+            ui.global::<crate::ui::Find>().get_reveals() > reveals,
+            "scrolled to"
+        );
+        assert_eq!(ui.global::<crate::ui::Find>().get_lit(), "", "lit a moment");
         screen.desktop.borrow_mut().show_list(AlbumList::All);
         screen.shoot("albums-folded", 1280, 800);
         for i in 0..4 {

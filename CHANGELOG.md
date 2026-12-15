@@ -10,6 +10,8 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 
 ### Added
 
+- Desktop player: a search field above the settings' groups finds a setting by its name, in any
+  case and without accents; a click opens its group, scrolls to it and lights it up a moment.
 - Desktop player: Settings › Appearance › Navigation hides and moves the sections of the sidebar
   and the album lists below Albums, as in the other players; with a narrow window the first three
   sections are the tabs and the rest are under More. The album lists below Albums fold away with

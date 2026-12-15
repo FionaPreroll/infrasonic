@@ -2,7 +2,7 @@
 // Settings (docs/features.md, SET-order): the groups at the left, the open one's settings beside them.
 
 import { Tokens } from "tokens.slint";
-import { Button, CheckBox, Field, Icon, IconButton, Icons, NavItem, Segmented, Select, SettingRow, Stepper, Switch } from "widgets.slint";
+import { Button, CheckBox, Field, Find, Icon, IconButton, Icons, Lit, NavItem, SearchField, Segmented, Select, SettingRow, Stepper, Switch } from "widgets.slint";
 import { PageTitle } from "library.slint";
 import { Offline } from "offline.slint";
 import { VisualizerGroup } from "vis.slint";
@@ -36,9 +36,87 @@ export struct ServerRow {
 
 export enum Theme { system, light, dark, black }
 
+// A setting search finds (SET-search): the group it is in and its name, as its row or heading shows it.
+export struct SettingHit {
+    group: Group,
+    name: string,
+}
+
+// Every setting by its name, for the search; a test checks it against the rows and headings of the groups.
+export global SettingIndex {
+    out property <[SettingHit]> all: [
+        { group: Group.playback, name: @tr("Streaming") },
+        { group: Group.playback, name: @tr("Format when converting") },
+        { group: Group.playback, name: @tr("ReplayGain") },
+        { group: Group.playback, name: @tr("ReplayGain preamp") },
+        { group: Group.playback, name: @tr("Songs without ReplayGain") },
+        { group: Group.playback, name: @tr("Prevent clipping") },
+        { group: Group.playback, name: @tr("Crossfade") },
+        { group: Group.playback, name: @tr("Continue long tracks") },
+        { group: Group.playback, name: @tr("Output device") },
+        { group: Group.visualizer, name: @tr("Changing presets") },
+        { group: Group.visualizer, name: @tr("Change preset") },
+        { group: Group.visualizer, name: @tr("Blend") },
+        { group: Group.visualizer, name: @tr("New preset with every song") },
+        { group: Group.visualizer, name: @tr("Scenes among all presets") },
+        { group: Group.visualizer, name: @tr("Picture") },
+        { group: Group.visualizer, name: @tr("Frame rate") },
+        { group: Group.visualizer, name: @tr("Full resolution") },
+        { group: Group.visualizer, name: @tr("Show the frame rate") },
+        { group: Group.visualizer, name: @tr("Picture delay") },
+        { group: Group.visualizer, name: @tr("Full screen") },
+        { group: Group.visualizer, name: @tr("Screen") },
+        { group: Group.visualizer, name: @tr("Hide the controls after") },
+        { group: Group.visualizer, name: @tr("Title and cover") },
+        { group: Group.visualizer, name: @tr("Collections") },
+        { group: Group.visualizer, name: @tr("Starter presets") },
+        { group: Group.visualizer, name: @tr("Full collection") },
+        { group: Group.visualizer, name: @tr("Presets of your own") },
+        { group: Group.visualizer, name: @tr("Look for new collections") },
+        { group: Group.appearance, name: @tr("Theme") },
+        { group: Group.appearance, name: @tr("Language") },
+        { group: Group.appearance, name: @tr("Navigation") },
+        { group: Group.offline, name: @tr("Keep favorites offline") },
+        { group: Group.offline, name: @tr("Quality when downloading") },
+        { group: Group.offline, name: @tr("Load ahead") },
+        { group: Group.offline, name: @tr("Song cache") },
+        { group: Group.offline, name: @tr("Kept offline") },
+        { group: Group.local, name: @tr("Library folders") },
+        { group: Group.local, name: @tr("Excluded folders") },
+        { group: Group.local, name: @tr("Unreadable files") },
+        { group: Group.servers, name: @tr("Read the library on the server again") },
+        { group: Group.servers, name: @tr("Save the queue on the server") },
+        { group: Group.servers, name: @tr("Report plays") },
+        { group: Group.troubleshooting, name: @tr("Error report") },
+        { group: Group.troubleshooting, name: @tr("Anonymize file names") },
+        { group: Group.about, name: @tr("Version") },
+        { group: Group.about, name: @tr("Build") },
+        { group: Group.about, name: @tr("Commit") },
+        { group: Group.about, name: @tr("Date") },
+        { group: Group.about, name: @tr("Licence") },
+        { group: Group.about, name: @tr("Updates") },
+        { group: Group.about, name: @tr("Source code") },
+    ];
+}
+
 // The settings as the page shows them, and what it asks the player to change.
 export global Settings {
     in-out property <Group> group;
+    // What the search field holds, and the settings whose names hold it (SET-search).
+    in-out property <string> query;
+    in property <[SettingHit]> hits;
+    callback search(string);
+    public pure function group-name(g: Group) -> string {
+        return g == Group.playback ? @tr("Playback") : g == Group.visualizer ? @tr("Visualizer") : g == Group.appearance ? @tr("Appearance") : g == Group.offline ? @tr("Offline and storage") : g == Group.local ? @tr("Local music") : g == Group.servers ? @tr("Servers") : g == Group.troubleshooting ? @tr("Troubleshooting") : @tr("About infrasonic");
+    }
+    // Open the group of a setting found and light it.
+    public function go(hit: SettingHit) {
+        Settings.form-open = false;
+        Settings.group = hit.group;
+        Find.lit = hit.name;
+        Settings.query = "";
+        Settings.search("");
+    }
     in-out property <Theme> theme;
     // System, English, German.
     in-out property <int> language;
@@ -172,13 +250,58 @@ export global Settings {
 
 component GroupItem inherits NavItem {
     in property <Group> group;
-    current: Settings.group == root.group;
-    clicked => { Settings.group = root.group; }
+    current: Settings.group == root.group && Settings.query == "";
+    clicked => {
+        Settings.query = "";
+        Settings.search("");
+        Settings.group = root.group;
+    }
+}
+
+// A setting found: its name, the group it is in; a click opens it there.
+component FoundLine inherits Rectangle {
+    in property <SettingHit> hit;
+    height: 48px;
+    border-radius: Tokens.radius-control;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.hit.name;
+    accessible-action-default => { Settings.go(root.hit); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Settings.go(root.hit); }
+    }
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        padding-right: Tokens.space * 3;
+        spacing: Tokens.space * 4;
+        Text {
+            horizontal-stretch: 1;
+            text: root.hit.name;
+            color: Tokens.text;
+            font-size: Tokens.size-body;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: Settings.group-name(root.hit.group);
+            color: Tokens.text-3;
+            font-size: Tokens.size-meta;
+            vertical-alignment: center;
+        }
+    }
 }
 
 component Groups inherits VerticalLayout {
     spacing: 2px;
     alignment: start;
+    SearchField {
+        text <=> Settings.query;
+        placeholder: @tr("Search settings");
+        edited(q) => { Settings.search(q); }
+        escaped => { Settings.query = ""; Settings.search(""); }
+    }
+    Rectangle { height: 10px; }
     GroupItem {
         group: Group.playback;
         name: @tr("Playback");
@@ -313,11 +436,18 @@ component Playback inherits VerticalLayout {
 }
 
 // A heading inside a group.
-component GroupHead inherits Text {
-    color: Tokens.text;
-    font-size: Tokens.size-group;
-    font-weight: 600;
-    accessible-role: text;
+component GroupHead inherits VerticalLayout {
+    in property <string> text;
+    lit := Lit {
+        name: root.text;
+    }
+    Text {
+        text: root.text;
+        color: lit.on ? Tokens.accent : Tokens.text;
+        font-size: Tokens.size-group;
+        font-weight: 600;
+        accessible-role: AccessibleRole.text;
+    }
 }
 
 // A section or album list in Navigation: the grip to move it, its name, the switch that shows it.
@@ -1075,7 +1205,19 @@ export component SettingsPage inherits Rectangle {
     // Narrow: the groups as a row above the settings instead of a column beside them.
     property <bool> narrow: root.width < Tokens.layout-medium;
     property <bool> form: Settings.group == Group.servers && Settings.form-open;
-    property <string> title: root.form ? (Settings.form-new ? @tr("Add server") : @tr("Change server")) : Settings.group == Group.playback ? @tr("Playback") : Settings.group == Group.visualizer ? @tr("Visualizer") : Settings.group == Group.appearance ? @tr("Appearance") : Settings.group == Group.offline ? @tr("Offline and storage") : Settings.group == Group.local ? @tr("Local music") : Settings.group == Group.servers ? @tr("Servers") : Settings.group == Group.troubleshooting ? @tr("Troubleshooting") : @tr("About infrasonic");
+    property <bool> searching: Settings.query != "";
+    // A setting found asks to be scrolled to: a third down the page.
+    property <int> reveals: Find.reveals;
+    changed reveals => {
+        flick.content-y = max(min(0, flick.height - flick.content-height), min(0, -(Find.reveal-y - flick.absolute-position.y - flick.content-y - flick.height / 3)));
+    }
+    // It lights up a moment.
+    Timer {
+        interval: 2s;
+        running: Find.lit != "";
+        triggered => { Find.lit = ""; }
+    }
+    property <string> title: root.searching ? @tr("Settings") : root.form ? (Settings.form-new ? @tr("Add server") : @tr("Change server")) : Settings.group-name(Settings.group);
     HorizontalLayout {
         if !root.narrow: Rectangle {
             width: 220px;
@@ -1089,7 +1231,7 @@ export component SettingsPage inherits Rectangle {
                 padding-top: 28px;
             }
         }
-        Flickable {
+        flick := Flickable {
             horizontal-stretch: 1;
             VerticalLayout {
                 padding-left: root.narrow ? root.pad : 40px;
@@ -1135,7 +1277,18 @@ export component SettingsPage inherits Rectangle {
                         max-width: 760px;
                     }
                 }
-                VerticalLayout {
+                if root.searching: VerticalLayout {
+                    max-width: 760px;
+                    for hit in Settings.hits: FoundLine {
+                        hit: hit;
+                    }
+                    if Settings.hits.length == 0: Text {
+                        text: @tr("No setting has that name.");
+                        color: Tokens.text-2;
+                        font-size: Tokens.size-body;
+                    }
+                }
+                if !root.searching: VerticalLayout {
                     max-width: 760px;
                     if Settings.group == Group.playback: Playback { }
                     if Settings.group == Group.visualizer: VisualizerGroup { }

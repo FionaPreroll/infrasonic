@@ -787,6 +787,9 @@ msgstr "No podcasts yet. Add podcast takes the address of its feed."
 msgid "No presets found"
 msgstr "No presets found"
 
+msgid "No setting has that name."
+msgstr "No setting has that name."
+
 msgid "No songs yet."
 msgstr "No songs yet."
 
@@ -1128,6 +1131,9 @@ msgstr "Search"
 
 msgid "Search presets"
 msgstr "Search presets"
+
+msgid "Search settings"
+msgstr "Search settings"
 
 msgid "Send the password without a token"
 msgstr "Send the password without a token"
