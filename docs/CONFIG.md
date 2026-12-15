@@ -216,9 +216,11 @@ they are. `infrasonic-desktop --presets DIR` adds a folder for one start.
 | `--offline` | Start without the server: what is kept offline and the local music. |
 | `--log-file FILE` | Write the log there. |
 
-`infrasonic-desktop`, the desktop player: `infrasonic-desktop [FOLDER]… [--config FILE]
-[--presets DIR] [--visualizer]`. Folders given are added to the local music; `--visualizer`
-starts with the visualizer open.
+`infrasonic-desktop`, the desktop player: `infrasonic-desktop [FILE|FOLDER]… [--config FILE]
+[--presets DIR] [--visualizer]`. Music files given play at once, also from outside the local
+music (this is how "Open with" starts it); folders given are added to the local music;
+`--visualizer` starts with the visualizer open. Where a desktop player with the same
+configuration file runs already, it takes the files and folders and the new start ends.
 
 ## Environment
 

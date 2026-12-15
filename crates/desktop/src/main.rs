@@ -4,8 +4,10 @@
 //! drawn by Lactea on the window's own GPU device. Its settings and servers are those of the configuration file
 //! the terminal player uses.
 //!
-//! `infrasonic-desktop [FOLDER]… [--config FILE] [--presets DIR] [--visualizer]`: folders given are added to the
-//! library, presets in `DIR` (with `presets/` in it) to the starter presets built in.
+//! `infrasonic-desktop [FILE|FOLDER]… [--config FILE] [--presets DIR] [--visualizer]`: music files given play (as
+//! the system's "open with" gives them), folders given are added to the library, presets in `DIR` (with `presets/`
+//! in it) to the starter presets built in. A player with the same configuration that runs already takes the files
+//! and folders, and this one ends.
 
 // No console window beside the app on Windows; a debug build keeps it for the log.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -14,6 +16,9 @@ mod about;
 mod collection;
 mod covers;
 mod desktop;
+mod instance;
+#[cfg(target_os = "macos")]
+mod macos;
 mod media;
 mod server;
 mod visualizer;
@@ -80,7 +85,7 @@ fn main() -> anyhow::Result<()> {
     let mut config_path = paths.config_file.clone();
     let mut presets = None;
     let mut visualizer_on = false;
-    let mut folders = Vec::new();
+    let mut given = Vec::new();
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
         if a == "--visualizer" {
@@ -89,10 +94,20 @@ fn main() -> anyhow::Result<()> {
             presets = args.next().map(PathBuf::from);
         } else if a == "--config" {
             config_path = args.next().map(PathBuf::from).context("--config FILE")?;
-        } else {
-            folders.push(std::path::absolute(PathBuf::from(a))?);
+        } else if !a.to_string_lossy().starts_with("-psn_") {
+            // (Older macOS gave apps started from Finder a process serial number.)
+            given.push(std::path::absolute(PathBuf::from(a))?);
         }
     }
+    let mut first = match instance::claim(&instance_dir(&paths), &config_path, &given) {
+        instance::Instance::First(first) => first,
+        instance::Instance::Handed => {
+            tracing::info!("the player running plays what was given");
+            return Ok(());
+        }
+    };
+    let (folders, files): (Vec<PathBuf>, Vec<PathBuf>) =
+        given.into_iter().partition(|p| p.is_dir());
     let mut config = Config::load(&config_path)?;
     let added: Vec<PathBuf> = folders
         .into_iter()
@@ -107,6 +122,14 @@ fn main() -> anyhow::Result<()> {
         .require_wgpu_30(WGPUConfiguration::default())
         .select()
         .context("no window with wgpu 30")?;
+    let (to, mut from) = tokio::sync::mpsc::unbounded_channel();
+    #[cfg(target_os = "macos")]
+    {
+        let to = to.clone();
+        macos::open_files(move |paths| {
+            let _ = to.send(desktop::Msg::Open(paths));
+        });
+    }
     let app = App::new()?;
     desktop::select_language(config.appearance.language);
     app.global::<Player>().set_visualizer(visualizer_on);
@@ -142,8 +165,8 @@ fn main() -> anyhow::Result<()> {
     let server = (!config.local.without_server)
         .then(|| config.profile(None).ok().map(|(name, _)| name))
         .flatten();
-    let (to, mut from) = tokio::sync::mpsc::unbounded_channel();
     let to_media = to.clone();
+    let to_open = to.clone();
     // Asking the system for its devices can take a while.
     let to_devices = to.clone();
     std::thread::spawn(move || {
@@ -162,6 +185,12 @@ fn main() -> anyhow::Result<()> {
     }
     desktop.borrow_mut().start(server);
     desktop.borrow_mut().scan();
+    if !files.is_empty() {
+        let _ = to_open.send(desktop::Msg::Open(files));
+    }
+    first.listen(move |paths| {
+        let _ = to_open.send(desktop::Msg::Open(paths));
+    });
     let d = Rc::clone(&desktop);
     slint::spawn_local(async move {
         while let Some(msg) = from.recv().await {
@@ -199,6 +228,19 @@ fn main() -> anyhow::Result<()> {
         tracing::warn!("cannot save the queue on the server: {e}");
     }
     Ok(())
+}
+
+/// Where the player keeps the lock and socket that tell a second start of it from the first: the user's runtime
+/// folder on Linux, else its cache.
+fn instance_dir(paths: &Paths) -> PathBuf {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some(run) = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+    {
+        return run.join("infrasonic");
+    }
+    paths.cache_dir.clone()
 }
 
 /// The window's handle, which the media controls of Windows are tied to.
@@ -1256,6 +1298,34 @@ mod tests {
         settings.set_update_build("1234".into());
         screen.shoot("settings-about", 1280, 800);
         settings.set_updates(false);
+
+        // Files the system opens with the player, handed over one by one as Explorer does: one from outside the
+        // library and one of it play together, in the order of their paths.
+        let downloads = dir.path().join("Downloads");
+        std::fs::create_dir_all(&downloads).expect("folder");
+        let single = downloads.join("Tagged Single.opus");
+        std::fs::copy(testdata.join("local/Loose/Tagged Single.opus"), &single).expect("copy");
+        let loud = dir
+            .path()
+            .join("files/local/Collection/Motortone/Noise/01 - Loud.mp3");
+        screen.desktop.borrow_mut().handle(Msg::Open(vec![loud]));
+        screen.desktop.borrow_mut().handle(Msg::Open(vec![single]));
+        let desktop = Rc::clone(&screen.desktop);
+        screen.until("the files opened play", || {
+            let queue = desktop.borrow().queued();
+            queue
+                .iter()
+                .map(|e| e.track.title.as_str())
+                .eq(["Night Tone", "Loud"])
+        });
+        let outside = screen.desktop.borrow().queued()[0].track.id.clone();
+        assert!(
+            library
+                .songs(infrasonic_core::local::Order::Name)
+                .iter()
+                .all(|s| s.id != outside),
+            "played from outside the library"
+        );
 
         // With the servers of the end-to-end tests: each added through the form, its library beside the local one.
         for (name, url) in e2e_servers() {

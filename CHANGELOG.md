@@ -10,6 +10,10 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 
 ### Added
 
+- Desktop player: music files open with it from Finder, Explorer and Linux file managers ("Open
+  with", or a double click where it is the default), also ones outside the music folders; they
+  play at once, with the cover and `.lrc` lyrics beside them. Files opened while the player runs
+  go to the window that is open instead of a second one.
 - All players: Settings › Troubleshooting can anonymize the file names in the error report (off
   by default). Each path then reads `<path 1>.mp3`, the same path with the same number, so the
   report shows no names of files, folders or users; the log the terminal and desktop players

@@ -3867,6 +3867,9 @@ dependencies = [
  "infrasonic-library",
  "infrasonic-subsonic",
  "infrasonic-visualizer",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "parking_lot",
  "rand 0.10.4",
  "raw-window-handle",
@@ -3883,6 +3886,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "uds_windows",
  "url",
  "wiremock",
 ]

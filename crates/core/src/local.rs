@@ -41,6 +41,8 @@ const FOLDER_PREFIX: &str = "local-folder:";
 const MAX_COVER_BYTES: u64 = 16 << 20;
 /// The most artists, albums and songs a search finds of each.
 const MAX_HITS: usize = 50;
+/// The most songs opened from outside the library that are kept; the oldest go first.
+const MAX_OPENED: usize = 10_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -50,6 +52,8 @@ pub enum Error {
     NotFound(String),
     #[error("no cover")]
     NoCover,
+    #[error("{0} is not music")]
+    NotMusic(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -280,6 +284,11 @@ pub struct LocalLibrary {
     /// On a TV: the relays of paired phones for their libraries, by the phones' ids.
     phones: RwLock<HashMap<String, Client>>,
     progress: Mutex<ScanProgress>,
+    /// The songs opened from outside the library folders ([`LocalLibrary::open_files`]) and the covers and
+    /// `.lrc` files beside them, kept while the player runs.
+    opened: Mutex<(Vec<lib::Song>, Vec<Entry>)>,
+    /// Those songs, grouped as a library of their own.
+    opened_view: RwLock<Arc<View>>,
 }
 
 impl std::fmt::Debug for LocalLibrary {
@@ -306,6 +315,8 @@ impl LocalLibrary {
             favorites: Mutex::new(favorites),
             phones: RwLock::new(HashMap::new()),
             progress: Mutex::default(),
+            opened: Mutex::default(),
+            opened_view: RwLock::new(Arc::default()),
         }
     }
 
@@ -322,6 +333,16 @@ impl LocalLibrary {
     /// The library as it is now.
     pub fn view(&self) -> Arc<View> {
         self.view.read().clone()
+    }
+
+    /// The view with the item `has` looks for: the library's, else that of the songs opened from outside it.
+    fn holding(&self, has: impl Fn(&Library) -> bool) -> Arc<View> {
+        let view = self.view();
+        if has(&view.library) {
+            return view;
+        }
+        let opened = self.opened_view.read().clone();
+        if has(&opened.library) { opened } else { view }
     }
 
     /// Run `f` on the index, opening it first; the view is grouped again afterwards.
@@ -355,9 +376,7 @@ impl LocalLibrary {
     /// Bring the library folders `roots` up to date with `entries`, the complete listing of
     /// their music files, covers and `.lrc` files. Folders not named keep their songs.
     pub fn scan(&self, roots: &[String], entries: Vec<Entry>) -> Result<ScanReport> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_millis() as i64);
+        let now = now_millis();
         let scanned = self.update(|index| {
             *self.progress.lock() = ScanProgress {
                 done: 0,
@@ -446,10 +465,67 @@ impl LocalLibrary {
             self.load().map_err(std::io::Error::other)?;
             view = self.view();
         }
+        if view.library.song(own(id)).is_none() {
+            view = self.holding(|l| l.song(own(id)).is_some());
+        }
         let song = view.library.song(own(id)).ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::NotFound, "no longer in the library")
         })?;
         self.open(&song.location)
+    }
+
+    /// The songs of the files `paths` that the system opens with the player ("open with"): those in the library
+    /// as they are there, the others read on their own, with the covers and `.lrc` files beside them, and kept
+    /// while the player runs. Files that are not music or cannot be read are left out.
+    pub fn open_files(&self, paths: &[PathBuf]) -> Vec<ss::Child> {
+        let view = self.view();
+        // Compared as paths, component by component: `a\b/c` is `a\b\c` on Windows.
+        let known: HashMap<&Path, &str> = view
+            .library
+            .songs
+            .iter()
+            .map(|s| (Path::new(&s.location), s.id.as_str()))
+            .collect();
+        let now = now_millis();
+        let mut ids = Vec::new();
+        let mut read = Vec::new();
+        for path in paths {
+            if let Some(id) = known.get(path.as_path()) {
+                ids.push((*id).to_string());
+                continue;
+            }
+            match read_opened(path, now) {
+                Ok(song) => {
+                    ids.push(song.id.clone());
+                    read.push(song);
+                }
+                Err(e) => tracing::info!("cannot open {}: {e}", path.display()),
+            }
+        }
+        if !read.is_empty() {
+            let mut opened = self.opened.lock();
+            let (songs, sidecars) = &mut *opened;
+            let new: HashSet<&str> = read.iter().map(|s| s.id.as_str()).collect();
+            songs.retain(|s| !new.contains(s.id.as_str()));
+            songs.extend(read);
+            let excess = songs.len().saturating_sub(MAX_OPENED);
+            songs.drain(..excess);
+            let folders: HashSet<&str> = songs.iter().map(|s| s.entry.root.as_str()).collect();
+            let listed: HashSet<String> = sidecars.iter().map(|e| e.root.clone()).collect();
+            sidecars.retain(|e| folders.contains(e.root.as_str()));
+            for folder in folders.iter().filter(|f| !listed.contains(**f)) {
+                sidecars.extend(sidecars_in(Path::new(folder)));
+            }
+            let library = Library::build(songs.iter(), sidecars.iter());
+            *self.opened_view.write() = Arc::new(View::new(library, Vec::new()));
+        }
+        let favorites = self.favorites.lock();
+        ids.iter()
+            .filter_map(|id| {
+                let view = self.holding(|l| l.song(id).is_some());
+                view.library.song(id).map(|s| view.song(s, &favorites))
+            })
+            .collect()
     }
 
     /// All songs in `order`.
@@ -543,7 +619,7 @@ impl LocalLibrary {
 
     /// The album `id` with its songs.
     pub fn album(&self, id: &str) -> Result<ss::Album> {
-        let view = self.view();
+        let view = self.holding(|l| l.album(id).is_some());
         let a = view.library.album(id).ok_or_else(|| not_found(id))?;
         let favorites = self.favorites.lock();
         Ok(ss::Album {
@@ -554,20 +630,20 @@ impl LocalLibrary {
 
     /// The artist `id` with its albums, those it appears on included.
     pub fn artist(&self, id: &str) -> Result<ss::Artist> {
-        let view = self.view();
+        let view = self.holding(|l| l.artist(id).is_some());
         let a = view.library.artist(id).ok_or_else(|| not_found(id))?;
         Ok(view.artist(a, &self.favorites.lock()))
     }
 
     /// All songs of the artist `id`, album by album.
     pub fn artist_songs(&self, id: &str) -> Result<Vec<ss::Child>> {
-        let view = self.view();
+        let view = self.holding(|l| l.artist(id).is_some());
         let a = view.library.artist(id).ok_or_else(|| not_found(id))?;
         Ok(view.songs(&a.songs, &self.favorites.lock()))
     }
 
     pub fn song(&self, id: &str) -> Result<ss::Child> {
-        let view = self.view();
+        let view = self.holding(|l| l.song(id).is_some());
         let s = view.library.song(id).ok_or_else(|| not_found(id))?;
         Ok(view.song(s, &self.favorites.lock()))
     }
@@ -618,7 +694,7 @@ impl LocalLibrary {
     /// The cover of the album `id` (the `cover_art` of its songs): the picture in its folder,
     /// else the first picture in the tags of its songs.
     pub fn cover(&self, id: &str) -> Result<Vec<u8>> {
-        let view = self.view();
+        let view = self.holding(|l| l.album(id).is_some());
         let a = view.library.album(id).ok_or_else(|| not_found(id))?;
         if let Some(file) = view.library.cover_file(id) {
             match self.read(file, MAX_COVER_BYTES) {
@@ -639,7 +715,7 @@ impl LocalLibrary {
 
     /// The lyrics of the song `id`: its `.lrc` file, else its tags.
     pub fn lyrics(&self, id: &str) -> Result<Option<Lyrics>> {
-        let view = self.view();
+        let view = self.holding(|l| l.song(id).is_some());
         let s = view.library.song(id).ok_or_else(|| not_found(id))?;
         let text = view
             .library
@@ -695,6 +771,74 @@ impl crate::http::LocalFiles for LocalLibrary {
     fn phone(&self, phone: &str) -> Option<Client> {
         LocalLibrary::phone(self, phone)
     }
+}
+
+fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+fn modified_millis(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// A music file opened from outside the library, as a song of its folder.
+fn read_opened(path: &Path, now: i64) -> Result<lib::Song> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if !lib::is_audio(&name) {
+        return Err(Error::NotMusic(name));
+    }
+    let file = File::open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(Error::NotMusic(name));
+    }
+    let root = path
+        .parent()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let tags = lib::tags::read(file, &name)?;
+    Ok(lib::Song {
+        id: lib::song_id(&root, &name),
+        entry: Entry {
+            root,
+            location: path.to_string_lossy().into_owned(),
+            path: name,
+            size: meta.len(),
+            modified: modified_millis(&meta),
+        },
+        tags,
+        added: now,
+        unreadable: None,
+    })
+}
+
+/// The covers and `.lrc` files in the folder `dir` itself, as sidecars of the songs opened from it.
+fn sidecars_in(dir: &Path) -> Vec<Entry> {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let root = dir.to_string_lossy().into_owned();
+    read.flatten()
+        .filter_map(|item| {
+            let name = item.file_name().to_string_lossy().into_owned();
+            let meta = item.metadata().ok().filter(|m| m.is_file())?;
+            lib::is_sidecar(&name).then(|| Entry {
+                root: root.clone(),
+                location: item.path().to_string_lossy().into_owned(),
+                path: name,
+                size: meta.len(),
+                modified: modified_millis(&meta),
+            })
+        })
+        .collect()
 }
 
 fn not_found(id: &str) -> Error {
@@ -774,6 +918,92 @@ mod tests {
             library.album("local-album:0"),
             Err(Error::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn plays_files_opened_from_outside_the_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = scanned(&dir);
+        let collection = testdata("Collection");
+        let loud = collection.join("Motortone/Noise/01 - Loud.mp3");
+        // Copies outside the library folders.
+        let outside = dir.path().join("Downloads");
+        std::fs::create_dir_all(&outside).unwrap();
+        let single = outside.join("Tagged Single.opus");
+        std::fs::copy(testdata("Loose/Tagged Single.opus"), &single).unwrap();
+        let wave = outside.join("01 - First Wave.flac");
+        std::fs::copy(
+            collection.join("Ada Sine/Waves (2021)/CD1/01 - First Wave.flac"),
+            &wave,
+        )
+        .unwrap();
+
+        std::fs::write(outside.join("not audio.mp3"), "only some text").unwrap();
+        let songs = library.open_files(&[
+            single.clone(),
+            loud,
+            outside.join("not audio.mp3"),
+            outside.join("gone.mp3"),
+            outside.join("notes.txt"),
+            wave,
+        ]);
+        assert_eq!(songs.len(), 3, "what is no music or not there left out");
+        let in_library = library
+            .songs(Order::Name)
+            .into_iter()
+            .find(|s| s.title == "Loud")
+            .unwrap();
+        assert_eq!(songs[1].id, in_library.id, "the library's own song");
+        assert!(
+            library.lyrics(&songs[1].id).unwrap().is_some(),
+            "with the library's lyrics"
+        );
+
+        let opened = &songs[0];
+        assert_eq!(opened.title, "Night Tone", "from its tags");
+        assert!(crate::is_local(&opened.id));
+        assert_eq!(library.song(&opened.id).unwrap(), *opened);
+        assert!(library.open_song(&opened.id).is_ok());
+        assert_eq!(library.len(), 13, "the library itself stays as it is");
+
+        // A copy of a song of the library is a song of its own, on the library's album.
+        let copy = &songs[2];
+        assert_eq!(copy.title, "First Wave");
+        assert!(!library.songs(Order::Name).iter().any(|s| s.id == copy.id));
+        assert!(library.open_song(&copy.id).is_ok());
+        let album = library.album(copy.album_id.as_deref().unwrap()).unwrap();
+        assert_eq!(album.name, "Waves");
+
+        // Opened again, a file is the same song; the songs opened before stay playable, also after a scan.
+        let again = library.open_files(std::slice::from_ref(&single));
+        assert_eq!(again[0].id, opened.id);
+        assert!(library.open_song(&copy.id).is_ok());
+        let root = "Collection".to_string();
+        library
+            .scan(
+                std::slice::from_ref(&root),
+                lib::walk(&testdata(&root), &root),
+            )
+            .unwrap();
+        assert!(library.open_song(&opened.id).is_ok());
+    }
+
+    #[test]
+    fn files_opened_bring_their_covers() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = LocalLibrary::new(dir.path().join("library"));
+        let waves = testdata("Collection/Ada Sine/Waves (2021)");
+        let wave = dir.path().join("01 - First Wave.flac");
+        std::fs::copy(waves.join("CD1/01 - First Wave.flac"), &wave).unwrap();
+        std::fs::copy(waves.join("cover.jpg"), dir.path().join("Cover.JPG")).unwrap();
+        let songs = library.open_files(&[wave]);
+        let song = &songs[0];
+        let cover = library.cover(song.cover_art.as_deref().unwrap()).unwrap();
+        assert_eq!(&cover[..2], [0xFF, 0xD8], "the JPEG beside the file");
+        let album = library.album(song.album_id.as_deref().unwrap()).unwrap();
+        assert_eq!(album.song, songs);
+        assert!(library.open_song(&song.id).is_ok());
+        assert!(library.is_empty());
     }
 
     #[test]

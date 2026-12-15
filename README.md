@@ -126,6 +126,12 @@ Download the package for your system from
   `infrasonic-desktop.exe`. The program is not signed, so SmartScreen asks once: More info › Run
   anyway.
 
+The desktop player also plays music files from your file manager, also ones outside your music
+folders: right-click them and choose Open With › infrasonic (macOS, and Linux once
+`infrasonic.desktop` is in `~/.local/share/applications/`). On Windows, choose Open with › Choose
+another app › Choose an app on your PC and pick `infrasonic-desktop.exe` once; after that,
+infrasonic is in the list. Files opened while the player runs play in the window that is open.
+
 ### Terminal player
 
 Download the archive for your system from

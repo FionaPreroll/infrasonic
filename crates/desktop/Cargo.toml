@@ -3,7 +3,8 @@ name = "infrasonic-desktop"
 description = "Desktop player for infrasonic: a native window with Slint, the local music library, the visualizer on the same GPU"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# Slint 1.19 needs Rust 1.95, more than the workspace's other crates.
+rust-version = "1.95"
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
@@ -57,9 +58,16 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 [target.'cfg(all(target_os = "linux", not(target_os = "android")))'.dependencies]
 fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
 
-# The window's handle, for the media controls.
+# The window's handle, for the media controls; local sockets, for a second start to hand its files to the first.
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
+uds_windows = "1.2"
+
+# The files Finder opens with the player, from AppKit (the versions Slint's winit backend uses).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSURL", "NSString", "NSEnumerator"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
 
 [build-dependencies]
 slint-build = "~1.19"
@@ -70,7 +78,8 @@ tempfile.workspace = true
 wiremock.workspace = true
 
 # The workspace's lints, but `unsafe_code` denied instead of forbidden: the code Slint generates from `ui/` allows it
-# for its own vtables, and a forbid cannot be lifted there. The crate's own code has none.
+# for its own vtables, and a forbid cannot be lifted there. The crate's own code has none but one call into the
+# Objective-C runtime on macOS (src/macos.rs).
 [lints.rust]
 unsafe_code = "deny"
 missing_debug_implementations = "warn"

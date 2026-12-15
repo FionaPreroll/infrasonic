@@ -144,6 +144,7 @@ in a side panel at the player.
 | LOC-tags | Tag editor, several songs at once, file name patterns | ✓ | ✗ (no folders) | – | ✓ | `library::edit`, `core::local::edit` |
 | LOC-mb | Look albums up on MusicBrainz | ✓ | ✗ (no folders) | – | ✓ | `library::musicbrainz`, `core::local::musicbrainz` |
 | LOC-unreadable | The files whose tags could not be read, and why, in Settings › Local music (kept across restarts) | ✓ | ✗ (no folders) | ✓ | ✓ (the first 200) | `library::index`, `core::local::View::unreadable` |
+| LOC-open | Play music files from the file manager ("Open with"), also from outside the library | – | ✗ (browser) | – | ✓ | `core::local` (`open_files`); desktop: `instance.rs` (a second start hands its files to the first), `macos.rs` (Finder's files) |
 
 ## Visualizer
 
