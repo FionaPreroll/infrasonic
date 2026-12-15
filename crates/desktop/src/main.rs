@@ -13,6 +13,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod about;
+mod battery;
 mod collection;
 mod covers;
 mod desktop;
@@ -172,6 +173,7 @@ fn main() -> anyhow::Result<()> {
     std::thread::spawn(move || {
         let _ = to_devices.send(desktop::Msg::Devices(output_device_names()));
     });
+    battery::watch(to.clone());
     let desktop = Desktop::new(&app, library, output, &paths, config, config_path, to);
     desktop.borrow_mut().device = Some(device);
     desktop.borrow_mut().scope = Some(eq_scope);
@@ -757,7 +759,43 @@ mod tests {
             (ui.get_picture_width(), ui.get_picture_height()),
             (1280.0, 800.0)
         );
+        // A laptop's battery running low: shown at the top right, and the visualizer saves energy until it charges
+        // or the leaf says otherwise. The picture dimmed by the slider.
+        let low = battery::Level {
+            percent: 15,
+            charging: false,
+        };
+        screen.desktop.borrow_mut().battery(Some(low));
+        assert_eq!(vis.get_battery(), 15);
+        assert!(vis.get_saving() && !vis.get_saver());
+        vis.set_brightness(0.7);
+        // The settings shown again: the controls stay as the test wants them.
+        vis.set_timeout(60);
         screen.shoot("visualizer-full", 1280, 800);
+        screen.desktop.borrow_mut().set_vis(VisSetting::Saver, 0);
+        assert!(!vis.get_saving(), "the leaf stops saving");
+        screen
+            .desktop
+            .borrow_mut()
+            .battery(Some(battery::Level { percent: 14, ..low }));
+        assert!(!vis.get_saving(), "not again while it stays low");
+        screen.desktop.borrow_mut().battery(Some(battery::Level {
+            charging: true,
+            ..low
+        }));
+        screen.desktop.borrow_mut().battery(Some(low));
+        assert!(vis.get_saving(), "low again after charging");
+        screen.desktop.borrow_mut().battery(Some(battery::Level {
+            percent: 40,
+            charging: true,
+        }));
+        assert!(!vis.get_saving());
+        screen.desktop.borrow_mut().set_vis(VisSetting::Saver, 1);
+        assert!(vis.get_saving() && vis.get_saver());
+        screen.desktop.borrow_mut().set_vis(VisSetting::Saver, 0);
+        screen.desktop.borrow_mut().set_full(false);
+        assert_eq!(vis.get_brightness(), 1.0, "as bright as it was");
+        screen.desktop.borrow_mut().set_full(true);
         ui.global::<Player>().set_visualizer(false);
         screen.settle(1280, 800);
         assert!(!vis.get_full());
@@ -787,6 +825,8 @@ mod tests {
             d.set_vis(VisSetting::Title, 0);
             d.set_vis(VisSetting::Change, 0);
             d.set_vis(VisSetting::ScenesInAll, 0);
+            d.set_vis(VisSetting::Battery, 2);
+            d.set_vis(VisSetting::OverNotch, 0);
         }
         let kept = Config::load(&config_path).expect("config").visualizer;
         assert_eq!(
@@ -800,6 +840,9 @@ mod tests {
             (60, 30, 30, 2, 0)
         );
         assert_eq!(kept.screen_title, infrasonic_core::settings::Show::Always);
+        assert_eq!(kept.battery, infrasonic_core::settings::Show::Always);
+        assert!(!kept.over_notch && !kept.saver);
+        assert!(!vis.get_over_notch() && vis.get_battery_shown() == 2);
         assert_eq!(
             (vis.get_rate(), vis.get_timeout(), vis.get_title_shown()),
             (4, 2, 0)
@@ -1029,6 +1072,11 @@ mod tests {
             ]
         );
         assert!(found("song cache").is_empty(), "offline is the server's");
+        assert_eq!(
+            found("notch").is_empty(),
+            !cfg!(target_os = "macos"),
+            "only macOS has a notch"
+        );
         assert_eq!(
             found("FULL"),
             ["Full resolution", "Full screen", "Full collection"]

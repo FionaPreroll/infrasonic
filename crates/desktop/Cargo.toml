@@ -43,6 +43,8 @@ slint = { version = "~1.19", default-features = false, features = [
 arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 # The system's media controls: MPRIS over zbus (pure Rust) on Linux, Now Playing on macOS, SMTC on Windows.
 souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
+# The laptop's battery, which the full-screen visualizer shows and saves energy by (sysfs, IOKit, the Windows API).
+starship-battery = "0.12"
 anyhow.workspace = true
 # The update check (version.json of the release desktop-latest) and the full preset collection, checked by its
 # SHA-256.

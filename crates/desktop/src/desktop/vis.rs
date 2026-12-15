@@ -22,6 +22,7 @@ use slint::{
 };
 
 use super::Desktop;
+use crate::battery::Level;
 use crate::ui::{Ask, Library, Player, PresetRow, PresetSource, Vis as VisUi, VisSetting};
 
 /// The longest library file read.
@@ -35,6 +36,9 @@ const RATES: [u32; 4] = [15, 20, 30, 60];
 const TIMEOUTS: [u8; 5] = [2, 4, 8, 15, 30];
 /// The longest side of the picture unless at full resolution.
 const MAX_SIDE: u32 = 1280;
+/// Saving energy: at most 15 frames a second, at half the resolution, as on Android.
+const SAVER_FPS: u32 = 15;
+const SAVER_SIDE: u32 = MAX_SIDE / 2;
 
 /// The colours to choose for a scene, in the order the swatches show them.
 const SCHEMES: [shared::Scheme; 9] = [
@@ -76,6 +80,11 @@ pub struct Vis {
     /// asked to go there.
     display_hz: f32,
     full_seen: bool,
+    /// Where the window stood before full screen took it to a screen, to go back there.
+    before_full: Option<winit::dpi::PhysicalPosition<i32>>,
+    /// The laptop's battery; saving energy since it ran low (until it charges, or the leaf says otherwise).
+    battery: Option<Level>,
+    low_saving: bool,
 }
 
 impl Vis {
@@ -144,6 +153,9 @@ impl Desktop {
             cover: None,
             display_hz: 0.0,
             full_seen: false,
+            before_full: None,
+            battery: None,
+            low_saving: false,
         });
         if let Some(vis) = &self.vis {
             let dir = self.data_dir.join("visualizer");
@@ -170,16 +182,43 @@ impl Desktop {
         let Some(vis) = &self.vis else { return };
         let v = &self.config.visualizer;
         let (oscilloscope, waterfall) = scenes(v, vis.cover);
+        let saving = v.saver || vis.low_saving;
         vis.visualizer.set_settings(VisSettings {
-            fps: v.fps,
+            fps: match (saving, v.fps) {
+                (false, fps) => fps,
+                (true, 0) => SAVER_FPS,
+                (true, fps) => fps.min(SAVER_FPS),
+            },
             display_hz: vis.display_hz,
             preset_seconds: v.seconds as f32,
             transition_seconds: v.blend as f32 / 10.0,
             delay_ms: v.delay_ms,
             oscilloscope,
             waterfall,
-            max_side: if v.hd { 0 } else { MAX_SIDE },
+            max_side: match (saving, v.hd) {
+                (true, _) => SAVER_SIDE,
+                (false, true) => 0,
+                (false, false) => MAX_SIDE,
+            },
         });
+    }
+
+    /// The battery as it is now: shown in full screen, and saving energy while it runs low.
+    pub fn battery(&mut self, level: Option<Level>) {
+        let Some(vis) = &mut self.vis else { return };
+        let was_low = vis.battery.is_some_and(Level::low);
+        let low = level.is_some_and(Level::low);
+        if low != was_low {
+            vis.low_saving = low;
+        }
+        vis.battery = level;
+        if let Some(app) = self.ui() {
+            let ui = app.global::<VisUi>();
+            ui.set_battery(level.map_or(-1, |l| i32::from(l.percent)));
+            ui.set_charging(level.is_some_and(|l| l.charging));
+        }
+        self.show_vis_settings();
+        self.send_vis_settings();
     }
 
     /// The presets changed: play from them and show them.
@@ -630,6 +669,15 @@ impl Desktop {
             Show::Sometimes => 1,
             Show::Never => 2,
         });
+        ui.set_battery_shown(match v.battery {
+            Show::Never => 0,
+            Show::Sometimes => 1,
+            Show::Always => 2,
+        });
+        ui.set_saver(v.saver);
+        ui.set_saving(v.saver || self.vis.as_ref().is_some_and(|vis| vis.low_saving));
+        ui.set_mac(cfg!(target_os = "macos"));
+        ui.set_over_notch(v.over_notch);
     }
 
     /// The screens there are now, to choose the one for full screen; the one chosen stays among them while it is
@@ -664,6 +712,12 @@ impl Desktop {
             .flatten()
             .and_then(|app| app.global::<VisUi>().get_screens().row_data(at))
             .map(|s| s.to_string());
+        if setting == VisSetting::Saver
+            && let Some(vis) = &mut self.vis
+        {
+            // The leaf and the switch stop saving energy also where the battery made it save.
+            vis.low_saving = false;
+        }
         let v = &mut self.config.visualizer;
         match setting {
             VisSetting::Change => v.seconds = CHANGE.get(at).copied().unwrap_or(v.seconds),
@@ -683,6 +737,14 @@ impl Desktop {
             VisSetting::Screen => v.screen = screen.unwrap_or_default(),
             VisSetting::Timeout => v.timeout = TIMEOUTS.get(at).copied().unwrap_or(v.timeout),
             VisSetting::Updates => v.collection_updates = i != 0,
+            VisSetting::Saver => v.saver = i != 0,
+            VisSetting::OverNotch => v.over_notch = i != 0,
+            VisSetting::Battery => {
+                v.battery = [Show::Never, Show::Sometimes, Show::Always]
+                    .get(at)
+                    .copied()
+                    .unwrap_or(Show::Sometimes);
+            }
             VisSetting::Title => {
                 v.screen_title = [Show::Always, Show::Sometimes, Show::Never]
                     .get(at)
@@ -714,27 +776,59 @@ impl Desktop {
         }
     }
 
-    /// Show the visualizer over the whole screen chosen, or the window's own; or back in the window.
+    /// Show the visualizer over the whole screen chosen, or the window's own; or back in the window, where it stood
+    /// before.
     pub fn set_full(&mut self, on: bool) {
         let Some(app) = self.ui() else { return };
         let chosen = &self.config.visualizer.screen;
-        let hz = app.window().with_winit_window(|w| {
+        let over_notch = self.config.visualizer.over_notch;
+        let back = if on {
+            None
+        } else {
+            self.vis.as_mut().and_then(|v| v.before_full.take())
+        };
+        let went = app.window().with_winit_window(|w| {
             let screen = w
                 .available_monitors()
                 .find(|m| !chosen.is_empty() && m.name().as_ref() == Some(chosen))
                 .or_else(|| w.current_monitor());
             let hz = screen.as_ref().and_then(|m| m.refresh_rate_millihertz());
-            w.set_fullscreen(on.then(|| winit::window::Fullscreen::Borderless(screen)));
-            hz
+            let before = (on && !is_full(w))
+                .then(|| w.outer_position().ok())
+                .flatten();
+            full_screen(w, on.then_some(screen), over_notch);
+            if let Some(at) = back {
+                w.set_outer_position(at);
+            }
+            (hz, before)
         });
+        if let Some(at) = back {
+            // Some systems put the window back where full screen found it only after a moment.
+            let weak = app.as_weak();
+            slint::Timer::single_shot(std::time::Duration::from_millis(300), move || {
+                if let Some(app) = weak.upgrade() {
+                    app.window().with_winit_window(|w| {
+                        if !is_full(w) && w.outer_position().ok() != Some(at) {
+                            w.set_outer_position(at);
+                        }
+                    });
+                }
+            });
+        }
         let ui = app.global::<VisUi>();
         ui.set_full(on);
-        // The title shows a while, as when a song starts.
+        // The title shows a while, as when a song starts; the picture as bright as it is.
         ui.set_song_new(on);
+        ui.set_brightness(1.0);
         let Some(vis) = &mut self.vis else { return };
         vis.full_seen = false;
-        if let Some(Some(mhz)) = hz {
-            vis.display_hz = mhz as f32 / 1000.0;
+        if let Some((hz, before)) = went {
+            if let Some(mhz) = hz {
+                vis.display_hz = mhz as f32 / 1000.0;
+            }
+            if before.is_some() {
+                vis.before_full = before;
+            }
         }
         self.send_vis_settings();
     }
@@ -746,11 +840,15 @@ impl Desktop {
         let show_fps = self.config.visualizer.show_fps;
         let Some(vis) = &mut self.vis else { return };
         if ui.get_full() {
-            if app.window().is_fullscreen() {
+            if app.window().with_winit_window(is_full).unwrap_or(false) {
                 vis.full_seen = true;
             } else if vis.full_seen {
+                // Left by the system: back where the window stood.
                 vis.full_seen = false;
                 ui.set_full(false);
+                if let Some(at) = vis.before_full.take() {
+                    app.window().with_winit_window(|w| w.set_outer_position(at));
+                }
             }
         }
         let fps = if show_fps && showing {
@@ -769,6 +867,46 @@ impl Desktop {
             ui.set_remeasure_asked(false);
         }
     }
+}
+
+/// Whether the window is over a whole screen, also the macOS way that covers the notch.
+fn is_full(w: &winit::window::Window) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use winit::platform::macos::WindowExtMacOS;
+        if w.simple_fullscreen() {
+            return true;
+        }
+    }
+    w.fullscreen().is_some()
+}
+
+/// Put the window over the whole `screen` (`None`: back), on macOS over the notch where `over_notch` says: the
+/// system's full screen leaves the strip beside the camera black, the older kind covers the whole screen.
+fn full_screen(
+    w: &winit::window::Window,
+    screen: Option<Option<winit::monitor::MonitorHandle>>,
+    over_notch: bool,
+) {
+    #[cfg(target_os = "macos")]
+    {
+        use winit::platform::macos::WindowExtMacOS;
+        if w.simple_fullscreen() {
+            w.set_simple_fullscreen(false);
+        }
+        if over_notch && let Some(screen) = &screen {
+            // The older kind takes the screen the window is on.
+            if let Some(m) = screen {
+                w.set_outer_position(m.position());
+            }
+            w.set_fullscreen(None);
+            w.set_simple_fullscreen(true);
+            return;
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = over_notch;
+    w.set_fullscreen(screen.map(winit::window::Fullscreen::Borderless));
 }
 
 /// The refresh rate of the screen the window is on, where the system says.

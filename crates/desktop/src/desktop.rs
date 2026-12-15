@@ -179,6 +179,8 @@ pub enum Msg {
     Presets(presets::PresetsMsg),
     /// A song could not be played: its title, and whether its file is damaged.
     Unplayable(String, bool),
+    /// The laptop's battery changed, or is gone.
+    Battery(Option<crate::battery::Level>),
 }
 
 /// What to show once a playlist changed on the server.
@@ -611,6 +613,7 @@ impl Desktop {
             Msg::Downloaded(run) => self.downloaded(run),
             Msg::Favorites(songs) => self.favorites(songs),
             Msg::KeptPlaylist(p) => self.playlist_seen(&p),
+            Msg::Battery(level) => self.battery(level),
             Msg::Starred => self.keep_favorites(),
             Msg::Bookmarks(n, r) if n == self.asked.list => self.bookmarks(r),
             Msg::Tags(n, r) => self.tags_read(n, r),
@@ -3571,6 +3574,7 @@ impl Desktop {
                 .get_all()
                 .iter()
                 .filter(|h| self.server.is_some() || h.group != Group::Offline)
+                .filter(|h| cfg!(target_os = "macos") || !h.mac)
                 .filter(|h| infrasonic_library::text::sort_key(&h.name).contains(&q))
                 .collect()
         };

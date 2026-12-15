@@ -178,7 +178,7 @@ shares; some only matter on a phone. Left out of the file while every value is i
 | `hd` | The display's full resolution instead of at most 1280 pixels. | `false` |
 | `fps` | Frames a second; `0` for as many as each preset runs well at. | `0` |
 | `show_fps` | Show the frame rate. | `false` |
-| `saver` | 15 frames a second at half the resolution. | `false` |
+| `saver` | 15 frames a second at half the resolution. The desktop player also saves energy by itself while the battery is below 20 %. | `false` |
 | `delay_ms` | Milliseconds the picture waits for the sound, for outputs heard late (Bluetooth). | `0` |
 | `screen` | The screen full screen opens on, by name; empty for the window's own. | `""` |
 | `screen_title` | When full screen shows the song's title: `"never"`, `"sometimes"` (when a song starts) or `"always"`. | `"sometimes"` |
@@ -186,6 +186,8 @@ shares; some only matter on a phone. Left out of the file while every value is i
 | `timeout` | Seconds until the controls go back to `rest`. | `4` |
 | `first_touch_shows` | A click on hidden controls only shows them. | `true` |
 | `cover_in_full` | A small cover beside the title in full screen. | `false` |
+| `battery` | When full screen shows the laptop's battery: `"never"`, `"sometimes"` (below 20 %) or `"always"`. | `"sometimes"` |
+| `over_notch` | macOS: full screen also fills the strip beside the camera notch. | `true` |
 | `scope_view` | The oscilloscope: `"wave"`, `"stereo"` or `"xy"`. | `"wave"` |
 | `afterglow` | How long its trace glows: `"off"`, `"short"` or `"long"`. | `"short"` |
 | `grid`, `bold` | A grid behind the trace; a bold trace. | `false` |
@@ -194,7 +196,7 @@ shares; some only matter on a phone. Left out of the file while every value is i
 | `fall_labels` | Frequencies beside the waterfall. | `true` |
 | `scenes_in_all` | The oscilloscope and the waterfall come up among all presets. | `true` |
 | `collection_updates` | Look for a newer preset collection. | `false` |
-| `landscape_full`, `keep_on`, `hide_bars`, `second_screen`, `battery`, `bluetooth_battery` | Phone only. | |
+| `landscape_full`, `keep_on`, `hide_bars`, `second_screen`, `bluetooth_battery` | Phone only. | |
 
 `[presets]` holds `own`, a list of folders with presets and ZIP archives of presets, read where
 they are. `infrasonic-desktop --presets DIR` adds a folder for one start.

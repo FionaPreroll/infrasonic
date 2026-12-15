@@ -10,6 +10,9 @@ msgstr "%track%, %title%, %artist%, %album%, %disc% and %year% are read from the
 msgid "(different)"
 msgstr "(different)"
 
+msgid "15 fps at half the resolution. Also by itself while the battery is below 20 %; the leaf in full screen switches it."
+msgstr "15 fps at half the resolution. Also by itself while the battery is below 20 %; the leaf in full screen switches it."
+
 msgid "A text file for the developer: the build, the system, the settings that matter and the log"
 msgstr "A text file for the developer: the build, the system, the settings that matter and the log"
 
@@ -139,6 +142,9 @@ msgstr "Asking the server…"
 msgid "At the end of the song"
 msgstr "At the end of the song"
 
+msgid "At the top right of full screen, on a laptop."
+msgstr "At the top right of full screen, on a laptop."
+
 msgid "Audio books and podcasts start where you stopped."
 msgstr "Audio books and podcasts start where you stopped."
 
@@ -160,8 +166,20 @@ msgstr "Back to the editor"
 msgid "Bass boost"
 msgstr "Bass boost"
 
+msgid "Battery"
+msgstr "Battery"
+
+msgid "Battery {0} %"
+msgstr "Battery {0} %"
+
+msgid "Battery {0} %, charging"
+msgstr "Battery {0} %, charging"
+
 msgid "Before"
 msgstr "Before"
+
+msgid "Below 20 %"
+msgstr "Below 20 %"
 
 msgid "Black"
 msgstr "Black"
@@ -177,6 +195,9 @@ msgstr "Bookmark this position"
 
 msgid "Bookmarks"
 msgstr "Bookmarks"
+
+msgid "Brightness"
+msgstr "Brightness"
 
 msgid "Build"
 msgstr "Build"
@@ -838,6 +859,9 @@ msgstr "Offline"
 msgid "Offline and storage"
 msgstr "Offline and storage"
 
+msgid "On a MacBook with a notch, full screen also fills the strip beside the camera."
+msgstr "On a MacBook with a notch, full screen also fills the strip beside the camera."
+
 msgid "Only at the provider"
 msgstr "Only at the provider"
 
@@ -864,6 +888,9 @@ msgstr "Otherwise at most 1,280 pixels, scaled up. Saves graphics power."
 
 msgid "Output device"
 msgstr "Output device"
+
+msgid "Over the notch"
+msgstr "Over the notch"
 
 msgid "Password"
 msgstr "Password"
@@ -1105,6 +1132,9 @@ msgstr "Save as preset"
 msgid "Save as preset …"
 msgstr "Save as preset …"
 
+msgid "Save energy"
+msgstr "Save energy"
+
 msgid "Save the queue as a playlist"
 msgstr "Save the queue as a playlist"
 
@@ -1254,6 +1284,9 @@ msgstr "Starter presets"
 
 msgid "Stereo"
 msgstr "Stereo"
+
+msgid "Stop saving energy"
+msgstr "Stop saving energy"
 
 msgid "Streaming"
 msgstr "Streaming"

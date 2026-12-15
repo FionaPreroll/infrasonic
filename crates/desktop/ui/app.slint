@@ -1320,6 +1320,11 @@ export component App inherits Window {
             accessible-role: image;
             accessible-label: @tr("Visualizer");
         }
+        // Dimmed as the brightness slider says.
+        Rectangle {
+            background: black;
+            opacity: 1 - Vis.brightness;
+        }
         VisOverlay {
             full: true;
         }

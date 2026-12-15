@@ -117,6 +117,7 @@ pub struct Visualizer {
     pub timeout: u8,
     pub first_touch_shows: bool,
     pub cover_in_full: bool,
+    pub over_notch: bool,
     pub battery: Show,
     pub bluetooth_battery: bool,
     pub seconds: u32,

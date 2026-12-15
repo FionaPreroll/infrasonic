@@ -19,6 +19,12 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   the server follow when the playlist is opened or the player connects. The Offline page lists
   the playlists kept, to open, play or remove. The server's covers are kept on disk (up to
   256 MiB per server, in the cache folder), so they show again at once and while offline.
+- Desktop player: the full-screen visualizer shows a laptop's battery at the top right (below
+  20 % by default; Settings › Visualizer › Battery), dims the picture with the sun slider, and
+  saves energy (15 fps at half the resolution) with the leaf, by the new switch in Settings, and
+  by itself while the battery is below 20 %. On macOS, full screen also fills the strip beside
+  the notch (Settings › Visualizer › Over the notch, on by default).
+
 - Desktop player: Settings › Appearance › Navigation hides and moves the sections of the sidebar
   and the album lists below Albums, as in the other players; with a narrow window the first three
   sections are the tabs and the rest are under More. The album lists below Albums fold away with
@@ -615,6 +621,7 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 
 ### Fixed
 
+- Desktop player: after full screen on another screen, the window goes back where it stood.
 - All players: a song whose audio is damaged throughout (as in a copy that never finished, with
   zeros where the sound should be) is reported as damaged and skipped. Before, it ended at once
   without a word. The desktop player writes why a song was skipped to its log, so the error
