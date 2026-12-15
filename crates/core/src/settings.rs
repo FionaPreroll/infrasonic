@@ -423,6 +423,8 @@ pub struct Visualizer {
     pub first_touch_shows: bool,
     /// A small cover beside the title in full screen.
     pub cover_in_full: bool,
+    /// Full screen also fills the strip beside the camera notch of a MacBook (desktop player).
+    pub over_notch: bool,
     pub battery: Show,
     /// The battery of the Bluetooth output as well.
     pub bluetooth_battery: bool,
@@ -481,6 +483,7 @@ impl Default for Visualizer {
             timeout: 4,
             first_touch_shows: true,
             cover_in_full: false,
+            over_notch: true,
             battery: Show::Sometimes,
             bluetooth_battery: false,
             seconds: 30,

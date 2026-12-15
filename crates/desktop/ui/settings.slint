@@ -40,6 +40,8 @@ export enum Theme { system, light, dark, black }
 export struct SettingHit {
     group: Group,
     name: string,
+    // Only on macOS.
+    mac: bool,
 }
 
 // Every setting by its name, for the search; a test checks it against the rows and headings of the groups.
@@ -62,11 +64,14 @@ export global SettingIndex {
         { group: Group.visualizer, name: @tr("Picture") },
         { group: Group.visualizer, name: @tr("Frame rate") },
         { group: Group.visualizer, name: @tr("Full resolution") },
+        { group: Group.visualizer, name: @tr("Save energy") },
         { group: Group.visualizer, name: @tr("Show the frame rate") },
         { group: Group.visualizer, name: @tr("Picture delay") },
         { group: Group.visualizer, name: @tr("Full screen") },
         { group: Group.visualizer, name: @tr("Screen") },
         { group: Group.visualizer, name: @tr("Hide the controls after") },
+        { group: Group.visualizer, name: @tr("Over the notch"), mac: true },
+        { group: Group.visualizer, name: @tr("Battery") },
         { group: Group.visualizer, name: @tr("Title and cover") },
         { group: Group.visualizer, name: @tr("Collections") },
         { group: Group.visualizer, name: @tr("Starter presets") },

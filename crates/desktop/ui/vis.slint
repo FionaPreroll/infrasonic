@@ -29,7 +29,7 @@ export struct PresetSource {
 
 // What the controls show and what they ask for.
 // A setting of Settings › Visualizer, which `Vis.set` changes.
-export enum VisSetting { change, blend, new-on-song, scenes-in-all, rate, hd, show-fps, delay, screen, timeout, title, updates }
+export enum VisSetting { change, blend, new-on-song, scenes-in-all, rate, hd, show-fps, delay, screen, timeout, title, updates, battery, saver, over-notch }
 
 // A collection of presets of one's own: a folder or a ZIP archive, and how many presets it holds.
 export struct CollectionRow {
@@ -75,6 +75,19 @@ export global Vis {
     // Seconds the controls stay after the pointer stops; the frame rate, where it is shown.
     in property <int> timeout: 4;
     in property <string> fps;
+    // The laptop's battery in percent (-1 none) and whether it charges; when full screen shows it: never (0),
+    // below 20 % (1) or always (2).
+    in property <int> battery: -1;
+    in property <bool> charging;
+    in property <int> battery-shown: 1;
+    // Saving energy as chosen, and whether it saves now (also by itself while the battery runs low).
+    in property <bool> saver;
+    in property <bool> saving;
+    // How bright the picture is in full screen, 0.1 to 1; it starts at 1 each time.
+    in-out property <float> brightness: 1;
+    // On macOS: full screen also over the strip beside the notch.
+    in property <bool> mac;
+    in property <bool> over-notch: true;
     callback set-full(bool);
     // Settings › Visualizer: how presets change (an index: by hand, then `vis::CHANGE`), the blend in tenths of a
     // second, the frame rate (Auto, then `vis::RATES`), the delay, the screens there are (the first "" for the
@@ -256,6 +269,79 @@ component GlassSlider inherits Rectangle {
     }
 }
 
+// How bright the full-screen picture is, on the dark glass; a click or a drag sets it.
+component BrightnessSlider inherits Rectangle {
+    accessible-role: slider;
+    accessible-label: @tr("Brightness");
+    accessible-value: round(Vis.brightness * 100) + " %";
+    accessible-value-minimum: 10;
+    accessible-value-maximum: 100;
+    accessible-value-step: 10;
+    accessible-action-increment => { Vis.brightness = min(1, Vis.brightness + 0.1); }
+    accessible-action-decrement => { Vis.brightness = max(0.1, Vis.brightness - 0.1); }
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: #ffffff33;
+        Rectangle {
+            x: 0;
+            width: parent.width * Vis.brightness;
+            border-radius: 2px;
+            background: touch.has-hover || touch.pressed ? #C8B6FF : #ffffffd9;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        function set() {
+            Vis.brightness = clamp(self.mouse-x / root.width, 0.1, 1);
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                self.set();
+            }
+        }
+        moved => {
+            if self.pressed {
+                self.set();
+            }
+        }
+    }
+}
+
+// The laptop's battery at the top right of full screen: amber below 20 %, a flash while it charges.
+component BatteryLevel inherits HorizontalLayout {
+    property <color> tint: Vis.battery < 20 && !Vis.charging ? #FFB300 : #ffffffd9;
+    spacing: 6px;
+    accessible-role: text;
+    accessible-label: Vis.charging ? @tr("Battery {0} %, charging", Vis.battery) : @tr("Battery {0} %", Vis.battery);
+    Rectangle {
+        width: 22px;
+        height: 22px;
+        Icon {
+            icon: Icons.battery;
+            color: root.tint;
+            width: 22px;
+            height: 22px;
+        }
+        // The charge, inside the outline.
+        Rectangle {
+            x: 4px * 22 / 24 + 1px;
+            y: 8px * 22 / 24 + 1px;
+            width: (12px * 22 / 24 - 2px) * clamp(Vis.battery, 0, 100) / 100;
+            height: 8px * 22 / 24 - 2px;
+            border-radius: 1px;
+            background: root.tint;
+        }
+    }
+    Text {
+        text: Vis.charging ? "⚡ " + Vis.battery + " %" : Vis.battery + " %";
+        color: root.tint;
+        font-size: 13px;
+        vertical-alignment: center;
+    }
+}
+
 // Over the picture: the arrows and, at the bottom, the bar with the preset on screen; they show while the pointer
 // moves and fade a few seconds after. A double click makes the preset a favorite, or no longer.
 export component VisOverlay inherits Rectangle {
@@ -361,9 +447,15 @@ export component VisOverlay inherits Rectangle {
             }
         }
     }
+    property <bool> battery: root.full && Vis.battery >= 0 && (Vis.battery-shown == 2 || (Vis.battery-shown == 1 && Vis.battery < 20));
+    if root.battery: BatteryLevel {
+        x: root.width - self.preferred-width - 24px;
+        y: 24px;
+        height: 22px;
+    }
     if Vis.fps != "": Text {
         x: root.width - self.width - 20px;
-        y: 16px;
+        y: root.battery ? 52px : 16px;
         text: Vis.fps;
         color: #ffffffb3;
         font-size: 12px;
@@ -499,6 +591,24 @@ export component VisOverlay inherits Rectangle {
                     color: #ffffffb3;
                     font-size: 12px;
                     vertical-alignment: center;
+                }
+                if root.full: GlassDivider { }
+                if root.full: Icon {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.sun;
+                    color: #ffffffb3;
+                    width: 16px;
+                    height: 16px;
+                }
+                if root.full: BrightnessSlider {
+                    width: 80px;
+                }
+                if root.full: GlassButton {
+                    icon: Icons.leaf;
+                    name: Vis.saving ? @tr("Stop saving energy") : @tr("Save energy");
+                    solid: Vis.saving;
+                    on: Vis.saving;
+                    clicked => { Vis.set(VisSetting.saver, Vis.saving ? 0 : 1); }
                 }
                 if root.full: GlassDivider { }
                 GlassButton {
@@ -1232,6 +1342,16 @@ export component VisualizerGroup inherits VerticalLayout {
         }
     }
     SettingRow {
+        name: @tr("Save energy");
+        hint: @tr("15 fps at half the resolution. Also by itself while the battery is below 20 %; the leaf in full screen switches it.");
+        Switch {
+            name: @tr("Save energy");
+            y: (parent.height - self.height) / 2;
+            on: Vis.saver;
+            toggled(on) => { Vis.set(VisSetting.saver, on ? 1 : 0); }
+        }
+    }
+    SettingRow {
         name: @tr("Show the frame rate");
         Switch {
             name: @tr("Show the frame rate");
@@ -1275,6 +1395,27 @@ export component VisualizerGroup inherits VerticalLayout {
             options: [@tr("{0} s", 2), @tr("{0} s", 4), @tr("{0} s", 8), @tr("{0} s", 15), @tr("{0} s", 30)];
             selected: Vis.timeout-choice;
             chosen(i) => { Vis.set(VisSetting.timeout, i); }
+        }
+    }
+    if Vis.mac: SettingRow {
+        name: @tr("Over the notch");
+        hint: @tr("On a MacBook with a notch, full screen also fills the strip beside the camera.");
+        Switch {
+            name: @tr("Over the notch");
+            y: (parent.height - self.height) / 2;
+            on: Vis.over-notch;
+            toggled(on) => { Vis.set(VisSetting.over-notch, on ? 1 : 0); }
+        }
+    }
+    SettingRow {
+        name: @tr("Battery");
+        hint: @tr("At the top right of full screen, on a laptop.");
+        Select {
+            name: @tr("Battery");
+            y: (parent.height - self.height) / 2;
+            options: [@tr("Never"), @tr("Below 20 %"), @tr("Always")];
+            selected: Vis.battery-shown;
+            chosen(i) => { Vis.set(VisSetting.battery, i); }
         }
     }
     SettingRow {
