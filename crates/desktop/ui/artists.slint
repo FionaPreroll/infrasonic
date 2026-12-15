@@ -4,7 +4,8 @@
 
 import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
-import { Button, Cover, Icon, IconButton, Icons, Segmented } from "widgets.slint";
+import { Button, Cover, Icon, IconButton, Icons, Jump, JumpBar, Segmented } from "widgets.slint";
+export { Jump }
 import { AlbumRow, AlbumTile, Page, PageTitle, SongItem, SongRow, Source } from "library.slint";
 
 export struct ArtistCard {
@@ -22,12 +23,6 @@ export struct ArtistCard {
 export struct ArtistLine {
     letter: string,
     cards: [ArtistCard],
-}
-
-// Where a letter's head is in the list.
-export struct Jump {
-    letter: string,
-    y: length,
 }
 
 export struct ArtistHead {
@@ -197,7 +192,7 @@ export component ArtistsPage inherits Rectangle {
             alignment: start;
             Segmented {
                 name: @tr("Local");
-                options: [@tr("Albums"), @tr("Artists"), @tr("Folders")];
+                options: [@tr("Albums"), @tr("Artists"), @tr("Songs"), @tr("Folders")];
                 selected: 1;
                 chosen(i) => { root.tab(i); }
             }
@@ -230,27 +225,10 @@ export component ArtistsPage inherits Rectangle {
                     }
                 }
             }
-            if root.jumps.length > 1 && root.width >= Tokens.layout-medium: VerticalLayout {
-                width: 28px;
-                padding-right: 8px;
-                alignment: start;
-                for jump in root.jumps: Rectangle {
-                    height: 17px;
-                    accessible-role: button;
-                    accessible-label: jump.letter;
-                    accessible-action-default => { list.content-y = -min(jump.y, max(0, list.content-height - list.visible-height)); }
-                    jump-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { list.content-y = -min(jump.y, max(0, list.content-height - list.visible-height)); }
-                    }
-                    Text {
-                        text: jump.letter;
-                        color: jump-touch.has-hover ? Tokens.accent : Tokens.text-2;
-                        font-size: 11px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                }
+            if root.jumps.length > 1 && root.width >= Tokens.layout-medium: JumpBar {
+                jumps: root.jumps;
+                at: -list.content-y;
+                jump(y) => { list.content-y = -min(y, max(0, list.content-height - list.visible-height)); }
             }
         }
     }

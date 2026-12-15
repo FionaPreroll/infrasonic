@@ -10,6 +10,13 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 
 ### Added
 
+- Desktop player: Settings › Appearance › Navigation hides and moves the sections of the sidebar
+  and the album lists below Albums, as in the other players; with a narrow window the first three
+  sections are the tabs and the rest are under More. The album lists below Albums fold away with
+  the arrow beside it (also in the web player), and the albums page then shows them as chips. The
+  choice is kept in `config.toml`, which the terminal player shares.
+- Desktop player: Local has a Songs tab with the local songs by title, and both it and Songs
+  without a server have the letters at the right to jump, or drag along, to a first letter.
 - Desktop player: music files open with it from Finder, Explorer and Linux file managers ("Open
   with", or a double click where it is the default), also ones outside the music folders; they
   play at once, with the cover and `.lrc` lyrics beside them. Files opened while the player runs

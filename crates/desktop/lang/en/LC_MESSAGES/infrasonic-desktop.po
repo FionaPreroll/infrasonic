@@ -76,6 +76,9 @@ msgstr "Album"
 msgid "Album artist"
 msgstr "Album artist"
 
+msgid "Album lists"
+msgstr "Album lists"
+
 msgid "Albums"
 msgstr "Albums"
 
@@ -343,6 +346,9 @@ msgstr "Downloading"
 msgid "Downloading · {0} of {1}"
 msgstr "Downloading · {0} of {1}"
 
+msgid "Drag a handle to move a section; the switch shows or hides it."
+msgstr "Drag a handle to move a section; the switch shows or hides it."
+
 msgid "Edit description"
 msgstr "Edit description"
 
@@ -504,6 +510,9 @@ msgstr "Gray"
 
 msgid "Grid"
 msgstr "Grid"
+
+msgid "Hide album lists"
+msgstr "Hide album lists"
 
 msgid "Hide password"
 msgstr "Hide password"
@@ -720,6 +729,9 @@ msgstr "Name of the preset"
 
 msgid "Name of the station"
 msgstr "Name of the station"
+
+msgid "Navigation"
+msgstr "Navigation"
 
 msgid "Never"
 msgstr "Never"
@@ -1152,6 +1164,9 @@ msgstr "Shift"
 
 msgid "Short"
 msgstr "Short"
+
+msgid "Show album lists"
+msgstr "Show album lists"
 
 msgid "Show folder"
 msgstr "Show folder"

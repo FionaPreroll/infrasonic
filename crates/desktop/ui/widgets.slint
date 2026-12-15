@@ -812,3 +812,53 @@ export component Field inherits VerticalLayout {
         wrap: word-wrap;
     }
 }
+
+// Where a letter's first line is in a list.
+export struct Jump {
+    letter: string,
+    y: length,
+}
+
+// The first letters of a list at its right (artists, local songs): a click on one, or dragging along them, scrolls
+// to its first line; the letter at the top of the list is marked.
+export component JumpBar inherits Rectangle {
+    in property <[Jump]> jumps;
+    // How far the list is scrolled.
+    in property <length> at;
+    callback jump(length);
+    property <length> step: min(17px, root.height / max(1, root.jumps.length));
+    property <int> hovered: touch.has-hover ? root.index(touch.mouse-y) : -1;
+    width: 28px;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.jump(root.jumps[root.index(self.mouse-y)].y);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.jump(root.jumps[root.index(self.mouse-y)].y);
+            }
+        }
+    }
+    for jump[i] in root.jumps: Rectangle {
+        y: i * root.step;
+        height: root.step;
+        accessible-role: button;
+        accessible-label: jump.letter;
+        accessible-action-default => { root.jump(jump.y); }
+        property <bool> marked: root.at >= jump.y - 1px && (i == root.jumps.length - 1 || root.at < root.jumps[i + 1].y - 1px);
+        Text {
+            text: jump.letter;
+            color: parent.marked ? Tokens.accent : i == root.hovered ? Tokens.text : Tokens.text-2;
+            font-size: 11px;
+            font-weight: parent.marked ? 700 : 400;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    function index(y: length) -> int {
+        return clamp(floor(y / root.step), 0, root.jumps.length - 1);
+    }
+}

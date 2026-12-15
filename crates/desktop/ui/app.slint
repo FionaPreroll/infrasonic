@@ -38,18 +38,27 @@ import { Radio, RadioPage, StationLine } from "radio.slint";
 export { Radio, StationLine }
 import { ShareDialog, ShareLine, ShareNote, Shares, SharesPage } from "shares.slint";
 export { ShareLine, Shares }
+import { AlbumList, ListRow, NavNames, NavRow, Section } from "nav.slint";
+export { AlbumList, ListRow, NavRow, Section }
+import { SongSizes } from "library.slint";
+export { SongSizes }
 
 // `more` holds, in the compact layout, the sections the tabs have no room for.
 export enum View { albums, album, artists, artist, songs, genres, genre, playlists, playlist, folders, podcasts, podcast, radio, shares, offline, bookmarks, search, settings, more }
-
-// The album lists (NAV-structure); recently played and most played are the server's alone, local the local
-// library's albums beside the server's.
-export enum AlbumList { all, random, favorites, recent, played, frequent, highest, years, local }
 
 // The library's pages: what they show and what they ask the player to do.
 export global Library {
     in-out property <View> view;
     in-out property <AlbumList> list;
+    // The sections shown, in the user's order (NAV-config); in the compact layout the first of them as tabs and
+    // the rest under More.
+    in property <[Section]> sections;
+    in property <[Section]> bar;
+    in property <[Section]> rest;
+    // The album lists shown below Albums, and whether they are folded away there.
+    in property <[AlbumList]> lists;
+    in property <bool> lists-folded;
+    callback fold(bool);
     in property <[AlbumRow]> album-rows;
     in property <int> album-count;
     in property <int> song-count;
@@ -148,6 +157,10 @@ export global Library {
     // local library's.
     in-out property <bool> artists-local;
     callback show-local-artists;
+    // The local library's songs, by title, and where each first letter begins in them.
+    in property <bool> songs-local;
+    in property <[Jump]> song-jumps;
+    callback show-local-songs;
     callback show-folders;
     // The server's folders (LIB-folders).
     callback show-server-folders;
@@ -183,7 +196,65 @@ export global Library {
     callback answer(Ask, string);
 
     public pure function list-name(list: AlbumList) -> string {
-        return list == AlbumList.random ? @tr("Random") : list == AlbumList.favorites ? @tr("Favorites") : list == AlbumList.recent ? @tr("Recently added") : list == AlbumList.played ? @tr("Recently played") : list == AlbumList.frequent ? @tr("Most played") : list == AlbumList.highest ? @tr("Top rated") : list == AlbumList.years ? @tr("Years") : list == AlbumList.local ? @tr("Local") : @tr("All");
+        return NavNames.list(list);
+    }
+}
+
+// The sections of the sidebar, the rail, the tabs and More: where each leads and whether it is open.
+global Sections {
+    public pure function icon(s: Section) -> string {
+        // Without a server, Folders are the local library's.
+        return s == Section.folders && !Library.server ? Icons.folder : NavNames.icon(s);
+    }
+    public pure function current(s: Section) -> bool {
+        return s == Section.albums ? (Library.view == View.albums || Library.view == View.album) && Library.list != AlbumList.local
+            : s == Section.artists ? (Library.view == View.artists || Library.view == View.artist) && !Library.artists-local
+            : s == Section.songs ? Library.view == View.songs && !Library.songs-local
+            : s == Section.genres ? Library.view == View.genres || Library.view == View.genre
+            : s == Section.playlists ? Library.view == View.playlists || Library.view == View.playlist
+            : s == Section.folders ? Library.view == View.folders && (Folders.server || !Library.server)
+            : s == Section.local ? (Library.view == View.albums && Library.list == AlbumList.local) || (Library.view == View.folders && !Folders.server) || ((Library.view == View.artists || Library.view == View.artist) && Library.artists-local) || (Library.view == View.songs && Library.songs-local)
+            : s == Section.podcasts ? Library.view == View.podcasts || Library.view == View.podcast
+            : s == Section.radio ? Library.view == View.radio
+            : s == Section.shares ? Library.view == View.shares
+            : s == Section.bookmarks ? Library.view == View.bookmarks
+            : Library.view == View.offline;
+    }
+    // Whether the page open is one of a tab's in the compact layout.
+    public pure function in-bar() -> bool {
+        return (Library.bar.length > 0 && Sections.current(Library.bar[0])) || (Library.bar.length > 1 && Sections.current(Library.bar[1])) || (Library.bar.length > 2 && Sections.current(Library.bar[2]));
+    }
+    public function go(s: Section) {
+        Player.visualizer = false;
+        if s == Section.albums {
+            Library.show-list(Library.list != AlbumList.local ? Library.list : Library.lists.length > 0 ? Library.lists[0] : AlbumList.all);
+        } else if s == Section.artists {
+            Library.show-artists();
+        } else if s == Section.songs {
+            Library.show-songs();
+        } else if s == Section.genres {
+            Library.show-genres();
+        } else if s == Section.playlists {
+            Library.show-playlists();
+        } else if s == Section.folders {
+            if Library.server {
+                Library.show-server-folders();
+            } else {
+                Library.show-folders();
+            }
+        } else if s == Section.local {
+            Library.show-list(AlbumList.local);
+        } else if s == Section.podcasts {
+            Podcasts.show();
+        } else if s == Section.radio {
+            Radio.show();
+        } else if s == Section.shares {
+            Shares.show();
+        } else if s == Section.bookmarks {
+            Library.show-bookmarks();
+        } else {
+            Library.view = View.offline;
+        }
     }
 }
 
@@ -379,19 +450,21 @@ component ListChips inherits HorizontalLayout {
     }
 }
 
-// Local music beside a server: its albums, artists and folders.
+// Local music beside a server: its albums, artists, songs and folders.
 component LocalTabs inherits HorizontalLayout {
     in property <int> selected;
     alignment: start;
     Segmented {
         name: @tr("Local");
-        options: [@tr("Albums"), @tr("Artists"), @tr("Folders")];
+        options: [@tr("Albums"), @tr("Artists"), @tr("Songs"), @tr("Folders")];
         selected: root.selected;
         chosen(i) => {
             if i == 0 {
                 Library.show-list(AlbumList.local);
             } else if i == 1 {
                 Library.show-local-artists();
+            } else if i == 2 {
+                Library.show-local-songs();
             } else {
                 Library.show-folders();
             }
@@ -413,7 +486,7 @@ component FoldersView inherits VerticalLayout {
             count: Folders.server && Folders.songs == 0 ? "" : @tr("{n} song" | "{n} songs" % Folders.songs);
         }
         if Library.server && !Folders.server: LocalTabs {
-            selected: 2;
+            selected: 3;
         }
         // The server's music folders, where it has several.
         if Folders.server && Folders.roots.length > 1: HorizontalLayout {
@@ -545,8 +618,14 @@ component SongsView inherits VerticalLayout {
         padding-left: root.pad;
         padding-right: root.pad;
         PageTitle {
-            title: @tr("Songs");
+            title: Library.songs-local ? @tr("Local") : @tr("Songs");
             count: Library.complete ? @tr("{n} song" | "{n} songs" % Library.song-count) : "";
+        }
+    }
+    if Library.songs-local: HorizontalLayout {
+        padding-left: root.pad;
+        LocalTabs {
+            selected: 2;
         }
     }
     if Library.problem: Problem {
@@ -555,6 +634,7 @@ component SongsView inherits VerticalLayout {
     SongList {
         vertical-stretch: 1;
         songs: Library.songs;
+        jumps: Library.song-jumps;
         scroll <=> Library.songs-scroll;
         playing: Library.playing;
         pad: root.pad - Tokens.space * 3;
@@ -625,7 +705,7 @@ component GenreView inherits VerticalLayout {
     }
 }
 
-// The sections the compact layout's tabs have no room for.
+// The sections the compact layout's tabs have no room for, and Settings.
 component MoreView inherits VerticalLayout {
     in property <length> pad;
     padding-left: root.pad;
@@ -637,55 +717,10 @@ component MoreView inherits VerticalLayout {
         title: @tr("More");
     }
     Rectangle { height: 16px; }
-    NavItem {
-        icon: Icons.genres;
-        name: @tr("Genres");
-        clicked => { Library.show-genres(); }
-    }
-    if Library.server: NavItem {
-        icon: Icons.playlists;
-        name: @tr("Playlists");
-        clicked => { Library.show-playlists(); }
-    }
-    if Library.server: NavItem {
-        icon: Icons.folder-tree;
-        name: @tr("Folders");
-        clicked => { Library.show-server-folders(); }
-    }
-    if Library.server: NavItem {
-        icon: Icons.folder;
-        name: @tr("Local");
-        clicked => { Library.show-list(AlbumList.local); }
-    }
-    if Library.server && Podcasts.can: NavItem {
-        icon: Icons.podcast;
-        name: @tr("Podcasts");
-        clicked => { Podcasts.show(); }
-    }
-    if Library.server && Radio.can: NavItem {
-        icon: Icons.radio;
-        name: @tr("Radio");
-        clicked => { Radio.show(); }
-    }
-    if Library.server && Shares.can: NavItem {
-        icon: Icons.share;
-        name: @tr("Shares");
-        clicked => { Shares.show(); }
-    }
-    if !Library.server: NavItem {
-        icon: Icons.folder;
-        name: @tr("Folders");
-        clicked => { Library.show-folders(); }
-    }
-    if Library.server: NavItem {
-        icon: Icons.download;
-        name: @tr("Offline");
-        clicked => { Library.view = View.offline; }
-    }
-    if Library.server: NavItem {
-        icon: Icons.bookmark;
-        name: @tr("Bookmarks");
-        clicked => { Library.show-bookmarks(); }
+    for section in Library.rest: NavItem {
+        icon: Sections.icon(section);
+        name: NavNames.section(section);
+        clicked => { Sections.go(section); }
     }
     NavItem {
         icon: Icons.settings;
@@ -804,8 +839,6 @@ export component App inherits Window {
     property <bool> compact: root.width < Tokens.layout-medium;
     property <length> side: root.expanded ? 240px : root.compact ? 0 : 88px;
     property <length> pad: root.compact ? Page.padding-narrow : Page.padding;
-    // The album lists there are: the server's, or the local library's.
-    property <[AlbumList]> lists: Library.server ? [AlbumList.all, AlbumList.random, AlbumList.favorites, AlbumList.highest, AlbumList.recent, AlbumList.played, AlbumList.frequent, AlbumList.years] : [AlbumList.all, AlbumList.random, AlbumList.favorites, AlbumList.recent, AlbumList.years];
     // The album grid: as many covers side by side as fit at their least width, sharing the room.
     // The side panel at the player, beside the page where there is room.
     property <bool> beside: Queue.panel != Panel.closed && root.expanded;
@@ -972,104 +1005,56 @@ export component App inherits Window {
                                 current: Library.view == View.search;
                                 clicked => { Player.visualizer = false; Library.view = View.search; }
                             }
-                            NavItem {
-                                icon: Icons.albums;
-                                name: root.expanded ? @tr("Albums") : "";
-                                label: @tr("Albums");
-                                current: !root.expanded && (Library.view == View.albums || Library.view == View.album) && Library.list != AlbumList.local;
-                                clicked => { Player.visualizer = false; Library.show-list(Library.list == AlbumList.local ? AlbumList.all : Library.list); }
-                            }
-                            if root.expanded: VerticalLayout {
+                            for section in Library.sections: VerticalLayout {
                                 spacing: 2px;
-                                for list in root.lists: SubItem {
-                                    name: Library.list-name(list);
-                                    current: Library.view == View.albums && Library.list == list;
-                                    clicked => { Player.visualizer = false; Library.show-list(list); }
+                                if section != Section.albums || !root.expanded: NavItem {
+                                    icon: Sections.icon(section);
+                                    name: root.expanded ? NavNames.section(section) : "";
+                                    label: NavNames.section(section);
+                                    current: Sections.current(section) && (section != Section.albums || !root.expanded);
+                                    clicked => { Sections.go(section); }
                                 }
-                            }
-                            NavItem {
-                                icon: Icons.artists;
-                                name: root.expanded ? @tr("Artists") : "";
-                                label: @tr("Artists");
-                                current: (Library.view == View.artists || Library.view == View.artist) && !Library.artists-local;
-                                clicked => { Player.visualizer = false; Library.show-artists(); }
-                            }
-                            NavItem {
-                                icon: Icons.songs;
-                                name: root.expanded ? @tr("Songs") : "";
-                                label: @tr("Songs");
-                                current: Library.view == View.songs;
-                                clicked => { Player.visualizer = false; Library.show-songs(); }
-                            }
-                            NavItem {
-                                icon: Icons.genres;
-                                name: root.expanded ? @tr("Genres") : "";
-                                label: @tr("Genres");
-                                current: Library.view == View.genres || Library.view == View.genre;
-                                clicked => { Player.visualizer = false; Library.show-genres(); }
-                            }
-                            if Library.server: NavItem {
-                                icon: Icons.playlists;
-                                name: root.expanded ? @tr("Playlists") : "";
-                                label: @tr("Playlists");
-                                current: Library.view == View.playlists || Library.view == View.playlist;
-                                clicked => { Player.visualizer = false; Library.show-playlists(); }
-                            }
-                            if Library.server: NavItem {
-                                icon: Icons.folder-tree;
-                                name: root.expanded ? @tr("Folders") : "";
-                                label: @tr("Folders");
-                                current: Library.view == View.folders && Folders.server;
-                                clicked => { Player.visualizer = false; Library.show-server-folders(); }
-                            }
-                            if Library.server: NavItem {
-                                icon: Icons.folder;
-                                name: root.expanded ? @tr("Local") : "";
-                                label: @tr("Local");
-                                current: (Library.view == View.albums && Library.list == AlbumList.local) || (Library.view == View.folders && !Folders.server) || ((Library.view == View.artists || Library.view == View.artist) && Library.artists-local);
-                                clicked => { Player.visualizer = false; Library.show-list(AlbumList.local); }
-                            }
-                            if Library.server && Podcasts.can: NavItem {
-                                icon: Icons.podcast;
-                                name: root.expanded ? @tr("Podcasts") : "";
-                                label: @tr("Podcasts");
-                                current: Library.view == View.podcasts || Library.view == View.podcast;
-                                clicked => { Player.visualizer = false; Podcasts.show(); }
-                            }
-                            if Library.server && Radio.can: NavItem {
-                                icon: Icons.radio;
-                                name: root.expanded ? @tr("Radio") : "";
-                                label: @tr("Radio");
-                                current: Library.view == View.radio;
-                                clicked => { Player.visualizer = false; Radio.show(); }
-                            }
-                            if Library.server && Shares.can: NavItem {
-                                icon: Icons.share;
-                                name: root.expanded ? @tr("Shares") : "";
-                                label: @tr("Shares");
-                                current: Library.view == View.shares;
-                                clicked => { Player.visualizer = false; Shares.show(); }
-                            }
-                            if !Library.server: NavItem {
-                                icon: Icons.folder;
-                                name: root.expanded ? @tr("Folders") : "";
-                                label: @tr("Folders");
-                                current: Library.view == View.folders;
-                                clicked => { Player.visualizer = false; Library.show-folders(); }
-                            }
-                            if Library.server: NavItem {
-                                icon: Icons.download;
-                                name: root.expanded ? @tr("Offline") : "";
-                                label: @tr("Offline");
-                                current: Library.view == View.offline;
-                                clicked => { Player.visualizer = false; Library.view = View.offline; }
-                            }
-                            if Library.server: NavItem {
-                                icon: Icons.bookmark;
-                                name: root.expanded ? @tr("Bookmarks") : "";
-                                label: @tr("Bookmarks");
-                                current: Library.view == View.bookmarks;
-                                clicked => { Player.visualizer = false; Library.show-bookmarks(); }
+                                // Albums with its lists below, which fold away.
+                                if section == Section.albums && root.expanded: Rectangle {
+                                    height: 36px;
+                                    NavItem {
+                                        icon: Icons.albums;
+                                        name: @tr("Albums");
+                                        current: Library.lists-folded && Sections.current(Section.albums);
+                                        clicked => { Sections.go(Section.albums); }
+                                    }
+                                    Rectangle {
+                                        x: parent.width - self.width - 4px;
+                                        y: (parent.height - self.height) / 2;
+                                        width: 28px;
+                                        height: 28px;
+                                        border-radius: Tokens.radius-control;
+                                        background: fold-touch.has-hover ? Tokens.hover : transparent;
+                                        accessible-role: button;
+                                        accessible-label: Library.lists-folded ? @tr("Show album lists") : @tr("Hide album lists");
+                                        accessible-action-default => { Library.fold(!Library.lists-folded); }
+                                        fold-touch := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { Library.fold(!Library.lists-folded); }
+                                        }
+                                        Icon {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            width: 16px;
+                                            height: 16px;
+                                            icon: Library.lists-folded ? Icons.chevron-right : Icons.chevron-down;
+                                            color: fold-touch.has-hover ? Tokens.text : Tokens.text-3;
+                                        }
+                                    }
+                                }
+                                if section == Section.albums && root.expanded && !Library.lists-folded: VerticalLayout {
+                                    spacing: 2px;
+                                    for list in Library.lists: SubItem {
+                                        name: Library.list-name(list);
+                                        current: Library.view == View.albums && Library.list == list;
+                                        clicked => { Player.visualizer = false; Library.show-list(list); }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1102,8 +1087,9 @@ export component App inherits Window {
                     VisOverlay { }
                 }
                 if !Player.visualizer && Library.view == View.albums: AlbumsView {
-                    expanded: root.expanded;
-                    lists: Library.list == AlbumList.local ? [] : root.lists;
+                    // Where the sidebar does not show the album lists, the page does, as chips.
+                    expanded: root.expanded && !Library.lists-folded;
+                    lists: Library.list == AlbumList.local ? [] : Library.lists;
                     pad: root.pad;
                     tile: root.tile;
                 }
@@ -1146,6 +1132,8 @@ export component App inherits Window {
                         if i == 0 {
                             Library.show-list(AlbumList.local);
                         } else if i == 2 {
+                            Library.show-local-songs();
+                        } else if i == 3 {
                             Library.show-folders();
                         }
                     }
@@ -1294,23 +1282,11 @@ export component App inherits Window {
                 background: Tokens.line;
             }
             HorizontalLayout {
-                Tab {
-                    icon: Icons.albums;
-                    name: @tr("Albums");
-                    current: (Library.view == View.albums || Library.view == View.album) && Library.list != AlbumList.local;
-                    clicked => { Player.visualizer = false; Library.show-list(Library.list == AlbumList.local ? AlbumList.all : Library.list); }
-                }
-                Tab {
-                    icon: Icons.artists;
-                    name: @tr("Artists");
-                    current: (Library.view == View.artists || Library.view == View.artist) && !Library.artists-local;
-                    clicked => { Player.visualizer = false; Library.show-artists(); }
-                }
-                Tab {
-                    icon: Icons.songs;
-                    name: @tr("Songs");
-                    current: Library.view == View.songs;
-                    clicked => { Player.visualizer = false; Library.show-songs(); }
+                for section in Library.bar: Tab {
+                    icon: Sections.icon(section);
+                    name: NavNames.section(section);
+                    current: Sections.current(section);
+                    clicked => { Sections.go(section); }
                 }
                 Tab {
                     icon: Icons.search;
@@ -1321,7 +1297,7 @@ export component App inherits Window {
                 Tab {
                     icon: Icons.more;
                     name: @tr("More");
-                    current: Library.view == View.more || Library.view == View.settings || Library.view == View.genres || Library.view == View.genre || Library.view == View.playlists || Library.view == View.playlist || Library.view == View.offline || Library.view == View.bookmarks || Library.view == View.folders || Library.view == View.podcasts || Library.view == View.podcast || Library.view == View.radio || Library.view == View.shares || Library.artists-local || (Library.view == View.albums && Library.list == AlbumList.local);
+                    current: Library.view != View.search && !Sections.in-bar();
                     clicked => { Player.visualizer = false; Library.view = View.more; }
                 }
             }

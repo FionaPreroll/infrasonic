@@ -951,6 +951,82 @@ mod tests {
         playing.state = PlayState::Playing;
         screen.desktop.borrow_mut().follow(&playing);
         screen.shoot("songs-medium", 800, 1000);
+        // The local songs are by title: the letters at the right begin where their first song is.
+        let jumps: Vec<_> = lib.get_song_jumps().iter().collect();
+        assert!(jumps.len() > 1, "{} letters", jumps.len());
+        assert_eq!(jumps[0].y, 0.0);
+        assert!(jumps.windows(2).all(|w| w[0].y < w[1].y));
+        screen.shoot("songs", 1280, 800);
+
+        // The sidebar as set in Settings › Appearance (NAV-config): Genres hidden, Songs first, the album lists
+        // folded away and shown as chips on the albums page instead; the last section shown stays.
+        ui.global::<Settings>().set_group(Group::Appearance);
+        lib.set_view(View::Settings);
+        screen.shoot("settings-appearance", 1280, 1100);
+        let sections = |lib: &Library| lib.get_sections().iter().collect::<Vec<_>>();
+        use crate::ui::Section;
+        assert_eq!(
+            sections(&lib),
+            [
+                Section::Albums,
+                Section::Artists,
+                Section::Songs,
+                Section::Genres,
+                Section::Folders
+            ]
+        );
+        screen.desktop.borrow_mut().nav_shown(3, false);
+        screen.desktop.borrow_mut().nav_move(2, -2);
+        screen.desktop.borrow_mut().list_shown(1, false);
+        screen.desktop.borrow_mut().fold_lists(true);
+        assert_eq!(
+            sections(&lib),
+            [
+                Section::Songs,
+                Section::Albums,
+                Section::Artists,
+                Section::Folders
+            ]
+        );
+        assert_eq!(lib.get_bar().row_count(), 3);
+        assert_eq!(
+            lib.get_rest().iter().collect::<Vec<_>>(),
+            [Section::Folders]
+        );
+        assert!(lib.get_lists_folded());
+        assert!(!lib.get_lists().iter().any(|l| l == AlbumList::Random));
+        let nav = Config::load(&config_path)
+            .expect("config")
+            .appearance
+            .navigation;
+        assert!(nav.albums_folded);
+        assert_eq!(
+            nav.visible(|_| true)[..2],
+            [
+                infrasonic_core::settings::Section::Songs,
+                infrasonic_core::settings::Section::Albums
+            ]
+        );
+        screen.shoot("settings-navigation", 1280, 1100);
+        screen.desktop.borrow_mut().show_list(AlbumList::All);
+        screen.shoot("albums-folded", 1280, 800);
+        for i in 0..4 {
+            screen.desktop.borrow_mut().nav_shown(i, false);
+        }
+        assert_eq!(sections(&lib).len(), 1, "one stays");
+        for i in 0..5 {
+            screen.desktop.borrow_mut().nav_shown(i, true);
+        }
+        screen.desktop.borrow_mut().nav_move(0, 2);
+        screen.desktop.borrow_mut().list_shown(1, true);
+        screen.desktop.borrow_mut().fold_lists(false);
+        assert_eq!(
+            Config::load(&config_path)
+                .expect("config")
+                .appearance
+                .navigation,
+            infrasonic_core::settings::Navigation::default()
+        );
 
         // Artists by letter, an artist with its albums, the genres and a genre's albums and songs.
         screen.desktop.borrow_mut().show_artists();
@@ -1664,6 +1740,16 @@ mod tests {
             );
             if name == "navidrome" {
                 screen.shoot("local-artists", 1280, 800);
+            }
+            // Its songs, by title, with the letters to jump to.
+            screen.desktop.borrow_mut().show_local_songs();
+            screen.settle(1280, 800);
+            assert!(lib.get_songs_local() && !lib.get_artists_local());
+            assert_eq!(lib.get_view(), View::Songs);
+            assert_eq!(lib.get_song_count() as usize, library.len());
+            assert!(lib.get_song_jumps().row_count() > 1);
+            if name == "navidrome" {
+                screen.shoot("local-songs", 1280, 800);
             }
             screen.desktop.borrow_mut().show_artists();
             screen.settle(1280, 800);

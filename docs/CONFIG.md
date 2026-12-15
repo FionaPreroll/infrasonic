@@ -110,7 +110,7 @@ Shared by every player (Settings › Playback).
 | `theme` | `"system"`, `"light"`, `"dark"` or `"black"`. | `"system"` |
 | `language` | `"en"`, `"de"` or `"auto"` (from the system). | `"auto"` |
 | `dynamic_color` | Colours from the wallpaper. Android only. | `false` |
-| `navigation` | The sections and album lists in your order, each shown or not (Settings › Appearance). Left out of the file while it is the default. | every one, shown |
+| `navigation` | The sections and album lists in your order, each shown or not (Settings › Appearance), and with `albums_folded = true` the album lists folded away below Albums in the sidebar. Left out of the file while it is the default. | every one, shown |
 
 ## Terminal player only: `[ui]`
 

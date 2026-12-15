@@ -12,6 +12,8 @@ folders = ["Folders", "Ordner"]
 search = ["Search", "Suche"]
 settings = ["Settings", "Einstellungen"]
 more = ["More", "Mehr"]
+show_lists = ["Show album lists", "Albumlisten einblenden"]
+hide_lists = ["Hide album lists", "Albumlisten ausblenden"]
 
 [list]
 all = ["All", "Alle"]
@@ -287,10 +289,16 @@ raise = ["Raise {0}", "{0} erhöhen"]
 track = ["Track", "Titel"]
 
 [settings.appearance]
+album_lists = ["Album lists", "Albumlisten"]
 black = ["Black", "Schwarz"]
 dark = ["Dark", "Dunkel"]
 language = ["Language", "Sprache"]
 light = ["Light", "Hell"]
+navigation = ["Navigation", "Navigation"]
+navigation_hint = [
+    "Drag a handle to move a section; the switch shows or hides it.",
+    "Zum Verschieben am Griff ziehen; der Schalter blendet ein oder aus.",
+]
 system = ["System", "System"]
 theme = ["Theme", "Farbschema"]
 

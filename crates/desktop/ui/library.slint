@@ -3,7 +3,7 @@
 
 import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
-import { Button, Cover, Icon, IconButton, Icons, MenuLine } from "widgets.slint";
+import { Button, Cover, Icon, IconButton, Icons, Jump, JumpBar, MenuLine } from "widgets.slint";
 
 export struct AlbumCard {
     id: string,
@@ -297,6 +297,12 @@ export component OfflineMark inherits Rectangle {
     }
 }
 
+// The heights of the songs' lines, which the player counts on to jump to a letter.
+export global SongSizes {
+    out property <length> line: 56px;
+    out property <length> short-line: 48px;
+}
+
 // A song in a list: number, title (and artist), on hover its actions, the time. A double click plays it.
 export component SongItem inherits Rectangle {
     in property <SongRow> song;
@@ -307,7 +313,7 @@ export component SongItem inherits Rectangle {
     callback play;
     callback star;
     callback play-next;
-    height: with-artist ? 56px : 48px;
+    height: with-artist ? SongSizes.line : SongSizes.short-line;
     border-radius: Tokens.radius-control;
     background: root.song.selected ? Tokens.accent.with-alpha(0.14) : touch.has-hover ? Tokens.hover : transparent;
     accessible-role: list-item;
@@ -450,6 +456,8 @@ export component SongList inherits Rectangle {
     in property <[SongRow]> songs;
     in property <string> playing;
     in property <length> pad;
+    // Where each first letter begins, for a list in alphabetical order; the letters at the right jump there.
+    in property <[Jump]> jumps;
     callback play(int);
     callback star(int);
     callback play-next(int);
@@ -458,32 +466,40 @@ export component SongList inherits Rectangle {
     // Where the list is scrolled to, kept while the page is away; it goes back there once the songs are made.
     in-out property <length> scroll;
     property <bool> placed;
+    property <bool> jumping: root.jumps.length > 1 && root.width >= Tokens.layout-medium;
     init => { root.place(); }
-    VerticalLayout {
-        padding-left: root.pad;
-        padding-right: root.pad;
-        SongHeads { }
-        list := ListView {
-            changed content-y => {
-                if root.placed {
-                    root.scroll = self.content-y;
+    HorizontalLayout {
+        VerticalLayout {
+            padding-left: root.pad;
+            padding-right: root.jumping ? 0 : root.pad;
+            SongHeads { }
+            list := ListView {
+                changed content-y => {
+                    if root.placed {
+                        root.scroll = self.content-y;
+                    }
+                    root.near-end();
                 }
-                root.near-end();
+                changed content-height => {
+                    root.place();
+                    root.near-end();
+                }
+                for song[i] in root.songs: SongItem {
+                    song: song;
+                    source: Source.songs;
+                    index: i;
+                    with-artist: true;
+                    playing: song.id == root.playing;
+                    play => { root.play(i); }
+                    star => { root.star(i); }
+                    play-next => { root.play-next(i); }
+                }
             }
-            changed content-height => {
-                root.place();
-                root.near-end();
-            }
-            for song[i] in root.songs: SongItem {
-                song: song;
-                source: Source.songs;
-                index: i;
-                with-artist: true;
-                playing: song.id == root.playing;
-                play => { root.play(i); }
-                star => { root.star(i); }
-                play-next => { root.play-next(i); }
-            }
+        }
+        if root.jumping: JumpBar {
+            jumps: root.jumps;
+            at: -list.content-y;
+            jump(y) => { list.content-y = -min(y, max(0, list.content-height - list.visible-height)); }
         }
     }
     function near-end() {

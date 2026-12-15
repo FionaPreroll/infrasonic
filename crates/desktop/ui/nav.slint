@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The sections and album lists (docs/features.md, NAV-structure, NAV-config): their names and icons, for the
+// sidebar and for Settings › Appearance › Navigation.
+
+import { Icons } from "widgets.slint";
+
+// The album lists (NAV-structure); recently played and most played are the server's alone, local the local
+// library's albums beside the server's.
+export enum AlbumList { all, random, favorites, recent, played, frequent, highest, years, local }
+
+// The sections, as `core::settings::Section`.
+export enum Section { albums, artists, songs, genres, playlists, folders, local, podcasts, radio, shares, bookmarks, offline }
+
+// A section in Settings › Appearance › Navigation, and whether it is shown.
+export struct NavRow {
+    section: Section,
+    shown: bool,
+}
+
+// An album list there, and whether it is shown.
+export struct ListRow {
+    list: AlbumList,
+    shown: bool,
+}
+
+export global NavNames {
+    public pure function section(s: Section) -> string {
+        return s == Section.albums ? @tr("Albums") : s == Section.artists ? @tr("Artists") : s == Section.songs ? @tr("Songs") : s == Section.genres ? @tr("Genres") : s == Section.playlists ? @tr("Playlists") : s == Section.folders ? @tr("Folders") : s == Section.local ? @tr("Local") : s == Section.podcasts ? @tr("Podcasts") : s == Section.radio ? @tr("Radio") : s == Section.shares ? @tr("Shares") : s == Section.bookmarks ? @tr("Bookmarks") : @tr("Offline");
+    }
+    public pure function icon(s: Section) -> string {
+        return s == Section.albums ? Icons.albums : s == Section.artists ? Icons.artists : s == Section.songs ? Icons.songs : s == Section.genres ? Icons.genres : s == Section.playlists ? Icons.playlists : s == Section.folders ? Icons.folder-tree : s == Section.local ? Icons.folder : s == Section.podcasts ? Icons.podcast : s == Section.radio ? Icons.radio : s == Section.shares ? Icons.share : s == Section.bookmarks ? Icons.bookmark : Icons.download;
+    }
+    public pure function list(list: AlbumList) -> string {
+        return list == AlbumList.random ? @tr("Random") : list == AlbumList.favorites ? @tr("Favorites") : list == AlbumList.recent ? @tr("Recently added") : list == AlbumList.played ? @tr("Recently played") : list == AlbumList.frequent ? @tr("Most played") : list == AlbumList.highest ? @tr("Top rated") : list == AlbumList.years ? @tr("Years") : list == AlbumList.local ? @tr("Local") : @tr("All");
+    }
+}

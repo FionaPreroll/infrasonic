@@ -6,6 +6,7 @@ import { Button, CheckBox, Field, Icon, IconButton, Icons, NavItem, Segmented, S
 import { PageTitle } from "library.slint";
 import { Offline } from "offline.slint";
 import { VisualizerGroup } from "vis.slint";
+import { ListRow, NavNames, NavRow } from "nav.slint";
 
 // The groups the desktop player has, in the order of SET-order.
 export enum Group { playback, visualizer, appearance, offline, local, servers, troubleshooting, about }
@@ -123,6 +124,14 @@ export global Settings {
     in property <bool> form-busy;
     callback set-theme(Theme);
     callback set-language(int);
+    // The sections the player offers now and the album lists, in the user's order (NAV-config); shown or not,
+    // and moved by so many places.
+    in property <[NavRow]> nav;
+    in property <[ListRow]> nav-lists;
+    callback nav-shown(int, bool);
+    callback nav-move(int, int);
+    callback list-shown(int, bool);
+    callback list-move(int, int);
     callback set-replay-gain(int);
     callback set-crossfade(int);
     callback set-bit-rate(int);
@@ -303,6 +312,117 @@ component Playback inherits VerticalLayout {
     }
 }
 
+// A heading inside a group.
+component GroupHead inherits Text {
+    color: Tokens.text;
+    font-size: Tokens.size-group;
+    font-weight: 600;
+    accessible-role: text;
+}
+
+// A section or album list in Navigation: the grip to move it, its name, the switch that shows it.
+component NavLine inherits Rectangle {
+    in property <string> name;
+    in property <bool> shown;
+    in property <bool> sub;
+    callback toggled(bool);
+    // Moved by this many lines when let go.
+    callback moved(int);
+    property <length> dragged;
+    height: root.sub ? 44px : 48px;
+    z: grip.pressed ? 1 : 0;
+    Rectangle {
+        y: root.dragged;
+        height: root.height;
+        border-radius: Tokens.radius-control;
+        background: grip.pressed ? Tokens.raised : transparent;
+        drop-shadow-blur: grip.pressed ? 16px : 0;
+        drop-shadow-color: #00000040;
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Tokens.line;
+            visible: !grip.pressed;
+        }
+        HorizontalLayout {
+            padding-left: root.sub ? 24px : 0;
+            spacing: Tokens.space * 3;
+            Rectangle {
+                width: 24px;
+                Icon {
+                    icon: Icons.grip;
+                    color: grip.has-hover || grip.pressed ? Tokens.text : Tokens.text-3;
+                    width: 16px;
+                    height: 16px;
+                }
+                grip := TouchArea {
+                    mouse-cursor: grab;
+                    moved => { root.dragged = self.mouse-y - self.pressed-y; }
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.up {
+                            root.moved(round(root.dragged / root.height));
+                            root.dragged = 0;
+                        }
+                    }
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.name;
+                color: root.shown ? Tokens.text : Tokens.text-3;
+                font-size: root.sub ? 14px : Tokens.size-body;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Switch {
+                name: root.name;
+                y: (parent.height - self.height) / 2;
+                on: root.shown;
+                toggled(on) => { root.toggled(on); }
+            }
+        }
+    }
+}
+
+// Which sections and album lists the sidebar shows, and in which order (NAV-config).
+component NavEditor inherits VerticalLayout {
+    padding-top: Tokens.space * 6;
+    spacing: Tokens.space;
+    GroupHead {
+        text: @tr("Navigation");
+    }
+    Text {
+        text: @tr("Drag a handle to move a section; the switch shows or hides it.");
+        color: Tokens.text-3;
+        font-size: Tokens.size-meta;
+        wrap: word-wrap;
+    }
+    VerticalLayout {
+        for row[i] in Settings.nav: NavLine {
+            name: NavNames.section(row.section);
+            shown: row.shown;
+            toggled(on) => { Settings.nav-shown(i, on); }
+            moved(by) => { Settings.nav-move(i, by); }
+        }
+    }
+    Rectangle { height: Tokens.space * 4; }
+    Text {
+        text: @tr("Album lists");
+        color: Tokens.text;
+        font-size: Tokens.size-body;
+        font-weight: 600;
+    }
+    VerticalLayout {
+        for row[i] in Settings.nav-lists: NavLine {
+            sub: true;
+            name: NavNames.list(row.list);
+            shown: row.shown;
+            toggled(on) => { Settings.list-shown(i, on); }
+            moved(by) => { Settings.list-move(i, by); }
+        }
+    }
+}
+
 component Appearance inherits VerticalLayout {
     alignment: start;
     SettingRow {
@@ -325,6 +445,7 @@ component Appearance inherits VerticalLayout {
             chosen(i) => { Settings.set-language(i); }
         }
     }
+    NavEditor { }
 }
 
 // A library folder: its path, on hover the button that removes it.
@@ -437,14 +558,6 @@ component OfflineGroup inherits VerticalLayout {
             clicked => { Settings.unkeep-all(); }
         }
     }
-}
-
-// A heading inside a group.
-component GroupHead inherits Text {
-    color: Tokens.text;
-    font-size: Tokens.size-group;
-    font-weight: 600;
-    accessible-role: text;
 }
 
 component Local inherits VerticalLayout {

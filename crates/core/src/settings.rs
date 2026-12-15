@@ -597,6 +597,8 @@ pub struct Shown<T> {
 pub struct Navigation {
     pub sections: Vec<Shown<Section>>,
     pub album_lists: Vec<Shown<AlbumList>>,
+    /// The album lists below Albums in a sidebar are folded away.
+    pub albums_folded: bool,
 }
 
 impl Default for Navigation {
@@ -605,6 +607,7 @@ impl Default for Navigation {
         Self {
             sections: Vec::new(),
             album_lists: Vec::new(),
+            albums_folded: false,
         }
         .fixed()
     }
@@ -624,6 +627,7 @@ impl Navigation {
         Self {
             sections,
             album_lists: complete(self.album_lists, &AlbumList::ALL),
+            albums_folded: self.albums_folded,
         }
     }
 
@@ -683,6 +687,7 @@ impl Navigation {
 struct RawNavigation {
     sections: Vec<RawShown>,
     album_lists: Vec<RawShown>,
+    albums_folded: bool,
 }
 
 #[derive(Deserialize)]
@@ -713,6 +718,7 @@ impl From<RawNavigation> for Navigation {
         Self {
             sections: known(raw.sections),
             album_lists: known(raw.album_lists),
+            albums_folded: raw.albums_folded,
         }
         .fixed()
     }
