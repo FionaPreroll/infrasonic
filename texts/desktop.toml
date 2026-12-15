@@ -288,6 +288,10 @@ lower = ["Lower {0}", "{0} senken"]
 raise = ["Raise {0}", "{0} erhöhen"]
 track = ["Track", "Titel"]
 
+[settings.search]
+search = ["Search settings", "Einstellung suchen"]
+nothing_found = ["No setting has that name.", "Keine Einstellung heißt so."]
+
 [settings.appearance]
 album_lists = ["Album lists", "Albumlisten"]
 black = ["Black", "Schwarz"]

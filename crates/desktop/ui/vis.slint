@@ -5,7 +5,7 @@
 
 import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
-import { Button, Cover, Icon, IconButton, Icons, MenuLine, SearchField, Segmented, Select, SettingRow, Stepper, Switch } from "widgets.slint";
+import { Button, Cover, Icon, IconButton, Icons, Lit, MenuLine, SearchField, Segmented, Select, SettingRow, Stepper, Switch } from "widgets.slint";
 import { Panel, Player, Queue } from "player.slint";
 
 // A preset: its id, its file's name and its folders, or one of the scenes (1 the oscilloscope, 2 the waterfall).
@@ -1099,9 +1099,12 @@ component SettingsHeading inherits VerticalLayout {
     in property <bool> first;
     padding-top: root.first ? 0 : 32px;
     padding-bottom: 4px;
+    lit := Lit {
+        name: root.text;
+    }
     Text {
         text: root.text;
-        color: Tokens.text;
+        color: lit.on ? Tokens.accent : Tokens.text;
         font-size: Tokens.size-group;
         font-weight: 600;
         accessible-role: AccessibleRole.text;

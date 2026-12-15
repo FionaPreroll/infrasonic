@@ -53,8 +53,8 @@ use crate::ui::{
     AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
     ArtistSizes, Ask, Comfort, EqChoice, EqPanel, Folders, GenreLine, GenreRow, Group, Jump,
     Library, LogLine, NowPlaying, Offline, Panel, Pick, Player, PlaylistCard, PlaylistChoice,
-    PlaylistInfo, PlaylistLine, Podcasts, Queue, QueueRow, Radio, Repeat, ServerRow, Settings,
-    Shares, SongRow, Songs, Source, Tags, Theme, Update, View,
+    PlaylistInfo, PlaylistLine, Podcasts, Queue, QueueRow, Radio, Repeat, ServerRow, SettingHit,
+    SettingIndex, Settings, Shares, SongRow, Songs, Source, Tags, Theme, Update, View,
 };
 use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
 use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
@@ -3477,6 +3477,25 @@ impl Desktop {
         }
     }
 
+    /// The settings whose names hold `query` (SET-search), ignoring case and accents; the offline group's only
+    /// with a server, which it belongs to.
+    pub fn search_settings(&self, query: &str) {
+        let Some(app) = self.ui() else { return };
+        let q = infrasonic_library::text::sort_key(query.trim());
+        let hits: Vec<SettingHit> = if q.is_empty() {
+            Vec::new()
+        } else {
+            app.global::<SettingIndex>()
+                .get_all()
+                .iter()
+                .filter(|h| self.server.is_some() || h.group != Group::Offline)
+                .filter(|h| infrasonic_library::text::sort_key(&h.name).contains(&q))
+                .collect()
+        };
+        app.global::<Settings>()
+            .set_hits(ModelRc::new(VecModel::from(hits)));
+    }
+
     pub fn set_theme(&mut self, theme: Theme) {
         self.config.appearance.theme = match theme {
             Theme::Light => infrasonic_core::settings::Theme::Light,
@@ -4123,6 +4142,8 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     settings.on_set_theme(move |t| with(&w, move |d| d.set_theme(t)));
     let w = on();
+    settings.on_search(move |q| with(&w, move |d| d.search_settings(&q)));
+    let w = on();
     settings.on_nav_shown(move |i, on| with(&w, move |d| d.nav_shown(i as usize, on)));
     let w = on();
     settings.on_nav_move(move |i, by| with(&w, move |d| d.nav_move(i as usize, by)));
@@ -4544,6 +4565,46 @@ pub fn select_language(language: Language) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The names (`name:` or `text:`) of the elements in `text` that begin with one of `starts`.
+    fn names(text: &str, starts: &[&str]) -> std::collections::BTreeSet<String> {
+        let mut out = std::collections::BTreeSet::new();
+        for start in starts {
+            for (i, _) in text.match_indices(start) {
+                let body = &text[i..];
+                let body = &body[..body.find('}').unwrap_or(body.len())];
+                for key in ["name: @tr(\"", "text: @tr(\""] {
+                    if let Some(at) = body.find(key) {
+                        let name = &body[at + key.len()..];
+                        out.insert(name[..name.find('"').unwrap_or(0)].to_string());
+                        break;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Every setting row and heading of the settings' groups is in the index the search looks in, and nothing else.
+    #[test]
+    fn the_settings_search_finds_every_setting() {
+        let settings = include_str!("../ui/settings.slint");
+        let vis = include_str!("../ui/vis.slint");
+        let index = &settings[settings.find("global SettingIndex").expect("the index")..];
+        let index = &index[..index.find("\n}\n").expect("its end")];
+        let listed = names(index, &["{ group:"]);
+        // The groups, without the server form, whose boxes belong to a server.
+        let groups = &settings[settings.find("component GroupItem").expect("the groups")..];
+        let (before, after) = groups.split_once("component ServerForm").expect("the form");
+        let after = &after[after.find("\ncomponent ").expect("after the form")..];
+        let mut shown = names(before, &["SettingRow {", "GroupHead {"]);
+        shown.extend(names(after, &["SettingRow {", "GroupHead {"]));
+        let vis = &vis[vis
+            .find("component VisualizerGroup")
+            .expect("the visualizer group")..];
+        shown.extend(names(vis, &["SettingRow {", "SettingsHeading {"]));
+        assert_eq!(listed, shown);
+    }
 
     #[test]
     fn times_and_lines() {

@@ -569,10 +569,43 @@ export component Stepper inherits HorizontalLayout {
 }
 
 // A line of the settings: its name, the control at the right.
+// The setting a search led to (SET-search): its name lights up a moment, and the page scrolls to it.
+export global Find {
+    in-out property <string> lit;
+    // Where the setting lit is in the window, each time it asks the page to scroll there.
+    in-out property <length> reveal-y;
+    in-out property <int> reveals;
+}
+
+// Lights `name` while it is the setting a search led to, and asks the page to scroll to it.
+export component Lit {
+    in property <string> name;
+    out property <bool> on: Find.lit != "" && Find.lit == root.name;
+    // Asked once, once laid out.
+    property <bool> asked;
+    changed on => {
+        if !root.on {
+            root.asked = false;
+        }
+    }
+    Timer {
+        interval: 30ms;
+        running: root.on && !root.asked;
+        triggered => {
+            root.asked = true;
+            Find.reveal-y = root.absolute-position.y;
+            Find.reveals += 1;
+        }
+    }
+}
+
 export component SettingRow inherits Rectangle {
     in property <string> name;
     in property <string> hint;
     min-height: 56px;
+    lit := Lit {
+        name: root.name;
+    }
     Rectangle {
         y: parent.height - 1px;
         height: 1px;
@@ -587,8 +620,9 @@ export component SettingRow inherits Rectangle {
             horizontal-stretch: 1;
             Text {
                 text: root.name;
-                color: Tokens.text;
+                color: lit.on ? Tokens.accent : Tokens.text;
                 font-size: Tokens.size-body;
+                font-weight: lit.on ? 600 : 400;
                 wrap: word-wrap;
             }
             if root.hint != "": Text {
