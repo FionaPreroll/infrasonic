@@ -596,6 +596,10 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 
 ### Fixed
 
+- All players: a song whose audio is damaged throughout (as in a copy that never finished, with
+  zeros where the sound should be) is reported as damaged and skipped. Before, it ended at once
+  without a word. The desktop player writes why a song was skipped to its log, so the error
+  report shows it.
 - Desktop player: the sections in the side bar, Settings among them, leave the visualizer and show
   their page. Before, the page opened behind the visualizer, which stayed in front.
 - Desktop player: the menus in Settings for the song cache, loading ahead, the quality when

@@ -23,6 +23,8 @@ use crate::mp4edit;
 const OPUS_RATE: u32 = 48_000;
 /// Largest Opus frame: 120 ms at 48 kHz.
 const OPUS_MAX_FRAME: usize = 5760;
+/// Broken packets in a row at the start after which a song counts as damaged (several seconds).
+const MAX_BROKEN_AT_START: u32 = 500;
 
 enum Codec {
     Symphonia(Box<dyn AudioDecoder>),
@@ -49,6 +51,10 @@ pub struct TrackDecoder {
     window_start: u64,
     replay_gain: Option<ReplayGain>,
     eof: bool,
+    /// Whether a packet decoded yet: broken packets are skipped, a song of only those fails.
+    decoded_any: bool,
+    /// Packets in a row that did not decode.
+    broken_in_row: u32,
     /// How to open the song again with its length, if it was opened without one.
     reopen: Option<Reopen>,
 }
@@ -255,6 +261,8 @@ impl TrackDecoder {
             window_start: edit.map_or(0, |(s, _)| s),
             replay_gain,
             eof: false,
+            decoded_any: false,
+            broken_in_row: 0,
             reopen,
         })
     }
@@ -287,6 +295,18 @@ impl TrackDecoder {
     /// Decode the next chunk. `Ok(None)` at the end of the stream.
     pub fn next_chunk(&mut self) -> Result<Option<Chunk<'_>>, Error> {
         loop {
+            if !self.decoded_any
+                && (self.broken_in_row >= MAX_BROKEN_AT_START
+                    || (self.eof && self.broken_in_row > 0))
+            {
+                // A file whose audio is gone (zeros where the packets should be) would
+                // otherwise end at once without a word.
+                self.eof = true;
+                return Err(Error::Decode(format!(
+                    "the file is damaged: {} audio packets in a row could not be decoded",
+                    self.broken_in_row
+                )));
+            }
             if self.eof {
                 return Ok(None);
             }
@@ -294,16 +314,16 @@ impl TrackDecoder {
                 Ok(Some(p)) => p,
                 Ok(None) => {
                     self.eof = true;
-                    return Ok(None);
+                    continue;
                 }
                 Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
                     // Truncated file: play what we have.
                     self.eof = true;
-                    return Ok(None);
+                    continue;
                 }
                 Err(SymError::ResetRequired) => {
                     self.eof = true;
-                    return Ok(None);
+                    continue;
                 }
                 Err(e) => return Err(Error::Decode(format!("demux: {e}"))),
             };
@@ -320,10 +340,12 @@ impl TrackDecoder {
                     }
                     Err(SymError::DecodeError(e)) => {
                         tracing::debug!("skipping corrupt packet: {e}");
+                        self.broken_in_row += 1;
                         continue;
                     }
                     Err(SymError::IoError(e)) => {
                         tracing::debug!("I/O error inside packet: {e}");
+                        self.broken_in_row += 1;
                         continue;
                     }
                     Err(e) => return Err(Error::Decode(format!("decode: {e}"))),
@@ -341,11 +363,13 @@ impl TrackDecoder {
                         Ok(Ok(n)) => n,
                         Ok(Err(e)) => {
                             tracing::debug!("skipping corrupt opus packet: {e:?}");
+                            self.broken_in_row += 1;
                             continue;
                         }
                         Err(_) => {
                             tracing::warn!("opus decoder panicked; resetting it");
                             dec.reset();
+                            self.broken_in_row += 1;
                             continue;
                         }
                     };
@@ -360,6 +384,8 @@ impl TrackDecoder {
                     self.buf.drain(..start * ch);
                 }
             }
+            self.decoded_any = true;
+            self.broken_in_row = 0;
             if let Some((_, end)) = self.edit {
                 let ch = self.channels;
                 let n = (self.buf.len() / ch) as u64;
@@ -592,5 +618,21 @@ mod tests {
         }
         // The song is five seconds long.
         assert!(frames > 4 * OPUS_RATE as usize, "{frames} frames");
+    }
+
+    #[test]
+    fn a_song_whose_audio_is_gone_fails_instead_of_ending_silently() {
+        let mut bytes = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../testdata/music/The Codec Quartet/Formats Live (2025)/04 - AAC Song.m4a"
+        ))
+        .expect("read");
+        // As in a copy that never finished: the header is there, the audio data is zeros.
+        let mdat = bytes.windows(4).position(|w| w == b"mdat").expect("mdat");
+        let size = u32::from_be_bytes(bytes[mdat - 4..mdat].try_into().expect("size")) as usize;
+        bytes[mdat + 4..mdat - 4 + size].fill(0);
+        let mut dec = TrackDecoder::open(Box::new(Cursor::new(bytes)), Some("m4a")).expect("open");
+        let err = dec.next_chunk().expect_err("a damaged song");
+        assert!(err.to_string().contains("damaged"), "{err}");
     }
 }
