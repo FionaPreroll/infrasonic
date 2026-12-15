@@ -42,6 +42,9 @@ pub enum Error {
     Source(String),
     #[error("could not decode audio: {0}")]
     Decode(String),
+    /// The file is there but its audio is not: no packet of it decodes.
+    #[error("the file is damaged: {0}")]
+    Damaged(String),
     #[error("audio output failed: {0}")]
     Output(String),
 }

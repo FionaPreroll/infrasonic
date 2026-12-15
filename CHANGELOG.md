@@ -21,6 +21,9 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 - Android, terminal and desktop players: Settings › Local music lists the files whose tags could
   not be read, with the reason, also after a restart. The first scan after the update reads every
   file once more to find them.
+- Desktop player: a note over the player when a song cannot be played, with its title and, for a
+  damaged file, that it is damaged. Several in a row become one note ("3 songs could not be
+  played"); Show log opens Settings › Troubleshooting.
 - Android: Settings › Troubleshooting › Export for desktop and terminal saves the servers, the
   settings and the equalizer as the `config.toml` the desktop and terminal players read, to move
   to them. Passwords and API keys only go in when asked for, with a warning that the file then

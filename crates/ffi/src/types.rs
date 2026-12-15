@@ -914,6 +914,8 @@ impl PlayerEvent {
                 engine::Event::Error(message) => Self::Error { message },
                 // Kept by the library itself.
                 engine::Event::ResumePoint { .. } => return None,
+                // The app shows the `Error` that comes before it.
+                engine::Event::Unplayable { .. } => return None,
             },
             S::Scrobbled { id } => Self::Scrobbled { id },
             S::Pinned { id } => Self::Pinned { id },
