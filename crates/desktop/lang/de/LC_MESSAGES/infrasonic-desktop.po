@@ -412,6 +412,9 @@ msgstr "Alle {0} min"
 msgid "Every {0} s"
 msgstr "Alle {0} s"
 
+msgid "Everywhere"
+msgstr "Überall"
+
 msgid "Exclude a folder"
 msgstr "Ordner ausschließen"
 
@@ -886,6 +889,9 @@ msgstr "Offline und Speicher"
 msgid "On a MacBook with a notch, full screen also fills the strip beside the camera."
 msgstr "Auf einem MacBook mit Notch füllt das Vollbild auch den Streifen neben der Kamera."
 
+msgid "On the server"
+msgstr "Auf dem Server"
+
 msgid "Only at the provider"
 msgstr "Nur beim Anbieter"
 
@@ -1194,6 +1200,12 @@ msgstr "Bildschirm"
 
 msgid "Search"
 msgstr "Suche"
+
+msgid "Search in"
+msgstr "Suchen in"
+
+msgid "Search local music"
+msgstr "Lokale Musik durchsuchen"
 
 msgid "Search presets"
 msgstr "Presets suchen"

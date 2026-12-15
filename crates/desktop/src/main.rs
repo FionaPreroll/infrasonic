@@ -1977,6 +1977,31 @@ mod tests {
                 lib.get_found_songs().row_count() > local,
                 "{name}: found on the server too"
             );
+            // The local music alone, from Local's search button; and the server alone.
+            lib.set_query("black".into());
+            lib.invoke_search_local();
+            screen.settle(1280, 800);
+            assert_eq!(lib.get_view(), View::Search);
+            let found: Vec<String> = lib
+                .get_found_songs()
+                .iter()
+                .map(|s| s.id.to_string())
+                .collect();
+            assert_eq!(found.len(), local, "{name}: the local songs only");
+            assert!(found.iter().all(|id| infrasonic_core::is_local(id)));
+            if name == "navidrome" {
+                screen.shoot("search-local", 1280, 800);
+            }
+            lib.set_search_scope(1);
+            screen.desktop.borrow_mut().search("black");
+            screen.settle(1280, 800);
+            assert!(
+                lib.get_found_songs()
+                    .iter()
+                    .all(|s| !infrasonic_core::is_local(&s.id)),
+                "{name}: the server's only"
+            );
+            lib.set_search_scope(0);
             // Playlists: the queue saved as one, renamed, described, reordered and cut on the server, a new
             // empty one named in the grid, and both deleted.
             screen.desktop.borrow_mut().show_songs();
