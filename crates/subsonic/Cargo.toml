@@ -7,6 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
+readme = "README.md"
+keywords = ["subsonic", "opensubsonic", "navidrome", "music", "client"]
+categories = ["api-bindings", "multimedia::audio", "web-programming::http-client"]
+# What crates.io gets: the tests and benches need testdata/ from the repository.
+include = ["src/", "README.md", "LICENSE"]
 
 [dependencies]
 reqwest.workspace = true

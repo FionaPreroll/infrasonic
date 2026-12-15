@@ -1,7 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
-exclude = ["vendor/opus-decoder"]
+# vendor/opus-decoder: opus-decoder 0.1.1 with a speed fix and an overflow fix, published as
+# infrasonic-opus-decoder (crates.io ignores [patch]); see vendor/opus-decoder/INFRASONIC.md.
+members = ["crates/*", "vendor/opus-decoder"]
 default-members = ["crates/subsonic", "crates/engine", "crates/core", "crates/tui"]
 
 [workspace.package]
@@ -34,7 +35,7 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "que
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 symphonia = { version = "0.6.1", default-features = false }
-opus-decoder = "0.1.1"
+opus-decoder = { package = "infrasonic-opus-decoder", path = "vendor/opus-decoder", version = "0.1.1" }
 cpal = "0.18.2"
 rubato = "5.1"
 rtrb = "0.4"
@@ -66,10 +67,6 @@ strip = true
 
 [profile.dev.package."*"]
 opt-level = 2
-
-# opus-decoder 0.1.1 with a speed fix and an overflow fix; see vendor/opus-decoder/INFRASONIC.md.
-[patch.crates-io]
-opus-decoder = { path = "vendor/opus-decoder" }
 
 # Profiling (perf, samply, simpleperf, the benches): release with line tables and symbols, so that profiles show
 # function names and lines. `cargo build --profile profiling`, `cargo bench --profile profiling`.

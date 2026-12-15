@@ -32,9 +32,6 @@ members = ["."]
 [profile.release]
 debug = 1
 
-[patch.crates-io]
-opus-decoder = { path = "../vendor/opus-decoder" }
-
 [[bin]]
 name = "subsonic_response"
 path = "fuzz_targets/subsonic_response.rs"

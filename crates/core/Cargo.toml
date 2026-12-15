@@ -7,6 +7,11 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
+readme = "README.md"
+keywords = ["subsonic", "navidrome", "music", "player"]
+categories = ["multimedia::audio"]
+# What crates.io gets: the tests and benches need testdata/ from the repository.
+include = ["src/", "README.md", "LICENSE"]
 
 [features]
 default = ["keyring"]

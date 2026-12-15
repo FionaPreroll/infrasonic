@@ -68,8 +68,10 @@ the same pull request. Tests check that every setting appears in features.md and
   pure Rust. Android dependencies are checked against `android/gradle/verification-metadata.xml`.
 - **Pinning.** Actions are pinned to a commit and Docker base images to a digest.
 - **The signing key** never meets Gradle or a build script: only the signing jobs in the
-  environment `android-release` see it.
-- `vendor/opus-decoder` carries two fixes until upstream releases them; then it goes.
+  environment `android-release` see it. Likewise the crates.io token: only the job `crates-io`
+  in `release.yml` sees it, and that job builds nothing.
+- `vendor/opus-decoder` carries two fixes until upstream releases them; then it goes. It is
+  published as `infrasonic-opus-decoder`, because crates.io ignores `[patch]`.
 
 People read this code, so rather 20 lines less than one more case: no fallback for errors that
 do not happen (not panicking on outside input is enough), and a message in the log that breaks

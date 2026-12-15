@@ -10,6 +10,8 @@ authors.workspace = true
 readme = "../../README.md"
 keywords = ["subsonic", "navidrome", "music", "tui", "player"]
 categories = ["command-line-utilities", "multimedia::audio"]
+# What crates.io gets (the readme comes along): the tests need testdata/ from the repository.
+include = ["src/", "locales/", "LICENSE"]
 
 [features]
 default = ["media-controls", "cover-art", "keyring"]

@@ -1,3 +1,22 @@
+# infrasonic-opus-decoder
+
+A copy of [opus-decoder](https://crates.io/crates/opus-decoder) 0.1.1 by Tadeusz Wójcik
+(<https://github.com/TadeuszWolfGang/Rusopus>) with two fixes, published for
+[infrasonic](https://github.com/FionaPreroll/infrasonic) until a release upstream contains them:
+a faster MDCT (an FFT instead of an O(n²) DFT) and an overflow on malformed input. Details are
+in [INFRASONIC.md](INFRASONIC.md). Prefer the original crate unless you need these fixes.
+
+The library keeps the name `opus_decoder`, so `use opus_decoder::…` works with either crate:
+
+```toml
+[dependencies]
+opus-decoder = { package = "infrasonic-opus-decoder", version = "0.1.1" }
+```
+
+The upstream README follows.
+
+---
+
 # opus-decoder
 
 [![Crates.io](https://img.shields.io/crates/v/opus-decoder.svg)](https://crates.io/crates/opus-decoder)

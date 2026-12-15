@@ -27,10 +27,8 @@ brackets are those of [`docs/features.md`](docs/features.md).
 After the items above:
 
 - Tag `v1.0.0-rc1` ([docs/ci.md](docs/ci.md#releases)).
-- Publish on crates.io: the terminal player as an app (`cargo install infrasonic`) and the core as
-  a library, with the crates it needs (`subsonic`, `engine`, `library`). `[patch]` only applies
-  in this workspace, so first publish the patched copy in `vendor/opus-decoder` as a crate of
-  its own (`infrasonic-opus-decoder`), use it through
-  `opus-decoder = { package = "infrasonic-opus-decoder", … }` and drop the patch; switch back
-  once upstream releases the fixes. Offer the two fixes upstream as a pull request meanwhile.
+- crates.io: the tag publishes the six crates ([docs/distribution.md](docs/distribution.md#cratesio)).
+  Afterwards add `cargo install infrasonic` to the README and switch the job to Trusted
+  Publishing. Offer the two opus-decoder fixes upstream as a pull request; switch back to
+  `opus-decoder` once upstream releases them.
 - Publish on F-Droid, Flathub and in the Homebrew tap ([docs/distribution.md](docs/distribution.md)).
