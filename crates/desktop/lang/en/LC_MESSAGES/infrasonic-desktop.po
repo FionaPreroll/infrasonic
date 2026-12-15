@@ -811,8 +811,8 @@ msgstr "Nothing found"
 msgid "Nothing found for “{0}”"
 msgstr "Nothing found for “{0}”"
 
-msgid "Nothing is kept offline yet. Keep an album from its page, or songs from their menu (right click)."
-msgstr "Nothing is kept offline yet. Keep an album from its page, or songs from their menu (right click)."
+msgid "Nothing is kept offline yet. Keep an album or a playlist from its page, or songs from their menu (right click)."
+msgstr "Nothing is kept offline yet. Keep an album or a playlist from its page, or songs from their menu (right click)."
 
 msgid "Nothing is playing."
 msgstr "Nothing is playing."

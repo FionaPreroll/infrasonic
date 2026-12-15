@@ -1916,6 +1916,36 @@ mod tests {
             if name == "navidrome" {
                 screen.shoot("playlist", 1280, 800);
             }
+            // Kept offline: its songs downloaded, the playlist on the Offline page, and the songs added later
+            // downloaded too once the playlist is seen again.
+            assert_eq!(again.offline, 0, "{name}: the playlist can be kept");
+            screen.desktop.borrow_mut().playlist_keep();
+            macro_rules! kept_playlist {
+                ($songs:expr) => {{
+                    let count = $songs
+                        .iter()
+                        .collect::<std::collections::HashSet<_>>()
+                        .len();
+                    for _ in 0..60 {
+                        let p = lib.get_playlist();
+                        if p.offline == 2 && p.kept as usize == count {
+                            break;
+                        }
+                        screen.settle(1280, 800);
+                    }
+                    let p = lib.get_playlist();
+                    assert_eq!((p.offline, p.kept as usize), (2, count), "{name}: all kept");
+                    let lists = ui.global::<Offline>().get_playlists();
+                    assert_eq!(lists.row_count(), 1, "{name}: on the Offline page");
+                    let line = lists.row_data(0).expect("the playlist kept");
+                    assert_eq!((line.name.as_str(), line.kept as usize), ("Evening", count));
+                }};
+            }
+            kept_playlist!(kept);
+            if name == "navidrome" {
+                lib.set_view(View::Offline);
+                screen.shoot("offline-playlist", 1280, 800);
+            }
             // Songs picked in a list and added through the menu: to this playlist, and to a new one.
             screen.desktop.borrow_mut().show_songs();
             screen.settle(1280, 800);
@@ -1964,6 +1994,13 @@ mod tests {
             screen.settle(1280, 800);
             kept.extend(picked);
             assert_eq!(songs_of(&lib), kept, "{name}: added at the end");
+            kept_playlist!(kept);
+            screen.desktop.borrow_mut().unkeep_playlist(&playlist.id);
+            assert_eq!(lib.get_ask(), Ask::Unkeep);
+            screen.desktop.borrow_mut().answer_ask(Ask::Unkeep, "");
+            screen.settle(1280, 800);
+            assert_eq!(ui.global::<Offline>().get_playlists().row_count(), 0);
+            assert_eq!(lib.get_playlist().offline, 0, "{name}: no longer kept");
             screen.desktop.borrow_mut().show_playlists();
             lib.set_naming(true);
             screen.desktop.borrow_mut().show_playlists();

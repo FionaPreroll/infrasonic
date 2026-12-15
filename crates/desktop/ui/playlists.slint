@@ -20,6 +20,9 @@ export struct PlaylistInfo {
     public: bool,
     own: bool,
     cover: image,
+    // Offline (OFF-pin): -1 cannot be, 0 not, 1 downloading, 2 kept; and how many of its songs are kept.
+    offline: int,
+    kept: int,
 }
 
 // A playlist in the grid, and a line of them as wide as the window allows.
@@ -347,6 +350,7 @@ component PlaylistHead inherits VerticalLayout {
     callback shuffle;
     callback ask(Ask);
     callback set-public(bool);
+    callback keep;
     alignment: end;
     spacing: Tokens.space * 2;
     Text {
@@ -385,6 +389,12 @@ component PlaylistHead inherits VerticalLayout {
             text: @tr("Shuffle");
             icon: Icons.shuffle;
             clicked => { root.shuffle(); }
+        }
+        if root.playlist.offline >= 0: Button {
+            text: root.playlist.offline == 2 ? @tr("Offline") : root.playlist.offline == 1 ? @tr("Downloading · {0} of {1}", root.playlist.kept, root.playlist.songs) : @tr("Keep offline");
+            icon: root.playlist.offline == 2 ? Icons.kept : root.playlist.offline == 1 ? Icons.loading : Icons.download;
+            spinning: root.playlist.offline == 1;
+            clicked => { root.keep(); }
         }
         if Songs.can-share: IconButton {
             icon: Icons.share;
@@ -466,6 +476,7 @@ export component PlaylistPage inherits Rectangle {
     callback shuffle;
     callback ask(Ask);
     callback set-public(bool);
+    callback keep;
     callback star(int);
     callback play-next(int);
     callback remove(int);
@@ -497,6 +508,7 @@ export component PlaylistPage inherits Rectangle {
                     shuffle => { root.shuffle(); }
                     ask(a) => { root.ask(a); }
                     set-public(on) => { root.set-public(on); }
+                    keep => { root.keep(); }
                 }
             }
             if root.stacked: VerticalLayout {
@@ -514,6 +526,7 @@ export component PlaylistPage inherits Rectangle {
                     shuffle => { root.shuffle(); }
                     ask(a) => { root.ask(a); }
                     set-public(on) => { root.set-public(on); }
+                    keep => { root.keep(); }
                 }
             }
             Rectangle { height: 28px; }

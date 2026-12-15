@@ -15,6 +15,10 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 - Desktop player: ratings with 0 to 5 stars for the server's albums (on the album page) and songs
   (in the menu of a right click, also for several songs at once). A click on the set star clears
   the rating.
+- Desktop player: Keep offline on a playlist downloads its songs, and songs added to it later on
+  the server follow when the playlist is opened or the player connects. The Offline page lists
+  the playlists kept, to open, play or remove. The server's covers are kept on disk (up to
+  256 MiB per server, in the cache folder), so they show again at once and while offline.
 - Desktop player: Settings › Appearance › Navigation hides and moves the sections of the sidebar
   and the album lists below Albums, as in the other players; with a narrow window the first three
   sections are the tabs and the rest are under More. The album lists below Albums fold away with

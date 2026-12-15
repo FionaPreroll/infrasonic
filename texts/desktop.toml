@@ -144,8 +144,8 @@ of_songs = ["{0} of {1} songs", "{0} von {1} Titeln"]
 waiting = ["Waiting", "Wartet"]
 singles = ["Single songs", "Einzelne Titel"]
 empty = [
-    "Nothing is kept offline yet. Keep an album from its page, or songs from their menu (right click).",
-    "Noch ist nichts offline. Ein Album behältst du auf seiner Seite offline, Titel über ihr Menü (Rechtsklick).",
+    "Nothing is kept offline yet. Keep an album or a playlist from its page, or songs from their menu (right click).",
+    "Noch ist nichts offline. Ein Album oder eine Playlist behältst du auf ihrer Seite offline, Titel über ihr Menü (Rechtsklick).",
 ]
 keep = ["Keep offline", "Offline behalten"]
 unkeep = ["Remove from offline", "Nicht mehr offline"]

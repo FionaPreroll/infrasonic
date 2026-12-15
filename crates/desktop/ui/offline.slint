@@ -3,7 +3,7 @@
 // switch to play only what is kept.
 
 import { Tokens } from "tokens.slint";
-import { Button, Cover, Icon, Icons, Switch } from "widgets.slint";
+import { Button, Cover, Icon, IconButton, Icons, Switch } from "widgets.slint";
 import { AlbumRow, AlbumTile, OfflineMark, Page, PageTitle, SongItem, SongRow, Source } from "library.slint";
 
 // An album (or a song alone) being downloaded: its cover, title, artist and how far it is.
@@ -15,6 +15,14 @@ export struct OfflineLoad {
     song: string,
     done: int,
     total: int,
+}
+
+// A playlist kept offline: its name, its songs and how many of them are kept.
+export struct KeptPlaylist {
+    id: string,
+    name: string,
+    songs: int,
+    kept: int,
 }
 
 export global Offline {
@@ -34,6 +42,10 @@ export global Offline {
     in property <bool> paused;
     in property <[AlbumRow]> album-rows;
     in property <[SongRow]> songs;
+    in property <[KeptPlaylist]> playlists;
+    callback open-playlist(string);
+    callback play-playlist(string);
+    callback remove-playlist(string);
     callback set-mode(bool);
     callback pause(bool);
     callback cancel;
@@ -75,6 +87,61 @@ component Heading inherits HorizontalLayout {
         horizontal-stretch: 1;
     }
     @children
+}
+
+// A playlist kept offline: a click opens it; on hover play it and remove it from offline. Songs added to it later
+// follow once it is opened again.
+component KeptLine inherits Rectangle {
+    in property <KeptPlaylist> list;
+    height: 56px;
+    border-radius: Tokens.radius-control;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.list.name;
+    accessible-action-default => { Offline.open-playlist(root.list.id); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Offline.open-playlist(root.list.id); }
+    }
+    HorizontalLayout {
+        padding-left: Tokens.space * 3;
+        padding-right: Tokens.space * 2;
+        spacing: Tokens.space * 3;
+        Icon {
+            icon: Icons.playlists;
+            y: (parent.height - self.height) / 2;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.list.name;
+                color: Tokens.text;
+                font-size: 14px;
+                font-weight: 500;
+                overflow: elide;
+            }
+            Text {
+                text: root.list.kept == root.list.songs ? @tr("{n} song" | "{n} songs" % root.list.songs) : @tr("{0} of {1} songs", root.list.kept, root.list.songs);
+                color: Tokens.text-2;
+                font-size: Tokens.size-meta;
+            }
+        }
+        if touch.has-hover: IconButton {
+            icon: Icons.play;
+            name: @tr("Play");
+            size: 36px;
+            y: (parent.height - self.height) / 2;
+            clicked => { Offline.play-playlist(root.list.id); }
+        }
+        if touch.has-hover: IconButton {
+            icon: Icons.remove;
+            name: @tr("Remove from offline");
+            size: 36px;
+            y: (parent.height - self.height) / 2;
+            clicked => { Offline.remove-playlist(root.list.id); }
+        }
+    }
 }
 
 component LoadLine inherits Rectangle {
@@ -145,7 +212,7 @@ export component OfflinePage inherits Rectangle {
     in property <length> pad;
     in property <length> tile;
     in property <string> playing;
-    property <bool> empty: Offline.albums == 0 && Offline.singles == 0 && Offline.loads.length == 0 && Offline.failed == 0;
+    property <bool> empty: Offline.albums == 0 && Offline.singles == 0 && Offline.playlists.length == 0 && Offline.loads.length == 0 && Offline.failed == 0;
     // What is kept, as the title tells it.
     property <string> kept: (Offline.albums > 0 ? @tr("{n} album" | "{n} albums" % Offline.albums) : "") + (Offline.albums > 0 && Offline.singles > 0 ? ", " : "") + (Offline.singles > 0 ? @tr("{n} single song" | "{n} single songs" % Offline.singles) : "");
     Flickable {
@@ -231,6 +298,16 @@ export component OfflinePage inherits Rectangle {
                     }
                 }
             }
+            if Offline.playlists.length > 0: VerticalLayout {
+                padding-top: 40px;
+                spacing: 8px;
+                Heading {
+                    title: @tr("Playlists");
+                }
+                for list in Offline.playlists: KeptLine {
+                    list: list;
+                }
+            }
             if Offline.album-rows.length > 0: VerticalLayout {
                 padding-top: 40px;
                 spacing: Page.gap-y;
@@ -271,7 +348,7 @@ export component OfflinePage inherits Rectangle {
             if root.empty: VerticalLayout {
                 padding-top: 40px;
                 Text {
-                text: @tr("Nothing is kept offline yet. Keep an album from its page, or songs from their menu (right click).");
+                text: @tr("Nothing is kept offline yet. Keep an album or a playlist from its page, or songs from their menu (right click).");
                 color: Tokens.text-2;
                 font-size: Tokens.size-body;
                 wrap: word-wrap;

@@ -15,7 +15,8 @@ use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 
 use super::{BIT_RATES, Desktop, Msg, lines, song_row};
 use crate::ui::{
-    AlbumCard, AlbumRow, Ask, Group, Library, Offline, OfflineLoad, Settings, SongRow, Songs, View,
+    AlbumCard, AlbumRow, Ask, Group, KeptPlaylist, Library, Offline, OfflineLoad, Settings,
+    SongRow, Songs, View,
 };
 
 /// The songs loaded ahead to choose from, as the settings page lists them.
@@ -40,8 +41,9 @@ pub struct Kept {
     singles_model: Rc<VecModel<SongRow>>,
     /// The covers of the albums being downloaded.
     load_covers: Vec<String>,
-    /// The songs Remove from offline asks about.
+    /// The songs Remove from offline asks about, or the playlist kept offline it asks about.
     unkeeping: Vec<String>,
+    unkeeping_playlist: Option<String>,
 }
 
 impl std::fmt::Debug for Kept {
@@ -96,6 +98,7 @@ impl Desktop {
             self.session.set_pin_bit_rate(self.keep_quality());
             self.kept.downloads = Some(Arc::new(Downloads::open(&self.data_dir, &key)));
             self.keep_favorites();
+            self.follow_playlists();
             self.download();
         }
         self.show_offline();
@@ -221,6 +224,37 @@ impl Desktop {
                 Err(e) => tracing::warn!("cannot keep the favorites offline: {e}"),
             }
         });
+    }
+
+    /// Ask the server for the playlists kept offline, so that songs added to them since follow.
+    fn follow_playlists(&self) {
+        let (Some(c), Some(d)) = (self.client(), &self.kept.downloads) else {
+            return;
+        };
+        if self.config.offline.offline_mode {
+            return;
+        }
+        for kept in d.playlists() {
+            let (c, to) = (c.clone(), self.to.clone());
+            tokio::spawn(async move {
+                match c.get_playlist(&kept.id).await {
+                    Ok(p) => {
+                        let _ = to.send(Msg::KeptPlaylist(p));
+                    }
+                    Err(e) => tracing::info!("cannot follow the playlist {}: {e}", kept.name),
+                }
+            });
+        }
+    }
+
+    /// The server's playlist as it is now: where it is kept offline, its new songs are downloaded.
+    pub(super) fn playlist_seen(&mut self, playlist: &ss::Playlist) {
+        if let (Some(d), Some(cache)) = (&self.kept.downloads, self.session.cache())
+            && d.playlist_seen(&playlist.id, &playlist.name, playlist.entry.clone(), &cache)
+        {
+            self.download();
+            self.show_offline();
+        }
     }
 
     pub(super) fn favorites(&mut self, songs: Vec<ss::Child>) {
@@ -371,7 +405,64 @@ impl Desktop {
         ));
 
         self.show_album_offline(&marks, &state.songs);
+        self.show_playlist_offline(&marks, &state.songs);
+        self.show_kept_playlists(&marks);
         self.mark_lists(&marks);
+    }
+
+    /// The playlists kept offline on the Offline page, with how many of their songs are kept.
+    fn show_kept_playlists(&self, marks: &Marks) {
+        let Some(app) = self.ui() else { return };
+        let lists: Vec<KeptPlaylist> = self
+            .kept
+            .downloads
+            .as_ref()
+            .map(|d| d.playlists())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| KeptPlaylist {
+                id: p.id.as_str().into(),
+                name: p.name.as_str().into(),
+                songs: p.songs.len() as i32,
+                kept: p.songs.iter().filter(|s| marks.kept.contains(*s)).count() as i32,
+            })
+            .collect();
+        app.global::<Offline>()
+            .set_playlists(ModelRc::new(VecModel::from(lists)));
+    }
+
+    /// The offline state of the playlist open: whether it can be kept, is downloading, or is kept.
+    fn show_playlist_offline(&self, marks: &Marks, waiting: &[ss::Child]) {
+        let (Some(app), Some(playlist)) = (self.ui(), &self.playlist) else {
+            return;
+        };
+        let lib = app.global::<Library>();
+        let mut info = lib.get_playlist();
+        if info.id != playlist.id.as_str() {
+            return;
+        }
+        let songs: HashSet<&str> = playlist
+            .entry
+            .iter()
+            .map(|s| s.id.as_str())
+            .filter(|id| !is_local(id))
+            .collect();
+        let kept = self
+            .kept
+            .downloads
+            .as_ref()
+            .is_some_and(|d| d.playlists().iter().any(|p| p.id == playlist.id));
+        info.kept = songs.iter().filter(|id| marks.kept.contains(**id)).count() as i32;
+        info.offline = if self.kept.downloads.is_none() || songs.is_empty() {
+            -1
+        } else if kept && waiting.iter().any(|s| songs.contains(&s.id.as_str())) {
+            1
+        } else if kept {
+            2
+        } else {
+            0
+        };
+        lib.set_playlist(info);
     }
 
     /// The offline state of the album open: whether it can be kept, is downloading, or is kept.
@@ -476,10 +567,70 @@ impl Desktop {
         }
     }
 
+    /// The playlist page's button: keep the playlist (and the songs added to it later), stop its downloads, or
+    /// ask whether it goes.
+    pub fn playlist_keep(&mut self) {
+        let (Some(playlist), Some(app), Some(d), Some(cache)) = (
+            self.playlist.clone(),
+            self.ui(),
+            self.kept.downloads.clone(),
+            self.session.cache(),
+        ) else {
+            return;
+        };
+        match app.global::<Library>().get_playlist().offline {
+            0 => {
+                d.keep_playlist(&playlist.id, &playlist.name, playlist.entry, &cache);
+                self.download();
+            }
+            1 => d.remove(&d.unkeep_playlist(&playlist.id)),
+            2 => self.unkeep_playlist(&playlist.id),
+            _ => {}
+        }
+        self.show_offline();
+    }
+
+    /// Ask whether the playlist `id` kept offline goes from there, with its songs no other playlist kept holds.
+    pub fn unkeep_playlist(&mut self, id: &str) {
+        let Some(d) = &self.kept.downloads else {
+            return;
+        };
+        let Some(name) = d
+            .playlists()
+            .into_iter()
+            .find(|p| p.id == id)
+            .map(|p| p.name)
+        else {
+            return;
+        };
+        self.ask_unkeep(Vec::new(), &name);
+        self.kept.unkeeping_playlist = Some(id.to_string());
+    }
+
+    /// Play the playlist `id` kept offline, from what is kept of it.
+    pub fn play_kept_playlist(&mut self, id: &str) {
+        let Some(kept) = self
+            .kept
+            .downloads
+            .as_ref()
+            .and_then(|d| d.playlists().into_iter().find(|p| p.id == id))
+        else {
+            return;
+        };
+        let pinned = self.session.cache().map(|c| c.pinned()).unwrap_or_default();
+        let songs: Vec<ss::Child> = kept
+            .songs
+            .iter()
+            .filter_map(|id| pinned.iter().find(|s| s.id == *id).cloned())
+            .collect();
+        self.play(&songs, 0);
+    }
+
     /// Ask whether the songs `ids`, of `name`, go from offline.
     fn ask_unkeep(&mut self, ids: Vec<String>, name: &str) {
         let Some(app) = self.ui() else { return };
         self.kept.unkeeping = ids;
+        self.kept.unkeeping_playlist = None;
         let lib = app.global::<Library>();
         lib.set_ask_subject(name.into());
         lib.set_ask(Ask::Unkeep);
@@ -502,9 +653,18 @@ impl Desktop {
     }
 
     pub(super) fn answer_unkeep(&mut self, ask: Ask) {
+        let playlist = self.kept.unkeeping_playlist.take();
         let ids = match ask {
-            Ask::Unkeep => std::mem::take(&mut self.kept.unkeeping),
+            Ask::Unkeep => match (playlist, &self.kept.downloads) {
+                (Some(id), Some(d)) => d.unkeep_playlist(&id),
+                _ => std::mem::take(&mut self.kept.unkeeping),
+            },
             _ => {
+                if let Some(d) = &self.kept.downloads {
+                    for p in d.playlists() {
+                        d.unkeep_playlist(&p.id);
+                    }
+                }
                 self.cancel_downloads();
                 self.session
                     .cache()
