@@ -7,9 +7,10 @@ import { PageTitle } from "library.slint";
 import { Offline } from "offline.slint";
 import { VisualizerGroup } from "vis.slint";
 import { ListRow, NavNames, NavRow } from "nav.slint";
+import { KeyAction, KeyRow, Keys } from "keys.slint";
 
 // The groups the desktop player has, in the order of SET-order.
-export enum Group { playback, visualizer, appearance, offline, local, servers, troubleshooting, about }
+export enum Group { playback, visualizer, appearance, keyboard, offline, local, servers, troubleshooting, about }
 
 // A line of the log: the time of day (UTC), how bad (0 debug, 1 info, 2 warning, 3 error) and what.
 export struct LogLine {
@@ -54,6 +55,7 @@ export global SettingIndex {
         { group: Group.playback, name: @tr("Songs without ReplayGain") },
         { group: Group.playback, name: @tr("Prevent clipping") },
         { group: Group.playback, name: @tr("Crossfade") },
+        { group: Group.playback, name: @tr("Seek step") },
         { group: Group.playback, name: @tr("Continue long tracks") },
         { group: Group.playback, name: @tr("Output device") },
         { group: Group.visualizer, name: @tr("Changing presets") },
@@ -81,6 +83,7 @@ export global SettingIndex {
         { group: Group.appearance, name: @tr("Theme") },
         { group: Group.appearance, name: @tr("Language") },
         { group: Group.appearance, name: @tr("Navigation") },
+        { group: Group.keyboard, name: @tr("Keyboard shortcuts") },
         { group: Group.offline, name: @tr("Keep favorites offline") },
         { group: Group.offline, name: @tr("Quality when downloading") },
         { group: Group.offline, name: @tr("Load ahead") },
@@ -112,7 +115,7 @@ export global Settings {
     in property <[SettingHit]> hits;
     callback search(string);
     public pure function group-name(g: Group) -> string {
-        return g == Group.playback ? @tr("Playback") : g == Group.visualizer ? @tr("Visualizer") : g == Group.appearance ? @tr("Appearance") : g == Group.offline ? @tr("Offline and storage") : g == Group.local ? @tr("Local music") : g == Group.servers ? @tr("Servers") : g == Group.troubleshooting ? @tr("Troubleshooting") : @tr("About infrasonic");
+        return g == Group.playback ? @tr("Playback") : g == Group.visualizer ? @tr("Visualizer") : g == Group.appearance ? @tr("Appearance") : g == Group.keyboard ? @tr("Keyboard") : g == Group.offline ? @tr("Offline and storage") : g == Group.local ? @tr("Local music") : g == Group.servers ? @tr("Servers") : g == Group.troubleshooting ? @tr("Troubleshooting") : @tr("About infrasonic");
     }
     // Open the group of a setting found and light it.
     public function go(hit: SettingHit) {
@@ -129,6 +132,8 @@ export global Settings {
     in-out property <int> replay-gain;
     // The index of the crossfade: off, 2, 4, 6, 8 or 12 seconds.
     in-out property <int> crossfade;
+    // The index of the seek step: 5, 10, 15, 30 or 60 seconds.
+    in-out property <int> seek-step;
     // Whether songs come from a server, which streams them in the bit rate and format chosen (indexes into the
     // lists of the page, as `desktop::BIT_RATES` and `FORMATS`).
     in property <bool> with-server;
@@ -217,6 +222,7 @@ export global Settings {
     callback list-move(int, int);
     callback set-replay-gain(int);
     callback set-crossfade(int);
+    callback set-seek-step(int);
     callback set-bit-rate(int);
     callback set-format(int);
     callback step-preamp(int);
@@ -319,6 +325,10 @@ component Groups inherits VerticalLayout {
         group: Group.appearance;
         name: @tr("Appearance");
     }
+    GroupItem {
+        group: Group.keyboard;
+        name: @tr("Keyboard");
+    }
     if Settings.with-server: GroupItem {
         group: Group.offline;
         name: @tr("Offline and storage");
@@ -413,6 +423,17 @@ component Playback inherits VerticalLayout {
             options: [@tr("Off"), "2 s", "4 s", "6 s", "8 s", "12 s"];
             selected: Settings.crossfade;
             chosen(i) => { Settings.set-crossfade(i); }
+        }
+    }
+    SettingRow {
+        name: @tr("Seek step");
+        hint: @tr("How far the arrow keys go back and forward.");
+        Segmented {
+            name: @tr("Seek step");
+            y: (parent.height - self.height) / 2;
+            options: ["5 s", "10 s", "15 s", "30 s", "60 s"];
+            selected: Settings.seek-step;
+            chosen(i) => { Settings.set-seek-step(i); }
         }
     }
     SettingRow {
@@ -554,6 +575,93 @@ component NavEditor inherits VerticalLayout {
             shown: row.shown;
             toggled(on) => { Settings.list-shown(i, on); }
             moved(by) => { Settings.list-move(i, by); }
+        }
+    }
+}
+
+// A key of Settings › Keyboard: the action, its keys on a button; a click waits for the new key, which Esc leaves as
+// it was.
+component KeyButton inherits Rectangle {
+    in property <KeyRow> key;
+    property <bool> listening: Keys.listening == root.key.action;
+    width: max(96px, label.preferred-width + 24px);
+    height: 32px;
+    border-radius: Tokens.radius-control;
+    border-width: 1px;
+    border-color: root.listening || scope.has-focus ? Tokens.accent : Tokens.line;
+    background: touch.has-hover ? Tokens.hover : transparent;
+    accessible-role: button;
+    accessible-label: Keys.name(root.key.action);
+    accessible-value: root.listening ? label.text : root.key.keys;
+    accessible-action-default => { root.listen(); }
+    function listen() {
+        Keys.listening = root.key.action;
+        scope.focus();
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.listen(); }
+    }
+    scope := FocusScope {
+        enabled: root.listening;
+        key-pressed(e) => {
+            if !root.listening {
+                return reject;
+            }
+            if e.text == Key.Escape {
+                Keys.listening = KeyAction.none;
+                return accept;
+            }
+            if e.modifiers.control || e.modifiers.alt || e.modifiers.meta {
+                return accept;
+            }
+            if Keys.bind(root.key.action, e.text, e.modifiers.shift) {
+                Keys.listening = KeyAction.none;
+            }
+            accept
+        }
+        focus-changed-event => {
+            if !self.has-focus && root.listening {
+                Keys.listening = KeyAction.none;
+            }
+        }
+    }
+    label := Text {
+        text: root.listening ? @tr("Press a key …") : root.key.keys == "" ? @tr("None") : root.key.keys;
+        color: root.listening ? Tokens.accent : Tokens.text;
+        font-size: Tokens.size-body;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component Keyboard inherits VerticalLayout {
+    alignment: start;
+    SettingRow {
+        name: @tr("Keyboard shortcuts");
+        hint: @tr("Click a key and press the new one; Esc keeps the old one.");
+        Button {
+            y: (parent.height - self.height) / 2;
+            text: @tr("Reset all");
+            clicked => { Keys.reset-all(); }
+        }
+    }
+    for row in Keys.rows: SettingRow {
+        name: Keys.name(row.action);
+        HorizontalLayout {
+            spacing: Tokens.space * 2;
+            alignment: end;
+            if row.changed: IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.rescan;
+                name: Keys.reset-name;
+                size: 32px;
+                clicked => { Keys.reset(row.action); }
+            }
+            KeyButton {
+                y: (parent.height - self.height) / 2;
+                key: row;
+            }
         }
     }
 }
@@ -1298,6 +1406,7 @@ export component SettingsPage inherits Rectangle {
                     if Settings.group == Group.playback: Playback { }
                     if Settings.group == Group.visualizer: VisualizerGroup { }
                     if Settings.group == Group.appearance: Appearance { }
+                    if Settings.group == Group.keyboard: Keyboard { }
                     if Settings.group == Group.offline: OfflineGroup { }
                     if Settings.group == Group.local: Local { }
                     if Settings.group == Group.servers && !Settings.form-open: Servers {

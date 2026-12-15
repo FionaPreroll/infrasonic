@@ -124,7 +124,7 @@ in a side panel at the player.
 | PLAY-media | Media keys, lock screen | ✓ | ✓ | ✓ | ✓ | each platform (desktop: MPRIS, Now Playing, the media overlay) |
 | PLAY-duck | Pause while another app plays | ✓ | ✗ (browser) | ✗ (no audio focus) | ✗ (no audio focus) | Kotlin |
 | PLAY-device | Choose the output device | ✗ (system) | ✗ (browser) | ✓ | ✓ | engine |
-| PLAY-seek | Seek step of the seek keys | ~ (fixed) | ~ (fixed) | ✓ | ~ (config.toml) | each player |
+| PLAY-seek | Seek step of the seek keys | ~ (fixed) | ~ (fixed) | ✓ | ✓ | each player |
 
 ## Offline and storage
 
@@ -175,7 +175,7 @@ in a side panel at the player.
 | UI-black | Black theme | ✓ | ✓ | – | ✓ | Kotlin |
 | UI-dyncolor | Colours from the wallpaper | ✓ | ✗ (Android only) | ✗ (Android only) | ✗ (Android only) | Kotlin |
 | UI-language | English, German | ✓ | ✓ | ✓ | ✓ | `texts/` → each player's format |
-| UI-keys | Configurable keys, command palette | ✗ (touch) | ~ (fixed shortcuts) | ✓ | ~ (fixed shortcuts) | tui |
+| UI-keys | Configurable keys, command palette | ✗ (touch) | ~ (fixed shortcuts) | ✓ | ~ (keys in Settings › Keyboard, no palette) | tui, desktop `keys` |
 | UI-unplayable | A song that cannot be played: which, and why in plain words | ~ (the engine's message) | ~ (the engine's message) | ~ (the engine's message) | ✓ (note over the player, Show log) | engine `Event::Unplayable` |
 | UI-report | Error report | ✓ | ✓ | ✓ | ✓ | `core::diagnostics` |
 | UI-report-anon | Anonymize the file names in the error report (off by default): each path becomes `<path 1>.mp3`; the log the player shows keeps them | ✓ | ✓ | ✓ (`n`) | ✓ | `core::diagnostics::anonymize` |

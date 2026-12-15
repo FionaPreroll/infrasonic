@@ -125,7 +125,7 @@ Shared by every player (Settings › Playback).
 `playing`, `header`, `selected_fg` and `selected_bg`, each a colour name (`"red"`), `"#rrggbb"`
 or a number 0–255. A theme file holds the same keys.
 
-## Keys: `[keys]` (terminal player)
+## Keys: `[keys]` (terminal and desktop player)
 
 ```toml
 [keys]
@@ -139,6 +139,13 @@ that action. The contexts are `global`, `list`, `browser` (every section but Pla
 as `toggle_pause`, `star`, `pin`, `open_queue` or `page_6`; `?` shows every key. Keys look like
 `x`, `X`, `Ctrl-x`, `Alt-x`, `Enter`, `Space`, `Tab`, `Del`, `PgUp` or `F5`. Conflicting
 bindings are written to the log.
+
+The desktop player keeps the keys changed in Settings › Keyboard in the same table, as
+`"desktop.<action>"` (the terminal player leaves those alone): `toggle_pause`, `seek_back`,
+`seek_forward`, `previous`, `next`, `volume_up`, `volume_down`, `star`, `repeat`, `queue`,
+`lyrics`, `equalizer`, `visualizer`, `previous_preset`, `next_preset`, `hold_preset`,
+`full_screen`, `bookmark`, `search` and `help`. Its keys take no Ctrl or Alt; `Shift-Left` and
+the like work for keys with a name.
 
 ## Local music: `[local]`
 

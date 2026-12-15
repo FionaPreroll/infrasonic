@@ -17,6 +17,8 @@ export { Panel, Queue, QueueRow }
 import { ArtistCard, ArtistHead, ArtistLine, ArtistPage, ArtistSizes, ArtistsPage, BackLink, GenreLine, GenreRow, GenresPage, Jump, Names } from "artists.slint";
 export { ArtistCard, ArtistHead, ArtistLine, ArtistSizes, GenreLine, GenreRow, Jump }
 import { Group, LogLine, ServerRow, SettingHit, SettingIndex, Settings, SettingsPage, Theme, Update } from "settings.slint";
+import { KeyAction, KeyRow, Keys } from "keys.slint";
+export { KeyAction, KeyRow, Keys }
 export { Group, LogLine, ServerRow, SettingHit, SettingIndex, Settings, Theme, Update }
 import { Ask, PlaylistCard, PlaylistInfo, PlaylistLine, PlaylistPage, PlaylistsPage, Prompt } from "playlists.slint";
 export { Ask, PlaylistCard, PlaylistInfo, PlaylistLine }
@@ -800,22 +802,22 @@ component KeysHelp inherits Rectangle {
                 font-weight: 600;
             }
             Rectangle { height: 12px; }
-            KeyLine { keys: @tr("Space"); what: @tr("Play / pause"); }
-            KeyLine { keys: "← →"; what: @tr("Back / forward {0} seconds", Player.seek-step); }
-            KeyLine { keys: @tr("Shift") + " ← →"; what: @tr("Previous / next song"); }
-            KeyLine { keys: "+ −"; what: @tr("Volume up / down"); }
-            KeyLine { keys: "l"; what: @tr("Favorite the playing song"); }
-            KeyLine { keys: "r"; what: @tr("Repeat: off, all, one"); }
-            KeyLine { keys: "q"; what: @tr("Queue"); }
-            KeyLine { keys: "y"; what: @tr("Lyrics"); }
-            KeyLine { keys: "e"; what: @tr("Equalizer"); }
-            KeyLine { keys: "v"; what: @tr("Visualizer"); }
-            KeyLine { keys: ", ."; what: @tr("Previous / next preset"); }
-            KeyLine { keys: "h"; what: @tr("Hold the preset or let it go"); }
-            KeyLine { keys: "f"; what: @tr("Full screen"); }
-            if Comfort.server: KeyLine { keys: "b"; what: @tr("Bookmark this position"); }
-            KeyLine { keys: "/"; what: @tr("action" => "Search"); }
-            KeyLine { keys: "?"; what: @tr("This help"); }
+            KeyLine { keys: Keys.of(KeyAction.toggle-pause); what: @tr("Play / pause"); }
+            KeyLine { keys: Keys.of(KeyAction.seek-back) + "  " + Keys.of(KeyAction.seek-forward); what: @tr("Back / forward {0} seconds", Player.seek-step); }
+            KeyLine { keys: Keys.of(KeyAction.previous) + "  " + Keys.of(KeyAction.next); what: @tr("Previous / next song"); }
+            KeyLine { keys: Keys.of(KeyAction.volume-up) + "  " + Keys.of(KeyAction.volume-down); what: @tr("Volume up / down"); }
+            KeyLine { keys: Keys.of(KeyAction.star); what: @tr("Favorite the playing song"); }
+            KeyLine { keys: Keys.of(KeyAction.repeat); what: @tr("Repeat: off, all, one"); }
+            KeyLine { keys: Keys.of(KeyAction.queue); what: @tr("Queue"); }
+            KeyLine { keys: Keys.of(KeyAction.lyrics); what: @tr("Lyrics"); }
+            KeyLine { keys: Keys.of(KeyAction.equalizer); what: @tr("Equalizer"); }
+            KeyLine { keys: Keys.of(KeyAction.visualizer); what: @tr("Visualizer"); }
+            KeyLine { keys: Keys.of(KeyAction.previous-preset) + "  " + Keys.of(KeyAction.next-preset); what: @tr("Previous / next preset"); }
+            KeyLine { keys: Keys.of(KeyAction.hold-preset); what: @tr("Hold the preset or let it go"); }
+            KeyLine { keys: Keys.of(KeyAction.full-screen); what: @tr("Full screen"); }
+            if Comfort.server: KeyLine { keys: Keys.of(KeyAction.bookmark); what: @tr("Bookmark this position"); }
+            KeyLine { keys: Keys.of(KeyAction.search); what: @tr("action" => "Search"); }
+            KeyLine { keys: Keys.of(KeyAction.help); what: @tr("This help"); }
             KeyLine { keys: @tr("Esc"); what: @tr("Close dialogs, leave a text field"); }
         }
     }
@@ -903,51 +905,52 @@ export component App inherits Window {
             if e.modifiers.control || e.modifiers.alt || e.modifiers.meta {
                 return reject;
             }
-            if e.text == " " {
+            let action = Keys.find(e.text, e.modifiers.shift);
+            if action == KeyAction.toggle-pause {
                 Player.toggle();
-            } else if e.text == Key.RightArrow && e.modifiers.shift {
+            } else if action == KeyAction.next {
                 Player.next();
-            } else if e.text == Key.LeftArrow && e.modifiers.shift {
+            } else if action == KeyAction.previous {
                 Player.previous();
-            } else if e.text == Key.RightArrow {
+            } else if action == KeyAction.seek-forward {
                 Player.seek-by(1);
-            } else if e.text == Key.LeftArrow {
+            } else if action == KeyAction.seek-back {
                 Player.seek-by(-1);
-            } else if e.text == "+" || e.text == "=" {
+            } else if action == KeyAction.volume-up {
                 Player.set-volume(min(1, Player.volume + 0.05));
-            } else if e.text == "-" {
+            } else if action == KeyAction.volume-down {
                 Player.set-volume(max(0, Player.volume - 0.05));
-            } else if e.text == "l" {
+            } else if action == KeyAction.star {
                 Player.star();
-            } else if e.text == "r" {
+            } else if action == KeyAction.repeat {
                 Player.repeat-next();
-            } else if e.text == "q" {
+            } else if action == KeyAction.queue {
                 Queue.toggle(Panel.queue);
-            } else if e.text == "y" {
+            } else if action == KeyAction.lyrics {
                 Queue.toggle(Panel.lyrics);
-            } else if e.text == "e" {
+            } else if action == KeyAction.equalizer {
                 Queue.toggle(Panel.equalizer);
-            } else if e.text == "v" {
+            } else if action == KeyAction.visualizer {
                 Player.visualizer = !Player.visualizer;
-            } else if e.text == "," && Player.visualizer {
+            } else if action == KeyAction.previous-preset && Player.visualizer {
                 Vis.previous();
-            } else if e.text == "." && Player.visualizer {
+            } else if action == KeyAction.next-preset && Player.visualizer {
                 Vis.next();
-            } else if e.text == "h" && Player.visualizer {
+            } else if action == KeyAction.hold-preset && Player.visualizer {
                 Vis.hold(!Vis.held);
-            } else if e.text == "b" && Comfort.server {
+            } else if action == KeyAction.bookmark && Comfort.server {
                 Comfort.bookmark();
-            } else if e.text == "f" && Player.visualizer {
+            } else if action == KeyAction.full-screen && Player.visualizer {
                 Vis.set-full(!Vis.full);
             } else if e.text == Key.Escape && Vis.full && !root.keys-shown {
                 Vis.set-full(false);
-            } else if e.text == "/" {
+            } else if action == KeyAction.search {
                 if !root.expanded {
                     Player.visualizer = false;
                     Library.view = View.search;
                 }
                 root.search-asked += 1;
-            } else if e.text == "?" {
+            } else if action == KeyAction.help {
                 root.keys-shown = !root.keys-shown;
             } else if e.text == Key.Escape && root.keys-shown {
                 root.keys-shown = false;

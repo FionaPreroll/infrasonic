@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// The keyboard shortcuts (UI-keys): what each action is, the keys it has now, and the key the window gets found as an
+// action. Settings › Keyboard changes them; `[keys]` keeps them as `"desktop.<action>"`.
+
+// What a key does; `none` for a key that does nothing.
+export enum KeyAction {
+    none,
+    toggle-pause,
+    seek-back,
+    seek-forward,
+    previous,
+    next,
+    volume-up,
+    volume-down,
+    star,
+    repeat,
+    queue,
+    lyrics,
+    equalizer,
+    visualizer,
+    previous-preset,
+    next-preset,
+    hold-preset,
+    full-screen,
+    bookmark,
+    search,
+    help,
+}
+
+// An action and its keys, as they show: "Space", "Shift ←", several with " / " between them; changed from its
+// default.
+export struct KeyRow {
+    action: KeyAction,
+    keys: string,
+    changed: bool,
+}
+
+export global Keys {
+    // Every action, in the order Settings and the help show them.
+    in property <[KeyRow]> rows;
+    // The action waiting for its new key in Settings, if any.
+    in-out property <KeyAction> listening;
+    // The words the keys show with, in the language chosen.
+    out property <string> space-word: @tr("Space");
+    out property <string> shift-word: @tr("Shift");
+    // The name of the button that gives an action its default keys again.
+    out property <string> reset-name: @tr("Back to the default key");
+    // The action of a key, by the text of the key event and whether Shift is held.
+    pure callback find(string, bool) -> KeyAction;
+    // Give `action` this key instead of its keys; false where the key cannot be given (Esc, Shift alone).
+    callback bind(KeyAction, string, bool) -> bool;
+    callback reset(KeyAction);
+    callback reset-all;
+
+    public pure function name(a: KeyAction) -> string {
+        return a == KeyAction.toggle-pause ? @tr("Play / pause")
+            : a == KeyAction.seek-back ? @tr("Back")
+            : a == KeyAction.seek-forward ? @tr("Forward")
+            : a == KeyAction.previous ? @tr("Previous song")
+            : a == KeyAction.next ? @tr("Next song")
+            : a == KeyAction.volume-up ? @tr("Volume up")
+            : a == KeyAction.volume-down ? @tr("Volume down")
+            : a == KeyAction.star ? @tr("Favorite the playing song")
+            : a == KeyAction.repeat ? @tr("Repeat: off, all, one")
+            : a == KeyAction.queue ? @tr("Queue")
+            : a == KeyAction.lyrics ? @tr("Lyrics")
+            : a == KeyAction.equalizer ? @tr("Equalizer")
+            : a == KeyAction.visualizer ? @tr("Visualizer")
+            : a == KeyAction.previous-preset ? @tr("Previous preset")
+            : a == KeyAction.next-preset ? @tr("Next preset")
+            : a == KeyAction.hold-preset ? @tr("Hold the preset or let it go")
+            : a == KeyAction.full-screen ? @tr("Full screen")
+            : a == KeyAction.bookmark ? @tr("Bookmark this position")
+            : a == KeyAction.search ? @tr("action" => "Search")
+            : a == KeyAction.help ? @tr("This help")
+            : "";
+    }
+
+    // Where `a` is among the rows, which come in the order of `KeyAction`.
+    public pure function index(a: KeyAction) -> int {
+        return a == KeyAction.toggle-pause ? 0
+            : a == KeyAction.seek-back ? 1
+            : a == KeyAction.seek-forward ? 2
+            : a == KeyAction.previous ? 3
+            : a == KeyAction.next ? 4
+            : a == KeyAction.volume-up ? 5
+            : a == KeyAction.volume-down ? 6
+            : a == KeyAction.star ? 7
+            : a == KeyAction.repeat ? 8
+            : a == KeyAction.queue ? 9
+            : a == KeyAction.lyrics ? 10
+            : a == KeyAction.equalizer ? 11
+            : a == KeyAction.visualizer ? 12
+            : a == KeyAction.previous-preset ? 13
+            : a == KeyAction.next-preset ? 14
+            : a == KeyAction.hold-preset ? 15
+            : a == KeyAction.full-screen ? 16
+            : a == KeyAction.bookmark ? 17
+            : a == KeyAction.search ? 18
+            : a == KeyAction.help ? 19
+            : -1;
+    }
+
+    // The keys of `a`, as they show.
+    public pure function of(a: KeyAction) -> string {
+        return Keys.index(a) < 0 ? "" : Keys.rows[Keys.index(a)].keys;
+    }
+}
