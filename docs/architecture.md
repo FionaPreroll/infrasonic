@@ -57,7 +57,7 @@ flowchart TB
 | `crates/web` | The web player: the page, the audio worker and the visualizer worker, `www/` with the static files, `docker/` with the container image. |
 | `crates/headless` | `infrasonic-headless`, a player without UI, also for `adb shell` on Android. |
 | `crates/e2e` | End-to-end and soak tests against Navidrome and gonic. |
-| `vendor/opus-decoder` | opus-decoder 0.1.1 with a speed fix and an overflow fix, until upstream releases them. |
+| `vendor/opus-decoder` | opus-decoder 0.1.1 with a speed fix and an overflow fix, published as `infrasonic-opus-decoder` until upstream releases them (`vendor/opus-decoder/INFRASONIC.md`). |
 
 ## From the server to the speaker
 
