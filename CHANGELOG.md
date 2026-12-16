@@ -658,6 +658,10 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   measures, the visualizer says "Measuring this device …", as in the other players.
 - Desktop player: an artist's biography shows three lines until "Whole biography" shows all of it,
   and "Less" three lines again. Before, it always showed all of it.
+- Web player: it does not start inside another site's frame, where that site could lay its page
+  over the player's buttons; the container refused frames already, GitHub Pages did not. Its
+  offline cache keeps only the player's own files, never the requests of a music server on the
+  same host, whose addresses carry the credentials.
 - Desktop player: the keyboard shortcuts work again right after a question with a text field, such as
   a playlist's name, is answered; before, they waited for a click into the window.
 - Desktop player: a song's buttons on hover (favorite, play next) sit at the end of its row, before

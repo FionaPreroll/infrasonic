@@ -15,7 +15,8 @@ player on GitHub Pages and `:snapshot`) as soon as they are on `main`.
 - **Passwords.** The players keep a password in the system keyring, a password command or an
   environment variable; in `config.toml` only if you put it there, and the file is readable only
   by you. The web player keeps an API key or a salted token, not the password, except for the
-  legacy login of old servers. The token login never sends the password itself.
+  legacy login of old servers. The token login never sends the password itself. The web player
+  runs only scripts of its own (Content Security Policy) and does not start inside another page.
 - **Connections.** HTTPS is checked against the system's certificate authorities. A self-signed
   server is trusted only by the SHA-256 fingerprint of its own certificate.
 - **Input from outside.** Server responses, audio files, tags, playlists, lyrics, configuration

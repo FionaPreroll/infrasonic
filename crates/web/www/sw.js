@@ -34,7 +34,10 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== self.location.origin
+  // A request with a query is a music server's (on the same host, behind the same proxy): its
+  // address carries the credentials and its answer may be a whole song, so it stays out of the
+  // cache. The player's own files have none.
+  if (e.request.method !== 'GET' || url.origin !== self.location.origin || url.search
       || /\/visualizer\/lactea-presets-\d+\.zip$/.test(url.pathname)) {
     return;
   }
