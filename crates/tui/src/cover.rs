@@ -89,7 +89,7 @@ impl CoverJob {
         #[cfg(feature = "cover-art")]
         {
             let image = if self.decode {
-                tokio::task::spawn_blocking(move || image::load_from_memory(&bytes))
+                tokio::task::spawn_blocking(move || decode(&bytes))
                     .await
                     .map_err(|e| e.to_string())?
                     .map(Some)
@@ -214,9 +214,42 @@ impl Cover {
     }
 }
 
+/// The longest side of a cover the player decodes. Covers come from the server and from
+/// files; a small file can claim a huge picture.
+#[cfg(feature = "cover-art")]
+const MAX_SIDE: u32 = 8192;
+
+/// A cover decoded within [`MAX_SIDE`] and 256 MiB, so that a hostile picture cannot take the
+/// memory of the machine.
+#[cfg(feature = "cover-art")]
+fn decode(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(256 << 20);
+    reader.limits(limits);
+    reader.decode()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "cover-art")]
+    #[test]
+    fn covers_are_decoded_within_limits() {
+        let png = |w: u32, h: u32| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::new_luma8(w, h)
+                .write_to(&mut out, image::ImageFormat::Png)
+                .expect("png");
+            out.into_inner()
+        };
+        assert!(decode(&png(600, 600)).is_ok());
+        let err = decode(&png(MAX_SIDE + 1, 1)).expect_err("too wide");
+        assert!(matches!(err, image::ImageError::Limits(_)), "{err}");
+    }
 
     #[test]
     fn cache_names_are_safe() {

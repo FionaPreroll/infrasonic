@@ -649,6 +649,8 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   report shows it.
 - Desktop player: the sections in the side bar, Settings among them, leave the visualizer and show
   their page. Before, the page opened behind the visualizer, which stayed in front.
+- Terminal player: covers are decoded only up to 8192 pixels a side and 256 MiB, like in the
+  desktop player, so a small file that claims a huge picture cannot take the machine's memory.
 - Desktop player: the menus in Settings for the song cache, loading ahead, the quality when
   downloading, ReplayGain, crossfade and the language show what was chosen. They kept showing
   the choice before (the song cache stayed at 2 GB, for one), although the new one was saved
