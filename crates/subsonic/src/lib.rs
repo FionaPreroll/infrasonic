@@ -164,6 +164,7 @@ pub struct ClientBuilder {
     http: Option<reqwest::Client>,
     accept_invalid_certs: bool,
     own_certificate: Option<Option<String>>,
+    player_ids: bool,
 }
 
 impl ClientBuilder {
@@ -176,6 +177,14 @@ impl ClientBuilder {
     /// Use a preconfigured `reqwest::Client` (proxy, certificates, ...).
     pub fn http_client(mut self, http: reqwest::Client) -> Self {
         self.http = Some(http);
+        self
+    }
+
+    /// The server is a paired phone's relay serving the phone's own library: its ids are the
+    /// player's own (`local:`, `local-…`), which the client otherwise never takes from a server
+    /// ([`RESERVED_ID_PREFIXES`]).
+    pub fn player_ids(mut self, yes: bool) -> Self {
+        self.player_ids = yes;
         self
     }
 
@@ -239,6 +248,7 @@ impl ClientBuilder {
                 base,
                 auth: self.auth,
                 client_name: self.client_name,
+                player_ids: self.player_ids,
                 extensions: RwLock::new(Vec::new()),
             }),
         })
@@ -350,6 +360,8 @@ struct Inner {
     base: Url,
     auth: Auth,
     client_name: String,
+    /// Whether the server's ids may be in the player's namespaces ([`ClientBuilder::player_ids`]).
+    player_ids: bool,
     extensions: RwLock<Vec<Extension>>,
 }
 
@@ -368,6 +380,17 @@ pub fn parse_response<T: DeserializeOwned + Default>(
     body: &[u8],
     path: &[&str],
     required: bool,
+) -> Result<(ServerInfo, T)> {
+    parse(endpoint, body, path, required, false)
+}
+
+/// [`parse_response`], keeping ids in the player's namespaces where `player_ids`.
+fn parse<T: DeserializeOwned + Default>(
+    endpoint: &str,
+    body: &[u8],
+    path: &[&str],
+    required: bool,
+    player_ids: bool,
 ) -> Result<(ServerInfo, T)> {
     let decode = |source| Error::Decode {
         endpoint: endpoint.to_string(),
@@ -437,7 +460,7 @@ pub fn parse_response<T: DeserializeOwned + Default>(
         // gonic sends `null` for empty lists.
         return Ok((info, T::default()));
     }
-    if !drop_reserved_ids(&mut cur) {
+    if !player_ids && !drop_reserved_ids(&mut cur) {
         return Err(decode(serde::de::Error::custom(
             "the server sent an id that belongs to the player",
         )));
@@ -507,6 +530,7 @@ impl Client {
             http: None,
             accept_invalid_certs: false,
             own_certificate: None,
+            player_ids: false,
         }
     }
 
@@ -647,7 +671,7 @@ impl Client {
     ) -> Result<T> {
         tracing::debug!(endpoint, "subsonic request");
         let body = self.fetch(endpoint, params).await?;
-        parse_response(endpoint, &body, path, required).map(|(_, v)| v)
+        parse(endpoint, &body, path, required, self.inner.player_ids).map(|(_, v)| v)
     }
 
     async fn call_unit(&self, endpoint: &str, params: &[(&str, String)]) -> Result<()> {
@@ -1352,6 +1376,15 @@ mod tests {
         let err = parse_response::<Album>("getAlbum", body, &["album"], true)
             .expect_err("an album with a local id");
         assert!(matches!(err, Error::Decode { .. }), "{err}");
+    }
+
+    #[test]
+    fn a_phones_library_keeps_its_local_ids() {
+        let body = br#"{"subsonic-response":{"status":"ok","version":"1.16.1","album":{
+            "id":"local-album:1","name":"A","song":[{"id":"local:1","title":"t"}]}}}"#;
+        let (_, album) = parse::<Album>("getAlbum", body, &["album"], true, true).expect("album");
+        assert_eq!(album.id, "local-album:1");
+        assert_eq!(album.song[0].id, "local:1");
     }
 
     #[test]
