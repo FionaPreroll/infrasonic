@@ -1459,6 +1459,9 @@ msgstr "Troubleshooting"
 msgid "Trust the server's own certificate"
 msgstr "Trust the server's own certificate"
 
+msgid "Trusted certificate: SHA-256 {0}"
+msgstr "Trusted certificate: SHA-256 {0}"
+
 msgid "Try again"
 msgstr "Try again"
 

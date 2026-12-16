@@ -42,6 +42,15 @@ pub struct Checked {
     pub server: String,
 }
 
+/// `ab12cd…` → `AB:12:CD:…`, as certificate viewers show fingerprints.
+pub fn grouped_fingerprint(hex: &str) -> String {
+    hex.as_bytes()
+        .chunks(2)
+        .map(|pair| String::from_utf8_lossy(pair).to_uppercase())
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 impl Form {
     /// The form for the profile `name`.
     pub fn of(name: &str, p: &Profile) -> Self {
@@ -169,6 +178,12 @@ pub fn address(p: &Profile) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fingerprints_show_as_certificate_viewers_do() {
+        assert_eq!(grouped_fingerprint("ab12cd"), "AB:12:CD");
+        assert_eq!(grouped_fingerprint(""), "");
+    }
 
     #[tokio::test]
     async fn a_wrong_address_is_the_address() {

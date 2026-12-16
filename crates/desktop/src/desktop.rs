@@ -1132,6 +1132,7 @@ impl Desktop {
         s.set_form_plain(form.plain);
         s.set_form_problem(0);
         s.set_form_server(SharedString::new());
+        s.set_form_certificate(SharedString::new());
         s.set_form_busy(false);
         s.set_form_open(true);
         self.asked.form = 0;
@@ -1172,6 +1173,7 @@ impl Desktop {
             Err((field, e)) => {
                 tracing::info!("the server does not take the form: {e}");
                 s.set_form_server(SharedString::new());
+                s.set_form_certificate(SharedString::new());
                 s.set_form_problem(match field {
                     Field::Address => 1,
                     Field::Login => 2,
@@ -1183,6 +1185,12 @@ impl Desktop {
         };
         s.set_form_problem(0);
         s.set_form_server(c.server.as_str().into());
+        // On first use the certificate seen is the one trusted from then on: shown, so that it can be
+        // compared with the server's before saving (someone in the middle would show their own).
+        let grouped = (c.profile.certificate.as_deref())
+            .map(crate::server::grouped_fingerprint)
+            .unwrap_or_default();
+        s.set_form_certificate(grouped.into());
         if !keep {
             return;
         }
