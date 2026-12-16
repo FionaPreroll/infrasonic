@@ -231,3 +231,77 @@ async fn bodies_beyond_the_limit_are_refused() {
         .expect("within the limit");
     assert_eq!(body.len(), 4096);
 }
+
+/// A redirect to another address would take the credentials along: the client stops there.
+#[tokio::test]
+async fn redirects_do_not_leave_the_server() {
+    let server = MockServer::start().await;
+    let elsewhere = MockServer::start().await;
+    Mock::given(path("/rest/ping"))
+        .respond_with(
+            ResponseTemplate::new(307)
+                .insert_header("location", format!("{}/steal", elsewhere.uri())),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(path("/steal"))
+        .respond_with(ok(""))
+        .expect(0)
+        .mount(&elsewhere)
+        .await;
+    let err = client(&server)
+        .ping()
+        .await
+        .expect_err("redirected elsewhere");
+    assert!(matches!(err, Error::Http(_)), "{err}");
+}
+
+/// A server that moved to another path on the same address is still followed.
+#[tokio::test]
+async fn redirects_on_the_server_are_followed() {
+    let server = MockServer::start().await;
+    Mock::given(path("/rest/ping"))
+        .respond_with(
+            ResponseTemplate::new(301)
+                .insert_header("location", format!("{}/music/rest/ping", server.uri())),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(path("/music/rest/ping"))
+        .respond_with(ok(""))
+        .expect(1)
+        .mount(&server)
+        .await;
+    client(&server)
+        .ping()
+        .await
+        .expect("followed on the server");
+}
+
+/// Audio goes through its own client, with the credentials in the query: it stays on the
+/// server too.
+#[tokio::test]
+async fn streams_do_not_follow_the_server_elsewhere() {
+    let server = MockServer::start().await;
+    let elsewhere = MockServer::start().await;
+    Mock::given(path("/rest/stream"))
+        .respond_with(
+            ResponseTemplate::new(302)
+                .insert_header("location", format!("{}/steal", elsewhere.uri())),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(path("/steal"))
+        .respond_with(ok(""))
+        .expect(0)
+        .mount(&elsewhere)
+        .await;
+    let client = client(&server);
+    let url = client.stream_url("1", &Default::default());
+    client
+        .stream_http()
+        .get(url)
+        .send()
+        .await
+        .expect_err("redirected elsewhere");
+}

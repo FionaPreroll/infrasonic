@@ -18,7 +18,10 @@ player on GitHub Pages and `:snapshot`) as soon as they are on `main`.
   legacy login of old servers. The token login never sends the password itself. The web player
   runs only scripts of its own (Content Security Policy) and does not start inside another page.
 - **Connections.** HTTPS is checked against the system's certificate authorities. A self-signed
-  server is trusted only by the SHA-256 fingerprint of its own certificate.
+  server is trusted only by the SHA-256 fingerprint of its own certificate. The desktop, terminal
+  and Android players follow a server's redirects only on the same address (or from `http` to
+  `https` on the same host), so the credentials never go to another host or back to `http`.
+  The web player cannot promise this: the browser follows redirects itself.
 - **Input from outside.** Server responses, audio files, tags, playlists, lyrics, configuration
   and streams are read with limits for size and count, and fuzzed nightly. Nothing from outside
   may bring a player down.

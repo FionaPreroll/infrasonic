@@ -49,7 +49,7 @@ one; `--profile NAME` (or `INFRASONIC_PROFILE`, or `F2` in the terminal) picks a
 
 | Key | | Default |
 |---|---|---|
-| `url` | The server's address, with `/path` if it is served under one. | – |
+| `url` | The server's address, with `/path` if it is served under one. Redirects are followed only on the same address or from `http` to `https`, so a server that moved to another host needs its new address here. | – |
 | `username` | Your user name on the server. | – |
 | `auth` | `"token"` (a salted token, the usual way), `"plain"` (the password itself, for old servers; STMPS's `plaintext = true`) or `"apikey"` (OpenSubsonic API key). | `"token"` |
 | `api_key` | The API key, with `auth = "apikey"`. `INFRASONIC_API_KEY` works too. | – |
