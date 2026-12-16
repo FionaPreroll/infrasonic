@@ -299,8 +299,8 @@ mod tests {
     use crate::desktop::Msg;
     use crate::ui::{
         AlbumList, Ask, Comfort, EpisodeState, EqPanel, Folders, Group, KeyAction, Keys, Library,
-        MbState, Offline, Panel, Pick, Player, Podcasts, Queue, Radio, Settings, Shares, Songs,
-        Source, TagProblem, Tags, Theme, Tokens, Update, View, Vis, VisSetting,
+        MbState, Offline, Panel, Pick, Player, Podcasts, PresetRow, Queue, Radio, Settings, Shares,
+        Songs, Source, TagProblem, Tags, Theme, Tokens, Update, View, Vis, VisSetting,
     };
     use infrasonic_core::local::musicbrainz::MusicBrainz;
 
@@ -761,7 +761,7 @@ mod tests {
             (1280.0, 800.0)
         );
         // A laptop's battery running low: shown at the top right, and the visualizer saves energy until it charges
-        // or the leaf says otherwise. The picture dimmed by the slider.
+        // or the leaf says otherwise. The volume slider shows the volume set.
         let low = battery::Level {
             percent: 15,
             charging: false,
@@ -769,10 +769,20 @@ mod tests {
         screen.desktop.borrow_mut().battery(Some(low));
         assert_eq!(vis.get_battery(), 15);
         assert!(vis.get_saving() && !vis.get_saver());
-        vis.set_brightness(0.7);
+        screen.desktop.borrow_mut().set_volume(0.7);
         // The settings shown again: the controls stay as the test wants them.
         vis.set_timeout(60);
         screen.shoot("visualizer-full", 1280, 800);
+        // A long name does not widen the bar; it is cut short.
+        let shown = vis.get_now();
+        vis.set_now(PresetRow {
+            name: "Geiss, Rovastar and Zylot – Reaction diffusion through a kaleidoscope of stars"
+                .into(),
+            scene: 0,
+            ..shown.clone()
+        });
+        screen.shoot("visualizer-full-long-name", 1280, 800);
+        vis.set_now(shown);
         screen.desktop.borrow_mut().set_vis(VisSetting::Saver, 0);
         assert!(!vis.get_saving(), "the leaf stops saving");
         screen
@@ -795,7 +805,6 @@ mod tests {
         assert!(vis.get_saving() && vis.get_saver());
         screen.desktop.borrow_mut().set_vis(VisSetting::Saver, 0);
         screen.desktop.borrow_mut().set_full(false);
-        assert_eq!(vis.get_brightness(), 1.0, "as bright as it was");
         screen.desktop.borrow_mut().set_full(true);
         ui.global::<Player>().set_visualizer(false);
         screen.settle(1280, 800);

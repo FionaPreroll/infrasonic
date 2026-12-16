@@ -26,10 +26,11 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   the playlists kept, to open, play or remove. The server's covers are kept on disk (up to
   256 MiB per server, in the cache folder), so they show again at once and while offline.
 - Desktop player: the full-screen visualizer shows a laptop's battery at the top right (below
-  20 % by default; Settings › Visualizer › Battery), dims the picture with the sun slider, and
-  saves energy (15 fps at half the resolution) with the leaf, by the new switch in Settings, and
-  by itself while the battery is below 20 %. On macOS, full screen also fills the strip beside
-  the notch (Settings › Visualizer › Over the notch, on by default).
+  20 % by default; Settings › Visualizer › Battery), has the volume in its bar, and saves energy
+  (15 fps at half the resolution) with the leaf, by the new switch in Settings, and by itself
+  while the battery is below 20 %. Its bar keeps its width whatever the preset is called. On
+  macOS, full screen also fills the strip beside the notch (Settings › Visualizer › Over the
+  notch, on by default).
 
 - Desktop player: Settings › Appearance › Navigation hides and moves the sections of the sidebar
   and the album lists below Albums, as in the other players; with a narrow window the first three
