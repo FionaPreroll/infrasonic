@@ -462,7 +462,7 @@ fn parse<T: DeserializeOwned + Default>(
     }
     if !player_ids && !drop_reserved_ids(&mut cur) {
         return Err(decode(serde::de::Error::custom(
-            "the server sent an id that belongs to the player",
+            "the server sent an item whose id belongs to the player (local: or radio:)",
         )));
     }
     let value = serde_json::from_value(cur).map_err(decode)?;
@@ -472,13 +472,15 @@ fn parse<T: DeserializeOwned + Default>(
 /// Ids that start with one of these belong to the player, not to a server: songs and items of the
 /// local library (`local:`, `local-…`, on a TV `local-…@phone`) and internet radio stations
 /// (`radio:<url>`). A server's id with such a prefix would make a player read a local file, reach
-/// a paired phone or stream from a URL of the server's choosing, so the client never passes one
-/// on. `infrasonic-core` checks that its prefixes are all here.
+/// a paired phone or stream from a URL hidden in a song, so the client never passes one on. (The
+/// stations a server lists are still played from the URLs it gives, `http` and `https` only: that
+/// is what a station is.) `infrasonic-core` checks that its prefixes are all here.
 pub const RESERVED_ID_PREFIXES: [&str; 3] = ["local:", "local-", "radio:"];
 
 /// The fields of the API that carry ids.
-const ID_FIELDS: [&str; 7] = [
+const ID_FIELDS: [&str; 8] = [
     "id",
+    "current",
     "parent",
     "coverArt",
     "albumId",

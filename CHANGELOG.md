@@ -640,7 +640,8 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 - All players: a server can no longer send ids that belong to the player (`local:…`, `local-…`,
   `radio:…`). Such ids made a player play a song of the local library, ask a paired phone or
   stream from an address the server chose; the client now leaves such items out of a list and
-  refuses a single item with one.
+  refuses a single item with one. Internet radio stations play only from `http` and `https`
+  addresses.
 - Desktop player: after full screen on another screen, the window goes back where it stood.
 - All players: a song whose audio is damaged throughout (as in a copy that never finished, with
   zeros where the sound should be) is reported as damaged and skipped. Before, it ended at once
