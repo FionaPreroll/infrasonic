@@ -5,7 +5,7 @@
 import { Palette } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
 export { Tokens }
-import "../../../android/app/src/main/res/font/figtree.ttf";
+import "../assets/figtree.ttf";
 import { Button, Find, Icon, IconButton, Icons, NavItem, SearchField, Segmented, SubItem, Tab } from "widgets.slint";
 export { Find }
 import { AlbumCard, AlbumGrid, AlbumInfo, AlbumPage, CoverView, AlbumRow, Page, PageTitle, Pick, PlaylistChoice, SearchPage, SongList, SongMenu, SongRow, Songs, Source } from "library.slint";
@@ -845,7 +845,7 @@ component KeysHelp inherits Rectangle {
 
 export component App inherits Window {
     title: "infrasonic";
-    icon: @image-url("../../web/www/icon-512.png");
+    icon: @image-url("../assets/icon-512.png");
     min-width: 360px;
     min-height: 480px;
     preferred-width: 1280px;

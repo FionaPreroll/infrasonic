@@ -30,6 +30,7 @@ Run the checks of the part you changed, as CI runs them:
 | An Android dependency | `scripts/gradle-verification.sh`, and commit `android/gradle/verification-metadata.xml` with it |
 | `texts/` | `python3 texts/texts.py` |
 | `design/tokens.toml` | `python3 design/tokens.py` |
+| The starter presets, `figtree.ttf` or the web player's icon | `scripts/desktop-assets.sh` (the desktop player builds in copies) |
 
 ## Changelog
 

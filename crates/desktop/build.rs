@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The window's components (`ui/`) on the shared design tokens (`design/tokens.slint`), with the German texts that
-//! `texts/texts.py` writes to `lang/`; and the visualizer's starter presets, the ones the Android app ships, built in
-//! (`starter.rs`).
+//! The window's components (`ui/`) on the shared design tokens (`ui/tokens.slint`, which `design/tokens.py` writes),
+//! with the German texts that `texts/texts.py` writes to `lang/`; and the visualizer's starter presets, the ones the
+//! Android app ships, built in (`starter.rs`). What comes from the other players is copied to `assets/` by
+//! `scripts/desktop-assets.sh`, so that the crate on crates.io holds it.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 /// The starter presets and their notice.
-const STARTER: &str = "../../android/app/src/main/assets/visualizer";
+const STARTER: &str = "assets/visualizer";
 
 fn main() {
     starter_presets();
     let config = slint_build::CompilerConfiguration::new()
-        .with_include_paths(vec![std::path::PathBuf::from("../../design")])
         .with_bundled_translations("lang")
         // A text is looked up by its English alone, as in the other players (texts/desktop.toml).
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);

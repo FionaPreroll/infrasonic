@@ -28,7 +28,7 @@ terminal allows, the terminal player. What the players do and where things are i
 
 One set of values for every player, kept in [`design/tokens.toml`](../design/tokens.toml).
 [`design/tokens.py`](../design/tokens.py) writes the Compose tokens (`ui/Tokens.kt`), the CSS
-variables (`crates/web/www/tokens.css`), the Slint global (`design/tokens.slint`) and the terminal
+variables (`crates/web/www/tokens.css`), the Slint global (`crates/desktop/ui/tokens.slint`) and the terminal
 themes (`crates/tui/src/tokens.rs`) from it and refuses texts below 4.5:1 on the grounds; CI fails
 while a written file is out of date. The table below and the file must agree.
 
