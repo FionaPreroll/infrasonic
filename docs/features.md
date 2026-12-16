@@ -159,12 +159,12 @@ in a side panel at the player.
 | VIS-zip | Add preset ZIP files | – | ✓ | ✗ (no GPU) | ✓ (and folders, read where they are) | web, desktop |
 | VIS-songpreset | Remember a preset per song | ✓ | – | ✗ (no GPU) | ✓ | visualizer (`song_playing`) |
 | VIS-scenes | Scenes | ✓ | – | ✗ (no GPU) | ✓ (settings in the Presets tab) | visualizer (`scenes`) |
-| VIS-full | Full screen and its controls: what opens first, how much the controls show, cover, title | ✓ | ✓ | ✗ (no GPU) | ✓ (`f`, title and cover, controls hide) | each player |
+| VIS-full | Full screen and its controls: what opens first, how much the controls show, cover, title | ✓ | ✓ | ✗ (no GPU) | ✓ (`f`, title and cover, controls hide, volume in the bar) | each player |
 | VIS-fps | Frame rate limit, measured automatically; full resolution | ✓ | ✓ | ✗ (no GPU) | ✓ | visualizer |
 | VIS-delay | The picture waits for the sound | ✓ | ✓ | ✗ (no GPU) | ✓ | visualizer |
 | VIS-battery | Battery of the device and the Bluetooth output in full screen | ✓ | – | ✗ (no GPU) | ~ (the laptop's, not the Bluetooth output's) | Kotlin, desktop `battery` |
 | VIS-power | Save power on low battery | ✓ | – | ✗ (no GPU) | ✓ (also by itself below 20 %) | Kotlin, desktop |
-| VIS-brightness | Brightness | ✓ | – | ✗ (no GPU) | ✓ (dims the picture) | Kotlin, desktop |
+| VIS-brightness | Brightness | ✓ | – | ✗ (no GPU) | ✗ (the system's brightness keys) | Kotlin |
 | VIS-screen | Second screen, TV | ✓ | ✗ (no display API) | ✗ (no GPU) | ~ (full screen on the screen chosen, the window back where it was after; on macOS over the notch) | Kotlin, desktop |
 | VIS-wallpaper | Live wallpaper | ✓ | ✗ (Android only) | ✗ (Android only) | ✗ (Android only) | Kotlin, ffi |
 

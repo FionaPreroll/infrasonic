@@ -202,9 +202,6 @@ msgstr "Bookmark this position"
 msgid "Bookmarks"
 msgstr "Bookmarks"
 
-msgid "Brightness"
-msgstr "Brightness"
-
 msgid "Build"
 msgstr "Build"
 

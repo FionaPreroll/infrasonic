@@ -202,9 +202,6 @@ msgstr "Position merken"
 msgid "Bookmarks"
 msgstr "Lesezeichen"
 
-msgid "Brightness"
-msgstr "Helligkeit"
-
 msgid "Build"
 msgstr "Build"
 

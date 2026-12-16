@@ -817,9 +817,8 @@ impl Desktop {
         }
         let ui = app.global::<VisUi>();
         ui.set_full(on);
-        // The title shows a while, as when a song starts; the picture as bright as it is.
+        // The title shows a while, as when a song starts.
         ui.set_song_new(on);
-        ui.set_brightness(1.0);
         let Some(vis) = &mut self.vis else { return };
         vis.full_seen = false;
         if let Some((hz, before)) = went {

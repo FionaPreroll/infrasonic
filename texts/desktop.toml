@@ -480,7 +480,6 @@ battery_hint = ["At the top right of full screen, on a laptop.", "Oben rechts im
 battery_low = ["Below 20 %", "Unter 20 %"]
 battery_level = ["Battery {0} %", "Akku {0} %"]
 battery_charging = ["Battery {0} %, charging", "Akku {0} %, lädt"]
-brightness = ["Brightness", "Helligkeit"]
 always = ["Always", "Immer"]
 song_starts = ["When a song starts", "Beim Songwechsel"]
 with_controls = ["With the controls", "Mit den Bedienelementen"]
