@@ -50,7 +50,8 @@ function own(url) {
     return false;
   }
   const path = url.pathname.slice(SCOPE.length);
-  return OWN.has(path) || /^pkg\/[\w.-]+\.(js|wasm)$/.test(path);
+  // wasm-bindgen's output, also its `snippets/` folder should a dependency ever bring one.
+  return OWN.has(path) || /^pkg\/([\w.-]+\/)*[\w.-]+\.(js|wasm)$/.test(path);
 }
 
 self.addEventListener('fetch', (e) => {
