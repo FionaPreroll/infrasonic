@@ -64,9 +64,13 @@ to Google Play. The store texts are in `fastlane/metadata/android`, the F-Droid 
   tag's cache serves nothing later and GitHub keeps 10 GB per repository. `release.yml` builds
   without a cache, so that what users download comes from the tagged commit alone.
 - **Workflow rules.** Checkouts keep no token (`persist-credentials: false`), releases are made
-  with `gh` rather than a third-party action, and test tools are pinned with their hashes
-  (`crates/web/tests/package-lock.json`, `.github/requirements.txt`). zizmor enforces most of
-  this; the findings accepted on purpose are in `.github/zizmor.yml`, each with its reason.
+  with `gh` rather than a third-party action, and the tools the workflows install are pinned
+  with their hashes (`crates/web/tests/package-lock.json`, `.github/requirements*.txt`, made with
+  `uv pip compile --python-version 3.12 --generate-hashes`). zizmor checks the actions' pins, the
+  credentials and template injection; that installs are hashed is kept by review, as is using
+  `gh`. The findings accepted on purpose are in `.github/zizmor.yml`, each with its reason.
+  A re-run of a release replaces its files (`gh release upload --clobber`) and attests the new
+  ones; the attestations of the first run then describe files that are gone.
 - **Maven Central** answers 429 at times. `android/settings.gradle.kts` asks Google's mirror
   first, and `GRADLE_OPTS` in the workflows retries a request five times with growing pauses.
   Retrying more only makes the block last longer.
