@@ -305,6 +305,7 @@ fn default_http_client(trust: &Trust, streaming: bool) -> Result<reqwest::Client
     let _ = (trust, streaming);
     #[cfg(not(target_arch = "wasm32"))]
     let b = b
+        .redirect(reqwest::redirect::Policy::custom(stay_with_server))
         .connect_timeout(std::time::Duration::from_secs(10))
         .user_agent(concat!("infrasonic/", env!("CARGO_PKG_VERSION")));
     #[cfg(not(target_arch = "wasm32"))]
@@ -318,6 +319,32 @@ fn default_http_client(trust: &Trust, streaming: bool) -> Result<reqwest::Client
     #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
     let _ = own;
     Ok(b.build()?)
+}
+
+/// Redirects stay with the server: to the same scheme, host and port, or from `http` to `https`
+/// on the same host. Every request carries the credentials (in the query or, for long requests,
+/// in a form body that 307 and 308 send again), so a redirect to another host would hand them to
+/// it, and one from `https` to `http` would send them in the clear, past a pinned certificate.
+#[cfg(not(target_arch = "wasm32"))]
+fn stay_with_server(attempt: reqwest::redirect::Attempt) -> reqwest::redirect::Action {
+    let Some(first) = attempt.previous().first() else {
+        return attempt.follow();
+    };
+    let next = attempt.url();
+    let was_https = attempt.previous().iter().any(|u| u.scheme() == "https");
+    let same_origin = next.scheme() == first.scheme()
+        && next.port_or_known_default() == first.port_or_known_default();
+    let upgrade = first.scheme() == "http" && next.scheme() == "https";
+    if attempt.previous().len() > 10 {
+        attempt.error("too many redirects")
+    } else if next.host_str() != first.host_str()
+        || !(same_origin || upgrade)
+        || (was_https && next.scheme() != "https")
+    {
+        attempt.error("the server redirected to another address")
+    } else {
+        attempt.follow()
+    }
 }
 
 /// The platform verifier needs a Java VM on Android, which a plain executable (run from

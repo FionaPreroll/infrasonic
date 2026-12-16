@@ -656,6 +656,10 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 - Desktop player: "Measure this device again" in Settings › Visualizer says what it does: until
   the measuring begins, the next time the visualizer shows, the row says so, and while it
   measures, the visualizer says "Measuring this device …", as in the other players.
+- Desktop, terminal and Android players: a server's redirects are followed only on the same
+  address, or from `http` to `https` on the same host. A redirect to another host took the
+  credentials along, also those in a form body, and one from `https` to `http` sent them in the
+  clear past a pinned certificate.
 - Desktop player: an artist's biography shows three lines until "Whole biography" shows all of it,
   and "Less" three lines again. Before, it always showed all of it.
 - Desktop player: the keyboard shortcuts work again right after a question with a text field, such as
