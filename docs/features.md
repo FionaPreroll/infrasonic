@@ -142,6 +142,7 @@ in a side panel at the player.
 |---|---|---|---|---|---|---|
 | LOC-folders | Choose, exclude and scan folders | ✓ | ✗ (no folders) | ✓ | ✓ | `core::local`, library; choosing and excluding in Kotlin and tui |
 | LOC-browse | Local music by artist, album, folder; on the desktop also all songs by title, with letters to jump to | ✓ | ✗ (no folders) | ✓ | ✓ | `core::local`, `library::group` |
+| LOC-search | Search the local music alone (or the server alone) beside a server | – | ✗ (no folders) | – | ✓ (Local's search button, the scope on the search page) | desktop |
 | LOC-mixed | One queue of local and server songs | ✓ | ✗ (no folders) | ✓ | ✓ | core |
 | LOC-tags | Tag editor, several songs at once, file name patterns | ✓ | ✗ (no folders) | – | ✓ | `library::edit`, `core::local::edit` |
 | LOC-mb | Look albums up on MusicBrainz | ✓ | ✗ (no folders) | – | ✓ | `library::musicbrainz`, `core::local::musicbrainz` |

@@ -3,7 +3,7 @@
 
 import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
-import { Button, Cover, Icon, IconButton, Icons, Jump, JumpBar, MenuLine, Stars } from "widgets.slint";
+import { Button, Cover, Icon, IconButton, Icons, Jump, JumpBar, MenuLine, Segmented, Stars } from "widgets.slint";
 
 export struct AlbumCard {
     id: string,
@@ -798,6 +798,10 @@ export component SearchPage inherits Rectangle {
     in property <length> tile;
     // The page's name, where the search field is not right above it.
     in property <bool> titled;
+    // Beside a server: where the search looks (everywhere, on the server, in the local music).
+    in property <bool> scopes;
+    in property <int> scope;
+    callback scope-chosen(int);
     callback open(string);
     callback play-album(string);
     callback wants-cover(string);
@@ -814,6 +818,15 @@ export component SearchPage inherits Rectangle {
             alignment: start;
             if root.titled: PageTitle {
                 title: @tr("Search");
+            }
+            if root.scopes: HorizontalLayout {
+                alignment: start;
+                Segmented {
+                    name: @tr("Search in");
+                    options: [@tr("Everywhere"), @tr("On the server"), @tr("Local")];
+                    selected: root.scope;
+                    chosen(i) => { root.scope-chosen(i); }
+                }
             }
             if root.albums.length == 0 && root.songs.length == 0: Text {
                 text: root.query == "" ? "" : @tr("Nothing found for “{0}”", root.query);

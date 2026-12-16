@@ -62,6 +62,14 @@ use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
 use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
 use server_folders::FolderThen;
 
+/// Where the search looks (LOC-search).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SearchIn {
+    Everywhere,
+    Server,
+    Local,
+}
+
 /// The crossfades to choose from, in seconds, as the settings page lists them.
 pub const CROSSFADES: [f32; 6] = [0.0, 2.0, 4.0, 6.0, 8.0, 12.0];
 /// The seek steps Settings offers, in seconds, as the terminal player's.
@@ -2043,7 +2051,8 @@ impl Desktop {
         self.query = query.trim().to_string();
         self.asked.search = 0;
         self.show_found(ss::SearchResult3::default());
-        if let (Some(c), false) = (self.client(), self.query.is_empty()) {
+        let local_only = self.search_scope() == SearchIn::Local;
+        if let (Some(c), false) = (self.client(), self.query.is_empty() || local_only) {
             let q = self.query.clone();
             self.asked.search = self.ask(
                 async move {
@@ -2066,7 +2075,7 @@ impl Desktop {
 
     /// Show what the server found, then what the local library holds.
     fn show_found(&mut self, mut found: ss::SearchResult3) {
-        if !self.query.is_empty() {
+        if !self.query.is_empty() && self.search_scope() != SearchIn::Server {
             let local = self.library.search(&self.query);
             found.album.extend(local.album);
             found.song.extend(local.song);
@@ -2083,6 +2092,18 @@ impl Desktop {
         );
         self.found_rows = self.rows(&self.found.album);
         self.found_lines.set_vec(lines(&self.found_rows));
+    }
+
+    /// Where the search looks: beside a server as chosen on the search page, else in the local music.
+    fn search_scope(&self) -> SearchIn {
+        let chosen = self
+            .ui()
+            .map_or(0, |app| app.global::<Library>().get_search_scope());
+        match (self.server.is_some(), chosen) {
+            (false, _) | (true, 2) => SearchIn::Local,
+            (true, 1) => SearchIn::Server,
+            _ => SearchIn::Everywhere,
+        }
     }
 
     // ------------------------------------------------------------- artists, genres

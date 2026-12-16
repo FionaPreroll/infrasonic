@@ -13,6 +13,9 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 - Desktop player: Settings › Keyboard changes the keyboard shortcuts: click a key and press the
   new one. They are kept in `[keys]` as `"desktop.<action>"`, beside the terminal player's, and
   the help (`?`) shows them as they are. Settings › Playback has the seek step (5 to 60 s).
+- Desktop player: beside a server, the search page chooses where to search: everywhere, on the
+  server or in the local music; the search button beside Local's tabs searches the local music
+  alone.
 - Desktop player: a search field above the settings' groups finds a setting by its name, in any
   case and without accents; a click opens its group, scrolls to it and lights it up a moment.
 - Desktop player: ratings with 0 to 5 stars for the server's albums (on the album page) and songs
