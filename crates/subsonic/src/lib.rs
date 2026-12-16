@@ -175,7 +175,9 @@ impl ClientBuilder {
         self
     }
 
-    /// Use a preconfigured `reqwest::Client` (proxy, certificates, ...).
+    /// Use a preconfigured `reqwest::Client` (proxy, certificates, ...). It keeps its own
+    /// redirect policy: give it one that keeps redirects on the server, as the client's own does,
+    /// or the credentials may follow a redirect to another host.
     pub fn http_client(mut self, http: reqwest::Client) -> Self {
         self.http = Some(http);
         self
