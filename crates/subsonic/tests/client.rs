@@ -277,3 +277,31 @@ async fn redirects_on_the_server_are_followed() {
         .await
         .expect("followed on the server");
 }
+
+/// Audio goes through its own client, with the credentials in the query: it stays on the
+/// server too.
+#[tokio::test]
+async fn streams_do_not_follow_the_server_elsewhere() {
+    let server = MockServer::start().await;
+    let elsewhere = MockServer::start().await;
+    Mock::given(path("/rest/stream"))
+        .respond_with(
+            ResponseTemplate::new(302)
+                .insert_header("location", format!("{}/steal", elsewhere.uri())),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(path("/steal"))
+        .respond_with(ok(""))
+        .expect(0)
+        .mount(&elsewhere)
+        .await;
+    let client = client(&server);
+    let url = client.stream_url("1", &Default::default());
+    client
+        .stream_http()
+        .get(url)
+        .send()
+        .await
+        .expect_err("redirected elsewhere");
+}

@@ -165,6 +165,7 @@ pub struct ClientBuilder {
     accept_invalid_certs: bool,
     own_certificate: Option<Option<String>>,
     player_ids: bool,
+    redirects_anywhere: bool,
 }
 
 impl ClientBuilder {
@@ -208,6 +209,14 @@ impl ClientBuilder {
         self
     }
 
+    /// Follow redirects to any address, as browsers do. Only for clients that send no
+    /// credentials, such as one for MusicBrainz and the Cover Art Archive (whose covers live on
+    /// archive.org): a server's client keeps its redirects on the server.
+    pub fn redirects_anywhere(mut self, yes: bool) -> Self {
+        self.redirects_anywhere = yes;
+        self
+    }
+
     /// Build the client.
     pub fn build(self) -> Result<Client> {
         let mut base = Url::parse(self.base_url.trim())?;
@@ -236,8 +245,8 @@ impl ClientBuilder {
         let (http, stream_http) = match self.http {
             Some(h) => (h.clone(), h),
             None => (
-                default_http_client(&trust, false)?,
-                default_http_client(&trust, true)?,
+                default_http_client(&trust, false, self.redirects_anywhere)?,
+                default_http_client(&trust, true, self.redirects_anywhere)?,
             ),
         };
         Ok(Client {
@@ -292,7 +301,11 @@ enum Trust {
 
 /// The HTTP client for API calls (`streaming = false`, with a total timeout) or for audio
 /// downloads (no total timeout: large files on slow links may take minutes).
-fn default_http_client(trust: &Trust, streaming: bool) -> Result<reqwest::Client> {
+fn default_http_client(
+    trust: &Trust,
+    streaming: bool,
+    redirects_anywhere: bool,
+) -> Result<reqwest::Client> {
     ensure_crypto_provider();
     let b = reqwest::Client::builder();
     #[cfg(not(target_arch = "wasm32"))]
@@ -302,10 +315,15 @@ fn default_http_client(trust: &Trust, streaming: bool) -> Result<reqwest::Client
         Trust::Own(config) => (b.tls_backend_preconfigured(config.clone()), true),
     };
     #[cfg(target_arch = "wasm32")]
-    let _ = (trust, streaming);
+    let _ = (trust, streaming, redirects_anywhere);
+    #[cfg(not(target_arch = "wasm32"))]
+    let b = if redirects_anywhere {
+        b
+    } else {
+        b.redirect(reqwest::redirect::Policy::custom(stay_with_server))
+    };
     #[cfg(not(target_arch = "wasm32"))]
     let b = b
-        .redirect(reqwest::redirect::Policy::custom(stay_with_server))
         .connect_timeout(std::time::Duration::from_secs(10))
         .user_agent(concat!("infrasonic/", env!("CARGO_PKG_VERSION")));
     #[cfg(not(target_arch = "wasm32"))]
@@ -327,23 +345,32 @@ fn default_http_client(trust: &Trust, streaming: bool) -> Result<reqwest::Client
 /// it, and one from `https` to `http` would send them in the clear, past a pinned certificate.
 #[cfg(not(target_arch = "wasm32"))]
 fn stay_with_server(attempt: reqwest::redirect::Attempt) -> reqwest::redirect::Action {
-    let Some(first) = attempt.previous().first() else {
-        return attempt.follow();
+    match redirect_stays(attempt.previous(), attempt.url()) {
+        Ok(()) => attempt.follow(),
+        Err(why) => attempt.error(why),
+    }
+}
+
+/// Whether a redirect to `next` after the addresses `previous` (the first one asked) stays with
+/// the server, see [`stay_with_server`].
+#[cfg(not(target_arch = "wasm32"))]
+fn redirect_stays(previous: &[Url], next: &Url) -> std::result::Result<(), &'static str> {
+    let Some(first) = previous.first() else {
+        return Ok(());
     };
-    let next = attempt.url();
-    let was_https = attempt.previous().iter().any(|u| u.scheme() == "https");
+    let was_https = previous.iter().any(|u| u.scheme() == "https");
     let same_origin = next.scheme() == first.scheme()
         && next.port_or_known_default() == first.port_or_known_default();
     let upgrade = first.scheme() == "http" && next.scheme() == "https";
-    if attempt.previous().len() > 10 {
-        attempt.error("too many redirects")
+    if previous.len() > 10 {
+        Err("too many redirects")
     } else if next.host_str() != first.host_str()
         || !(same_origin || upgrade)
         || (was_https && next.scheme() != "https")
     {
-        attempt.error("the server redirected to another address")
+        Err("the server redirected to another address")
     } else {
-        attempt.follow()
+        Ok(())
     }
 }
 
@@ -560,6 +587,7 @@ impl Client {
             accept_invalid_certs: false,
             own_certificate: None,
             player_ids: false,
+            redirects_anywhere: false,
         }
     }
 
@@ -1356,6 +1384,67 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn redirects_stay_on_the_server() {
+        let url = |u: &str| Url::parse(u).unwrap();
+        let stays = |from: &[&str], to: &str| {
+            let from: Vec<Url> = from.iter().map(|u| url(u)).collect();
+            redirect_stays(&from, &url(to)).is_ok()
+        };
+        // On the server: another path, the same address spelled with its default port, and
+        // from http to https on the same host.
+        assert!(stays(
+            &["https://music.home/rest/ping"],
+            "https://music.home/m/rest/ping"
+        ));
+        assert!(stays(
+            &["https://music.home/rest"],
+            "https://music.home:443/x"
+        ));
+        assert!(stays(
+            &["http://music.home/rest"],
+            "https://music.home/rest"
+        ));
+        assert!(stays(
+            &["http://music.home:8080/a"],
+            "https://music.home:8443/a"
+        ));
+        assert!(stays(
+            &["http://music.home:4533/a"],
+            "http://music.home:4533/b"
+        ));
+        // Not on the server: another host, another port, https down to http (past a pinned
+        // certificate), and back to http after an upgrade.
+        assert!(!stays(
+            &["https://music.home/rest"],
+            "https://elsewhere.net/rest"
+        ));
+        assert!(!stays(
+            &["https://music.home/rest"],
+            "https://music.home:8443/rest"
+        ));
+        assert!(!stays(
+            &["http://music.home:4533/a"],
+            "http://music.home:4534/a"
+        ));
+        assert!(!stays(
+            &["https://music.home/rest"],
+            "http://music.home/rest"
+        ));
+        assert!(!stays(
+            &["http://music.home/a", "https://music.home/a"],
+            "http://music.home/a"
+        ));
+        assert!(!stays(
+            &["https://music.home/rest"],
+            "https://music.home.evil/rest"
+        ));
+        // Not forever.
+        let many = vec!["https://music.home/a"; 11];
+        assert!(!stays(&many, "https://music.home/b"));
+    }
 
     #[test]
     fn base_url_is_normalised() {

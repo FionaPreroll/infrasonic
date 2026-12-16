@@ -84,7 +84,10 @@ impl MusicBrainz {
             Some(c) => c.clone(),
             None => {
                 let key = String::new();
-                let c = ss::Client::new(base, ss::Auth::ApiKey { key })?;
+                // No credentials go along, and covers move on to archive.org.
+                let c = ss::Client::builder(base, ss::Auth::ApiKey { key })
+                    .redirects_anywhere(true)
+                    .build()?;
                 self.client.get_or_init(|| c).clone()
             }
         };

@@ -701,6 +701,7 @@ mod tests {
         const ID: &str = "1c7b1f9d-2e20-4b6f-8d3c-4a6e8f9bac21";
         let rt = tokio::runtime::Runtime::new().unwrap();
         let server = rt.block_on(MockServer::start());
+        let archive = rt.block_on(MockServer::start());
         let search =
             std::fs::read(testdata().join("../../crates/library/tests/musicbrainz/search.json"))
                 .unwrap();
@@ -725,12 +726,21 @@ mod tests {
                 .respond_with(ok(release.as_bytes().to_vec()))
                 .mount(&server)
                 .await;
+            // The Cover Art Archive sends its covers on to archive.org.
             Mock::given(method("GET"))
                 .and(path(format!("/covers/release/{ID}/front-500")))
                 .respond_with(
-                    ResponseTemplate::new(200).set_body_raw(vec![0xFF, 0xD8, 0xFF], "image/jpeg"),
+                    ResponseTemplate::new(307)
+                        .insert_header("location", format!("{}/archive/{ID}.jpg", archive.uri())),
                 )
                 .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path(format!("/archive/{ID}.jpg")))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_raw(vec![0xFF, 0xD8, 0xFF], "image/jpeg"),
+                )
+                .mount(&archive)
                 .await;
         });
         let dir = tempfile::tempdir().unwrap();
