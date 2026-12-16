@@ -107,6 +107,8 @@ async fn a_servers_error_reaches_the_terminal_as_text() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{stderr}");
     assert!(stderr.contains("infrasonic:"), "{stderr}");
+    // The server's own message is there (its payloads name themselves), as text.
+    assert!(stderr.contains("clipboard"), "{stderr}");
     assert!(
         !stderr.chars().any(|c| c.is_control() && c != '\n'),
         "{stderr:?}"
