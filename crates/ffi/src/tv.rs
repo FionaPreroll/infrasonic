@@ -26,9 +26,13 @@ pub enum TvEvent {
     Pairing { code: Option<String> },
     /// A phone paired, connected or went; [`Infrasonic::tv_phones`] lists them.
     PhonesChanged,
-    /// A phone hands the TV its server (an API key or a salted token, no password). The app
-    /// asks the user, then saves and connects it.
-    Server { profile: ServerProfile },
+    /// The paired phone `phone` hands the TV its server (an API key or a salted token, no
+    /// password). The app asks the user, unless that phone handed the profile before or the TV
+    /// never had a server, then saves and connects it.
+    Server {
+        phone: String,
+        profile: ServerProfile,
+    },
     /// A phone starred or skipped a preset; the library is saved, the app plays it again.
     PresetLibraryChanged,
     /// A phone asks for the visualizer over the whole screen, or for the player again.
@@ -352,7 +356,7 @@ impl remote::Host for TvHost {
         self.listener.on_tv_event(TvEvent::PhonePlays);
     }
 
-    fn use_server(&self, server: remote::ServerHandover) {
+    fn use_server(&self, phone: &str, server: remote::ServerHandover) {
         let auth = match server.credential {
             remote::Credential::ApiKey { key } => ServerAuth::ApiKey { key: key.0 },
             remote::Credential::Token {
@@ -373,7 +377,10 @@ impl remote::Host for TvHost {
             allow_self_signed: server.allow_self_signed,
             pinned_certificate: server.pinned_certificate,
         };
-        self.listener.on_tv_event(TvEvent::Server { profile });
+        self.listener.on_tv_event(TvEvent::Server {
+            phone: phone.to_string(),
+            profile,
+        });
     }
 
     fn use_library(&self, phone: &str, relay: infrasonic_subsonic::Client) {

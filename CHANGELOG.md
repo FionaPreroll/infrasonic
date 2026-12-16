@@ -647,6 +647,10 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   zeros where the sound should be) is reported as damaged and skipped. Before, it ended at once
   without a word. The desktop player writes why a song was skipped to its log, so the error
   report shows it.
+- Android on a TV: a server a paired phone hands over is taken without asking only from the
+  phone that handed that profile first (the relay after the phone's address changed) or as the
+  TV's very first server. Before, any paired phone, a guest's too, could point a profile the TV
+  knew elsewhere or put its own server on a TV whose server had failed, without a question.
 - Desktop player: the sections in the side bar, Settings among them, leave the visualizer and show
   their page. Before, the page opened behind the visualizer, which stayed in front.
 - Desktop player: the menus in Settings for the song cache, loading ahead, the quality when

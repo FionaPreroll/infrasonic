@@ -46,7 +46,7 @@ impl Host for FakeHost {
     fn phone_plays(&self) {
         *self.plays.lock() += 1;
     }
-    fn use_server(&self, server: ServerHandover) {
+    fn use_server(&self, _phone: &str, server: ServerHandover) {
         self.servers.lock().push(server);
     }
     fn use_library(&self, phone: &str, relay: infrasonic_subsonic::Client) {
