@@ -223,6 +223,9 @@ msgstr "Cancel all"
 msgid "Cannot be read: choose it again."
 msgstr "Cannot be read: choose it again."
 
+msgid "Certificate SHA-256 {0}. Saving trusts it: compare it with your server's first."
+msgstr "Certificate SHA-256 {0}. Saving trusts it: compare it with your server's first."
+
 msgid "Change description and expiry"
 msgstr "Change description and expiry"
 

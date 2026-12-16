@@ -223,6 +223,9 @@ msgstr "Alle abbrechen"
 msgid "Cannot be read: choose it again."
 msgstr "Nicht lesbar: bitte neu wählen."
 
+msgid "Certificate SHA-256 {0}. Saving trusts it: compare it with your server's first."
+msgstr "Zertifikat SHA-256 {0}. Speichern vertraut ihm: vergleiche es vorher mit dem deines Servers."
+
 msgid "Change description and expiry"
 msgstr "Beschreibung und Ablauf ändern"
 

@@ -179,7 +179,10 @@ The same command with `infrasonic` at the end builds the desktop player.
 Every player asks for your server's address and your login on the first start. Use your user
 name and password, or an API key where the server offers one (OpenSubsonic). For a server with a
 self-signed certificate, the Android app, the desktop player and the terminal player can trust
-that one certificate. You can add more servers later and switch between them.
+that one certificate. The app and the desktop player trust the one they see at the first check
+and show its SHA-256 fingerprint: compare it with your server's (`openssl x509 -noout
+-fingerprint -sha256 -in cert.pem`) before you save, above all in a network you do not know. You
+can add more servers later and switch between them.
 
 The desktop player also plays the music in folders on your computer (Settings › Local music),
 with or without a server; so do the Android app and the terminal player.

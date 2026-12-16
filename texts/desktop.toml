@@ -372,6 +372,7 @@ certificate_problem = [
 change = ["Change server", "Server ändern"]
 check = ["Check connection", "Verbindung prüfen"]
 connected = ["Connected to {0}", "Verbunden mit {0}"]
+certificate_seen = ["Certificate SHA-256 {0}. Saving trusts it: compare it with your server's first.", "Zertifikat SHA-256 {0}. Speichern vertraut ihm: vergleiche es vorher mit dem deines Servers."]
 hide_password = ["Hide password", "Passwort verbergen"]
 keyring = [
     "Kept in the system's keyring, not in the configuration file.",

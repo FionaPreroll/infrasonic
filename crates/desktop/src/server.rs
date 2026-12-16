@@ -20,6 +20,9 @@ pub struct Form {
     pub key: String,
     pub self_signed: bool,
     pub plain: bool,
+    /// The certificate (SHA-256, hex) that an earlier check of this address saw and showed: a
+    /// new profile trusts this one, so that another one on saving fails instead of being pinned.
+    pub seen: Option<String>,
 }
 
 /// Where a check went wrong.
@@ -40,6 +43,17 @@ pub struct Checked {
     pub profile: Profile,
     pub password: Option<String>,
     pub server: String,
+    /// The certificate was trusted on first use in this check: it has not been shown yet.
+    pub first_use: bool,
+}
+
+/// `ab12cd…` → `AB:12:CD:…`, as certificate viewers show fingerprints.
+pub fn grouped_fingerprint(hex: &str) -> String {
+    hex.as_bytes()
+        .chunks(2)
+        .map(|pair| String::from_utf8_lossy(pair).to_uppercase())
+        .collect::<Vec<_>>()
+        .join(":")
 }
 
 impl Form {
@@ -55,6 +69,7 @@ impl Form {
             key: p.api_key.clone().unwrap_or_default(),
             self_signed: p.certificate.is_some(),
             plain: p.auth == AuthMethod::Plain,
+            seen: None,
         }
     }
 
@@ -85,8 +100,10 @@ impl Form {
             }
         };
         let mut builder = ss::Client::builder(&url, auth).client_name("infrasonic");
-        // The certificate the profile trusts already, or on first use the one the server shows.
-        let pin = kept.as_ref().and_then(|p| p.certificate.clone());
+        // The certificate the profile trusts already, or the one an earlier check showed, or on
+        // first use the one the server shows.
+        let pin = (kept.as_ref().and_then(|p| p.certificate.clone())).or(self.seen.clone());
+        let first_use = self.self_signed && pin.is_none();
         if self.self_signed {
             builder = builder.trust_own_certificate(pin.as_deref());
         }
@@ -131,6 +148,7 @@ impl Form {
             } else {
                 server
             },
+            first_use,
         })
     }
 }
@@ -170,6 +188,12 @@ pub fn address(p: &Profile) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn fingerprints_show_as_certificate_viewers_do() {
+        assert_eq!(grouped_fingerprint("ab12cd"), "AB:12:CD");
+        assert_eq!(grouped_fingerprint(""), "");
+    }
+
     #[tokio::test]
     async fn a_wrong_address_is_the_address() {
         let form = Form {
@@ -188,6 +212,78 @@ mod tests {
         };
         let (field, _) = form.check(None).await.expect_err("nobody listens");
         assert_eq!(field, Field::Address);
+    }
+
+    /// An HTTPS server on localhost with the certificate `testdata/tls/<name>` that answers every
+    /// request with a successful `ping`.
+    async fn tls_server(name: &str) -> String {
+        use rustls::pki_types::pem::PemObject;
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let tls = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/tls");
+        ss::ensure_crypto_provider();
+        let cert = CertificateDer::from_pem_file(format!("{tls}/{name}.crt")).expect("cert");
+        let key = PrivateKeyDer::from_pem_file(format!("{tls}/{name}.key")).expect("key");
+        let config = rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key)
+            .expect("server config");
+        let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(config));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        tokio::spawn(async move {
+            while let Ok((tcp, _)) = listener.accept().await {
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    let Ok(mut tls) = acceptor.accept(tcp).await else {
+                        return;
+                    };
+                    let _ = tls.read(&mut [0u8; 4096]).await;
+                    let body = r#"{"subsonic-response":{"status":"ok","version":"1.16.1"}}"#;
+                    let answer = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = tls.write_all(answer.as_bytes()).await;
+                    let _ = tls.shutdown().await;
+                });
+            }
+        });
+        format!("https://localhost:{port}")
+    }
+
+    /// Saving a new profile pins the certificate the check showed, not whatever answers then.
+    #[tokio::test]
+    async fn saving_trusts_the_certificate_the_check_showed() {
+        let form = Form {
+            url: tls_server("server").await,
+            api_key: true,
+            key: "k".into(),
+            self_signed: true,
+            ..Form::default()
+        };
+        let shown = form.clone().check(None).await.expect("first use");
+        assert!(shown.first_use, "the first check shows the certificate");
+        let seen = shown.profile.certificate.clone().expect("a certificate");
+
+        let saved = Form {
+            seen: Some(seen.clone()),
+            ..form.clone()
+        };
+        let saved = saved.check(None).await.expect("the same server");
+        assert!(!saved.first_use);
+        assert_eq!(saved.profile.certificate.as_ref(), Some(&seen));
+
+        // Someone else answers when saving: refused, nothing pinned.
+        let other = Form {
+            url: tls_server("other").await,
+            seen: Some(seen),
+            ..form
+        };
+        let (field, _) = other.check(None).await.expect_err("another certificate");
+        assert_eq!(field, Field::Certificate);
     }
 
     #[test]
