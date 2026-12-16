@@ -787,6 +787,15 @@ for (const [name, server] of servers) {
   await page.close();
 }
 
+await step("the player does not start inside another page", async () => {
+  const page = await context.newPage();
+  await page.setContent(`<iframe src="${url}" width="800" height="600"></iframe>`);
+  const frame = await (await page.waitForSelector("iframe")).contentFrame();
+  await frame.waitForFunction(() => document.body.textContent.includes("does not run inside another page"));
+  if (await frame.$(".layout, #login")) throw new Error("the player started in a frame");
+  await page.close();
+});
+
 await browser.close();
 const relevant = errors.filter((e) => !/favicon|ERR_ABORTED/.test(e));
 if (relevant.length) {

@@ -32,17 +32,38 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// The player's own files, by their path in its scope: only these are answered from here. Anything
+// else under the same scope (a music server behind the same proxy, such as `/navidrome/`, its
+// pages and its API) goes to the network untouched and is never cached.
+const OWN = new Set([
+  ...SHELL.map((p) => p.replace(/^\.\/$/, '')),
+  'visualizer.js',
+  'icon-192.png',
+  'icon-512.png',
+  'visualizer/starter.zip',
+  'visualizer/lactea-presets.json',
+]);
+const SCOPE = new URL('./', self.location).pathname;
+
+function own(url) {
+  if (url.origin !== self.location.origin || url.search || !url.pathname.startsWith(SCOPE)) {
+    return false;
+  }
+  const path = url.pathname.slice(SCOPE.length);
+  // wasm-bindgen's output, also its `snippets/` folder should a dependency ever bring one.
+  return OWN.has(path) || /^pkg\/([\w.-]+\/)*[\w.-]+\.(js|wasm)$/.test(path);
+}
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== self.location.origin
-      || /\/visualizer\/lactea-presets-\d+\.zip$/.test(url.pathname)) {
+  if (e.request.method !== 'GET' || !own(url)) {
     return;
   }
   // The network first, so that deployments show up; the cache when offline.
   e.respondWith(
     fetch(e.request)
       .then((r) => {
-        if (r.ok && url.pathname.startsWith(new URL('./', self.location).pathname)) {
+        if (r.ok) {
           const copy = r.clone();
           caches.open(CACHE).then((c) => c.put(e.request, copy));
         }
