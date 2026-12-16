@@ -22,6 +22,7 @@ of sleeping a fixed time; CI runners are slow.
 | Android, on a device | `android/app/src/androidTest` (phone and TV, with screenshots) | `scripts/android-device-test.sh` on a running emulator; CI only |
 | Fuzzing | `fuzz/fuzz_targets` (every parser of outside input) | `scripts/fuzz.sh 60` (60 s per target; needs nightly and cargo-fuzz) |
 | Soak | Each build for a long time, with random commands, keys or clicks: `crates/e2e/tests/soak.rs` (the core), `crates/ffi/tests/soak.rs` (the app's calls), `crates/tui/tests/soak.rs` (keys), `soak_random_actions` in `crates/desktop` and `crates/web/tests/soak.mjs` (Chromium). They check for errors, a consistent queue, playback that moves on, and memory and threads that stay flat. | see below |
+| Hostile server | `crates/e2e/tests/hostile.rs` (the Subsonic client), `crates/tui/tests/hostile.rs` (the terminal player's screen) against a Subsonic server that cannot be trusted | see below |
 | Benches | `crates/engine/benches`, `crates/library/benches` | see [profiling.md](profiling.md) |
 
 `scripts/e2e-servers.sh COMMAND` starts Navidrome and gonic in Docker with `testdata/music`, runs
@@ -51,6 +52,21 @@ scripts/e2e-servers.sh node crates/web/tests/soak.mjs http://127.0.0.1:8098/ chr
 ```
 
 The app's Kotlin side has no soak test yet (see TODO.md): it needs the emulator for a long time.
+
+**Hostile server.** `crates/e2e` (module `hostile`) is a Subsonic server that cannot be trusted:
+the first segment of its path picks a scenario. `payloads` puts the texts of
+`testdata/hostile/payloads.json` (escape sequences, HTML and script, paths, Unicode tricks) into
+every text field and foreign or odd URLs into every URL; `ids` sends ids of the player's own
+namespaces (`radio:`, `local:`, `local-…@phone`); `redirect` and `redirect-host` redirect every
+request elsewhere; `error` fails every request with escape sequences; `bomb` sends a cover that
+claims 60000 × 60000 pixels, lists over 64 MiB and JSON nested 100000 deep. A second address
+records what reaches it, so the tests see whether credentials left the server. The tests need
+`INFRASONIC_HOSTILE=1`; in CI they run only when started by hand (`hostile.yml`).
+
+```sh
+INFRASONIC_HOSTILE=1 cargo test -p infrasonic-e2e -p infrasonic-tui --test hostile
+cargo run -p infrasonic-e2e --bin hostile-server -- 127.0.0.1:4040   # for a browser or a phone
+```
 
 **Fuzzing.** What a fuzz target finds becomes a test. A crash's input is in
 `fuzz/artifacts/TARGET/` locally, or in the artifact `fuzz-artifacts-TARGET` of the nightly run.

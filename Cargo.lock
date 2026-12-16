@@ -3876,6 +3876,8 @@ dependencies = [
  "infrasonic-subsonic",
  "parking_lot",
  "rand 0.10.4",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
 ]
@@ -8679,6 +8681,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",

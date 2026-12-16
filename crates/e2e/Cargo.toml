@@ -13,11 +13,13 @@ publish = false
 infrasonic-core.workspace = true
 infrasonic-engine = { workspace = true, default-features = false }
 infrasonic-subsonic.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["net", "io-util", "signal"] }
 parking_lot.workspace = true
+serde_json.workspace = true
 rand.workspace = true
 
 [dev-dependencies]
+serde.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The players against a Subsonic server that cannot be trusted (crates/e2e, module hostile).
+# Runs only when started by hand: Actions › Hostile server › Run workflow.
+name: Hostile server
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  rust:
+    name: Subsonic client and terminal player
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
+      - run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: cargo test --locked -p infrasonic-e2e -p infrasonic-tui --test hostile
+        env:
+          INFRASONIC_HOSTILE: 1
