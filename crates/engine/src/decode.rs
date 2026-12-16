@@ -55,29 +55,42 @@ pub struct TrackDecoder {
     decoded_any: bool,
     /// Packets in a row that did not decode.
     broken_in_row: u32,
-    /// How to open the song again with its length, if it was opened without one.
-    reopen: Option<Reopen>,
+    /// Whether the demuxer said the stream is over (rather than the edit list).
+    demux_ended: bool,
+    /// Where the song came from, to open it again.
+    origin: Origin,
 }
 
-/// A song opened before its length was known (a stream still arriving, or a file cut short):
-/// Ogg cannot seek then. Once all of it is there, it is opened again with the length.
-struct Reopen {
+/// Where a song came from, to open it again: with its length once all of it is there, or after
+/// the demuxer reached its end (see [`TrackDecoder::seek`]).
+struct Origin {
     source: Arc<Mutex<Box<dyn MediaSource>>>,
     hint: Hint,
     edit: Option<mp4edit::Edit>,
+    /// Opened before its length was known (a stream still arriving, or a file cut short):
+    /// Ogg cannot seek then. Once all of it is there, it is opened again with the length.
+    without_len: bool,
 }
 
-impl Reopen {
+impl Origin {
     /// The song opened again from the start with its length, after waiting for the rest.
-    fn open(self) -> Option<TrackDecoder> {
+    fn open(&self) -> Option<TrackDecoder> {
         {
             let mut source = self.source.lock();
-            std::io::copy(&mut *source, &mut std::io::sink()).ok()?;
+            if self.without_len {
+                std::io::copy(&mut *source, &mut std::io::sink()).ok()?;
+            }
             source.byte_len()?;
             source.seek(SeekFrom::Start(0)).ok()?;
         }
         let format = probe(&self.hint, Shared::new(&self.source, true)).ok()?;
-        TrackDecoder::from_format(format, self.edit, None).ok()
+        let origin = Origin {
+            source: Arc::clone(&self.source),
+            hint: self.hint.clone(),
+            edit: self.edit,
+            without_len: false,
+        };
+        TrackDecoder::from_format(format, origin).ok()
     }
 }
 
@@ -183,19 +196,16 @@ impl TrackDecoder {
         };
         let format =
             format.map_err(|e| Error::Decode(format!("unsupported or corrupt stream: {e}")))?;
-        let reopen = (!with_len).then(|| Reopen {
+        let origin = Origin {
             source,
             hint: h,
             edit,
-        });
-        Self::from_format(format, edit, reopen)
+            without_len: !with_len,
+        };
+        Self::from_format(format, origin)
     }
 
-    fn from_format(
-        mut format: Box<dyn FormatReader>,
-        edit: Option<mp4edit::Edit>,
-        reopen: Option<Reopen>,
-    ) -> Result<Self, Error> {
+    fn from_format(mut format: Box<dyn FormatReader>, origin: Origin) -> Result<Self, Error> {
         let replay_gain = tags_replay_gain(&mut *format);
         let track = format
             .default_track(TrackType::Audio)
@@ -216,7 +226,7 @@ impl TrackDecoder {
         };
         let channels = params.channels.as_ref().map(|c| c.count()).unwrap_or(2);
         let mut duration = duration;
-        let edit = match (edit, params.sample_rate) {
+        let edit = match (origin.edit, params.sample_rate) {
             (Some(e), Some(rate)) if e.timescale > 0 => {
                 let to_frames =
                     |t: u64| (u128::from(t) * u128::from(rate) / u128::from(e.timescale)) as u64;
@@ -263,7 +273,8 @@ impl TrackDecoder {
             eof: false,
             decoded_any: false,
             broken_in_row: 0,
-            reopen,
+            demux_ended: false,
+            origin,
         })
     }
 
@@ -314,15 +325,18 @@ impl TrackDecoder {
                 Ok(Some(p)) => p,
                 Ok(None) => {
                     self.eof = true;
+                    self.demux_ended = true;
                     continue;
                 }
                 Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
                     // Truncated file: play what we have.
                     self.eof = true;
+                    self.demux_ended = true;
                     continue;
                 }
                 Err(SymError::ResetRequired) => {
                     self.eof = true;
+                    self.demux_ended = true;
                     continue;
                 }
                 Err(e) => return Err(Error::Decode(format!("demux: {e}"))),
@@ -423,6 +437,14 @@ impl TrackDecoder {
     /// Seek to `secs`. Returns the position actually reached (sample accurate when possible).
     pub fn seek(&mut self, secs: f64) -> Result<f64, Error> {
         let secs = secs.max(0.0);
+        // Symphonia's MP4 reader (0.6.1) drops its place in the file once it has read the last
+        // packet: after a seek back, its next packet fails with "no atom pending read". A seek
+        // after the demuxer's end therefore starts from a freshly opened song, for every format.
+        if self.demux_ended
+            && let Some(again) = self.origin.open()
+        {
+            *self = again;
+        }
         // With an edit list the codec timeline starts before the audible part.
         let offset = self
             .edit
@@ -446,7 +468,10 @@ impl TrackDecoder {
                 return Ok(secs);
             }
             Err(e) => {
-                return match self.reopen.take().and_then(Reopen::open) {
+                // Once only, as waiting for the rest of a stream that never ends would hang.
+                let again = self.origin.without_len.then(|| self.origin.open());
+                self.origin.without_len = false;
+                return match again.flatten() {
                     Some(again) => {
                         *self = again;
                         self.seek(secs)
@@ -618,6 +643,39 @@ mod tests {
         }
         // The song is five seconds long.
         assert!(frames > 4 * OPUS_RATE as usize, "{frames} frames");
+    }
+
+    #[test]
+    fn seeks_back_after_the_last_packet() {
+        for (name, ext) in [
+            ("04 - AAC Song.m4a", "m4a"),
+            ("01 - MP3 Song.mp3", "mp3"),
+            ("02 - Vorbis Song.ogg", "ogg"),
+            ("03 - Opus Song.opus", "opus"),
+        ] {
+            let bytes = std::fs::read(format!(
+                "{}/../../testdata/music/The Codec Quartet/Formats Live (2025)/{name}",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .expect("read");
+            let mut dec =
+                TrackDecoder::open(Box::new(Cursor::new(bytes)), Some(ext)).expect("open");
+            while dec.next_chunk().expect("decode").is_some() {}
+            // As when the decoder ran ahead to the end and the listener jumps back.
+            let at = dec.seek(3.0).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!((at - 3.0).abs() < 0.1, "{name}: {at}");
+            let mut frames = 0;
+            let mut rate = 0;
+            while let Some(c) = dec.next_chunk().unwrap_or_else(|e| panic!("{name}: {e}")) {
+                frames += c.samples.len() / c.channels;
+                rate = c.rate as usize;
+            }
+            // The songs are five seconds long: two are left.
+            assert!(
+                frames > rate * 3 / 2 && frames < rate * 5 / 2,
+                "{name}: {frames}"
+            );
+        }
     }
 
     #[test]
