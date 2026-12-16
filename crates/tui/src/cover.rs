@@ -89,7 +89,7 @@ impl CoverJob {
         #[cfg(feature = "cover-art")]
         {
             let image = if self.decode {
-                tokio::task::spawn_blocking(move || image::load_from_memory(&bytes))
+                tokio::task::spawn_blocking(move || decode(&bytes))
                     .await
                     .map_err(|e| e.to_string())?
                     .map(Some)
@@ -214,9 +214,74 @@ impl Cover {
     }
 }
 
+/// The longest side of a cover the player decodes. Covers come from the server and from
+/// files; a small file can claim a huge picture.
+#[cfg(feature = "cover-art")]
+const MAX_SIDE: u32 = 8192;
+
+/// A cover decoded within [`MAX_SIDE`] and 256 MiB, so that a hostile picture cannot take the
+/// memory of the machine.
+#[cfg(feature = "cover-art")]
+fn decode(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(256 << 20);
+    reader.limits(limits);
+    reader.decode()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "cover-art")]
+    #[test]
+    fn covers_are_decoded_within_limits() {
+        let png = |w: u32, h: u32| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::new_luma8(w, h)
+                .write_to(&mut out, image::ImageFormat::Png)
+                .expect("png");
+            out.into_inner()
+        };
+        assert!(decode(&png(600, 600)).is_ok());
+        let err = decode(&png(MAX_SIDE + 1, 1)).expect_err("too wide");
+        assert!(matches!(err, image::ImageError::Limits(_)), "{err}");
+        let err = decode(&png(1, MAX_SIDE + 1)).expect_err("too high");
+        assert!(matches!(err, image::ImageError::Limits(_)), "{err}");
+        // Within the sides, but 8192 × 8192 at 16 bits a channel is 512 MiB decoded: the header
+        // of a 1 × 1 picture says so, and the decoder refuses before reading the pixels.
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba16(1, 1)
+            .write_to(&mut out, image::ImageFormat::Png)
+            .expect("png");
+        let mut big = out.into_inner();
+        big[16..20].copy_from_slice(&MAX_SIDE.to_be_bytes());
+        big[20..24].copy_from_slice(&MAX_SIDE.to_be_bytes());
+        let crc = crc32(&big[12..29]);
+        big[29..33].copy_from_slice(&crc.to_be_bytes());
+        let err = decode(&big).expect_err("too much memory");
+        assert!(matches!(err, image::ImageError::Limits(_)), "{err}");
+    }
+
+    /// The CRC-32 of PNG chunks.
+    #[cfg(feature = "cover-art")]
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &b in data {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
 
     #[test]
     fn cache_names_are_safe() {
