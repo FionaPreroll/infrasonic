@@ -7,7 +7,7 @@ use clap::Parser;
 
 /// A terminal music player for Subsonic and OpenSubsonic servers.
 #[derive(Debug, Clone, Parser)]
-#[command(name = "infrasonic", version, about, long_about = None)]
+#[command(name = "infrasonic-tui", version, about, long_about = None)]
 pub struct Args {
     /// Server to connect to, like `https://user:password@music.example.org` (STMPS syntax).
     /// Overrides the profile.
@@ -62,11 +62,11 @@ mod tests {
 
     #[test]
     fn import_without_file() {
-        let a = Args::parse_from(["infrasonic", "--import-stmps"]);
+        let a = Args::parse_from(["infrasonic-tui", "--import-stmps"]);
         assert_eq!(a.import_stmps, Some(None));
-        let a = Args::parse_from(["infrasonic", "--import-stmps", "x.toml"]);
+        let a = Args::parse_from(["infrasonic-tui", "--import-stmps", "x.toml"]);
         assert_eq!(a.import_stmps, Some(Some(PathBuf::from("x.toml"))));
-        let a = Args::parse_from(["infrasonic", "https://u:p@h", "-p", "x"]);
+        let a = Args::parse_from(["infrasonic-tui", "https://u:p@h", "-p", "x"]);
         assert_eq!(a.url.as_deref(), Some("https://u:p@h"));
         assert_eq!(a.profile.as_deref(), Some("x"));
     }

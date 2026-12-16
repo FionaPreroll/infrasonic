@@ -8,12 +8,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use infrasonic::app::{App, Msg};
-use infrasonic::cover::Cover;
 use infrasonic_core::config::LocalFolders;
 use infrasonic_core::diagnostics::Journal;
 use infrasonic_core::local::LocalLibrary;
 use infrasonic_core::{Config, Session, SessionEvent};
+use infrasonic_tui::app::{App, Msg};
+use infrasonic_tui::cover::Cover;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -56,7 +56,7 @@ impl Harness {
             Some(local),
         );
         app.config_path = Some(dir.path().join("config.toml"));
-        infrasonic::i18n::set_language(infrasonic::i18n::Lang::En);
+        infrasonic_tui::i18n::set_language(infrasonic_tui::i18n::Lang::En);
         app.start();
         let term = Terminal::new(TestBackend::new(130, 40)).expect("terminal");
         Self {
@@ -137,7 +137,7 @@ impl Harness {
     pub fn screen(&mut self) -> String {
         let app = &mut self.app;
         self.term
-            .draw(|f| infrasonic::ui::draw(app, f))
+            .draw(|f| infrasonic_tui::ui::draw(app, f))
             .expect("draw");
         let buf = self.term.backend().buffer();
         let w = buf.area.width as usize;

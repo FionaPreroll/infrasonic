@@ -3805,59 +3805,6 @@ name = "infrasonic"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap",
- "crossterm",
- "futures",
- "image",
- "infrasonic-core",
- "infrasonic-e2e",
- "infrasonic-engine",
- "infrasonic-subsonic",
- "parking_lot",
- "ratatui",
- "ratatui-image",
- "souvlaki",
- "tempfile",
- "tokio",
- "toml",
- "tracing",
- "tracing-subscriber",
- "unicode-width",
-]
-
-[[package]]
-name = "infrasonic-core"
-version = "0.1.0"
-dependencies = [
- "crossbeam-channel",
- "etcetera",
- "futures",
- "infrasonic-engine",
- "infrasonic-library",
- "infrasonic-subsonic",
- "keyring",
- "parking_lot",
- "proptest",
- "redb",
- "reqwest",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "toml",
- "tracing",
- "tracing-subscriber",
- "url",
- "web-time",
- "wiremock",
-]
-
-[[package]]
-name = "infrasonic-desktop"
-version = "0.1.0"
-dependencies = [
- "anyhow",
  "arboard",
  "fontique",
  "image",
@@ -3889,6 +3836,34 @@ dependencies = [
  "tracing-subscriber",
  "uds_windows",
  "url",
+ "wiremock",
+]
+
+[[package]]
+name = "infrasonic-core"
+version = "0.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "etcetera",
+ "futures",
+ "infrasonic-engine",
+ "infrasonic-library",
+ "infrasonic-subsonic",
+ "keyring",
+ "parking_lot",
+ "proptest",
+ "redb",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "web-time",
  "wiremock",
 ]
 
@@ -4049,6 +4024,31 @@ dependencies = [
  "tracing",
  "url",
  "wiremock",
+]
+
+[[package]]
+name = "infrasonic-tui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "crossterm",
+ "futures",
+ "image",
+ "infrasonic-core",
+ "infrasonic-e2e",
+ "infrasonic-engine",
+ "infrasonic-subsonic",
+ "parking_lot",
+ "ratatui",
+ "ratatui-image",
+ "souvlaki",
+ "tempfile",
+ "tokio",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-width",
 ]
 
 [[package]]

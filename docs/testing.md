@@ -14,7 +14,7 @@ of sleeping a fixed time; CI runners are slow.
 | Unit and mock-server tests | every crate (`#[cfg(test)]`, `crates/*/tests`) | `cargo test --workspace` |
 | Gapless playback and ReplayGain | `crates/engine/tests/gapless.rs`, with `testdata/gapless` | part of `cargo test` |
 | Local library (poor tags, compilations, Matroska) | `crates/library/tests`, with `testdata/local` | part of `cargo test` |
-| End-to-end against Navidrome and gonic | `crates/e2e`, `crates/ffi/tests/e2e.rs`, `crates/headless/tests` | `scripts/e2e-servers.sh cargo test -p infrasonic-e2e -p infrasonic -p infrasonic-headless --tests` |
+| End-to-end against Navidrome and gonic | `crates/e2e`, `crates/ffi/tests/e2e.rs`, `crates/headless/tests` | `scripts/e2e-servers.sh cargo test -p infrasonic-e2e -p infrasonic-tui -p infrasonic-headless --tests` |
 | Terminal player, headless | `crates/tui/tests` (drives the UI without a terminal) | part of `cargo test`; against the servers under `scripts/e2e-servers.sh` |
 | Desktop player | `crates/desktop` (draws every page at three widths, dark and light; adds the servers through the form under `scripts/e2e-servers.sh`) | part of `cargo test`; `INFRASONIC_SCREENSHOTS=DIR` keeps the pictures |
 | Web player in a browser | `crates/web/tests/browser.mjs` (Playwright) | see below |
@@ -45,8 +45,8 @@ nightly run uses its run id); without the first, the soak tests skip themselves.
 export INFRASONIC_SOAK_SECS=600
 scripts/e2e-servers.sh cargo test --release -p infrasonic-e2e --test soak -- --nocapture    # core
 scripts/e2e-servers.sh cargo test --release -p infrasonic-ffi --test soak -- --nocapture    # app (Rust)
-scripts/e2e-servers.sh cargo test --release -p infrasonic --test soak -- --nocapture        # terminal
-scripts/e2e-servers.sh cargo test --release -p infrasonic-desktop soak -- --nocapture       # desktop, on its own
+scripts/e2e-servers.sh cargo test --release -p infrasonic-tui --test soak -- --nocapture    # terminal
+scripts/e2e-servers.sh cargo test --release -p infrasonic soak -- --nocapture               # desktop, on its own
 scripts/e2e-servers.sh node crates/web/tests/soak.mjs http://127.0.0.1:8098/ chromium       # web, served as above
 ```
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # The terminal player, built from the source of a release tag. Goes into the tap
 # FionaPreroll/homebrew-infrasonic (docs/distribution.md).
-class Infrasonic < Formula
+class InfrasonicTui < Formula
   desc "Terminal music player for Subsonic servers and local music folders"
   homepage "https://github.com/FionaPreroll/infrasonic"
   url "https://github.com/FionaPreroll/infrasonic/archive/refs/tags/v1.0.0-rc1.tar.gz"
@@ -26,6 +26,6 @@ class Infrasonic < Formula
   end
 
   test do
-    assert_match version.to_s, shell_output("#{bin}/infrasonic --version")
+    assert_match version.to_s, shell_output("#{bin}/infrasonic-tui --version")
   end
 end

@@ -1,5 +1,5 @@
 [package]
-name = "infrasonic"
+name = "infrasonic-tui"
 description = "Terminal music player for Subsonic and OpenSubsonic servers"
 version.workspace = true
 edition.workspace = true

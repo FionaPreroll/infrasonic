@@ -3,7 +3,7 @@
 //! after each. Runs only when `INFRASONIC_SOAK_SECS` is set (and servers are available):
 //!
 //! ```sh
-//! INFRASONIC_SOAK_SECS=600 scripts/e2e-servers.sh cargo test --release -p infrasonic --test soak -- --nocapture
+//! INFRASONIC_SOAK_SECS=600 scripts/e2e-servers.sh cargo test --release -p infrasonic-tui --test soak -- --nocapture
 //! ```
 //!
 //! Checks: nothing panics, the queue and the song playing agree, playback moves on, memory and threads stay flat.

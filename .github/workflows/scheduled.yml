@@ -91,8 +91,8 @@ jobs:
           case "$BUILD" in
             core) cargo test --release --no-run -p infrasonic-e2e --test soak ;;
             app) cargo test --release --no-run -p infrasonic-ffi --test soak ;;
-            terminal) cargo test --release --no-run -p infrasonic --test soak ;;
-            desktop) cargo test --release --no-run -p infrasonic-desktop ;;
+            terminal) cargo test --release --no-run -p infrasonic-tui --test soak ;;
+            desktop) cargo test --release --no-run -p infrasonic ;;
           esac
       - name: Soak
         env:
@@ -103,9 +103,9 @@ jobs:
           case "$BUILD" in
             core) scripts/e2e-servers.sh cargo test --release -p infrasonic-e2e --test soak -- --nocapture ;;
             app) scripts/e2e-servers.sh cargo test --release -p infrasonic-ffi --test soak -- --nocapture ;;
-            terminal) scripts/e2e-servers.sh cargo test --release -p infrasonic --test soak -- --nocapture ;;
+            terminal) scripts/e2e-servers.sh cargo test --release -p infrasonic-tui --test soak -- --nocapture ;;
             # Slint has one platform per process: the soak test on its own.
-            desktop) scripts/e2e-servers.sh cargo test --release -p infrasonic-desktop soak -- --nocapture ;;
+            desktop) scripts/e2e-servers.sh cargo test --release -p infrasonic soak -- --nocapture ;;
             web)
               python3 -m http.server 8098 --bind 127.0.0.1 --directory target/web &
               scripts/e2e-servers.sh node crates/web/tests/soak.mjs http://127.0.0.1:8098/ chromium ;;

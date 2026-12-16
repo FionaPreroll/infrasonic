@@ -23,7 +23,7 @@ Run the checks of the part you changed, as CI runs them:
 | Changed | Run |
 |---|---|
 | Any Rust code | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` |
-| The client, the core, the terminal player or the FFI | also the end-to-end tests: `scripts/e2e-servers.sh cargo test -p infrasonic-e2e -p infrasonic -p infrasonic-headless --tests` |
+| The client, the core, the terminal player or the FFI | also the end-to-end tests: `scripts/e2e-servers.sh cargo test -p infrasonic-e2e -p infrasonic-tui -p infrasonic-headless --tests` |
 | The web player | also `scripts/web.sh` and the browser test ([testing.md](docs/testing.md#kinds-of-tests)) |
 | `android/` | `android/gradlew -p android :app:assembleGithubDebug :app:lintGithubDebug :app:lintStoreDebug :app:testGithubDebugUnitTest` (the emulator test only runs in CI) |
 | `Cargo.toml` or `Cargo.lock` | also `cargo deny check` |

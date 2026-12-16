@@ -1,5 +1,5 @@
 [package]
-name = "infrasonic-desktop"
+name = "infrasonic"
 description = "Desktop player for infrasonic: a native window with Slint, the local music library, the visualizer on the same GPU"
 version.workspace = true
 edition.workspace = true

@@ -1,8 +1,8 @@
 # Changelog
 
 All notable changes to infrasonic are listed here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The terminal player (tags `v*`), the
-web player (`web-v*`) and the Android app (`android-v*`) are released on their own; each line
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The desktop and terminal players (tags
+`v*`), the web player (`web-v*`) and the Android app (`android-v*`) are released on their own; each line
 says which part it is about. Nothing has been released yet, so everything so far is under
 Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#releases).
 
@@ -10,6 +10,9 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 
 ### Added
 
+- Desktop and terminal players: the release of each version holds both players for Linux
+  (x86_64, arm64), macOS (Apple silicon and Intel) and Windows, Debian packages `infrasonic` and
+  `infrasonic-tui` for Debian 13 and Ubuntu 24.04 and newer, and the desktop player as a Flatpak.
 - Desktop player: Settings › Keyboard changes the keyboard shortcuts: click a key and press the
   new one. They are kept in `[keys]` as `"desktop.<action>"`, beside the terminal player's, and
   the help (`?`) shows them as they are. Settings › Playback has the seek step (5 to 60 s).
@@ -57,7 +60,7 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   settings and the equalizer as the `config.toml` the desktop and terminal players read, to move
   to them. Passwords and API keys only go in when asked for, with a warning that the file then
   holds them in plain text.
-- Terminal player: on crates.io as `infrasonic` (`cargo install infrasonic`), with the crates
+- Terminal player: on crates.io as `infrasonic-tui` (`cargo install infrasonic-tui`), with the crates
   under it: `infrasonic-core`, `infrasonic-engine`, `infrasonic-subsonic`, `infrasonic-library`
   and `infrasonic-opus-decoder`, a copy of opus-decoder with two fixes until upstream has them.
 - Terminal player: ready-made builds for Linux (x86_64), macOS (Apple silicon) and Windows in
@@ -181,7 +184,7 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   profiles are those of the terminal player's `config.toml`.
 - All players: a profile in `config.toml` can trust its server's own certificate by its SHA-256
   (`certificate = "…"`), as the desktop player keeps it.
-- Desktop player: a native app for Linux, macOS and Windows (`infrasonic-desktop`) that plays
+- Desktop player: a native app for Linux, macOS and Windows (`infrasonic`) that plays
   the music in folders on the computer. Albums show as a grid of covers (all, random, favorites,
   recently added), an album page lists its songs, Songs lists all of them, and search finds
   albums and songs. The player bar has shuffle, repeat, the position, the volume and the
@@ -506,6 +509,10 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   offers both as actions.
 
 ### Changed
+
+- Terminal player: the program is called `infrasonic-tui` now; `infrasonic` is the desktop
+  player, also in Homebrew (`brew install infrasonic` for the desktop player, `infrasonic-tui`
+  for the terminal player). The settings stay where they are.
 
 - All players: connections to a server over HTTPS, and between a phone and a TV, use a
   post-quantum key exchange (X25519MLKEM768) where the other side offers it, so that traffic
