@@ -758,7 +758,7 @@ impl Infrasonic {
 
 /// Deliver what the TV reports from a thread of its own, like the local player's events.
 fn forward_updates(
-    mut updates: tokio::sync::mpsc::UnboundedReceiver<remote::Update>,
+    mut updates: tokio::sync::mpsc::Receiver<remote::Update>,
     listener: Arc<dyn RemoteListener>,
 ) {
     let _ = std::thread::Builder::new()
