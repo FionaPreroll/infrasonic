@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+pub mod hostile;
+
 use infrasonic_engine::output::{NullOutputFactory, OutputSpec};
 use infrasonic_subsonic::{Auth, Client};
 use parking_lot::Mutex;

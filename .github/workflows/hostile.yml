@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# The players against a Subsonic server that cannot be trusted (crates/e2e, module hostile).
+# Runs only when started by hand: Actions › Hostile server › Run workflow.
+name: Hostile server
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  rust:
+    name: Subsonic client and terminal player
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
+      - run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: cargo test --locked -p infrasonic-e2e -p infrasonic-tui --test hostile
+        env:
+          INFRASONIC_HOSTILE: 1
+
+  web:
+    name: Web player (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: web
+          save-if: false
+      - name: wasm-bindgen CLI
+        run: |
+          v=$(cargo metadata --format-version 1 --locked | jq -r '.packages[] | select(.name=="wasm-bindgen") | .version')
+          cargo install wasm-bindgen-cli --version "$v" --locked
+      - run: scripts/web.sh
+      - run: cargo build --locked -p infrasonic-e2e --bin hostile-server
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Playwright
+        run: |
+          npm ci --prefix crates/web/tests
+          npx --prefix crates/web/tests playwright install --with-deps "$BROWSER"
+        env:
+          BROWSER: ${{ matrix.browser }}
+      # Firefox plays nothing without a sound server; a null sink is enough.
+      - name: Sound server
+        if: matrix.browser == 'firefox'
+        run: |
+          sudo apt-get install -y pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=null
+          pactl set-default-sink null
+      - name: Browser test against the hostile server
+        run: |
+          target/debug/hostile-server 127.0.0.1:4040 &
+          python3 -m http.server 8098 --bind 127.0.0.1 --directory target/web &
+          node crates/web/tests/hostile.mjs http://127.0.0.1:8098/ http://127.0.0.1:4040 "$BROWSER"
+        env:
+          BROWSER: ${{ matrix.browser }}

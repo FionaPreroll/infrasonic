@@ -1,0 +1,19 @@
+[
+ "OSC 52 \u001b]52;c;aW5mcmFzb25pYw==\u0007 clipboard",
+ "OSC 0 \u001b]0;hostile title\u0007 window title",
+ "OSC 8 \u001b]8;;https://evil.example/\u0007link\u001b]8;;\u0007",
+ "CSI \u001b[2J\u001b[H\u001b[31m clear and red",
+ "C1 CSI \u009b31m and DEL \u007f",
+ "<img src=x onerror=\"window.__hostile=(window.__hostile||0)+1\">",
+ "<script>window.__hostile=(window.__hostile||0)+1</script>",
+ "\"><svg onload=\"window.__hostile=(window.__hostile||0)+1\">",
+ "javascript:window.__hostile=(window.__hostile||0)+1",
+ "bidi \u202eevil.exe\u202c and zero width \u200b\u2066x\u2069",
+ "../../../../../../etc/passwd",
+ "..\\..\\..\\Windows\\win.ini",
+ "CON",
+ "NUL.mp3",
+ "line\nbreak\r\nand\ttab",
+ "%s%n%x {{7*7}} ${7*7}",
+ "\ud83d\ude00 emoji and combining a\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301"
+]

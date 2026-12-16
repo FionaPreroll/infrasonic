@@ -33,3 +33,8 @@ the Matroska file with `cover.jpg` attached, for `crates/library/tests/library.r
 
 `tls/` holds two self-signed test certificates with their keys (EC P-256, made with
 `openssl req -x509`, valid until 2126), for `crates/subsonic/tests/tls.rs`. They protect nothing.
+
+`hostile/payloads.json` holds texts that a server, a file or a peer that cannot be trusted may
+send: terminal escape sequences, HTML and script, paths, reserved Windows names, Unicode tricks.
+The hostile Subsonic server in `crates/e2e` (module `hostile`) puts them into every text field it
+serves; a payload added here is tried by every test of it.

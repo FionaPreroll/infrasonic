@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "The web player's browser and soak tests (browser.mjs, soak.mjs); npm ci installs the pinned Playwright.",
+  "license": "GPL-3.0-only",
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}
