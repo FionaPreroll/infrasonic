@@ -96,7 +96,8 @@ jobs:
           name: cargo-sources
           path: cargo-sources.json
 
-  # The desktop player's Flatpak from the Flathub recipe, built from this commit instead of the tag it names.
+  # The desktop player's Flatpak from the Flathub recipe, built from this commit instead of the tag it names. On the
+  # runner itself: in a container, flatpak cannot update the runtimes that the image's overlay holds.
   flatpak:
     name: Flatpak (${{ matrix.arch }})
     needs: cargo-sources
@@ -107,9 +108,9 @@ jobs:
           - { os: ubuntu-24.04, arch: x86_64, platform: linux-x86_64 }
           - { os: ubuntu-24.04-arm, arch: aarch64, platform: linux-arm64 }
     runs-on: ${{ matrix.os }}
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08@sha256:8847f8c477db83c5015a7e9215adcd130e269c2b8964683ffe1becd928ccff9f
-      options: --privileged
+    env:
+      MANIFEST: packaging/flatpak/io.github.fionapreroll.infrasonic.desktop.yml
+      FLATHUB: https://dl.flathub.org/repo/flathub.flatpakrepo
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,15 +122,22 @@ jobs:
       - name: This commit as the source
         run: |
           sed -i -e "s|url: https://github.com/FionaPreroll/infrasonic.git|url: file://$GITHUB_WORKSPACE|" \
-            -e "s|tag: v.*|commit: $GITHUB_SHA|" packaging/flatpak/io.github.fionapreroll.infrasonic.desktop.yml
-          grep -A3 "type: git" packaging/flatpak/io.github.fionapreroll.infrasonic.desktop.yml
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6.8
+            -e "s|tag: v.*|commit: $GITHUB_SHA|" "$MANIFEST"
+          grep -A3 "type: git" "$MANIFEST"
+      - name: Build
+        run: |
+          sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub "$FLATHUB"
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
+            --repo="$RUNNER_TEMP/repo" "$RUNNER_TEMP/build" "$MANIFEST"
+          mkdir dist
+          flatpak build-bundle --runtime-repo="$FLATHUB" "$RUNNER_TEMP/repo" \
+            "dist/infrasonic-$RELEASE-${{ matrix.platform }}.flatpak" io.github.fionapreroll.infrasonic.desktop
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          manifest-path: packaging/flatpak/io.github.fionapreroll.infrasonic.desktop.yml
-          bundle: infrasonic-${{ env.RELEASE }}-${{ matrix.platform }}.flatpak
-          arch: ${{ matrix.arch }}
-          cache: false
-          artifact-name: flatpak-${{ matrix.platform }}
+          name: flatpak-${{ matrix.platform }}
+          path: dist/
 
   release:
     needs: [build, flatpak]
