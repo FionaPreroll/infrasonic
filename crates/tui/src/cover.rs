@@ -249,6 +249,38 @@ mod tests {
         assert!(decode(&png(600, 600)).is_ok());
         let err = decode(&png(MAX_SIDE + 1, 1)).expect_err("too wide");
         assert!(matches!(err, image::ImageError::Limits(_)), "{err}");
+        let err = decode(&png(1, MAX_SIDE + 1)).expect_err("too high");
+        assert!(matches!(err, image::ImageError::Limits(_)), "{err}");
+        // Within the sides, but 8192 × 8192 at 16 bits a channel is 512 MiB decoded: the header
+        // of a 1 × 1 picture says so, and the decoder refuses before reading the pixels.
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba16(1, 1)
+            .write_to(&mut out, image::ImageFormat::Png)
+            .expect("png");
+        let mut big = out.into_inner();
+        big[16..20].copy_from_slice(&MAX_SIDE.to_be_bytes());
+        big[20..24].copy_from_slice(&MAX_SIDE.to_be_bytes());
+        let crc = crc32(&big[12..29]);
+        big[29..33].copy_from_slice(&crc.to_be_bytes());
+        let err = decode(&big).expect_err("too much memory");
+        assert!(matches!(err, image::ImageError::Limits(_)), "{err}");
+    }
+
+    /// The CRC-32 of PNG chunks.
+    #[cfg(feature = "cover-art")]
+    fn crc32(data: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &b in data {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
     }
 
     #[test]
