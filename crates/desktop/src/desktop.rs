@@ -368,6 +368,9 @@ pub struct Desktop {
     pub media: Option<Media>,
     /// Passwords go to the system's keyring; else, as in tests, into the configuration file.
     pub keyring: bool,
+    /// The address the server form checked last and the certificate it saw there: saving trusts
+    /// that one.
+    form_seen: Option<(String, String)>,
     /// The output device the player's output opens, where it can change; and the system's devices.
     pub device: Option<Device>,
     devices: Vec<String>,
@@ -492,6 +495,7 @@ impl Desktop {
             now_cover: None,
             media: None,
             keyring: true,
+            form_seen: None,
             device: None,
             devices: Vec::new(),
             journal: Arc::default(),
@@ -1136,6 +1140,7 @@ impl Desktop {
         s.set_form_busy(false);
         s.set_form_open(true);
         self.asked.form = 0;
+        self.form_seen = None;
     }
 
     /// Check the form's server; keep it if it answers, where `keep`.
@@ -1153,6 +1158,9 @@ impl Desktop {
             key: s.get_form_key().into(),
             self_signed: s.get_form_self_signed(),
             plain: s.get_form_plain(),
+            seen: (self.form_seen.as_ref())
+                .filter(|(url, _)| url == s.get_form_url().trim().trim_end_matches('/'))
+                .map(|(_, certificate)| certificate.clone()),
         };
         let kept = form
             .editing
@@ -1191,7 +1199,11 @@ impl Desktop {
             .map(crate::server::grouped_fingerprint)
             .unwrap_or_default();
         s.set_form_certificate(grouped.into());
-        if !keep {
+        if let Some(certificate) = &c.profile.certificate {
+            self.form_seen = Some((c.profile.url.clone(), certificate.clone()));
+        }
+        // A certificate trusted on first use is shown before it is saved; saving again pins it.
+        if !keep || c.first_use {
             return;
         }
         let Checked {

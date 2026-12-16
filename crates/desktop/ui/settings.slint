@@ -1151,7 +1151,7 @@ component ServerForm inherits VerticalLayout {
         }
     }
     if Settings.form-certificate != "" && Settings.form-self-signed && !Settings.form-busy: Text {
-        text: @tr("Trusted certificate: SHA-256 {0}", Settings.form-certificate);
+        text: @tr("Certificate SHA-256 {0}. Saving trusts it: compare it with your server's first.", Settings.form-certificate);
         color: Tokens.text-2;
         font-size: 13px;
         wrap: word-wrap;

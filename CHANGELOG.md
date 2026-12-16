@@ -662,7 +662,8 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   a playlist's name, is answered; before, they waited for a click into the window.
 - Desktop player: "Check connection" shows the SHA-256 fingerprint of a self-signed server's
   certificate, as the Android app does, so it can be compared before the server is saved; someone
-  in the middle of the first connection would show their own.
+  in the middle of the first connection would show their own. Saving trusts the certificate shown
+  (a new one shows it first, and saving again keeps it); another one when saving is refused.
 - Desktop player: a song's buttons on hover (favorite, play next) sit at the end of its row, before
   its length, where the hearts of the favorites are, instead of in the middle of the row.
 - Desktop player: resizing the window while the visualizer shows no longer leaves the window drawn
