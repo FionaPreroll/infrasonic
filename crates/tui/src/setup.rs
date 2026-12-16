@@ -97,9 +97,6 @@ pub fn select_profile(
     config: &mut Config,
     path: &Path,
 ) -> anyhow::Result<(String, Profile)> {
-    if let Some(url) = &args.url {
-        return Ok(("command-line".into(), profile_from_url(url)?));
-    }
     match config.profile(args.profile.as_deref()) {
         Ok(p) => Ok(p),
         Err(ConfigError::NoProfile(_)) if config.profiles.is_empty() && is_interactive() => {
@@ -176,10 +173,11 @@ pub fn add_profile(config: &mut Config, path: &Path) -> anyhow::Result<(String, 
     if profile.username.is_empty() {
         profile.username = ask("User name", None)?;
     }
-    let password = match profile.password.take() {
-        Some(p) => p,
-        None => ask_hidden("Password")?,
-    };
+    // A password typed into the URL stood on the screen: ask for it again, without echo.
+    if profile.password.take().is_some() {
+        println!("Leave the password out of the URL, it is shown there; enter it below instead.");
+    }
+    let password = ask_hidden("Password")?;
     profile.password = Some(password.clone());
     print!("Connecting… ");
     std::io::stdout().flush()?;

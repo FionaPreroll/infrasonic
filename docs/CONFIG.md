@@ -63,9 +63,10 @@ desktop player does when you add a server), `password`. On macOS the keychain as
 infrasonic may read it: enter your login password and choose Always Allow. The builds from
 `desktop-latest` and `terminal-latest` are signed ad hoc, so macOS asks again after an update.
 
-`infrasonic-tui https://user:password@music.example.org` connects once without a profile, as STMPS
-did. An STMPS `stmp.toml` is imported on the first start, or with
-`infrasonic-tui --import-stmps [FILE]`, as a profile named `stmps`.
+The command line takes no server, user or password, unlike STMPS's
+`stmps https://user:password@host`: they would end up in the shell history and in the process
+list, where other users of the computer can read them. An STMPS `stmp.toml` is imported on the
+first start, or with `infrasonic-tui --import-stmps [FILE]`, as a profile named `stmps`.
 
 ## Playback: `[playback]`
 
@@ -214,7 +215,6 @@ they are. `infrasonic --presets DIR` adds a folder for one start.
 
 | Option | |
 |---|---|
-| `URL` | Connect to `https://user:password@host/path` once, without a profile. |
 | `-p`, `--profile NAME` | Start with this profile (`INFRASONIC_PROFILE`). |
 | `-c`, `--config FILE` | Another configuration file (`INFRASONIC_CONFIG`). |
 | `--list` | List the profiles. |

@@ -6,9 +6,9 @@ it is in the [README](../README.md#install); its settings file is described in
 [CONFIG.md](CONFIG.md).
 
 ```sh
-infrasonic-tui                                          # the first start asks for your server
-infrasonic-tui https://user:password@music.example.org  # STMPS-style one-off connection
-infrasonic-tui --offline                                # what is kept offline and the local music
+infrasonic-tui                    # the first start asks for your server
+infrasonic-tui --profile work     # another server from the settings file
+infrasonic-tui --offline          # what is kept offline and the local music
 ```
 
 ## Sections

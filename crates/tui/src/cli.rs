@@ -9,9 +9,10 @@ use clap::Parser;
 #[derive(Debug, Clone, Parser)]
 #[command(name = "infrasonic-tui", version, about, long_about = None)]
 pub struct Args {
-    /// Server to connect to, like `https://user:password@music.example.org` (STMPS syntax).
-    /// Overrides the profile.
-    pub url: Option<String>,
+    /// Catches the server URL STMPS took (`stmps https://user:password@host`), only to refuse it
+    /// with a hint and without repeating it, which clap's own error would.
+    #[arg(hide = true, value_name = "URL")]
+    pub server: Option<String>,
 
     /// Configuration file.
     #[arg(short, long, env = "INFRASONIC_CONFIG", value_name = "FILE")]
@@ -50,6 +51,18 @@ pub struct Args {
     pub log_file: Option<PathBuf>,
 }
 
+/// Refuse a server given on the command line, as STMPS took it.
+pub fn refuse_server_url(args: &Args) -> anyhow::Result<()> {
+    if args.server.is_some() {
+        anyhow::bail!(
+            "the command line takes no server: its password would end up in the shell history \
+             and the process list. Add it with `infrasonic-tui --add-profile`, then start \
+             `infrasonic-tui --profile NAME`"
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,8 +79,20 @@ mod tests {
         assert_eq!(a.import_stmps, Some(None));
         let a = Args::parse_from(["infrasonic-tui", "--import-stmps", "x.toml"]);
         assert_eq!(a.import_stmps, Some(Some(PathBuf::from("x.toml"))));
-        let a = Args::parse_from(["infrasonic-tui", "https://u:p@h", "-p", "x"]);
-        assert_eq!(a.url.as_deref(), Some("https://u:p@h"));
+    }
+
+    /// A server URL with user and password would end up in the shell history and in the
+    /// process list, so the command line takes none: it is parsed only to be refused.
+    #[test]
+    fn no_server_url() {
+        let a = Args::parse_from(["infrasonic-tui", "https://u:p@h"]);
+        let e = refuse_server_url(&a).expect_err("refused").to_string();
+        assert!(e.contains("--add-profile"), "{e}");
+        assert!(!e.contains("u:p@h"), "{e}");
+        let a = Args::parse_from(["infrasonic-tui", "-p", "x"]);
+        assert!(refuse_server_url(&a).is_ok());
         assert_eq!(a.profile.as_deref(), Some("x"));
+        let help = Args::command().render_help().to_string();
+        assert!(!help.contains("URL"), "{help}");
     }
 }
