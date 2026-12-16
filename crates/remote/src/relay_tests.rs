@@ -59,10 +59,15 @@ async fn setup() -> Setup {
 }
 
 async fn start(dir: &tempfile::TempDir, phone: Arc<Phone>) -> Relay {
-    Relay::start("127.0.0.1:0".parse().expect("addr"), dir.path(), phone)
+    let relay = Relay::start("127.0.0.1:0".parse().expect("addr"), dir.path(), phone)
         .await
-        .expect("relay")
+        .expect("relay");
+    relay.admit(LOOPBACK);
+    relay
 }
+
+/// Where the TVs of these tests are: on the phone.
+const LOOPBACK: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
 
 /// The TV's client, as it gets the relay handed over.
 fn tv(relay: &Relay, token: &str) -> Client {
@@ -360,6 +365,56 @@ fn only_home_networks_reach_the_relay() {
     }
 }
 
+#[tokio::test]
+async fn only_admitted_tvs_get_an_answer() {
+    let mut s = setup().await;
+    ping_answers(&s.server).await;
+    let token = s.relay.grant("tv-1").expect("grant");
+    s.relay = Relay::start(
+        "127.0.0.1:0".parse().expect("addr"),
+        s.dir.path(),
+        s.phone.clone(),
+    )
+    .await
+    .expect("relay");
+    let tv = tv(&s.relay, &token.0);
+    // A valid token is not enough: no TLS handshake before the phone admitted the TV.
+    assert!(
+        matches!(tv.ping().await, Err(ss::Error::Http(_))),
+        "a relay that admitted nobody answers"
+    );
+    s.relay.admit(LOOPBACK);
+    tv.ping().await.expect("admitted");
+    assert!(s.server.received_requests().await.expect("recorded").len() == 1);
+}
+
+#[test]
+fn a_tv_is_known_by_its_address_and_its_ipv6_network() {
+    let ip = |s: &str| -> std::net::IpAddr { s.parse().expect("ip") };
+    let same = [
+        ("192.168.1.20", "192.168.1.20"),
+        ("192.168.1.20", "::ffff:192.168.1.20"),
+        // A temporary address of the same network.
+        ("2001:db8:1:2::20", "2001:db8:1:2:a1b2:c3d4:e5f6:1"),
+        ("fd00:1:2:3::20", "fd00:1:2:3::99"),
+        ("fe80::20", "fe80::20"),
+    ];
+    let other = [
+        ("192.168.1.20", "192.168.1.21"),
+        ("2001:db8:1:2::20", "2001:db8:1:3::20"),
+        // Every device on the link has an fe80::/64 address.
+        ("fe80::20", "fe80::21"),
+        ("::1", "::2"),
+        ("192.168.1.20", "fe80::20"),
+    ];
+    for (tv, peer) in same {
+        assert!(relay::same_device(ip(tv), ip(peer)), "{tv} {peer}");
+    }
+    for (tv, peer) in other {
+        assert!(!relay::same_device(ip(tv), ip(peer)), "{tv} {peer}");
+    }
+}
+
 /// A phone whose server cannot be reached, with songs of its own.
 struct ServerDown(Vec<relay::LocalSong>);
 
@@ -391,6 +446,7 @@ async fn a_tv_plays_the_phones_songs_while_the_server_is_down() {
     let relay = Relay::start("127.0.0.1:0".parse().expect("addr"), dir.path(), phone)
         .await
         .expect("relay");
+    relay.admit(LOOPBACK);
     let token = relay.grant("tv-1").expect("grant");
     let tv = tv(&relay, &token.0);
 
@@ -484,6 +540,7 @@ async fn the_tv_plays_the_phones_songs_through_the_relay_to_the_end() {
     )
     .await
     .expect("relay");
+    relay.admit(LOOPBACK);
     let token = relay.grant("tv-1").expect("grant");
     let spec = OutputSpec {
         sample_rate: 48_000,
@@ -567,6 +624,7 @@ async fn a_tv_plays_the_phones_library_with_a_token_for_it_alone() {
     let relay = Relay::start("127.0.0.1:0".parse().expect("addr"), dir.path(), phone)
         .await
         .expect("relay");
+    relay.admit(LOOPBACK);
     // Without a server there is no token for one, but one for the library.
     relay.grant("tv-1").expect_err("no server");
     let token = relay.grant_library("tv-1").expect("grant");

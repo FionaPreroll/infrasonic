@@ -855,3 +855,11 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   page. Only if that fails three times within a minute does it still ask.
 - Web player: changing a visualizer setting or moving the visualizer between the player bar and
   its page no longer reads all presets again and starts the picture anew.
+
+### Security
+
+- Android app: the relay for TVs listens only once the phone handed it to a paired TV over
+  their authenticated connection, answers only that TV's address (for IPv6 its network) and
+  closes when the phone changes networks; switched on in a hotel's or a train's Wi-Fi, nothing
+  listens until a TV of the phone's is reached there. TVs that played through it get it again
+  when the app starts or the phone comes into their network.

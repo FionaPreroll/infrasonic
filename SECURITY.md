@@ -32,7 +32,9 @@ player on GitHub Pages and `:snapshot`) as soon as they are on `main`.
   phone at pairing; pairing uses a six-digit code with SPAKE2, so a listener gets one guess per
   code. The TV keeps only a hash of each phone's token. A server handed to the TV is taken
   without asking only from the phone that handed that profile first, or as the very first server
-  of a TV that never had one; otherwise the TV asks. Details in `crates/remote/src/lib.rs`.
+  of a TV that never had one; otherwise the TV asks. The phone's relay for TVs listens only
+  once the phone handed it to a paired TV over their authenticated connection, answers only that
+  TV and closes when the phone changes networks. Details in `crates/remote/src/lib.rs`.
 - **Updates.** The Android app installs an update only if its size and SHA-256 match the
   release's `version.json`, and Android only if it is signed with the same key. Release builds
   carry build provenance (`gh attestation verify FILE --repo FionaPreroll/infrasonic`).

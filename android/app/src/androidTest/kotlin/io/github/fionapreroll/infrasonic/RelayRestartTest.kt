@@ -11,6 +11,7 @@ import io.github.fionapreroll.infrasonic.remote.RelayService
 import io.github.fionapreroll.infrasonic.ui.MainActivity
 import org.junit.After
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -32,6 +33,8 @@ class RelayRestartTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             RelayService.start(context)
             until("the relay") { RelayService.isRunning.value }
+            // Switched on, but no TV of this phone's was reached: nothing listens.
+            assertNull(Graph.core.relayPort())
 
             // Android ends it, as with the app's process on an update; the app's next start brings it back.
             context.stopService(Intent(context, RelayService::class.java))

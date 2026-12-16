@@ -835,16 +835,20 @@ fn the_tv_plays_through_the_phones_relay() {
         let (tv, events, phone, port) = tv_and_phone(&dir);
         let p = profile(&s.url, token_auth("admin".into(), "admin".into()));
         block(phone.connect(p.clone())).expect("phone connects");
-        let relay_port = block(phone.clone().relay_start(0)).expect("relay");
+        block(phone.clone().relay_start(0)).expect("relay");
         assert!(phone.relay_running());
+        // Switched on, but nothing listens before a TV of the phone's is reached.
+        assert_eq!(phone.relay_port(), None);
 
         let id = phone.remote_tvs()[0].id.clone();
         let rec = Arc::new(RemoteRecorder::default());
         let remote = block(phone.remote_connect(id.clone(), "127.0.0.1".into(), port, rec.clone()))
             .expect("connect");
         phone
+            .clone()
             .remote_use_relay(remote.clone())
             .expect("hand over the relay");
+        let relay_port = phone.relay_port().expect("open for the TV");
         until("the relay on the TV", || {
             events
                 .0
@@ -888,6 +892,41 @@ fn the_tv_plays_through_the_phones_relay() {
                     && st.position > 0.5
             })
         });
+
+        // In another network the relay closes until a TV is reached there; the TV that plays
+        // gets it again with the next connection.
+        phone.relay_close();
+        assert!(phone.relay_running() && phone.relay_port().is_none());
+        assert!(
+            block(tv.album_list(AlbumListKind::ByName, 50, 0)).is_err(),
+            "{}",
+            s.name
+        );
+        phone
+            .clone()
+            .remote_use_relay(remote.clone())
+            .expect("hand over the relay again");
+        until("the TV gets the relay again", || {
+            events
+                .0
+                .lock()
+                .iter()
+                .filter(|e| matches!(e, TvEvent::Server { .. }))
+                .count()
+                >= 2
+        });
+        let again = events
+            .0
+            .lock()
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                TvEvent::Server { profile } => Some(profile.clone()),
+                _ => None,
+            })
+            .expect("server");
+        block(tv.connect(again)).expect("the TV connects to the relay again");
+        block(tv.album_list(AlbumListKind::ByName, 50, 0)).expect("albums again");
 
         // Forgetting the TV on the phone shuts it out of the relay.
         remote.disconnect();
@@ -937,6 +976,7 @@ fn the_tv_plays_the_phones_local_music() {
     let remote =
         block(phone.remote_connect(id, "127.0.0.1".into(), port, rec.clone())).expect("connect");
     phone
+        .clone()
         .remote_use_library(remote.clone())
         .expect("hand over the library");
     let mut ids: Vec<String> = songs.iter().map(|s| s.id.clone()).collect();

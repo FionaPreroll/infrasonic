@@ -833,8 +833,8 @@ visualizer_collections = ["Collections", "Sammlungen"]
 relay = ["Relay for TVs", "Weiterreichen an TVs"]
 relay_setting = ["Pass my server on to TVs", "Meinen Server an TVs weiterreichen"]
 relay_setting_hint = [
-    "For a server only this phone reaches, e.g. in a tailnet: paired TVs in the same WLAN play from it through the phone. Your login stays on the phone.",
-    "Für einen Server, den nur dieses Handy erreicht, z. B. im Tailnet: gekoppelte TVs im selben WLAN spielen über das Handy davon. Deine Anmeldung bleibt auf dem Handy.",
+    "For a server only this phone reaches, e.g. in a tailnet: paired TVs in the same WLAN play from it through the phone. The phone answers only these TVs and closes the way in when it changes networks. Your login stays on the phone.",
+    "Für einen Server, den nur dieses Handy erreicht, z. B. im Tailnet: gekoppelte TVs im selben WLAN spielen über das Handy davon. Das Handy antwortet nur diesen TVs und schließt den Zugang, sobald es das Netz wechselt. Deine Anmeldung bleibt auf dem Handy.",
 ]
 relay_running = ["Passing music on to TVs", "Reicht Musik an TVs weiter"]
 relay_running_hint = [
