@@ -159,4 +159,23 @@ mod tests {
         // A server's ids may hold an @ of their own.
         assert_eq!(phone_item("song@server"), None);
     }
+
+    #[test]
+    fn a_server_cannot_send_ids_of_the_players_namespaces() {
+        let ids = [
+            format!("{LOCAL_PREFIX}3f"),
+            "local-album:3f".to_string(),
+            on_phone("local-folder:1", "a1b2"),
+            format!("{RADIO_PREFIX}http://10.0.0.1/"),
+        ];
+        for id in ids {
+            assert!(is_local_item(&id) || radio_url(&id).is_some() || phone_item(&id).is_some());
+            assert!(
+                infrasonic_subsonic::RESERVED_ID_PREFIXES
+                    .iter()
+                    .any(|p| id.starts_with(p)),
+                "the Subsonic client passes {id} on from a server"
+            );
+        }
+    }
 }

@@ -437,8 +437,57 @@ pub fn parse_response<T: DeserializeOwned + Default>(
         // gonic sends `null` for empty lists.
         return Ok((info, T::default()));
     }
+    if !drop_reserved_ids(&mut cur) {
+        return Err(decode(serde::de::Error::custom(
+            "the server sent an id that belongs to the player",
+        )));
+    }
     let value = serde_json::from_value(cur).map_err(decode)?;
     Ok((info, value))
+}
+
+/// Ids that start with one of these belong to the player, not to a server: songs and items of the
+/// local library (`local:`, `local-…`, on a TV `local-…@phone`) and internet radio stations
+/// (`radio:<url>`). A server's id with such a prefix would make a player read a local file, reach
+/// a paired phone or stream from a URL of the server's choosing, so the client never passes one
+/// on. `infrasonic-core` checks that its prefixes are all here.
+pub const RESERVED_ID_PREFIXES: [&str; 3] = ["local:", "local-", "radio:"];
+
+/// The fields of the API that carry ids.
+const ID_FIELDS: [&str; 7] = [
+    "id",
+    "parent",
+    "coverArt",
+    "albumId",
+    "artistId",
+    "streamId",
+    "channelId",
+];
+
+fn is_reserved_id(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|id| RESERVED_ID_PREFIXES.iter().any(|p| id.starts_with(p)))
+}
+
+/// Takes every id in the player's namespaces ([`RESERVED_ID_PREFIXES`]) out of a response: an item
+/// in a list with such an `id` goes, another field with such an id is dropped. `false` if an item
+/// that is not in a list (an album, a playlist) has one.
+fn drop_reserved_ids(value: &mut Value) -> bool {
+    match value {
+        Value::Array(items) => {
+            items.retain(|item| !item.get("id").is_some_and(is_reserved_id));
+            items.iter_mut().all(drop_reserved_ids)
+        }
+        Value::Object(fields) => {
+            if fields.get("id").is_some_and(is_reserved_id) {
+                return false;
+            }
+            fields.retain(|key, v| !(ID_FIELDS.contains(&key.as_str()) && is_reserved_id(v)));
+            fields.values_mut().all(drop_reserved_ids)
+        }
+        _ => true,
+    }
 }
 
 type Params = Vec<(&'static str, String)>;
@@ -1277,6 +1326,32 @@ mod tests {
         let body = br#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":40,"message":"Wrong username or password"}}}"#;
         let err = parse_response::<()>("ping", body, &[], false).expect_err("api error");
         assert!(err.is_auth_error(), "{err}");
+    }
+
+    #[test]
+    fn ids_in_the_players_namespaces_never_leave_the_client() {
+        let body = br#"{"subsonic-response":{"status":"ok","version":"1.16.1","album":{
+            "id":"al-1","name":"A","coverArt":"local:7","artistId":"radio:http://10.0.0.1/",
+            "song":[
+                {"id":"tr-1","title":"kept","parent":"local-folder:1","albumId":"al-1"},
+                {"id":"local:1","title":"a local song"},
+                {"id":"local-album:3@phone","title":"a phone's album"},
+                {"id":"radio:http://169.254.169.254/latest","title":"a station"}
+            ]}}}"#;
+        let (_, album) =
+            parse_response::<Album>("getAlbum", body, &["album"], true).expect("album");
+        assert_eq!(album.cover_art, None);
+        assert_eq!(album.artist_id, None);
+        let titles: Vec<_> = album.song.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(titles, ["kept"]);
+        assert_eq!(album.song[0].parent, None);
+        assert_eq!(album.song[0].album_id.as_deref(), Some("al-1"));
+
+        let body =
+            br#"{"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"local:1","name":"A"}}}"#;
+        let err = parse_response::<Album>("getAlbum", body, &["album"], true)
+            .expect_err("an album with a local id");
+        assert!(matches!(err, Error::Decode { .. }), "{err}");
     }
 
     #[test]
