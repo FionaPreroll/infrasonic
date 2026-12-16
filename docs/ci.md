@@ -14,7 +14,7 @@ are not updated by Dependabot: bump them in `android/gradle/libs.versions.toml` 
 | `release.yml` | tags `v*`, by hand | Builds the desktop and terminal players for Linux (x86_64, arm64), macOS (arm64, Intel on `macos-15-intel`) and Windows, the Debian packages `infrasonic` and `infrasonic-tui` (installed on Debian 13 as a check) and the desktop player's Flatpak from the Flathub recipe, and publishes them with `SHA256SUMS` as a GitHub release, then the crates on crates.io ([distribution.md](distribution.md#cratesio)). Run by hand on a branch, it builds and checks the packages without releasing them. |
 | `android.yml` | tags `android-v*` | The app's store build as signed APK and AAB, with a reproducibility check, checksums and build provenance; uploads to Google Play's internal track where the secret for it is set. |
 | `scheduled.yml` | nightly, by hand | Fuzzing (every target in `fuzz/`) and the soak tests of the core, the app's Rust, the terminal, desktop and web players, 30 minutes per server each. |
-| `hostile.yml` | by hand | The Subsonic client and the terminal player against the hostile server ([testing.md](testing.md)). |
+| `hostile.yml` | by hand | The Subsonic client, the terminal player and the web player (Chromium, Firefox, WebKit) against the hostile server ([testing.md](testing.md)). |
 | `profile.yml` | by hand | The benches and the preset bench on Linux (x86_64, ARM), macOS and Windows; see [profiling.md](profiling.md). |
 
 ## Rolling builds
