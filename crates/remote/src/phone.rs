@@ -411,8 +411,13 @@ impl Mirror {
                 mut event,
                 mut status,
             } => {
-                if let Event::TrackChanged(Some(entry)) = &mut event {
-                    tame_track(&mut entry.track);
+                match &mut event {
+                    Event::TrackChanged(Some(entry)) => tame_track(&mut entry.track),
+                    Event::Unplayable { track, .. } => tame_track(track),
+                    Event::Error(message) => cut_chars(message, limits::FIELD),
+                    // A TV keeps its own resume points and never sends them.
+                    Event::ResumePoint { .. } => return None,
+                    _ => {}
                 }
                 tame_snapshot(&mut status);
                 let queue = std::mem::take(&mut self.state.snapshot.queue);

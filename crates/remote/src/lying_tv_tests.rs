@@ -155,6 +155,17 @@ async fn a_lying_tvs_state_is_cut_to_the_limits() {
         Message::Problem {
             message: "p".repeat(100_000),
         },
+        Message::Event {
+            event: infrasonic_engine::Event::Error("e".repeat(100_000)),
+            status: huge_state().snapshot,
+        },
+        Message::Event {
+            event: infrasonic_engine::Event::Unplayable {
+                track: entry(1, &"u".repeat(1000)).track,
+                damaged: false,
+            },
+            status: huge_state().snapshot,
+        },
     ] {
         wire::write(&mut tv_side, &m.encode().expect("encode"))
             .await
@@ -169,10 +180,48 @@ async fn a_lying_tvs_state_is_cut_to_the_limits() {
             Update::Visualizer(v) => {
                 assert!(v.preset.unwrap_or_default().len() <= limits::ID_LEN)
             }
+            Update::Event(infrasonic_engine::Event::Error(e)) => {
+                assert!(
+                    e.chars().count() <= limits::FIELD,
+                    "error of {} bytes",
+                    e.len()
+                )
+            }
+            Update::Event(infrasonic_engine::Event::Unplayable { track, .. }) => {
+                let mut state = State::default();
+                state.snapshot.current = Some(QueueEntry { uid: 1, track });
+                within_limits(&state);
+            }
             Update::Closed(reason) => panic!("the phone hung up: {reason:?}"),
             _ => {}
         }
     }
+
+    // A resume point is the TV's own business: the phone passes none on.
+    let resume = Message::Event {
+        event: infrasonic_engine::Event::ResumePoint {
+            id: "r".repeat(100_000),
+            position: Some(1.0),
+        },
+        status: Snapshot::default(),
+    };
+    wire::write(&mut tv_side, &resume.encode().expect("encode"))
+        .await
+        .expect("send");
+    let problem = Message::Problem {
+        message: "after".into(),
+    };
+    wire::write(&mut tv_side, &problem.encode().expect("encode"))
+        .await
+        .expect("send");
+    let next = tokio::time::timeout(Duration::from_secs(10), updates.recv())
+        .await
+        .expect("in time")
+        .expect("an update");
+    assert!(
+        matches!(&next, Update::Problem(p) if p == "after"),
+        "the phone passed on {next:?}"
+    );
     assert!(connection.is_open());
 }
 
@@ -184,24 +233,30 @@ async fn a_flood_from_a_tv_does_not_pile_up_on_the_phone() {
     let (connection, updates) = phone.expect("connect");
     let mut tv_side = tv_side;
     // Nobody reads the updates on the phone (its app is busy); the TV sends as fast as it can.
+    // 200 000 frames of 200 bytes are far more than the sockets' buffers hold, so the TV's
+    // writes have to stall once the phone stops reading.
+    const FRAMES: usize = 200_000;
     let frame = Message::Visualizer {
         state: VisualizerState {
-            preset: Some("p".into()),
+            preset: Some("p".repeat(200)),
             held: false,
         },
     }
     .encode()
     .expect("encode");
-    let sent = tokio::time::timeout(Duration::from_secs(5), async {
-        let mut sent = 0usize;
-        while sent < 200_000 {
+    let sent = std::sync::atomic::AtomicUsize::new(0);
+    let flood = tokio::time::timeout(Duration::from_secs(5), async {
+        while sent.load(std::sync::atomic::Ordering::Relaxed) < FRAMES {
             wire::write(&mut tv_side, &frame).await.expect("send");
-            sent += 1;
+            sent.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        sent
     })
-    .await
-    .unwrap_or(0);
+    .await;
+    let sent = sent.into_inner();
+    assert!(
+        flood.is_err(),
+        "the phone took all {sent} frames while nobody read its updates"
+    );
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(
         updates.len() <= limits::UPDATES,

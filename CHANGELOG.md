@@ -644,8 +644,8 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   addresses.
 - Desktop player: after full screen on another screen, the window goes back where it stood.
 - Android: a paired TV can no longer make the phone hold more than a TV's own limits: what it
-  reports is cut to 10,000 songs and the usual lengths of titles and ids, a current song past
-  the end of the queue counts as none, and a flood of messages waits on the TV instead of filling
+  reports is cut to 10,000 songs and the usual lengths of titles, ids and error texts, a current
+  song past the end of the queue counts as none, and a flood of messages waits on the TV instead of filling
   the phone's memory.
 - All players: a song whose audio is damaged throughout (as in a copy that never finished, with
   zeros where the sound should be) is reported as damaged and skipped. Before, it ended at once
