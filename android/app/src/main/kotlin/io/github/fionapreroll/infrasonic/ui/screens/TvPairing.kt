@@ -127,11 +127,15 @@ private fun QrImage(qr: QrCode, modifier: Modifier) {
 @Composable
 fun TvServerOffer() {
     val receiver = Graph.receiver ?: return
-    val profile = receiver.server.collectAsState().value ?: return
+    val handed = receiver.server.collectAsState().value ?: return
+    val profile = handed.profile
     AlertDialog(
         onDismissRequest = { receiver.answerServer(false) },
         title = { Text(stringResource(R.string.tv_server_title)) },
-        text = { Text(stringResource(R.string.tv_server_text, profile.name, profile.url)) },
+        text = {
+            val replaces = handed.replaces?.let { "\n\n" + stringResource(R.string.tv_server_replaces, it) }.orEmpty()
+            Text(stringResource(R.string.tv_server_text, handed.phoneName, profile.name, profile.url) + replaces)
+        },
         confirmButton = { TextButton(onClick = { receiver.answerServer(true) }) { Text(stringResource(R.string.tv_server_use)) } },
         dismissButton = { TextButton(onClick = { receiver.answerServer(false) }) { Text(stringResource(R.string.cancel)) } },
     )

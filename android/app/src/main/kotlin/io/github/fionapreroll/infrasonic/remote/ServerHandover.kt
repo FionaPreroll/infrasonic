@@ -2,6 +2,7 @@
 package io.github.fionapreroll.infrasonic.remote
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 import io.github.fionapreroll.infrasonic.core.ServerProfile
 
@@ -40,9 +41,12 @@ sealed interface Handover {
     }
 }
 
+/** A server [phone] (called [phoneName]) handed over, to be asked about on the TV; [replaces] names the TV's profile it would replace. */
+data class HandedServer(val profile: ServerProfile, val phone: String, val phoneName: String, val replaces: String?)
+
 /** Which phone handed which profile, and whether this TV ever had a server. */
-class HandoverStore(context: Context) {
-    private val prefs = context.getSharedPreferences("tv_handover", Context.MODE_PRIVATE)
+class HandoverStore(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(context.getSharedPreferences("tv_handover", Context.MODE_PRIVATE))
 
     fun handedBy(profileId: String): String? = prefs.getString(BY + profileId, null)
 

@@ -634,7 +634,8 @@
     <string name="tv_phone_connected">%1$s · verbunden</string>
     <string name="tv_phone_forget">„%1$s“ vergessen</string>
     <string name="tv_server_title">Server vom Handy verwenden?</string>
-    <string name="tv_server_text">Ein gekoppeltes Handy übergibt den Server „%1$s“ (%2$s). Der TV spielt ab jetzt von dort.</string>
+    <string name="tv_server_text">Das gekoppelte Handy „%1$s“ übergibt den Server „%2$s“ (%3$s). Der TV spielt ab jetzt von dort.</string>
+    <string name="tv_server_replaces">Er ersetzt den Server „%1$s“ dieses TV, der hier eingerichtet oder von einem anderen Handy übergeben wurde.</string>
     <string name="tv_server_use">Verwenden</string>
     <string name="dream_name">infrasonic-Visualizer</string>
     <string name="wallpaper">Live-Hintergrund</string>

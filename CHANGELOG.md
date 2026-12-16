@@ -651,6 +651,8 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   phone that handed that profile first (the relay after the phone's address changed) or as the
   TV's very first server. Before, any paired phone, a guest's too, could point a profile the TV
   knew elsewhere or put its own server on a TV whose server had failed, without a question.
+  The question names the phone, says when it would replace a server of the TV, and stays as it
+  is while it shows. A phone's relay set up before this version is asked about once more.
 - Desktop player: the sections in the side bar, Settings among them, leave the visualizer and show
   their page. Before, the page opened behind the visualizer, which stayed in front.
 - Desktop player: the menus in Settings for the song cache, loading ahead, the quality when
