@@ -102,7 +102,7 @@ Download the package for your system from
 [`desktop-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/desktop-latest).
 
 - **Linux** (x86_64, `infrasonic-desktop-linux-x86_64.tar.gz`): unpack it and start
-  `infrasonic-desktop`. For the application menu, copy `infrasonic.desktop` to
+  `infrasonic`. For the application menu, copy `infrasonic.desktop` to
   `~/.local/share/applications/`, `infrasonic.png` to `~/.local/share/icons/` and the program to
   a folder in your `PATH`. It needs ALSA and a Vulkan or OpenGL driver.
 - **macOS** (Apple silicon, macOS 11 or newer, `infrasonic-desktop-macos-arm64.zip`): unzip it
@@ -123,35 +123,47 @@ Download the package for your system from
   <img src="docs/images/macos-keychain.png" alt="macOS: infrasonic wants to use your confidential information stored in infrasonic in your keychain" width="434">
 
 - **Windows** (x86_64, `infrasonic-desktop-windows-x86_64.zip`): unzip it and start
-  `infrasonic-desktop.exe`. The program is not signed, so SmartScreen asks once: More info › Run
+  `infrasonic.exe`. The program is not signed, so SmartScreen asks once: More info › Run
   anyway.
 
 The desktop player also plays music files from your file manager, also ones outside your music
 folders: right-click them and choose Open With › infrasonic (macOS, and Linux once
 `infrasonic.desktop` is in `~/.local/share/applications/`). On Windows, choose Open with › Choose
-another app › Choose an app on your PC and pick `infrasonic-desktop.exe` once; after that,
+another app › Choose an app on your PC and pick `infrasonic.exe` once; after that,
 infrasonic is in the list. Files opened while the player runs play in the window that is open.
+
+From the first version on, the [release of each version](https://github.com/FionaPreroll/infrasonic/releases/latest)
+holds the same packages as `infrasonic-vX.Y.Z-…`, also for Linux on arm64 and for Macs with an
+Intel processor (`-macos-x86_64.zip`), and two more ways for Linux:
+
+```sh
+sudo apt install ./infrasonic_X.Y.Z_amd64.deb                    # Debian 13, Ubuntu 24.04 and newer
+flatpak install --user ./infrasonic-vX.Y.Z-linux-x86_64.flatpak  # any distribution with Flatpak
+```
 
 ### Terminal player
 
 Download the archive for your system from
 [`terminal-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/terminal-latest),
-unpack it and copy `infrasonic` (`infrasonic.exe`) to a folder in your `PATH`, such as
-`~/.local/bin`.
+unpack it and copy `infrasonic-tui` (`infrasonic-tui.exe`) to a folder in your `PATH`, such as
+`~/.local/bin`. The release of each version holds it too (`infrasonic-tui-vX.Y.Z-…`, also for
+Intel Macs), and `infrasonic-tui_X.Y.Z_amd64.deb` for Debian and Ubuntu.
 
 - **Linux** (x86_64): it needs ALSA and D-Bus (`libasound2` and `libdbus-1-3` on Debian and
   Ubuntu).
 - **macOS** (Apple silicon): the program is not notarised. Run
-  `xattr -d com.apple.quarantine infrasonic` once where you put it. The keychain asks as for the
-  desktop player (above).
+  `xattr -d com.apple.quarantine infrasonic-tui` once where you put it. The keychain asks as for
+  the desktop player (above).
 - **Windows**: SmartScreen asks once (More info › Run anyway).
 
 Or build it with [Rust](https://rustup.rs) (on Linux with the ALSA and D-Bus headers, see
 [docs/building.md](docs/building.md)):
 
 ```sh
-cargo install --locked --git https://github.com/FionaPreroll/infrasonic infrasonic
+cargo install --locked --git https://github.com/FionaPreroll/infrasonic infrasonic-tui
 ```
+
+The same command with `infrasonic` at the end builds the desktop player.
 
 ## Update
 

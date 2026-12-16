@@ -4,7 +4,7 @@
 //! drawn by Lactea on the window's own GPU device. Its settings and servers are those of the configuration file
 //! the terminal player uses.
 //!
-//! `infrasonic-desktop [FILE|FOLDER]… [--config FILE] [--presets DIR] [--visualizer]`: music files given play (as
+//! `infrasonic [FILE|FOLDER]… [--config FILE] [--presets DIR] [--visualizer]`: music files given play (as
 //! the system's "open with" gives them), folders given are added to the library, presets in `DIR` (with `presets/`
 //! in it) to the starter presets built in. A player with the same configuration that runs already takes the files
 //! and folders, and this one ends.
@@ -2463,7 +2463,7 @@ mod tests {
     /// each. Runs only when `INFRASONIC_SOAK_SECS` is set (and servers are available), and on its own, as Slint has
     /// one platform per process:
     ///
-    /// `INFRASONIC_SOAK_SECS=600 scripts/e2e-servers.sh cargo test --release -p infrasonic-desktop soak -- --nocapture`
+    /// `INFRASONIC_SOAK_SECS=600 scripts/e2e-servers.sh cargo test --release -p infrasonic soak -- --nocapture`
     #[test]
     fn soak_random_actions() {
         use infrasonic_e2e::soak::{Growth, Rng};

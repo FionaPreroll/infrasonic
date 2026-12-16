@@ -6,12 +6,12 @@ mod common;
 
 use common::{Harness, local_folders};
 use crossterm::event::KeyCode;
-use infrasonic::app::View;
-use infrasonic::pages::settings::GROUPS;
 use infrasonic_core::config::Playback;
 use infrasonic_core::settings::{Group, Section};
 use infrasonic_core::{Config, Session};
 use infrasonic_e2e::{Server, null_output, servers};
+use infrasonic_tui::app::View;
+use infrasonic_tui::pages::settings::GROUPS;
 
 async fn check(server: &Server) {
     let playback = Playback {

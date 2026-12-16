@@ -6,13 +6,13 @@ mod common;
 
 use common::{Harness, local_folders};
 use crossterm::event::KeyCode;
-use infrasonic::app::View;
-use infrasonic::pages::setting::Key;
-use infrasonic::pages::settings::Item;
 use infrasonic_core::config::Playback;
 use infrasonic_core::diagnostics::Line;
 use infrasonic_core::settings::Section;
 use infrasonic_core::{Config, Profile, Session};
+use infrasonic_tui::app::View;
+use infrasonic_tui::pages::setting::Key;
+use infrasonic_tui::pages::settings::Item;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn local_music_without_a_server() {

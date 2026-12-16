@@ -8,9 +8,16 @@ live in the repository; the stores build from a release tag, so each step below 
 |---|---|---|---|
 | F-Droid | Android app | `android/fdroid/io.github.fionapreroll.infrasonic.yml` | tag `android-vX.Y.Z`; F-Droid ships the APK signed by us when its own build matches it |
 | Flathub | desktop (Linux) | `packaging/flatpak/io.github.fionapreroll.infrasonic.desktop.yml`, with `crates/desktop/packaging/io.github.fionapreroll.infrasonic.desktop.metainfo.xml` | tag `vX.Y.Z`, without network |
-| Homebrew | terminal (macOS, Linux) | `packaging/homebrew/Formula/infrasonic.rb` | tag `vX.Y.Z`, built from source |
-| Homebrew | desktop (macOS) | `packaging/homebrew/Casks/infrasonic-desktop.rb` | the rolling release `desktop-latest` |
-| crates.io | terminal (`cargo install infrasonic`), with the crates under it | the `Cargo.toml` of each crate | tag `vX.Y.Z`, by `release.yml` |
+| Homebrew | desktop (macOS): cask `infrasonic` | `packaging/homebrew/Casks/infrasonic.rb` | the packages of the release `vX.Y.Z` (Apple silicon and Intel) |
+| Homebrew | terminal (macOS, Linux): formula `infrasonic-tui` | `packaging/homebrew/Formula/infrasonic-tui.rb` | tag `vX.Y.Z`, built from source |
+| crates.io | terminal (`cargo install infrasonic-tui`), with the crates under it | the `Cargo.toml` of each crate | tag `vX.Y.Z`, by `release.yml` |
+
+The names follow what people type: `infrasonic` is the desktop player (package, program, cask),
+`infrasonic-tui` the terminal player. The GitHub release of a tag `vX.Y.Z` also holds the Debian
+packages `infrasonic` and `infrasonic-tui` (amd64, arm64; built on Ubuntu 24.04, for Debian 13 and
+Ubuntu 24.04 and newer, by `scripts/deb-package.sh`) and the Flatpak bundle of the desktop player
+(x86_64, aarch64; `flatpak install --user infrasonic-vX.Y.Z-linux-x86_64.flatpak`, which takes the
+runtime from Flathub). Neither comes with updates: those come from Flathub once it is there.
 
 On Linux the desktop player goes through Flathub, not Homebrew: Homebrew's own libraries do not
 reach the system's Wayland, X11 and GPU drivers, which the window and the visualizer load at run
@@ -31,7 +38,7 @@ desktop-file-validate crates/desktop/packaging/infrasonic.desktop
 flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.fionapreroll.infrasonic.desktop.yml
 
 # Homebrew
-brew style packaging/homebrew/Formula/infrasonic.rb packaging/homebrew/Casks/infrasonic-desktop.rb
+brew style packaging/homebrew/Formula/infrasonic-tui.rb packaging/homebrew/Casks/infrasonic.rb
 ```
 
 `rewritemeta` must change nothing but the comments.
@@ -42,7 +49,7 @@ Once per store; afterwards the stores follow new tags themselves, except where n
 
 ### crates.io
 
-Six crates go to crates.io: `infrasonic` (the terminal player), `infrasonic-core`,
+Six crates go to crates.io: `infrasonic-tui` (the terminal player), `infrasonic-core`,
 `infrasonic-engine`, `infrasonic-subsonic`, `infrasonic-library` and `infrasonic-opus-decoder`
 (`vendor/opus-decoder`; crates.io ignores `[patch]`, so the fixed copy needs a name of its own).
 Every other crate has `publish = false`; the visualizer could not go anyway, as it takes Lactea
@@ -89,12 +96,12 @@ the metainfo is the one the README screenshots publish on GitHub Pages.
 
 **Homebrew.** Make the repository `FionaPreroll/homebrew-infrasonic` with `Formula/` and `Casks/`
 from `packaging/homebrew`. After the tag `vX.Y.Z`: set `url` and `sha256` in the formula
-(`curl -L <url> | shasum -a 256`). Then:
+(`curl -L <url> | shasum -a 256`), and `version` and the two `sha256` in the cask (the lines of
+`infrasonic-vX.Y.Z-macos-arm64.zip` and `-macos-x86_64.zip` in the release's `SHA256SUMS`). Then:
 
 ```sh
-brew install fionapreroll/infrasonic/infrasonic          # terminal
-brew install --cask fionapreroll/infrasonic/infrasonic-desktop
-brew upgrade --greedy infrasonic-desktop                 # the cask follows desktop-latest
+brew install fionapreroll/infrasonic/infrasonic          # desktop (the cask; no formula has the name)
+brew install fionapreroll/infrasonic/infrasonic-tui      # terminal
 ```
 
 The cask clears the quarantine flag after installing, as the README asks for by hand, because the

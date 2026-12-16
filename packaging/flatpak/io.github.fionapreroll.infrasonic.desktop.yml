@@ -8,7 +8,7 @@ runtime-version: "25.08"
 sdk: org.freedesktop.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
-command: infrasonic-desktop
+command: infrasonic
 finish-args:
   # The window: Wayland, else X11; the GPU for the visualizer.
   - --socket=wayland
@@ -34,8 +34,8 @@ modules:
     buildsystem: simple
     build-commands:
       - cargo --offline fetch --manifest-path Cargo.toml --verbose
-      - cargo --offline build --release --locked -p infrasonic-desktop
-      - install -Dm755 target/release/infrasonic-desktop /app/bin/infrasonic-desktop
+      - cargo --offline build --release --locked -p infrasonic
+      - install -Dm755 target/release/infrasonic /app/bin/infrasonic
       - >-
         desktop-file-edit --set-icon=io.github.fionapreroll.infrasonic.desktop
         crates/desktop/packaging/infrasonic.desktop

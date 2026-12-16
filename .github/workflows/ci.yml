@@ -84,12 +84,12 @@ jobs:
         run: |
           export INFRASONIC_BUILD=$(git rev-list --count HEAD) INFRASONIC_COMMIT=$GITHUB_SHA \
             INFRASONIC_COMMIT_DATE=$(git show -s --format=%cs HEAD)
-          cargo build --release --locked -p infrasonic -p infrasonic-desktop
+          cargo build --release --locked -p infrasonic -p infrasonic-tui
       # The desktop and terminal players as people download them (desktop-latest and terminal-latest below).
       - name: Packages
         shell: bash
         run: |
-          scripts/desktop-package.sh ${{ matrix.desktop }}
+          scripts/desktop-package.sh infrasonic-desktop-${{ matrix.desktop }}
           scripts/terminal-package.sh infrasonic-terminal-${{ matrix.desktop }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

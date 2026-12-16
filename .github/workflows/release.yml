@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Build the terminal player for each platform and attach it to a GitHub release on `v*` tags, then publish
-# its crates on crates.io.
+# Build both players for each platform, as archives, Debian packages and a Flatpak, and attach them to a GitHub
+# release on `v*` tags, then publish the crates on crates.io. Run by hand on a branch, it builds and checks the
+# packages without releasing them.
 name: Release
 
 on:
@@ -15,41 +16,131 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # In the packages' names: the tag, or dev for a run by hand.
+  RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'dev' }}
 
 jobs:
   build:
-    name: Build (${{ matrix.target }})
+    name: Build (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
-          - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-15-intel, target: x86_64-apple-darwin }
-          - { os: windows-2022, target: x86_64-pc-windows-msvc }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, platform: linux-x86_64, deb: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, platform: linux-arm64, deb: true }
+          - { os: macos-latest, target: aarch64-apple-darwin, platform: macos-arm64 }
+          # GitHub's last image for Intel Macs.
+          - { os: macos-15-intel, target: x86_64-apple-darwin, platform: macos-x86_64 }
+          - { os: windows-2022, target: x86_64-pc-windows-msvc, platform: windows-x86_64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: System libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config dpkg-dev
       - run: rustup show && rustup target add ${{ matrix.target }}
       # A tag's cache serves no later tag, so only main saves one (see ci.yml).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo build --release --locked -p infrasonic --target ${{ matrix.target }}
-      - name: Package
+      # The commit and date the desktop player shows in About. Without INFRASONIC_BUILD it looks for no newer build
+      # of desktop-latest: a release stays with releases.
+      - name: Release build
         shell: bash
-        run: scripts/terminal-package.sh "infrasonic-${GITHUB_REF_NAME}-${{ matrix.target }}" ${{ matrix.target }}
+        run: |
+          export INFRASONIC_COMMIT=$GITHUB_SHA INFRASONIC_COMMIT_DATE=$(git show -s --format=%cs HEAD)
+          cargo build --release --locked -p infrasonic -p infrasonic-tui --target ${{ matrix.target }}
+      - name: Packages
+        shell: bash
+        run: |
+          scripts/desktop-package.sh "infrasonic-$RELEASE-${{ matrix.platform }}" ${{ matrix.target }}
+          scripts/terminal-package.sh "infrasonic-tui-$RELEASE-${{ matrix.platform }}" ${{ matrix.target }}
+      - name: Debian packages
+        if: matrix.deb
+        run: |
+          scripts/deb-package.sh infrasonic ${{ matrix.target }}
+          scripts/deb-package.sh infrasonic-tui ${{ matrix.target }}
+      # Installed on Debian stable, with the libraries it brings: the terminal player starts, the desktop player
+      # finds every library it links.
+      - name: Debian packages on Debian 13
+        if: matrix.deb
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" \
+            debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 sh -ec '
+              apt-get update -qq
+              apt-get install -y -qq /dist/*.deb >/dev/null
+              infrasonic-tui --version
+              if ldd /usr/bin/infrasonic | grep "not found"; then exit 1; fi
+              dpkg -s infrasonic infrasonic-tui | grep -E "^(Package|Version|Depends):"'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.target }}
+          name: ${{ matrix.platform }}
+          path: dist/
+
+  # The crates the Flatpak builds from, written from Cargo.lock: flatpak-builder runs without network, as on
+  # Flathub (docs/distribution.md).
+  cargo-sources:
+    name: Flatpak crate sources
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: flatpak-cargo-generator
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/generator.py" \
+            https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/9d86d336a39b9af38b86f114b6ce5820fe260f91/cargo/flatpak-cargo-generator.py
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q aiohttp==3.14.5 PyYAML==6.0.5 tomlkit==0.15.3
+          "$RUNNER_TEMP/venv/bin/python" "$RUNNER_TEMP/generator.py" Cargo.lock -o cargo-sources.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cargo-sources
+          path: cargo-sources.json
+
+  # The desktop player's Flatpak from the Flathub recipe, built from this commit instead of the tag it names. On the
+  # runner itself: in a container, flatpak cannot update the runtimes that the image's overlay holds.
+  flatpak:
+    name: Flatpak (${{ matrix.arch }})
+    needs: cargo-sources
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: x86_64, platform: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, arch: aarch64, platform: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      MANIFEST: packaging/flatpak/io.github.fionapreroll.infrasonic.desktop.yml
+      FLATHUB: https://dl.flathub.org/repo/flathub.flatpakrepo
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cargo-sources
+          path: packaging/flatpak
+      - name: This commit as the source
+        run: |
+          sed -i -e "s|url: https://github.com/FionaPreroll/infrasonic.git|url: file://$GITHUB_WORKSPACE|" \
+            -e "s|tag: v.*|commit: $GITHUB_SHA|" "$MANIFEST"
+          grep -A3 "type: git" "$MANIFEST"
+      - name: Build
+        run: |
+          sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub "$FLATHUB"
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse --force-clean \
+            --repo="$RUNNER_TEMP/repo" "$RUNNER_TEMP/build" "$MANIFEST"
+          mkdir dist
+          flatpak build-bundle --runtime-repo="$FLATHUB" "$RUNNER_TEMP/repo" \
+            "dist/infrasonic-$RELEASE-${{ matrix.platform }}.flatpak" io.github.fionapreroll.infrasonic.desktop
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak-${{ matrix.platform }}
           path: dist/
 
   release:
-    needs: build
+    needs: [build, flatpak]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -57,12 +148,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: "{linux,macos,windows,flatpak}-*"
           merge-multiple: true
-      - run: sha256sum infrasonic-* > SHA256SUMS
+      - run: sha256sum infrasonic* > SHA256SUMS && cat SHA256SUMS
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: |
-            infrasonic-*
+            infrasonic*
             SHA256SUMS
           generate_release_notes: true
 

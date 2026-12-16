@@ -18,16 +18,17 @@ WebAssembly and Android targets); rustup fetches it on the first `cargo` call in
 ## Terminal player
 
 ```sh
-cargo run -p infrasonic                      # debug build
+cargo run -p infrasonic-tui                  # debug build
 cargo install --locked --path crates/tui     # release build into ~/.cargo/bin
 ```
 
 ## Desktop player
 
 ```sh
-cargo run -p infrasonic-desktop -- testdata/music          # adds the test music to the library
-cargo run -p infrasonic-desktop -- --presets DIR --visualizer
-scripts/desktop-package.sh linux-x86_64                    # after a release build: the package of desktop-latest
+cargo run -p infrasonic -- testdata/music                  # adds the test music to the library
+cargo run -p infrasonic -- --presets DIR --visualizer
+cargo install --locked --path crates/desktop               # release build into ~/.cargo/bin
+scripts/desktop-package.sh infrasonic-desktop-linux-x86_64 # after a release build: the package of desktop-latest
 ```
 
 It needs a GPU with Vulkan, Metal, DirectX 12 or OpenGL. Without one, `SLINT_WGPU_CPU=1` takes a

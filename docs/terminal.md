@@ -1,14 +1,14 @@
 # The terminal player
 
-`infrasonic` plays from a Subsonic server and your own music folders in a terminal, and is the
+`infrasonic-tui` plays from a Subsonic server and your own music folders in a terminal, and is the
 successor of [STMPS](https://github.com/spezifisch/stmps): its keys are STMPS's. How to install
 it is in the [README](../README.md#install); its settings file is described in
 [CONFIG.md](CONFIG.md).
 
 ```sh
-infrasonic                                            # the first start asks for your server
-infrasonic https://user:password@music.example.org    # STMPS-style one-off connection
-infrasonic --offline                                  # what is kept offline and the local music
+infrasonic-tui                                          # the first start asks for your server
+infrasonic-tui https://user:password@music.example.org  # STMPS-style one-off connection
+infrasonic-tui --offline                                # what is kept offline and the local music
 ```
 
 ## Sections

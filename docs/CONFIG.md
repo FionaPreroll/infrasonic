@@ -44,7 +44,7 @@ folders = ["/home/me/Music"]
 ## Servers: `[profiles.NAME]`
 
 One table per server, named as you like. `default_profile` names the one to start with;
-without it, the only profile is taken. `infrasonic --add-profile` (or Settings › Servers) adds
+without it, the only profile is taken. `infrasonic-tui --add-profile` (or Settings › Servers) adds
 one; `--profile NAME` (or `INFRASONIC_PROFILE`, or `F2` in the terminal) picks another.
 
 | Key | | Default |
@@ -58,14 +58,14 @@ one; `--profile NAME` (or `INFRASONIC_PROFILE`, or `F2` in the terminal) picks a
 | `certificate` | The SHA-256 fingerprint of the server's own certificate (self-signed or from a CA of your own), trusted instead of a certificate authority. Hex digits, colons allowed, as `openssl x509 -noout -fingerprint -sha256 -in cert.pem` prints it. | – |
 
 The password is looked for in this order: `password_command`, the variable
-`INFRASONIC_PASSWORD`, the system keyring (`infrasonic --store-password NAME` puts it there; the
+`INFRASONIC_PASSWORD`, the system keyring (`infrasonic-tui --store-password NAME` puts it there; the
 desktop player does when you add a server), `password`. On macOS the keychain asks once whether
 infrasonic may read it: enter your login password and choose Always Allow. The builds from
 `desktop-latest` and `terminal-latest` are signed ad hoc, so macOS asks again after an update.
 
-`infrasonic https://user:password@music.example.org` connects once without a profile, as STMPS
+`infrasonic-tui https://user:password@music.example.org` connects once without a profile, as STMPS
 did. An STMPS `stmp.toml` is imported on the first start, or with
-`infrasonic --import-stmps [FILE]`, as a profile named `stmps`.
+`infrasonic-tui --import-stmps [FILE]`, as a profile named `stmps`.
 
 ## Playback: `[playback]`
 
@@ -89,7 +89,7 @@ Shared by every player (Settings › Playback).
 | `sync_queue` | Restore the queue saved on the server, and save it while playing. | `true` | |
 | `preload_songs` | Songs after the playing one that are downloaded in advance. | `2` | 0–10 |
 | `pause_for_others` | Pause while another app plays. Android only. | `true` | |
-| `device` | The output device by name (`infrasonic --list-devices`); unset for the system's. | unset | |
+| `device` | The output device by name (`infrasonic-tui --list-devices`); unset for the system's. | unset | |
 | `seek_step` | Seconds a seek key jumps. | `10` | 1–600 |
 | `random_songs` | Songs that "random songs" adds. | `50` | 1–500 |
 
@@ -155,7 +155,7 @@ the like work for keys with a name.
 | `excluded` | Folders inside those that are left out. | `[]` |
 | `without_server` | The desktop player plays the local music alone, without a server, though there are profiles. | `false` |
 
-`infrasonic-desktop FOLDER…` adds folders to the list.
+`infrasonic FOLDER…` adds folders to the list.
 
 ## Equalizer: `[equalizer]`
 
@@ -206,11 +206,11 @@ shares; some only matter on a phone. Left out of the file while every value is i
 | `landscape_full`, `keep_on`, `hide_bars`, `second_screen`, `bluetooth_battery` | Phone only. | |
 
 `[presets]` holds `own`, a list of folders with presets and ZIP archives of presets, read where
-they are. `infrasonic-desktop --presets DIR` adds a folder for one start.
+they are. `infrasonic --presets DIR` adds a folder for one start.
 
 ## Command line
 
-`infrasonic`, the terminal player:
+`infrasonic-tui`, the terminal player:
 
 | Option | |
 |---|---|
@@ -225,7 +225,7 @@ they are. `infrasonic-desktop --presets DIR` adds a folder for one start.
 | `--offline` | Start without the server: what is kept offline and the local music. |
 | `--log-file FILE` | Write the log there. |
 
-`infrasonic-desktop`, the desktop player: `infrasonic-desktop [FILE|FOLDER]… [--config FILE]
+`infrasonic`, the desktop player: `infrasonic [FILE|FOLDER]… [--config FILE]
 [--presets DIR] [--visualizer]`. Music files given play at once, also from outside the local
 music (this is how "Open with" starts it); folders given are added to the local music;
 `--visualizer` starts with the visualizer open. Where a desktop player with the same

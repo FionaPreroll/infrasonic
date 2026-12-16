@@ -52,8 +52,8 @@ flowchart TB
 | `crates/visualizer` | MilkDrop presets rendered with wgpu by [Lactea](https://github.com/FionaPreroll/lactea), the oscilloscope and waterfall scenes, the preset library (favourites, lists, skipped), the full collection's download and check, and how each preset runs. |
 | `crates/remote` | The phone as a remote for a TV that plays itself: TLS 1.3 with the TV's pinned key, pairing with a six-digit code (SPAKE2), and the relay of the phone's server for a TV that cannot reach it. The protocol is described in `crates/remote/src/lib.rs`. |
 | `crates/ffi` | The Kotlin interface of the core for the Android app (UniFFI): sessions, library, playback, downloads, settings, servers, the visualizer, the TV and the remote. |
-| `crates/tui` | `infrasonic`, the terminal player. |
-| `crates/desktop` | `infrasonic-desktop`, the desktop player. |
+| `crates/tui` | `infrasonic-tui`, the terminal player. |
+| `crates/desktop` | `infrasonic`, the desktop player. |
 | `crates/web` | The web player: the page, the audio worker and the visualizer worker, `www/` with the static files, `docker/` with the container image. |
 | `crates/headless` | `infrasonic-headless`, a player without UI, also for `adb shell` on Android. |
 | `crates/e2e` | End-to-end and soak tests against Navidrome and gonic. |

@@ -9,7 +9,7 @@
     <key>CFBundleIdentifier</key>
     <string>io.github.fionapreroll.infrasonic.desktop</string>
     <key>CFBundleExecutable</key>
-    <string>infrasonic-desktop</string>
+    <string>infrasonic</string>
     <key>CFBundleIconFile</key>
     <string>infrasonic</string>
     <key>CFBundlePackageType</key>

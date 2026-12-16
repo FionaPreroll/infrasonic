@@ -14,12 +14,6 @@ use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
-use infrasonic::cli::Args;
-use infrasonic::cover::Cover;
-use infrasonic::keys::Keymap;
-use infrasonic::media::Media;
-use infrasonic::theme::{self, Theme};
-use infrasonic::{app, i18n, logging, setup};
 use infrasonic_core::cache::{AudioCache, server_key};
 use infrasonic_core::local::LocalLibrary;
 use infrasonic_core::offline::Downloads;
@@ -27,6 +21,12 @@ use infrasonic_core::resume::ResumeStore;
 use infrasonic_core::scrobbles::ScrobbleStore;
 use infrasonic_core::{Config, CoreError, Paths, Profile, Session, SessionEvent};
 use infrasonic_engine::output::{CpalOutputFactory, output_device_names};
+use infrasonic_tui::cli::Args;
+use infrasonic_tui::cover::Cover;
+use infrasonic_tui::keys::Keymap;
+use infrasonic_tui::media::Media;
+use infrasonic_tui::theme::{self, Theme};
+use infrasonic_tui::{app, i18n, logging, setup};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -196,7 +196,7 @@ async fn play(ctx: &mut Context, name: &str, profile: &Profile) -> anyhow::Resul
     app.set_keymap(Keymap::with_overrides(&ctx.config.keys));
     app.profiles = ctx.config.profiles.keys().cloned().collect();
     app.themes_dir = ctx.themes_dir.clone();
-    session.set_pin_bit_rate(infrasonic::pages::setting::pin_quality(&ctx.config));
+    session.set_pin_bit_rate(infrasonic_tui::pages::setting::pin_quality(&ctx.config));
     if session.cache().is_some() {
         app.downloads = Some(Arc::new(Downloads::open(&ctx.paths.data_dir, &server)));
     }

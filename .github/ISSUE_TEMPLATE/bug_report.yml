@@ -20,7 +20,7 @@ body:
     id: build
     attributes:
       label: Build
-      description: Settings › About infrasonic shows the version, build and commit (`infrasonic --version` in the terminal).
+      description: Settings › About infrasonic shows the version, build and commit (`infrasonic-tui --version` in the terminal).
     validations:
       required: true
   - type: input

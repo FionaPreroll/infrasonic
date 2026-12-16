@@ -165,7 +165,7 @@ def outputs(sources):
         yield f"crates/web/locales/{code}.json", web(sources["web"], lang)
         values = "values" if lang == 0 else f"values-{code}"
         yield f"{res}/{values}/strings.xml", android(sources["android"], lang)
-        yield (f"crates/desktop/lang/{code}/LC_MESSAGES/infrasonic-desktop.po",
+        yield (f"crates/desktop/lang/{code}/LC_MESSAGES/infrasonic.po",
                desktop(sources["desktop"], lang))
 
 
