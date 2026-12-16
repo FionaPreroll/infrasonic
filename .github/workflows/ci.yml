@@ -30,6 +30,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: rustup show
@@ -62,6 +64,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the desktop player's build number counts the commits
+          persist-credentials: false
       - name: System libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
@@ -84,8 +87,8 @@ jobs:
       - name: Release build
         shell: bash
         run: |
-          export INFRASONIC_BUILD=$(git rev-list --count HEAD) INFRASONIC_COMMIT=$GITHUB_SHA \
-            INFRASONIC_COMMIT_DATE=$(git show -s --format=%cs HEAD)
+          INFRASONIC_BUILD=$(git rev-list --count HEAD) INFRASONIC_COMMIT_DATE=$(git show -s --format=%cs HEAD)
+          export INFRASONIC_BUILD INFRASONIC_COMMIT_DATE INFRASONIC_COMMIT=$GITHUB_SHA
           cargo build --release --locked -p infrasonic -p infrasonic-tui
       # The desktop and terminal players as people download them (desktop-latest and terminal-latest below).
       - name: Packages
@@ -113,6 +116,8 @@ jobs:
       id-token: write # Codecov upload over OIDC, no token
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: rustup component add llvm-tools
@@ -143,6 +148,8 @@ jobs:
         browser: [chromium, firefox, webkit, mobile, http-lan]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -167,7 +174,7 @@ jobs:
           node-version: 22
       - name: Playwright
         run: |
-          npm install --no-save --prefix crates/web/tests playwright@1
+          npm ci --prefix crates/web/tests
           b=${{ matrix.browser }}; case "$b" in mobile|http-lan) b=chromium ;; esac
           npx --prefix crates/web/tests playwright install --with-deps "$b"
       - name: Pull server images
@@ -207,6 +214,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -235,6 +244,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: rustup show
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -311,6 +322,7 @@ jobs:
         with:
           # The GitHub build's number is the number of commits (android/app/build.gradle.kts).
           fetch-depth: 0
+          persist-credentials: false
       # Whether what goes into the app changed since the commit android-latest points at. Only then
       # is there a new release, so installed apps are offered an update only when something in it
       # is new. Without the tag it counts as changed.
@@ -353,8 +365,8 @@ jobs:
           if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
             echo "shallow clone: the build number would be wrong" >&2; exit 1
           fi
-          export INFRASONIC_BUILD=$(git rev-list --count HEAD) INFRASONIC_COMMIT=$GITHUB_SHA \
-            INFRASONIC_COMMIT_DATE=$(git show -s --format=%cs HEAD)
+          INFRASONIC_BUILD=$(git rev-list --count HEAD) INFRASONIC_COMMIT_DATE=$(git show -s --format=%cs HEAD)
+          export INFRASONIC_BUILD INFRASONIC_COMMIT_DATE INFRASONIC_COMMIT=$GITHUB_SHA
           android/gradlew -p android :app:assembleGithubRelease --console=plain --no-build-cache
           mkdir -p out
           cp android/app/build/outputs/apk/github/release/app-github-release-unsigned.apk out/infrasonic-unsigned.apk
@@ -469,6 +481,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       # Only when what goes into the player changed since the commit its release points at, so that the release
       # tells of something new. Without the tag it counts as changed.
       - id: changed
@@ -519,11 +532,36 @@ jobs:
         with:
           subject-path: out/infrasonic-*
 
+  # The workflows themselves: actionlint (with shellcheck, warnings and errors) and zizmor's security audits,
+  # online, so that it also catches an action pinned to a commit that is not the action's own.
+  workflows:
+    name: Workflows
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint
+        env:
+          SHELLCHECK_OPTS: --severity=warning
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint"
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zizmor"
+          "$RUNNER_TEMP/zizmor/bin/pip" install -q --only-binary :all: --require-hashes -r .github/requirements.txt
+          "$RUNNER_TEMP/zizmor/bin/zizmor" --format github .github/workflows
+
   deny:
     name: Licenses and advisories
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
   # Every crate that goes to crates.io, also those it has in this version already, packed and built
@@ -533,6 +571,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: rustup show

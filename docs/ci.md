@@ -9,7 +9,7 @@ are not updated by Dependabot: bump them in `android/gradle/libs.versions.toml` 
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| `ci.yml` | every push to `main`, every pull request | Format and clippy; checks that generated tokens and texts are current; tests on Linux, macOS and Windows (with the desktop screenshots and the desktop and terminal packages); end-to-end tests against Navidrome and gonic with coverage for [Codecov](https://app.codecov.io/gh/FionaPreroll/infrasonic); the web player in Chromium, Firefox, WebKit and mobile Chromium; the Android app (build, lint, Kotlin tests, emulator test); `cargo deny`; the crates for crates.io packed and built from their packages (`cargo publish --dry-run`). On `main` it also publishes the rolling builds (below). A new push cancels the run of the one before. |
+| `ci.yml` | every push to `main`, every pull request | Format and clippy; checks that generated tokens and texts are current; tests on Linux, macOS and Windows (with the desktop screenshots and the desktop and terminal packages); end-to-end tests against Navidrome and gonic with coverage for [Codecov](https://app.codecov.io/gh/FionaPreroll/infrasonic); the web player in Chromium, Firefox, WebKit and mobile Chromium; the Android app (build, lint, Kotlin tests, emulator test); `cargo deny`; the crates for crates.io packed and built from their packages (`cargo publish --dry-run`); the workflows themselves with actionlint and zizmor (job `workflows`). On `main` it also publishes the rolling builds (below). A new push cancels the run of the one before. |
 | `web.yml` | pushes to `main` that change the web player, tags `web-v*` | Deploys the web player to GitHub Pages and publishes the container image `ghcr.io/fionapreroll/infrasonic-web` (`:snapshot` from `main`, `:<version>` and `:latest` from a tag). |
 | `release.yml` | tags `v*`, by hand | Builds the desktop and terminal players for Linux (x86_64, arm64), macOS (arm64, Intel on `macos-15-intel`) and Windows, the Debian packages `infrasonic` and `infrasonic-tui` (installed on Debian 13 as a check) and the desktop player's Flatpak from the Flathub recipe, and publishes them with `SHA256SUMS` as a GitHub release, then the crates on crates.io ([distribution.md](distribution.md#cratesio)). Run by hand on a branch, it builds and checks the packages without releasing them. |
 | `android.yml` | tags `android-v*` | The app's store build as signed APK and AAB, with a reproducibility check, checksums and build provenance; uploads to Google Play's internal track where the secret for it is set. |
@@ -62,7 +62,16 @@ to Google Play. The store texts are in `fastlane/metadata/android`, the F-Droid 
 ## Good to know
 
 - **Caches.** Rust caches are only saved on `main` (`save-if`), since a pull request's or a
-  tag's cache serves nothing later and GitHub keeps 10 GB per repository.
+  tag's cache serves nothing later and GitHub keeps 10 GB per repository. `release.yml` builds
+  without a cache, so that what users download comes from the tagged commit alone.
+- **Workflow rules.** Checkouts keep no token (`persist-credentials: false`), releases are made
+  with `gh` rather than a third-party action, and the tools the workflows install are pinned
+  with their hashes (`crates/web/tests/package-lock.json`, `.github/requirements*.txt`, made with
+  `uv pip compile --python-version 3.12 --generate-hashes`). zizmor checks the actions' pins, the
+  credentials and template injection; that installs are hashed is kept by review, as is using
+  `gh`. The findings accepted on purpose are in `.github/zizmor.yml`, each with its reason.
+  A re-run of a release replaces its files (`gh release upload --clobber`) and attests the new
+  ones; the attestations of the first run then describe files that are gone.
 - **Maven Central** answers 429 at times. `android/settings.gradle.kts` asks Google's mirror
   first, and `GRADLE_OPTS` in the workflows retries a request five times with growing pauses.
   Retrying more only makes the block last longer.

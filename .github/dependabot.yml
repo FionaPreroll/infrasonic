@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Keeps the pinned actions, the base images and the Rust crates current. Once a week, grouped
+# Keeps the pinned actions, the base images, the Rust crates and the test tools current. Once a week, grouped
 # into one pull request per ecosystem, so updates come as few reviews as possible.
 #
 # Not here: Gradle. Its dependencies are checked against android/gradle/verification-metadata.xml,
@@ -38,3 +38,14 @@ updates:
     groups:
       crates:
         patterns: ["*"]
+
+  # Playwright for the web player's browser tests, and zizmor for the job "Workflows".
+  - package-ecosystem: npm
+    directory: /crates/web/tests
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: pip
+    directory: /.github
+    schedule:
+      interval: weekly

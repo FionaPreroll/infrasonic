@@ -37,7 +37,8 @@ scripts/web.sh && python3 -m http.server 8098 --bind 127.0.0.1 --directory targe
 scripts/e2e-servers.sh node crates/web/tests/browser.mjs http://127.0.0.1:8098/ chromium [--mobile]
 ```
 
-The browsers are `chromium`, `firefox` and `webkit`; it needs Playwright.
+The browsers are `chromium`, `firefox` and `webkit`; it needs Playwright, at the version
+`crates/web/tests/package-lock.json` pins: `npm ci --prefix crates/web/tests`.
 
 **Soak.** `INFRASONIC_SOAK_SECS` sets the seconds per server, `INFRASONIC_SOAK_SEED` replays a run (the
 nightly run uses its run id); without the first, the soak tests skip themselves.

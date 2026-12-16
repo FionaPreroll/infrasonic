@@ -135,6 +135,12 @@ jobs:
     needs: [build, sign]
     runs-on: ubuntu-24.04
     steps:
+      # For the hashed requirements of apksigcopier only.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/requirements-apksigcopier.txt
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unsigned
@@ -149,9 +155,10 @@ jobs:
           path: rebuild
       - name: Same APK apart from the signature
         run: |
-          pip install --user apksigcopier==1.1.1
+          pip install --user --require-hashes -r .github/requirements-apksigcopier.txt
           # apksigcopier calls apksigner, which is in the SDK's build tools, not on the PATH.
-          export PATH="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1):$PATH"
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          export PATH="$tools:$PATH"
           u=$(ls unsigned/*.apk) s=$(ls signed/*.apk) r=$(ls rebuild/*.apk)
           # The build in another path is byte for byte the same.
           cmp "$u" "$r"
@@ -178,10 +185,13 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: out/infrasonic-android-*
-      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
-        with:
-          files: out/*
-          generate_release_notes: true
+      # gh, not a third-party action, holds the write token. Again on a re-run: the files replace the earlier ones.
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --generate-notes -R "$GITHUB_REPOSITORY" ||
+            gh release upload "$GITHUB_REF_NAME" out/* --clobber -R "$GITHUB_REPOSITORY"
 
   play:
     name: Google Play (internal track)

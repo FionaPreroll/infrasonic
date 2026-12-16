@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# zizmor (ci.yml, job "Workflows") checks the workflows; these findings are known and accepted.
+rules:
+  cache-poisoning:
+    ignore:
+      # GitHub Pages builds with the Rust cache of ci.yml's web job, which only main saves (save-if), from the
+      # same code this job deploys. Without it every push to main would build the web player from scratch.
+      - web.yml
