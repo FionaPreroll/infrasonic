@@ -9,10 +9,6 @@ use clap::Parser;
 #[derive(Debug, Clone, Parser)]
 #[command(name = "infrasonic-tui", version, about, long_about = None)]
 pub struct Args {
-    /// Server to connect to, like `https://user:password@music.example.org` (STMPS syntax).
-    /// Overrides the profile.
-    pub url: Option<String>,
-
     /// Configuration file.
     #[arg(short, long, env = "INFRASONIC_CONFIG", value_name = "FILE")]
     pub config: Option<PathBuf>,
@@ -66,8 +62,14 @@ mod tests {
         assert_eq!(a.import_stmps, Some(None));
         let a = Args::parse_from(["infrasonic-tui", "--import-stmps", "x.toml"]);
         assert_eq!(a.import_stmps, Some(Some(PathBuf::from("x.toml"))));
-        let a = Args::parse_from(["infrasonic-tui", "https://u:p@h", "-p", "x"]);
-        assert_eq!(a.url.as_deref(), Some("https://u:p@h"));
+    }
+
+    /// A server URL with user and password would end up in the shell history and in the
+    /// process list, so the command line takes none.
+    #[test]
+    fn no_server_url() {
+        assert!(Args::try_parse_from(["infrasonic-tui", "https://u:p@h"]).is_err());
+        let a = Args::parse_from(["infrasonic-tui", "-p", "x"]);
         assert_eq!(a.profile.as_deref(), Some("x"));
     }
 }

@@ -97,9 +97,6 @@ pub fn select_profile(
     config: &mut Config,
     path: &Path,
 ) -> anyhow::Result<(String, Profile)> {
-    if let Some(url) = &args.url {
-        return Ok(("command-line".into(), profile_from_url(url)?));
-    }
     match config.profile(args.profile.as_deref()) {
         Ok(p) => Ok(p),
         Err(ConfigError::NoProfile(_)) if config.profiles.is_empty() && is_interactive() => {

@@ -635,6 +635,13 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 - Android: the cover provider is no longer open to other apps, and the media session gives
   library, search and what plays only to trusted apps; others may only play, pause and skip.
 
+### Removed
+
+- Terminal player: `infrasonic-tui https://user:password@host` (STMPS's way to connect once
+  without a profile) is gone, because the password ended up in the shell history and in the
+  process list. Add the server with `infrasonic-tui --add-profile`, which keeps the password in
+  the system keyring.
+
 ### Fixed
 
 - All players: a server can no longer send ids that belong to the player (`local:…`, `local-…`,
