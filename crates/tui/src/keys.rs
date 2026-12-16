@@ -445,6 +445,8 @@ impl Keymap {
             let (ctx, action) = match name.split_once('.') {
                 Some((c, a)) => match Context::parse(c) {
                     Some(c) => (Some(c), a),
+                    // The desktop player's keys, in the same table.
+                    None if c == "desktop" => continue,
                     None => {
                         map.warnings
                             .push(format!("[keys] {name}: unknown context `{c}`"));
@@ -667,6 +669,8 @@ mod tests {
         o.insert("quit".to_string(), KeyList::Many(vec![]));
         o.insert("nonsense".to_string(), KeyList::One("z".into()));
         o.insert("global.stop".to_string(), KeyList::One("Hyper-q".into()));
+        // The desktop player's, left alone.
+        o.insert("desktop.star".to_string(), KeyList::One("s".into()));
         let m = Keymap::with_overrides(&o);
         let ctx = [C::Queue, C::List, C::Global];
         assert_eq!(m.lookup(&key(KeyCode::Char('x')), &ctx), Some(A::Remove));
@@ -685,6 +689,7 @@ mod tests {
         assert!(w.contains("unknown action `nonsense`"), "{w}");
         assert!(w.contains("unknown key `Hyper-q`"), "{w}");
         assert!(w.contains("* is bound to"), "{w}");
+        assert!(!w.contains("desktop"), "{w}");
         assert_eq!(Keymap::default().warnings, Vec::<String>::new());
     }
 }

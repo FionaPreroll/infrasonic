@@ -157,8 +157,14 @@ msgstr "Auto"
 msgid "Auto measures how fast each preset runs here."
 msgstr "Auto measures how fast each preset runs here."
 
+msgid "Back"
+msgstr "Back"
+
 msgid "Back / forward {0} seconds"
 msgstr "Back / forward {0} seconds"
+
+msgid "Back to the default key"
+msgstr "Back to the default key"
 
 msgid "Back to the editor"
 msgstr "Back to the editor"
@@ -252,6 +258,9 @@ msgstr "Classical"
 
 msgid "Clear"
 msgstr "Clear"
+
+msgid "Click a key and press the new one; Esc keeps the old one."
+msgstr "Click a key and press the new one; Esc keeps the old one."
 
 msgid "Close"
 msgstr "Close"
@@ -484,6 +493,9 @@ msgstr "For this song"
 msgid "Format when converting"
 msgstr "Format when converting"
 
+msgid "Forward"
+msgstr "Forward"
+
 msgid "Frame rate"
 msgstr "Frame rate"
 
@@ -547,6 +559,9 @@ msgstr "Hold"
 msgid "Hold the preset or let it go"
 msgstr "Hold the preset or let it go"
 
+msgid "How far the arrow keys go back and forward."
+msgstr "How far the arrow keys go back and forward."
+
 msgid "How much louder or quieter they play."
 msgstr "How much louder or quieter they play."
 
@@ -588,6 +603,9 @@ msgstr "Kept in the system's keyring, not in the configuration file."
 
 msgid "Kept offline"
 msgstr "Kept offline"
+
+msgid "Keyboard"
+msgstr "Keyboard"
 
 msgid "Keyboard shortcuts"
 msgstr "Keyboard shortcuts"
@@ -790,6 +808,9 @@ msgstr "Next"
 msgid "Next preset"
 msgstr "Next preset"
 
+msgid "Next song"
+msgstr "Next song"
+
 msgid "No bookmarks yet. Bookmark this position, in the ⋯ menu beside the song, keeps where you are."
 msgstr "No bookmarks yet. Bookmark this position, in the ⋯ menu beside the song, keeps where you are."
 
@@ -816,6 +837,9 @@ msgstr "No songs yet."
 
 msgid "No stations yet. Add station takes the address a station streams at."
 msgstr "No stations yet. Add station takes the address a station streams at."
+
+msgid "None"
+msgstr "None"
 
 msgid "None of the songs fits this release"
 msgstr "None of the songs fits this release"
@@ -976,6 +1000,9 @@ msgstr "Presets"
 msgid "Presets of your own"
 msgstr "Presets of your own"
 
+msgid "Press a key …"
+msgstr "Press a key …"
+
 msgid "Prevent clipping"
 msgstr "Prevent clipping"
 
@@ -990,6 +1017,9 @@ msgstr "Previous / next song"
 
 msgid "Previous preset"
 msgstr "Previous preset"
+
+msgid "Previous song"
+msgstr "Previous song"
 
 msgid "Public"
 msgstr "Public"
@@ -1114,6 +1144,9 @@ msgstr "ReplayGain preamp"
 msgid "Report plays"
 msgstr "Report plays"
 
+msgid "Reset all"
+msgstr "Reset all"
+
 msgid "Resume"
 msgstr "Resume"
 
@@ -1167,6 +1200,9 @@ msgstr "Search presets"
 
 msgid "Search settings"
 msgstr "Search settings"
+
+msgid "Seek step"
+msgstr "Seek step"
 
 msgid "Send the password without a token"
 msgstr "Send the password without a token"
@@ -1467,6 +1503,12 @@ msgstr "Vocals"
 
 msgid "Volume"
 msgstr "Volume"
+
+msgid "Volume down"
+msgstr "Volume down"
+
+msgid "Volume up"
+msgstr "Volume up"
 
 msgid "Volume up / down"
 msgstr "Volume up / down"

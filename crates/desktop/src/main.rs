@@ -298,9 +298,9 @@ mod tests {
     use super::*;
     use crate::desktop::Msg;
     use crate::ui::{
-        AlbumList, Ask, Comfort, EpisodeState, EqPanel, Folders, Group, Library, MbState, Offline,
-        Panel, Pick, Player, Podcasts, Queue, Radio, Settings, Shares, Songs, Source, TagProblem,
-        Tags, Theme, Tokens, Update, View, Vis, VisSetting,
+        AlbumList, Ask, Comfort, EpisodeState, EqPanel, Folders, Group, KeyAction, Keys, Library,
+        MbState, Offline, Panel, Pick, Player, Podcasts, Queue, Radio, Settings, Shares, Songs,
+        Source, TagProblem, Tags, Theme, Tokens, Update, View, Vis, VisSetting,
     };
     use infrasonic_core::local::musicbrainz::MusicBrainz;
 
@@ -1194,6 +1194,74 @@ mod tests {
         assert_eq!(ui.global::<Queue>().get_panel(), Panel::Queue);
         key("q".into());
         assert_eq!(ui.global::<Queue>().get_panel(), Panel::Closed);
+
+        // Settings › Keyboard: the queue on `w` instead, kept in `[keys]` beside the terminal's; `w` taken from
+        // nobody, `q` no longer does anything; back to the default. The seek step from Settings › Playback.
+        assert!(
+            screen
+                .desktop
+                .borrow_mut()
+                .bind_key(KeyAction::Queue, "w", false)
+        );
+        assert!(
+            !screen.desktop.borrow_mut().bind_key(
+                KeyAction::Queue,
+                &slint::SharedString::from(slint::platform::Key::Escape),
+                false
+            ),
+            "Esc stays Esc"
+        );
+        key("q".into());
+        assert_eq!(ui.global::<Queue>().get_panel(), Panel::Closed);
+        key("w".into());
+        assert_eq!(ui.global::<Queue>().get_panel(), Panel::Queue);
+        key("w".into());
+        let kept = Config::load(&config_path).expect("config").keys;
+        assert_eq!(
+            kept.get("desktop.queue").map(|k| k.keys()),
+            Some(vec!["w".to_string()])
+        );
+        let keys = ui.global::<Keys>();
+        let row = |a: KeyAction| {
+            keys.get_rows()
+                .iter()
+                .find(|r| r.action == a)
+                .expect("a row")
+        };
+        assert!(row(KeyAction::Queue).changed && row(KeyAction::Queue).keys == "w");
+        assert_eq!(row(KeyAction::Previous).keys, "Shift ←");
+        assert_eq!(row(KeyAction::VolumeUp).keys, "+ / =");
+        lib.set_view(View::Settings);
+        ui.global::<Settings>().set_group(Group::Keyboard);
+        keys.set_listening(KeyAction::Lyrics);
+        screen.shoot("settings-keyboard", 1280, 800);
+        keys.set_listening(KeyAction::None);
+        screen.desktop.borrow_mut().reset_key(KeyAction::Queue);
+        assert!(
+            !Config::load(&config_path)
+                .expect("config")
+                .keys
+                .contains_key("desktop.queue")
+        );
+        key("q".into());
+        assert_eq!(ui.global::<Queue>().get_panel(), Panel::Queue);
+        key("q".into());
+        screen.desktop.borrow_mut().set_seek_step(3);
+        assert_eq!(
+            Config::load(&config_path)
+                .expect("config")
+                .playback
+                .seek_step,
+            30
+        );
+        assert_eq!(
+            (
+                ui.global::<Player>().get_seek_step(),
+                ui.global::<Settings>().get_seek_step()
+            ),
+            (30, 3)
+        );
+        screen.desktop.borrow_mut().set_seek_step(1);
 
         // Settings › Playback: the gains step by half a dB, a long track's minutes and a device are kept.
         lib.set_view(View::Settings);

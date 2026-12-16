@@ -33,6 +33,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 mod comfort;
 mod folders;
+mod keys;
 mod musicbrainz;
 mod nav;
 mod offline;
@@ -52,9 +53,10 @@ use crate::server::{Checked, Field, Form};
 use crate::ui::{
     AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
     ArtistSizes, Ask, Comfort, EqChoice, EqPanel, Folders, GenreLine, GenreRow, Group, Jump,
-    Library, LogLine, NowPlaying, Offline, Panel, Pick, Player, PlaylistCard, PlaylistChoice,
-    PlaylistInfo, PlaylistLine, Podcasts, Queue, QueueRow, Radio, Repeat, ServerRow, SettingHit,
-    SettingIndex, Settings, Shares, SongRow, Songs, Source, Tags, Theme, Update, View,
+    KeyAction, Keys, Library, LogLine, NowPlaying, Offline, Panel, Pick, Player, PlaylistCard,
+    PlaylistChoice, PlaylistInfo, PlaylistLine, Podcasts, Queue, QueueRow, Radio, Repeat,
+    ServerRow, SettingHit, SettingIndex, Settings, Shares, SongRow, Songs, Source, Tags, Theme,
+    Update, View,
 };
 use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
 use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
@@ -62,6 +64,8 @@ use server_folders::FolderThen;
 
 /// The crossfades to choose from, in seconds, as the settings page lists them.
 pub const CROSSFADES: [f32; 6] = [0.0, 2.0, 4.0, 6.0, 8.0, 12.0];
+/// The seek steps Settings offers, in seconds, as the terminal player's.
+pub const SEEK_STEPS: [u32; 5] = [5, 10, 15, 30, 60];
 /// The bit rates songs from a server stream in, in kbit/s, as the settings page lists them; 0 plays the files.
 pub const BIT_RATES: [u32; 8] = [0, 320, 256, 192, 160, 128, 96, 64];
 /// The formats the server converts to, as the settings page lists them; "" lets it choose.
@@ -319,6 +323,8 @@ pub struct Desktop {
     playlists: Vec<ss::Playlist>,
     playlist_rows: Vec<Rc<VecModel<PlaylistCard>>>,
     playlist_lines: Rc<VecModel<PlaylistLine>>,
+    /// Each action's keys, in the order of `KeyAction`.
+    keymap: Vec<Vec<keys::Combo>>,
     playlist: Option<ss::Playlist>,
     playlist_songs: Rc<VecModel<SongRow>>,
     /// The latest change of a playlist on its way to the server.
@@ -410,6 +416,7 @@ impl Desktop {
         let covers = Covers::new(Arc::clone(&library), side, to.clone());
         let data_dir = paths.data_dir.clone();
         let session = session(None, &config, output(), &library, &data_dir, to.clone());
+        let keymap = keys::keymap(&config.keys);
         let d = Self {
             app: app.as_weak(),
             library,
@@ -448,6 +455,7 @@ impl Desktop {
             playlists: Vec::new(),
             playlist_rows: Vec::new(),
             playlist_lines: Rc::default(),
+            keymap,
             playlist: None,
             playlist_songs: Rc::default(),
             reveal: None,
@@ -3512,6 +3520,7 @@ impl Desktop {
         player.set_volume(f32::from(c.playback.volume) / 100.0);
         player.set_seek_step(c.playback.seek_step as i32);
         self.show_servers(app);
+        self.show_keys();
     }
 
     /// What the settings' menus show as chosen. A menu shows only what it is given, so each setter
@@ -3536,6 +3545,7 @@ impl Desktop {
             ReplayGainSetting::Auto => 3,
         });
         s.set_crossfade(crossfade_index(c.playback.crossfade_secs) as i32);
+        s.set_seek_step(nearest(&SEEK_STEPS, c.playback.seek_step) as i32);
         let p = &c.playback;
         s.set_bit_rate(nearest(&BIT_RATES, p.max_bit_rate) as i32);
         s.set_format(
@@ -3603,6 +3613,7 @@ impl Desktop {
         };
         self.chosen();
         select_language(self.config.appearance.language);
+        self.show_keys();
     }
 
     pub fn set_replay_gain(&mut self, i: i32) {
@@ -3616,6 +3627,15 @@ impl Desktop {
         self.session.send(Command::SetReplayGain(
             self.config.playback.replay_gain_config(),
         ));
+    }
+
+    pub fn set_seek_step(&mut self, i: usize) {
+        self.config.playback.seek_step = SEEK_STEPS.get(i).copied().unwrap_or(10);
+        self.chosen();
+        if let Some(app) = self.ui() {
+            app.global::<Player>()
+                .set_seek_step(self.config.playback.seek_step as i32);
+        }
     }
 
     pub fn set_crossfade(&mut self, i: usize) {
@@ -4255,6 +4275,29 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     settings.on_set_replay_gain(move |i| with(&w, move |d| d.set_replay_gain(i)));
     let w = on();
     settings.on_set_crossfade(move |i| with(&w, move |d| d.set_crossfade(i as usize)));
+    let w = on();
+    settings.on_set_seek_step(move |i| with(&w, move |d| d.set_seek_step(i as usize)));
+    let keys = app.global::<Keys>();
+    let w = on();
+    keys.on_find(move |text, shift| {
+        w.upgrade()
+            .and_then(|d| d.try_borrow().ok().map(|d| d.key_action(&text, shift)))
+            .unwrap_or(KeyAction::None)
+    });
+    let w = on();
+    keys.on_bind(move |action, text, shift| {
+        w.upgrade()
+            .and_then(|d| {
+                d.try_borrow_mut()
+                    .ok()
+                    .map(|mut d| d.bind_key(action, &text, shift))
+            })
+            .unwrap_or(false)
+    });
+    let w = on();
+    keys.on_reset(move |action| with(&w, move |d| d.reset_key(action)));
+    let w = on();
+    keys.on_reset_all(move || with(&w, |d| d.reset_keys()));
     let w = on();
     settings.on_set_bit_rate(move |i| with(&w, move |d| d.set_bit_rate(i as usize)));
     let w = on();

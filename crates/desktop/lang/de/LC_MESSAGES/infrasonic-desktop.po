@@ -157,8 +157,14 @@ msgstr "Auto"
 msgid "Auto measures how fast each preset runs here."
 msgstr "Auto misst, wie schnell jedes Preset hier läuft."
 
+msgid "Back"
+msgstr "Zurück"
+
 msgid "Back / forward {0} seconds"
 msgstr "{0} Sekunden zurück / vor"
+
+msgid "Back to the default key"
+msgstr "Zurück zur Standardtaste"
 
 msgid "Back to the editor"
 msgstr "Zurück zum Editor"
@@ -252,6 +258,9 @@ msgstr "Klassik"
 
 msgid "Clear"
 msgstr "Leeren"
+
+msgid "Click a key and press the new one; Esc keeps the old one."
+msgstr "Taste anklicken und die neue drücken; Esc lässt die alte."
 
 msgid "Close"
 msgstr "Schließen"
@@ -484,6 +493,9 @@ msgstr "Für diesen Song"
 msgid "Format when converting"
 msgstr "Format beim Umwandeln"
 
+msgid "Forward"
+msgstr "Vor"
+
 msgid "Frame rate"
 msgstr "Bildrate"
 
@@ -547,6 +559,9 @@ msgstr "Festhalten"
 msgid "Hold the preset or let it go"
 msgstr "Preset festhalten oder loslassen"
 
+msgid "How far the arrow keys go back and forward."
+msgstr "Wie weit die Pfeiltasten zurück und vor spulen."
+
 msgid "How much louder or quieter they play."
 msgstr "Wie viel lauter oder leiser sie spielen."
 
@@ -588,6 +603,9 @@ msgstr "Liegt im Schlüsselbund des Systems, nicht in der Konfigurationsdatei."
 
 msgid "Kept offline"
 msgstr "Offline behalten"
+
+msgid "Keyboard"
+msgstr "Tastatur"
 
 msgid "Keyboard shortcuts"
 msgstr "Tastenkürzel"
@@ -790,6 +808,9 @@ msgstr "Weiter"
 msgid "Next preset"
 msgstr "Nächstes Preset"
 
+msgid "Next song"
+msgstr "Nächster Titel"
+
 msgid "No bookmarks yet. Bookmark this position, in the ⋯ menu beside the song, keeps where you are."
 msgstr "Noch keine Lesezeichen. Position merken im ⋯-Menü neben dem Titel hält fest, wo du bist."
 
@@ -816,6 +837,9 @@ msgstr "Noch keine Titel."
 
 msgid "No stations yet. Add station takes the address a station streams at."
 msgstr "Noch keine Sender. Sender hinzufügen nimmt die Adresse, unter der ein Sender streamt."
+
+msgid "None"
+msgstr "Keine"
 
 msgid "None of the songs fits this release"
 msgstr "Keiner der Titel passt zu dieser Veröffentlichung"
@@ -976,6 +1000,9 @@ msgstr "Presets"
 msgid "Presets of your own"
 msgstr "Eigene Presets"
 
+msgid "Press a key …"
+msgstr "Taste drücken …"
+
 msgid "Prevent clipping"
 msgstr "Übersteuern verhindern"
 
@@ -990,6 +1017,9 @@ msgstr "Voriger / nächster Titel"
 
 msgid "Previous preset"
 msgstr "Voriges Preset"
+
+msgid "Previous song"
+msgstr "Voriger Titel"
 
 msgid "Public"
 msgstr "Öffentlich"
@@ -1114,6 +1144,9 @@ msgstr "ReplayGain-Vorverstärkung"
 msgid "Report plays"
 msgstr "Gehörte Titel melden"
 
+msgid "Reset all"
+msgstr "Alle zurücksetzen"
+
 msgid "Resume"
 msgstr "Fortsetzen"
 
@@ -1167,6 +1200,9 @@ msgstr "Presets suchen"
 
 msgid "Search settings"
 msgstr "Einstellung suchen"
+
+msgid "Seek step"
+msgstr "Spulschritt"
 
 msgid "Send the password without a token"
 msgstr "Passwort ohne Token senden"
@@ -1467,6 +1503,12 @@ msgstr "Gesang"
 
 msgid "Volume"
 msgstr "Lautstärke"
+
+msgid "Volume down"
+msgstr "Leiser"
+
+msgid "Volume up"
+msgstr "Lauter"
 
 msgid "Volume up / down"
 msgstr "Lauter / leiser"
