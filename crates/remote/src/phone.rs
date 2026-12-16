@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use infrasonic_engine::Event;
+use infrasonic_engine::{Event, Snapshot, Track};
 use parking_lot::Mutex;
 use rustls::pki_types::ServerName;
 use serde::{Deserialize, Serialize};
@@ -125,7 +125,7 @@ pub async fn pair(
 pub async fn connect(
     addr: SocketAddr,
     tv: &PairedTv,
-) -> Result<(Connection, mpsc::UnboundedReceiver<Update>)> {
+) -> Result<(Connection, mpsc::Receiver<Update>)> {
     let (config, _) = tls::client_config(Some(tv.id.clone()))?;
     let (stream, name, state) = timeout(limits::HANDSHAKE_TIME, async {
         let mut stream = open(addr, config).await?;
@@ -136,7 +136,12 @@ pub async fn connect(
         };
         wire::write_message(&mut stream, &hello).await?;
         match wire::read_message(&mut stream, limits::FRAME_TO_PHONE).await? {
-            Answer::Welcome { version, tv, state } if version == PROTOCOL_VERSION => {
+            Answer::Welcome {
+                version,
+                tv,
+                mut state,
+            } if version == PROTOCOL_VERSION => {
+                tame_state(&mut state);
                 Ok((stream, tv, state))
             }
             Answer::Welcome { .. } => Err(Error::Refused(wire::Refusal::Version)),
@@ -153,7 +158,7 @@ pub async fn connect(
     }));
     let more = Arc::new(Notify::new());
     let (requests, to_send) = mpsc::channel(32);
-    let (updates, received) = mpsc::unbounded_channel();
+    let (updates, received) = mpsc::channel(limits::UPDATES);
     let task = tokio::spawn(run(stream, to_send, mirror.clone(), more.clone(), updates));
     let connection = Connection {
         requests,
@@ -402,18 +407,40 @@ fn loads_songs(request: &Request) -> bool {
 impl Mirror {
     fn apply(&mut self, message: Message) -> Option<Update> {
         match message {
-            Message::Event { event, status } => {
+            Message::Event {
+                mut event,
+                mut status,
+            } => {
+                match &mut event {
+                    Event::TrackChanged(Some(entry)) => tame_track(&mut entry.track),
+                    Event::Unplayable { track, .. } => tame_track(track),
+                    Event::Error(message) => cut_chars(message, limits::FIELD),
+                    // A TV keeps its own resume points and never sends them.
+                    Event::ResumePoint { .. } => return None,
+                    // No text of their own: a new event with text has to be tamed here.
+                    Event::TrackChanged(None)
+                    | Event::StateChanged(_)
+                    | Event::QueueChanged
+                    | Event::Position { .. }
+                    | Event::VolumeChanged(_)
+                    | Event::RepeatChanged(_)
+                    | Event::QueueEnded => {}
+                }
+                tame_snapshot(&mut status);
                 let queue = std::mem::take(&mut self.state.snapshot.queue);
                 self.state.snapshot = status;
                 self.state.snapshot.queue = queue;
+                tame_index(&mut self.state.snapshot);
                 Some(Update::Event(event))
             }
-            Message::State { state } => {
+            Message::State { mut state } => {
+                tame_state(&mut state);
                 self.state = state;
                 self.loading = false;
                 Some(Update::State)
             }
-            Message::Visualizer { state } => {
+            Message::Visualizer { mut state } => {
+                tame_visualizer(&mut state);
                 self.state.visualizer = state.clone();
                 Some(Update::Visualizer(state))
             }
@@ -421,7 +448,8 @@ impl Mirror {
                 self.state.equalizer = Some(state.clone());
                 Some(Update::Equalizer(state))
             }
-            Message::Problem { message } => {
+            Message::Problem { mut message } => {
+                cut_chars(&mut message, limits::FIELD);
                 self.loading = false;
                 Some(Update::Problem(message))
             }
@@ -430,12 +458,88 @@ impl Mirror {
     }
 }
 
+// What a TV reports is shown and played on the phone: a TV that lies (one the user paired by
+// mistake, or a stranger's) must not make the phone hold more than a TV's own limits allow.
+
+fn tame_state(state: &mut State) {
+    tame_snapshot(&mut state.snapshot);
+    tame_index(&mut state.snapshot);
+    tame_visualizer(&mut state.visualizer);
+    if let Some(server) = &mut state.server {
+        cut_chars(server, limits::NAME);
+    }
+}
+
+/// The queue to [`limits::QUEUE`] songs and every song's texts and ids to their limits.
+fn tame_snapshot(snapshot: &mut Snapshot) {
+    if let Some(current) = &mut snapshot.current {
+        tame_track(&mut current.track);
+    }
+    // Just read from the TV, so the queue is not shared yet and this copies nothing.
+    let queue = Arc::make_mut(&mut snapshot.queue);
+    queue.truncate(limits::QUEUE);
+    for e in queue {
+        tame_track(&mut e.track);
+    }
+}
+
+/// No current song past the end of the queue.
+fn tame_index(snapshot: &mut Snapshot) {
+    if snapshot
+        .current_index
+        .is_some_and(|i| i >= snapshot.queue.len())
+    {
+        snapshot.current_index = None;
+    }
+}
+
+fn tame_track(t: &mut Track) {
+    cut_bytes(&mut t.id, limits::ID_LEN);
+    for text in [&mut t.title, &mut t.artist, &mut t.album] {
+        cut_chars(text, limits::FIELD);
+    }
+    for id in [&mut t.cover_art, &mut t.album_id, &mut t.artist_id]
+        .into_iter()
+        .flatten()
+    {
+        cut_bytes(id, limits::ID_LEN);
+    }
+    for text in [&mut t.suffix, &mut t.content_type, &mut t.genre]
+        .into_iter()
+        .flatten()
+    {
+        cut_chars(text, limits::NAME);
+    }
+}
+
+fn tame_visualizer(state: &mut VisualizerState) {
+    if let Some(preset) = &mut state.preset {
+        cut_bytes(preset, limits::ID_LEN);
+    }
+}
+
+fn cut_chars(s: &mut String, max: usize) {
+    if let Some((at, _)) = s.char_indices().nth(max) {
+        s.truncate(at);
+    }
+}
+
+fn cut_bytes(s: &mut String, max: usize) {
+    if s.len() > max {
+        let at = (0..=max)
+            .rev()
+            .find(|i| s.is_char_boundary(*i))
+            .unwrap_or(0);
+        s.truncate(at);
+    }
+}
+
 async fn run(
     stream: TlsStream<TcpStream>,
     mut to_send: mpsc::Receiver<Request>,
     mirror: Arc<Mutex<Mirror>>,
     more: Arc<Notify>,
-    updates: mpsc::UnboundedSender<Update>,
+    updates: mpsc::Sender<Update>,
 ) {
     let (mut rd, mut wr) = tokio::io::split(stream);
     let writer = async {
@@ -470,7 +574,10 @@ async fn run(
                 if matches!(u, Update::State | Update::Problem(_)) {
                     more.notify_one();
                 }
-                let _ = updates.send(u);
+                // While the app has not caught up, the phone reads nothing more from the TV.
+                if updates.send(u).await.is_err() {
+                    return Ok(());
+                }
             }
         }
     };
@@ -479,7 +586,9 @@ async fn run(
         r = reader => r,
     };
     to_send.close();
-    let _ = updates.send(Update::Closed(result.err().map(|e| e.to_string())));
+    let _ = updates
+        .send(Update::Closed(result.err().map(|e| e.to_string())))
+        .await;
 }
 
 #[cfg(test)]

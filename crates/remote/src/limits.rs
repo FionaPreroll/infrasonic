@@ -26,6 +26,10 @@ pub const EQ_PRESETS: usize = 256;
 
 /// Phones a TV keeps paired.
 pub const PHONES: usize = 16;
+/// Updates of a TV that wait on the phone for its app; then the phone reads no more from the TV
+/// until the app caught up.
+pub const UPDATES: usize = 256;
+
 /// Connections of paired phones at once.
 pub const CONNECTIONS: usize = 8;
 /// Connections that have not said who they are yet.

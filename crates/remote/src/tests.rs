@@ -107,7 +107,7 @@ async fn until(what: &str, f: impl Fn() -> bool) {
     panic!("timed out waiting for {what}");
 }
 
-async fn next(updates: &mut mpsc::UnboundedReceiver<Update>) -> Update {
+async fn next(updates: &mut mpsc::Receiver<Update>) -> Update {
     tokio::time::timeout(Duration::from_secs(10), updates.recv())
         .await
         .expect("an update in time")
@@ -116,7 +116,7 @@ async fn next(updates: &mut mpsc::UnboundedReceiver<Update>) -> Update {
 
 /// Skip updates until one that `f` takes.
 async fn wait_update<T>(
-    updates: &mut mpsc::UnboundedReceiver<Update>,
+    updates: &mut mpsc::Receiver<Update>,
     f: impl Fn(Update) -> Option<T>,
 ) -> T {
     loop {
