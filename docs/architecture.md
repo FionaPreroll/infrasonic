@@ -199,6 +199,7 @@ of the release index and of every file in it.
 |---|---|---|
 | `design/tokens.toml` | Compose tokens, CSS variables, the Slint global, the terminal themes | `design/tokens.py` |
 | `texts/*.toml` | The locales of the terminal, web and desktop players, Android's `strings.xml` | `texts/texts.py` |
+| The starter presets, the font, the icon | The desktop player's copies in `crates/desktop/assets`, which its crate on crates.io holds | `scripts/desktop-assets.sh` |
 | `scripts/gen-testdata.sh` | The test music in `testdata/` | ffmpeg |
 | `crates/ffi` | The Kotlin bindings | `android/build-rust.sh` (uniffi-bindgen) |
 

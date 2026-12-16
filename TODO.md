@@ -27,8 +27,8 @@ brackets are those of [`docs/features.md`](docs/features.md).
 After the items above:
 
 - Tag `v1.0.0-rc1` ([docs/ci.md](docs/ci.md#releases)).
-- crates.io: the tag publishes the six crates ([docs/distribution.md](docs/distribution.md#cratesio)).
-  Afterwards add `cargo install infrasonic-tui` to the README and switch the job to Trusted
+- crates.io: the tag publishes the eight crates ([docs/distribution.md](docs/distribution.md#cratesio)).
+  Afterwards add `cargo install infrasonic` and `cargo install infrasonic-tui` to the README and switch the job to Trusted
   Publishing. Offer the two opus-decoder fixes upstream as a pull request; switch back to
   `opus-decoder` once upstream releases them.
 - Publish on F-Droid, Flathub and in the Homebrew tap ([docs/distribution.md](docs/distribution.md)).

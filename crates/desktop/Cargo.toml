@@ -8,7 +8,12 @@ rust-version = "1.95"
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-publish = false
+readme = "../../README.md"
+keywords = ["subsonic", "navidrome", "music", "player", "visualizer"]
+categories = ["multimedia::audio", "gui"]
+# What crates.io gets (the readme comes along): the tests need testdata/ from the repository. What the window takes
+# from the other players is copied to assets/ (scripts/desktop-assets.sh).
+include = ["src/", "ui/", "lang/", "assets/", "build.rs", "LICENSE"]
 
 [dependencies]
 infrasonic-core = { workspace = true, features = ["keyring"] }

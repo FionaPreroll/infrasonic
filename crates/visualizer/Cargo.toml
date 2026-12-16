@@ -7,7 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-publish = false
+keywords = ["milkdrop", "visualizer", "music", "wgpu"]
+categories = ["multimedia::audio", "rendering"]
+# What crates.io gets: the tests need testdata/ from the repository.
+include = ["src/", "LICENSE"]
 
 [dependencies]
 # The shared settings, for the scenes (src/scenes.rs).
@@ -16,10 +19,11 @@ infrasonic-engine = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
-# The Lactea fork with the limits and budgets infrasonic relies on (docs/security.md there); pinned by commit.
-lactea = { git = "https://github.com/FionaPreroll/lactea", rev = "1db14463e55528c92eed8d16580bf7336d4fccda" }
-lactea-host = { git = "https://github.com/FionaPreroll/lactea", rev = "1db14463e55528c92eed8d16580bf7336d4fccda" }
-lactea-render = { git = "https://github.com/FionaPreroll/lactea", rev = "1db14463e55528c92eed8d16580bf7336d4fccda" }
+# The Lactea fork with the limits and budgets infrasonic relies on (docs/security.md there), published from
+# FionaPreroll/lactea as infrasonic-lactea-*; the library names stay lactea_*.
+lactea = { package = "infrasonic-lactea", version = "=0.2.3" }
+lactea-host = { package = "infrasonic-lactea-host", version = "=0.2.3" }
+lactea-render = { package = "infrasonic-lactea-render", version = "=0.2.3" }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl"] }
 web-time = "1"
 # ZIP archives (src/archive.rs); both are in the tree already.

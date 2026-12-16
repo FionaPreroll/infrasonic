@@ -60,6 +60,8 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   settings and the equalizer as the `config.toml` the desktop and terminal players read, to move
   to them. Passwords and API keys only go in when asked for, with a warning that the file then
   holds them in plain text.
+- Desktop player: on crates.io as `infrasonic` (`cargo install infrasonic`), with
+  `infrasonic-visualizer` and the Lactea crates it renders with (`infrasonic-lactea*`).
 - Terminal player: on crates.io as `infrasonic-tui` (`cargo install infrasonic-tui`), with the crates
   under it: `infrasonic-core`, `infrasonic-engine`, `infrasonic-subsonic`, `infrasonic-library`
   and `infrasonic-opus-decoder`, a copy of opus-decoder with two fixes until upstream has them.

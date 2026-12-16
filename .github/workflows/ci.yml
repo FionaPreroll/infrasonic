@@ -42,6 +42,8 @@ jobs:
         run: python3 design/tokens.py --check
       - name: Texts written from texts/
         run: python3 texts/texts.py --check
+      - name: The desktop player's copies of the starter presets, the font and the icon
+        run: scripts/desktop-assets.sh --check
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 

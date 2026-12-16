@@ -76,4 +76,5 @@ while a written file is out of date.
 |---|---|
 | `design/tokens.toml` | `python3 design/tokens.py` |
 | `texts/*.toml` | `python3 texts/texts.py` |
+| `android/app/src/main/assets/visualizer`, `android/app/src/main/res/font/figtree.ttf`, `crates/web/www/icon-512.png` | `scripts/desktop-assets.sh` (copies them to `crates/desktop/assets`) |
 | `scripts/gen-testdata.sh` | `scripts/gen-testdata.sh` (needs ffmpeg; see [testdata/README.md](../testdata/README.md)) |

@@ -10,7 +10,7 @@ live in the repository; the stores build from a release tag, so each step below 
 | Flathub | desktop (Linux) | `packaging/flatpak/io.github.fionapreroll.infrasonic.desktop.yml`, with `crates/desktop/packaging/io.github.fionapreroll.infrasonic.desktop.metainfo.xml` | tag `vX.Y.Z`, without network |
 | Homebrew | desktop (macOS): cask `infrasonic` | `packaging/homebrew/Casks/infrasonic.rb` | the packages of the release `vX.Y.Z` (Apple silicon and Intel) |
 | Homebrew | terminal (macOS, Linux): formula `infrasonic-tui` | `packaging/homebrew/Formula/infrasonic-tui.rb` | tag `vX.Y.Z`, built from source |
-| crates.io | terminal (`cargo install infrasonic-tui`), with the crates under it | the `Cargo.toml` of each crate | tag `vX.Y.Z`, by `release.yml` |
+| crates.io | desktop (`cargo install infrasonic`) and terminal (`cargo install infrasonic-tui`), with the crates under them | the `Cargo.toml` of each crate | tag `vX.Y.Z`, by `release.yml` |
 
 The names follow what people type: `infrasonic` is the desktop player (package, program, cask),
 `infrasonic-tui` the terminal player. The GitHub release of a tag `vX.Y.Z` also holds the Debian
@@ -49,12 +49,20 @@ Once per store; afterwards the stores follow new tags themselves, except where n
 
 ### crates.io
 
-Six crates go to crates.io: `infrasonic-tui` (the terminal player), `infrasonic-core`,
-`infrasonic-engine`, `infrasonic-subsonic`, `infrasonic-library` and `infrasonic-opus-decoder`
-(`vendor/opus-decoder`; crates.io ignores `[patch]`, so the fixed copy needs a name of its own).
-Every other crate has `publish = false`; the visualizer could not go anyway, as it takes Lactea
-from GitHub. A package holds `src/`, the README and the licence (`include` in each
-`Cargo.toml`); the tests and benches stay here, since they need `testdata/`.
+Eight crates go to crates.io: `infrasonic` (the desktop player), `infrasonic-tui` (the terminal
+player), `infrasonic-core`, `infrasonic-engine`, `infrasonic-subsonic`, `infrasonic-library`,
+`infrasonic-visualizer` and `infrasonic-opus-decoder` (`vendor/opus-decoder`; crates.io ignores
+`[patch]`, so the fixed copy needs a name of its own). Every other crate has `publish = false`. A
+package holds `src/`, the README and the licence (`include` in each `Cargo.toml`); the tests and
+benches stay here, since they need `testdata/`. The desktop player's package also holds `ui/`,
+`lang/` and `assets/`, the copies of the starter presets, the font and the icon that
+`scripts/desktop-assets.sh` makes.
+
+The visualizer renders with Lactea from the fork
+[FionaPreroll/lactea](https://github.com/FionaPreroll/lactea), which publishes its crates as
+`infrasonic-lactea*` (library names `lactea_*`) with a tag `infrasonic-vX.Y.Z` and a token of its
+own; `crates/visualizer/Cargo.toml` pins the version. A change to the fork reaches infrasonic
+through a new release there and the new version here.
 
 After the tag `vX.Y.Z`, `release.yml` checks that the tag matches the workspace's version, packs
 and builds the crates without the token (job `crates-check`), and then publishes them in the job
