@@ -36,7 +36,7 @@ fn main() -> ExitCode {
     match run(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("infrasonic: {e:#}");
+            eprintln!("infrasonic: {}", infrasonic_tui::plain(&format!("{e:#}")));
             ExitCode::FAILURE
         }
     }
@@ -148,7 +148,11 @@ async fn connect(
         Ok(s) => Ok(s),
         Err(CoreError::Subsonic(e)) if matches!(e, infrasonic_subsonic::Error::Http(_)) => {
             tracing::warn!("{} unreachable, starting offline: {e}", profile.url);
-            eprintln!("{} is unreachable ({e}), starting offline.", profile.url);
+            eprintln!(
+                "{} is unreachable ({}), starting offline.",
+                profile.url,
+                infrasonic_tui::plain(&e.to_string())
+            );
             Ok(Session::offline(name, profile, playback, output())?)
         }
         Err(e) => Err(e).with_context(|| format!("connecting to {}", profile.url)),
@@ -216,7 +220,10 @@ async fn play(ctx: &mut Context, name: &str, profile: &Profile) -> anyhow::Resul
     }
     match tokio::time::timeout(Duration::from_secs(5), session.finish()).await {
         Ok(Ok(())) => {}
-        Ok(Err(e)) => eprintln!("infrasonic: saving the queue failed: {e}"),
+        Ok(Err(e)) => eprintln!(
+            "infrasonic: saving the queue failed: {}",
+            infrasonic_tui::plain(&e.to_string())
+        ),
         Err(_) => eprintln!("infrasonic: saving the queue timed out"),
     }
     result.map(|()| next)

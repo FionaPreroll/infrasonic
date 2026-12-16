@@ -20,3 +20,32 @@ mod tokens;
 pub mod ui;
 
 pub use app::{App, Msg, View};
+
+/// `text` as it may go to the terminal outside the UI (before it starts, after it ends): without
+/// control characters, which a server could put into an error message to send the terminal
+/// escape sequences (its title, the clipboard, links). Line breaks stay.
+pub fn plain(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\n' => c,
+            c if c.is_control() => '\u{fffd}',
+            c => c,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn plain_text_has_no_escape_sequences() {
+        let hostile =
+            "server error 40: \u{1b}]52;c;cHduZWQ=\u{7}\u{1b}[2J\u{9b}31m\u{7f}bad\r\nnext";
+        let shown = super::plain(hostile);
+        assert!(
+            !shown.chars().any(|c| c.is_control() && c != '\n'),
+            "{shown:?}"
+        );
+        assert!(shown.starts_with("server error 40: "));
+        assert!(shown.ends_with("bad\u{fffd}\nnext"));
+    }
+}

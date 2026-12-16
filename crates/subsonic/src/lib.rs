@@ -45,6 +45,8 @@ pub const DEFAULT_CLIENT_NAME: &str = "infrasonic";
 pub const MAX_RESPONSE_BYTES: u64 = 64 * 1024 * 1024;
 /// The largest cover image read.
 pub const MAX_COVER_BYTES: u64 = 32 * 1024 * 1024;
+/// Characters of a server's error message that the client keeps.
+const MAX_ERROR_MESSAGE: usize = 512;
 
 /// The body of `resp`, at most `limit` bytes.
 pub async fn read_body(resp: reqwest::Response, endpoint: &str, limit: u64) -> Result<Vec<u8>> {
@@ -466,11 +468,15 @@ fn parse<T: DeserializeOwned + Default>(
             .and_then(Value::as_i64)
             .and_then(|c| i32::try_from(c).ok())
             .unwrap_or(0);
+        // Shown to users and kept in logs: no control characters, and not a novel.
         let message = err
             .get("message")
             .and_then(Value::as_str)
             .unwrap_or("unknown error")
-            .to_string();
+            .chars()
+            .take(MAX_ERROR_MESSAGE)
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
         return Err(Error::Api { code, message });
     }
     let info = ServerInfo {
@@ -1505,6 +1511,20 @@ mod tests {
         let (_, album) = parse::<Album>("getAlbum", body, &["album"], true, true).expect("album");
         assert_eq!(album.id, "local-album:1");
         assert_eq!(album.song[0].id, "local:1");
+    }
+
+    #[test]
+    fn a_servers_error_message_carries_no_control_characters() {
+        let message = format!("\\u001b]0;owned\\u0007\\u001b[2J{}", "x".repeat(10_000));
+        let body = format!(
+            r#"{{"subsonic-response":{{"status":"failed","version":"1.16.1","error":{{"code":0,"message":"{message}"}}}}}}"#
+        );
+        let err = parse_response::<()>("ping", body.as_bytes(), &[], false).expect_err("api error");
+        let Error::Api { message, .. } = err else {
+            panic!("{err}")
+        };
+        assert!(!message.contains(char::is_control), "{message:?}");
+        assert_eq!(message.chars().count(), MAX_ERROR_MESSAGE);
     }
 
     #[test]
