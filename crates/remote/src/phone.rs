@@ -417,7 +417,14 @@ impl Mirror {
                     Event::Error(message) => cut_chars(message, limits::FIELD),
                     // A TV keeps its own resume points and never sends them.
                     Event::ResumePoint { .. } => return None,
-                    _ => {}
+                    // No text of their own: a new event with text has to be tamed here.
+                    Event::TrackChanged(None)
+                    | Event::StateChanged(_)
+                    | Event::QueueChanged
+                    | Event::Position { .. }
+                    | Event::VolumeChanged(_)
+                    | Event::RepeatChanged(_)
+                    | Event::QueueEnded => {}
                 }
                 tame_snapshot(&mut status);
                 let queue = std::mem::take(&mut self.state.snapshot.queue);
