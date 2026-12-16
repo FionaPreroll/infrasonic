@@ -639,8 +639,9 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 
 - Terminal player: `infrasonic-tui https://user:password@host` (STMPS's way to connect once
   without a profile) is gone, because the password ended up in the shell history and in the
-  process list. Add the server with `infrasonic-tui --add-profile`, which keeps the password in
-  the system keyring.
+  process list; started that way, it now says how to add the server instead:
+  `infrasonic-tui --add-profile`, which keeps the password in the system keyring and no longer
+  takes it from the URL typed at its prompt, where it showed on screen.
 
 ### Fixed
 

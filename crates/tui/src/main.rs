@@ -21,7 +21,7 @@ use infrasonic_core::resume::ResumeStore;
 use infrasonic_core::scrobbles::ScrobbleStore;
 use infrasonic_core::{Config, CoreError, Paths, Profile, Session, SessionEvent};
 use infrasonic_engine::output::{CpalOutputFactory, output_device_names};
-use infrasonic_tui::cli::Args;
+use infrasonic_tui::cli::{self, Args};
 use infrasonic_tui::cover::Cover;
 use infrasonic_tui::keys::Keymap;
 use infrasonic_tui::media::Media;
@@ -43,6 +43,7 @@ fn main() -> ExitCode {
 }
 
 fn run(args: Args) -> anyhow::Result<()> {
+    cli::refuse_server_url(&args)?;
     let path = setup::config_path(&args);
     if let Some(src) = &args.import_stmps {
         return setup::import_stmps(src.as_deref(), &path);
