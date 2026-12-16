@@ -48,6 +48,12 @@ pub const MAX_COVER_BYTES: u64 = 32 * 1024 * 1024;
 /// Characters of a server's error message that the client keeps.
 const MAX_ERROR_MESSAGE: usize = 512;
 
+/// The characters that change the direction of the text after them: kept out of error messages,
+/// where they could make a name read as another.
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 /// The body of `resp`, at most `limit` bytes.
 pub async fn read_body(resp: reqwest::Response, endpoint: &str, limit: u64) -> Result<Vec<u8>> {
     let too_large = || Error::TooLarge {
@@ -475,7 +481,13 @@ fn parse<T: DeserializeOwned + Default>(
             .unwrap_or("unknown error")
             .chars()
             .take(MAX_ERROR_MESSAGE)
-            .map(|c| if c.is_control() { ' ' } else { c })
+            .map(|c| {
+                if c.is_control() || is_bidi_control(c) {
+                    ' '
+                } else {
+                    c
+                }
+            })
             .collect();
         return Err(Error::Api { code, message });
     }
@@ -1515,7 +1527,10 @@ mod tests {
 
     #[test]
     fn a_servers_error_message_carries_no_control_characters() {
-        let message = format!("\\u001b]0;owned\\u0007\\u001b[2J{}", "x".repeat(10_000));
+        let message = format!(
+            "\\u001b]0;owned\\u0007\\u001b[2J\\u202eexe.mp3{}",
+            "x".repeat(10_000)
+        );
         let body = format!(
             r#"{{"subsonic-response":{{"status":"failed","version":"1.16.1","error":{{"code":0,"message":"{message}"}}}}}}"#
         );
@@ -1524,6 +1539,7 @@ mod tests {
             panic!("{err}")
         };
         assert!(!message.contains(char::is_control), "{message:?}");
+        assert!(!message.contains(is_bidi_control), "{message:?}");
         assert_eq!(message.chars().count(), MAX_ERROR_MESSAGE);
     }
 

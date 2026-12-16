@@ -668,7 +668,8 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   the choice before (the song cache stayed at 2 GB, for one), although the new one was saved
   and used.
 - Terminal player: error messages from a server are printed without control characters, so a
-  hostile server cannot send the terminal escape sequences (window title, clipboard) through them.
+  hostile server cannot send the terminal escape sequences (window title, clipboard) through them,
+  nor marks that turn the text around.
   All players keep at most 512 characters of a server's error message.
 - Desktop player: "Measure this device again" in Settings › Visualizer says what it does: until
   the measuring begins, the next time the visualizer shows, the row says so, and while it
