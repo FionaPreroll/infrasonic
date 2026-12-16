@@ -195,6 +195,12 @@ impl SourceProvider for HttpSourceProvider {
         if let Some(url) = crate::radio_url(&track.id) {
             let url = url::Url::parse(url)
                 .map_err(|e| EngineError::Source(format!("no station at {url}: {e}")))?;
+            // A station's address comes from the server or the user: nothing but the web.
+            if !matches!(url.scheme(), "http" | "https") {
+                return Err(EngineError::Source(format!(
+                    "no station at {url}: only http and https"
+                )));
+            }
             return Ok(self.live(url));
         }
         let opts = self.options.read().clone();
@@ -811,6 +817,14 @@ mod tests {
         assert!(cache.lookup(&track.id, "raw").is_none());
         assert!(!crate::on_server(&track.id) && crate::on_server("song-1"));
         assert!(!crate::on_server("local:1"));
+        // Nothing but the web: no file, no other scheme.
+        for url in ["file:///etc/passwd", "ftp://music.home/x", "data:,x"] {
+            let track = Track {
+                id: format!("{}{url}", crate::RADIO_PREFIX),
+                ..Track::default()
+            };
+            assert!(provider.open(&track).is_err(), "{url}");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

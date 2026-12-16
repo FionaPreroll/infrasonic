@@ -75,6 +75,18 @@ fn tv(relay: &Relay, token: &str) -> Client {
     .expect("tv")
 }
 
+/// The TV's client for a phone's library, as `tv.rs` builds it on `UseLibrary`.
+fn library_tv(relay: &Relay, token: &str) -> Client {
+    Client::builder(
+        &format!("https://127.0.0.1:{}", relay.port()),
+        Auth::ApiKey { key: token.into() },
+    )
+    .trust_own_certificate(Some(relay.certificate()))
+    .player_ids(true)
+    .build()
+    .expect("tv")
+}
+
 async fn ping_answers(server: &MockServer) {
     Mock::given(method("GET"))
         .and(path("/rest/ping"))
@@ -558,7 +570,7 @@ async fn a_tv_plays_the_phones_library_with_a_token_for_it_alone() {
     // Without a server there is no token for one, but one for the library.
     relay.grant("tv-1").expect_err("no server");
     let token = relay.grant_library("tv-1").expect("grant");
-    let tv = tv(&relay, &token.0);
+    let tv = library_tv(&relay, &token.0);
 
     let found = tv.get_song("local:1").await.expect("the phone's song");
     assert_eq!(found.title, "On the phone");
@@ -599,7 +611,7 @@ async fn a_tv_plays_the_phones_library_with_a_token_for_it_alone() {
     // A new token for the library replaces the old one, not the one for a server.
     let again = relay.grant_library("tv-1").expect("again");
     assert_eq!(api_code(tv.get_song("local:1").await.expect_err("old")), 44);
-    self::tv(&relay, &again.0)
+    library_tv(&relay, &again.0)
         .get_song("local:1")
         .await
         .expect("new token");

@@ -612,6 +612,8 @@ impl Shared {
             Request::UseLibrary { library } => {
                 let relay = Client::builder(&library.url, Auth::ApiKey { key: library.key.0 })
                     .trust_own_certificate(Some(&library.certificate))
+                    // The phone's library: its ids are the phone's local ones.
+                    .player_ids(true)
                     .build();
                 match relay {
                     Ok(relay) => {

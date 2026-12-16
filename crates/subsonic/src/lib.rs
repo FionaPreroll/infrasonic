@@ -164,6 +164,7 @@ pub struct ClientBuilder {
     http: Option<reqwest::Client>,
     accept_invalid_certs: bool,
     own_certificate: Option<Option<String>>,
+    player_ids: bool,
 }
 
 impl ClientBuilder {
@@ -176,6 +177,14 @@ impl ClientBuilder {
     /// Use a preconfigured `reqwest::Client` (proxy, certificates, ...).
     pub fn http_client(mut self, http: reqwest::Client) -> Self {
         self.http = Some(http);
+        self
+    }
+
+    /// The server is a paired phone's relay serving the phone's own library: its ids are the
+    /// player's own (`local:`, `local-…`), which the client otherwise never takes from a server
+    /// ([`RESERVED_ID_PREFIXES`]).
+    pub fn player_ids(mut self, yes: bool) -> Self {
+        self.player_ids = yes;
         self
     }
 
@@ -239,6 +248,7 @@ impl ClientBuilder {
                 base,
                 auth: self.auth,
                 client_name: self.client_name,
+                player_ids: self.player_ids,
                 extensions: RwLock::new(Vec::new()),
             }),
         })
@@ -350,6 +360,8 @@ struct Inner {
     base: Url,
     auth: Auth,
     client_name: String,
+    /// Whether the server's ids may be in the player's namespaces ([`ClientBuilder::player_ids`]).
+    player_ids: bool,
     extensions: RwLock<Vec<Extension>>,
 }
 
@@ -368,6 +380,17 @@ pub fn parse_response<T: DeserializeOwned + Default>(
     body: &[u8],
     path: &[&str],
     required: bool,
+) -> Result<(ServerInfo, T)> {
+    parse(endpoint, body, path, required, false)
+}
+
+/// [`parse_response`], keeping ids in the player's namespaces where `player_ids`.
+fn parse<T: DeserializeOwned + Default>(
+    endpoint: &str,
+    body: &[u8],
+    path: &[&str],
+    required: bool,
+    player_ids: bool,
 ) -> Result<(ServerInfo, T)> {
     let decode = |source| Error::Decode {
         endpoint: endpoint.to_string(),
@@ -437,8 +460,59 @@ pub fn parse_response<T: DeserializeOwned + Default>(
         // gonic sends `null` for empty lists.
         return Ok((info, T::default()));
     }
+    if !player_ids && !drop_reserved_ids(&mut cur) {
+        return Err(decode(serde::de::Error::custom(
+            "the server sent an item whose id belongs to the player (local: or radio:)",
+        )));
+    }
     let value = serde_json::from_value(cur).map_err(decode)?;
     Ok((info, value))
+}
+
+/// Ids that start with one of these belong to the player, not to a server: songs and items of the
+/// local library (`local:`, `local-…`, on a TV `local-…@phone`) and internet radio stations
+/// (`radio:<url>`). A server's id with such a prefix would make a player read a local file, reach
+/// a paired phone or stream from a URL hidden in a song, so the client never passes one on. (The
+/// stations a server lists are still played from the URLs it gives, `http` and `https` only: that
+/// is what a station is.) `infrasonic-core` checks that its prefixes are all here.
+pub const RESERVED_ID_PREFIXES: [&str; 3] = ["local:", "local-", "radio:"];
+
+/// The fields of the API that carry ids.
+const ID_FIELDS: [&str; 8] = [
+    "id",
+    "current",
+    "parent",
+    "coverArt",
+    "albumId",
+    "artistId",
+    "streamId",
+    "channelId",
+];
+
+fn is_reserved_id(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|id| RESERVED_ID_PREFIXES.iter().any(|p| id.starts_with(p)))
+}
+
+/// Takes every id in the player's namespaces ([`RESERVED_ID_PREFIXES`]) out of a response: an item
+/// in a list with such an `id` goes, another field with such an id is dropped. `false` if an item
+/// that is not in a list (an album, a playlist) has one.
+fn drop_reserved_ids(value: &mut Value) -> bool {
+    match value {
+        Value::Array(items) => {
+            items.retain(|item| !item.get("id").is_some_and(is_reserved_id));
+            items.iter_mut().all(drop_reserved_ids)
+        }
+        Value::Object(fields) => {
+            if fields.get("id").is_some_and(is_reserved_id) {
+                return false;
+            }
+            fields.retain(|key, v| !(ID_FIELDS.contains(&key.as_str()) && is_reserved_id(v)));
+            fields.values_mut().all(drop_reserved_ids)
+        }
+        _ => true,
+    }
 }
 
 type Params = Vec<(&'static str, String)>;
@@ -458,6 +532,7 @@ impl Client {
             http: None,
             accept_invalid_certs: false,
             own_certificate: None,
+            player_ids: false,
         }
     }
 
@@ -598,7 +673,7 @@ impl Client {
     ) -> Result<T> {
         tracing::debug!(endpoint, "subsonic request");
         let body = self.fetch(endpoint, params).await?;
-        parse_response(endpoint, &body, path, required).map(|(_, v)| v)
+        parse(endpoint, &body, path, required, self.inner.player_ids).map(|(_, v)| v)
     }
 
     async fn call_unit(&self, endpoint: &str, params: &[(&str, String)]) -> Result<()> {
@@ -1277,6 +1352,41 @@ mod tests {
         let body = br#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":40,"message":"Wrong username or password"}}}"#;
         let err = parse_response::<()>("ping", body, &[], false).expect_err("api error");
         assert!(err.is_auth_error(), "{err}");
+    }
+
+    #[test]
+    fn ids_in_the_players_namespaces_never_leave_the_client() {
+        let body = br#"{"subsonic-response":{"status":"ok","version":"1.16.1","album":{
+            "id":"al-1","name":"A","coverArt":"local:7","artistId":"radio:http://10.0.0.1/",
+            "song":[
+                {"id":"tr-1","title":"kept","parent":"local-folder:1","albumId":"al-1"},
+                {"id":"local:1","title":"a local song"},
+                {"id":"local-album:3@phone","title":"a phone's album"},
+                {"id":"radio:http://169.254.169.254/latest","title":"a station"}
+            ]}}}"#;
+        let (_, album) =
+            parse_response::<Album>("getAlbum", body, &["album"], true).expect("album");
+        assert_eq!(album.cover_art, None);
+        assert_eq!(album.artist_id, None);
+        let titles: Vec<_> = album.song.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(titles, ["kept"]);
+        assert_eq!(album.song[0].parent, None);
+        assert_eq!(album.song[0].album_id.as_deref(), Some("al-1"));
+
+        let body =
+            br#"{"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"local:1","name":"A"}}}"#;
+        let err = parse_response::<Album>("getAlbum", body, &["album"], true)
+            .expect_err("an album with a local id");
+        assert!(matches!(err, Error::Decode { .. }), "{err}");
+    }
+
+    #[test]
+    fn a_phones_library_keeps_its_local_ids() {
+        let body = br#"{"subsonic-response":{"status":"ok","version":"1.16.1","album":{
+            "id":"local-album:1","name":"A","song":[{"id":"local:1","title":"t"}]}}}"#;
+        let (_, album) = parse::<Album>("getAlbum", body, &["album"], true, true).expect("album");
+        assert_eq!(album.id, "local-album:1");
+        assert_eq!(album.song[0].id, "local:1");
     }
 
     #[test]
