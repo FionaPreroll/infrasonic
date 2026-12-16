@@ -958,8 +958,12 @@ tv_phone_connected = ["%1$s · connected", "%1$s · verbunden"]
 tv_phone_forget = ["Forget “%1$s”", "„%1$s“ vergessen"]
 tv_server_title = ["Use the server from the phone?", "Server vom Handy verwenden?"]
 tv_server_text = [
-    "A paired phone hands over the server “%1$s” (%2$s). The TV plays from it from now on.",
-    "Ein gekoppeltes Handy übergibt den Server „%1$s“ (%2$s). Der TV spielt ab jetzt von dort.",
+    "The paired phone “%1$s” hands over the server “%2$s” (%3$s). The TV plays from it from now on.",
+    "Das gekoppelte Handy „%1$s“ übergibt den Server „%2$s“ (%3$s). Der TV spielt ab jetzt von dort.",
+]
+tv_server_replaces = [
+    "It replaces this TV's server “%1$s”, which was set up here or handed over by another phone.",
+    "Er ersetzt den Server „%1$s“ dieses TV, der hier eingerichtet oder von einem anderen Handy übergeben wurde.",
 ]
 tv_server_use = ["Use it", "Verwenden"]
 dream_name = ["infrasonic visualizer", "infrasonic-Visualizer"]

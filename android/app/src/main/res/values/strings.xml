@@ -635,7 +635,8 @@
     <string name="tv_phone_connected">%1$s · connected</string>
     <string name="tv_phone_forget">Forget “%1$s”</string>
     <string name="tv_server_title">Use the server from the phone?</string>
-    <string name="tv_server_text">A paired phone hands over the server “%1$s” (%2$s). The TV plays from it from now on.</string>
+    <string name="tv_server_text">The paired phone “%1$s” hands over the server “%2$s” (%3$s). The TV plays from it from now on.</string>
+    <string name="tv_server_replaces">It replaces this TV\'s server “%1$s”, which was set up here or handed over by another phone.</string>
     <string name="tv_server_use">Use it</string>
     <string name="dream_name">infrasonic visualizer</string>
     <string name="wallpaper">Live wallpaper</string>

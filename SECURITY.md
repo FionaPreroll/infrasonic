@@ -30,7 +30,9 @@ player on GitHub Pages and `:snapshot`) as soon as they are on `main`.
   against the SHA-256 of its release before it is used.
 - **Phone and TV.** The remote protocol runs over TLS 1.3 with the TV's own key, pinned by the
   phone at pairing; pairing uses a six-digit code with SPAKE2, so a listener gets one guess per
-  code. The TV keeps only a hash of each phone's token. Details in `crates/remote/src/lib.rs`.
+  code. The TV keeps only a hash of each phone's token. A server handed to the TV is taken
+  without asking only from the phone that handed that profile first, or as the very first server
+  of a TV that never had one; otherwise the TV asks. Details in `crates/remote/src/lib.rs`.
 - **Updates.** The Android app installs an update only if its size and SHA-256 match the
   release's `version.json`, and Android only if it is signed with the same key. Release builds
   carry build provenance (`gh attestation verify FILE --repo FionaPreroll/infrasonic`).

@@ -24,7 +24,6 @@ import io.github.fionapreroll.infrasonic.core.TvEvent
 import io.github.fionapreroll.infrasonic.core.TvException
 import io.github.fionapreroll.infrasonic.core.TvListener
 import io.github.fionapreroll.infrasonic.core.logMessage
-import io.github.fionapreroll.infrasonic.data.Connection
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.playback.EqLevels
 import io.github.fionapreroll.infrasonic.playback.PlaybackService
@@ -55,8 +54,10 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
     /** A phone asks for the visualizer over the screen (true) or for the player (false), until the player does it. */
     val visualizer = MutableStateFlow<Boolean?>(null)
 
-    /** A server a phone handed over, until the user takes it or not. */
-    val server = MutableStateFlow<ServerProfile?>(null)
+    /** A server a phone handed over, until the user takes it or not. Another handover meanwhile does not replace it. */
+    val server = MutableStateFlow<HandedServer?>(null)
+
+    private val handovers = HandoverStore(app)
 
     var name: String = ""
         private set
@@ -75,6 +76,8 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
                 port = p.toInt()
                 _phones.value = core.tvPhones()
                 announce()
+                // A TV whose user set up a server, also one deleted later, takes no first server silently.
+                scope.launch { Graph.servers.profiles.collect { if (it.isNotEmpty()) handovers.hadServer = true } }
                 // Phones show and change the equalizer of what the TV plays on.
                 scope.launch { Graph.equalizer.state.collect { core.tvSetEqualizer(it.toTv()) } }
                 service = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
@@ -115,6 +118,7 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
 
     fun forget(phone: PairedPhone) {
         runCatching { core.tvForgetPhone(phone.id) }
+        handovers.forget(phone.id)
         _phones.value = core.tvPhones()
     }
 
@@ -133,34 +137,40 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
 
     /** Take the server a phone handed over, or not. */
     fun answerServer(take: Boolean) {
-        val profile = server.value ?: return
+        val handed = server.value ?: return
         server.value = null
         if (!take) return
+        val profile = handed.profile
+        handovers.remember(profile.id, handed.phone)
         Graph.servers.save(profile)
         scope.launch { Graph.servers.select(profile.id) }
     }
 
-    /**
-     * A server the TV has already, by its pinned certificate, at a new address or with a new token (a phone's relay
-     * after the phone's address changed): taken without asking, under its old name.
-     */
-    private suspend fun update(profile: ServerProfile): Boolean {
-        val pin = profile.pinnedCertificate ?: return false
-        val old = Graph.servers.profiles.value.find { it.pinnedCertificate == pin } ?: return false
-        Graph.servers.save(profile.copy(id = old.id, name = old.name))
-        if (Graph.servers.activeId.value == old.id) Graph.servers.connectActive()
-        return true
-    }
-
-    /**
-     * A TV without a server it can use takes the one a paired phone hands it without asking: it has none to lose, and
-     * nobody has to pick up the remote (a phone's relay, above all, which the phone hands over on its own).
-     */
-    private suspend fun takeFirst(profile: ServerProfile): Boolean {
-        if (Graph.servers.active() != null && Graph.servers.connection.value !is Connection.Failed) return false
-        Graph.servers.save(profile)
-        Graph.servers.select(profile.id)
-        return true
+    /** A server [phone] handed over: taken at once or asked for on the TV ([Handover]). */
+    private suspend fun handed(phone: String, profile: ServerProfile) {
+        val profiles = Graph.servers.profiles.value
+        if (profiles.isNotEmpty()) handovers.hadServer = true
+        when (val h = Handover.of(profile, phone, profiles, handovers::handedBy, handovers.hadServer)) {
+            is Handover.Update -> {
+                Graph.servers.save(profile.copy(id = h.old.id, name = h.old.name))
+                if (Graph.servers.activeId.value == h.old.id) Graph.servers.connectActive()
+            }
+            Handover.First -> {
+                handovers.remember(profile.id, phone)
+                Graph.servers.save(profile)
+                Graph.servers.select(profile.id)
+            }
+            Handover.Ask -> {
+                // The question on screen stays as it is: what the user agrees to is what they read.
+                if (server.value != null) {
+                    logMessage("info", "a server handed over while the TV asks about another one is not taken")
+                    return
+                }
+                val phoneName = _phones.value.find { it.id == phone }?.name ?: phone
+                val replaces = profiles.find { it.id == profile.id }?.name
+                server.value = HandedServer(profile, phone, phoneName, replaces)
+            }
+        }
     }
 
     override fun onTvEvent(event: TvEvent) {
@@ -168,7 +178,7 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
             when (event) {
                 is TvEvent.Pairing -> _code.value = event.code
                 is TvEvent.PhonesChanged -> _phones.value = core.tvPhones()
-                is TvEvent.Server -> if (!update(event.profile) && !takeFirst(event.profile)) server.value = event.profile
+                is TvEvent.Server -> handed(event.phone, event.profile)
                 is TvEvent.PresetLibraryChanged -> Graph.presetLibrary.reload()
                 is TvEvent.ShowVisualizer -> visualizer.value = event.on
                 is TvEvent.PhonePlays -> comeToFront()

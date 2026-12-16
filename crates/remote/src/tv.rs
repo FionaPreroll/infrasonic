@@ -39,8 +39,8 @@ pub trait Host: Send + Sync + 'static {
     /// A phone puts songs on the TV to play, new ones or its own queue handed over, so that the
     /// app can come to the front.
     fn phone_plays(&self);
-    /// A phone hands the TV a server.
-    fn use_server(&self, server: ServerHandover);
+    /// The phone `phone` hands the TV a server.
+    fn use_server(&self, phone: &str, server: ServerHandover);
     /// The phone `phone` hands the TV its relay for the songs of its local library.
     fn use_library(&self, phone: &str, relay: Client);
     /// The relay of the phone `phone`'s local library, once it handed it.
@@ -606,7 +606,7 @@ impl Shared {
                 None
             }
             Request::UseServer { server } => {
-                self.host.use_server(server);
+                self.host.use_server(phone, server);
                 None
             }
             Request::UseLibrary { library } => {

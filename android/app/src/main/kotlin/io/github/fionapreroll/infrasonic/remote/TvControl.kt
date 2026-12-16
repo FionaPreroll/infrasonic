@@ -267,7 +267,8 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         equalizer(tv, remote)
         // While the relay runs, a TV without a server gets it at once: through this phone it needs no login, and a
         // server only the phone reaches (a tailnet) is no use to it anyway. One that played through this phone before
-        // gets it again, as the phone's address may have changed. The TV takes it without asking.
+        // gets it again, as the phone's address may have changed. The TV takes it without asking
+        // only from the phone that handed it first, or as its very first server (ServerHandover.kt); else it asks.
         val relay = RelayService.isRunning.value && (addresses.getBoolean(RELAYED + tv.id, false) || remote.server() == null)
         handLibrary(remote)
         if (gen != generation) return
