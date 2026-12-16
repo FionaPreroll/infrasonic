@@ -1104,6 +1104,28 @@ mod tests {
             "scrolled to"
         );
         assert_eq!(ui.global::<crate::ui::Find>().get_lit(), "", "lit a moment");
+        // Each group keeps where it was scrolled to while the settings stay open; another one starts at the top.
+        let down = screen.settle(1280, 800);
+        settings.set_group(Group::Appearance);
+        let appearance = screen.settle(1280, 800);
+        settings.set_group(Group::Visualizer);
+        assert!(
+            screen.settle(1280, 800) == down,
+            "the visualizer where it was"
+        );
+        lib.set_view(View::Albums);
+        screen.settle(1280, 800);
+        settings.set_group(Group::Appearance);
+        lib.set_view(View::Settings);
+        assert!(
+            screen.settle(1280, 800) == appearance,
+            "another group at the top"
+        );
+        settings.set_group(Group::Visualizer);
+        assert!(
+            screen.settle(1280, 800) != down,
+            "reopened, the settings start at the top"
+        );
         screen.desktop.borrow_mut().show_list(AlbumList::All);
         screen.shoot("albums-folded", 1280, 800);
         for i in 0..4 {
