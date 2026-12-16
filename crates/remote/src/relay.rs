@@ -15,11 +15,13 @@
 //!   reaches nothing until it is handed the relay again. Forgetting the TV revokes it.
 //! - The TV's authentication and client parameters are dropped; the phone's take their place.
 //!   Of the headers only those for ranges go up, and those describing the content come back.
-//! - Only TVs the phone has just reached over their authenticated connection get an answer
+//! - It takes TLS only from TVs the phone has just reached over their authenticated connection
 //!   ([`Relay::admit`]), and only at an address of a home network: not the mobile network, not
-//!   the tailnet. Anyone else gets no TLS handshake. The app opens the relay only once it hands
-//!   a TV the relay and closes it when the phone changes networks, so in a network without a
-//!   paired TV, such as a hotel's or a train's, nothing listens.
+//!   the tailnet. A connection from anyone else is closed right after TCP accepted it, before
+//!   TLS, so a port scan sees the port open but gets no further. For IPv6 the TV's /64 counts
+//!   (temporary addresses), so there every device of that network gets as far as TLS and still
+//!   needs a token. The app opens the relay only once it hands a TV the relay, on the phone's
+//!   address of that connection alone, and closes it when the phone leaves that network.
 //! - Connections, header and form sizes and the time to send a request have limits
 //!   ([`limits`]). Audio is passed on chunk by chunk, as fast as the TV reads it, and never
 //!   held whole.
@@ -158,6 +160,7 @@ pub struct LocalSong {
 /// Passes the requests of TVs on to the phone's server while it lives.
 pub struct Relay {
     shared: Arc<Shared>,
+    address: std::net::IpAddr,
     port: u16,
     certificate: String,
     task: tokio::task::JoinHandle<()>,
@@ -208,7 +211,8 @@ impl Relay {
         let listener = std::net::TcpListener::bind(addr)?;
         listener.set_nonblocking(true)?;
         let listener = TcpListener::from_std(listener)?;
-        let port = listener.local_addr()?.port();
+        let local = listener.local_addr()?;
+        let (address, port) = (local.ip(), local.port());
         let shared = Arc::new(Shared {
             upstream,
             grants: Grants::load(dir),
@@ -218,6 +222,7 @@ impl Relay {
         let task = tokio::spawn(accept(listener, acceptor, shared.clone()));
         Ok(Self {
             shared,
+            address,
             port,
             certificate: fingerprint,
             task,
@@ -226,6 +231,11 @@ impl Relay {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// The address the relay listens on.
+    pub fn address(&self) -> IpAddr {
+        self.address
     }
 
     /// SHA-256 (hex) of the relay's certificate, for the TV to pin.
@@ -255,9 +265,9 @@ impl Relay {
         self.shared.grants.revoke(tv)
     }
 
-    /// Answer the device at `ip`: a TV the phone has just reached over a connection that proved
-    /// its pinned key, so a TV of the phone's in this very network. Until then the relay takes
-    /// no connection at all. The oldest of more than [`limits::RELAY_TVS`] is let go.
+    /// Take TLS from the device at `ip`: a TV the phone has just reached over a connection that
+    /// proved its pinned key, so a TV of the phone's in this very network. Every other connection
+    /// is closed once TCP accepted it. The oldest of more than [`limits::RELAY_TVS`] is let go.
     pub fn admit(&self, ip: IpAddr) {
         let ip = ip.to_canonical();
         let mut admitted = self.shared.admitted.lock();
@@ -393,7 +403,7 @@ async fn accept(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared
         tokio::select! {
             r = listener.accept() => match r {
                 Ok((tcp, peer)) => {
-                    // Dropped at once: no TLS handshake for anyone else.
+                    // Closed at once: no TLS for anyone else.
                     if !in_home_network(peer.ip()) || !shared.admits(peer.ip()) {
                         continue;
                     }

@@ -849,6 +849,8 @@ fn the_tv_plays_through_the_phones_relay() {
             .remote_use_relay(remote.clone())
             .expect("hand over the relay");
         let relay_port = phone.relay_port().expect("open for the TV");
+        // Only on the phone's address of the TV's connection, not on every interface.
+        assert!(std::net::TcpStream::connect(("127.0.0.2", relay_port)).is_err());
         until("the relay on the TV", || {
             events
                 .0

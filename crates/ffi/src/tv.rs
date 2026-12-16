@@ -748,8 +748,8 @@ impl Infrasonic {
 
 impl Infrasonic {
     /// The address and the relay to hand the connected TV. The TV proved its pinned key on
-    /// this connection, so it is in the phone's network: the relay opens if it is not open yet
-    /// and answers the TV's address.
+    /// this connection, so it is in the phone's network: the relay opens on the phone's address
+    /// of this connection, if it is not open there yet, and answers the TV's address.
     fn relay_for(
         self: &Arc<Self>,
         remote: &TvRemote,
@@ -761,26 +761,29 @@ impl Infrasonic {
                 .ok_or_else(|| invalid("the connection to the TV is closed"))?;
             (c.local_addr(), c.peer_addr())
         };
-        let relay = self.open_relay()?;
+        let relay = self.open_relay(local.ip())?;
         relay.admit(tv.ip());
         Ok((relay.clone(), SocketAddr::new(local.ip(), relay.port())))
     }
 
-    /// The relay, opened on its port (or any free one if something else holds it) if it is
-    /// switched on and not open yet.
-    fn open_relay(self: &Arc<Self>) -> TvResult<Arc<remote::Relay>> {
+    /// The relay, listening on `here` only, the phone's address in the TV's network: on its
+    /// port, or any free one if something else holds it. A relay open on another address (the
+    /// phone is in another network now, also behind a VPN that stays the default network) is
+    /// closed with the TVs it answered.
+    fn open_relay(self: &Arc<Self>, here: IpAddr) -> TvResult<Arc<remote::Relay>> {
         let mut state = self.relay.write();
         let port = state
             .on
             .ok_or_else(|| invalid("the relay is not running"))?;
-        if let Some(relay) = &state.open {
+        if let Some(relay) = state.open.as_ref().filter(|r| r.address() == here) {
             return Ok(relay.clone());
         }
+        state.open = None;
         let dir = self.data_dir.join(RELAY_DIR);
         let open = |port: u16| {
             let upstream = Arc::new(PhoneUpstream(Arc::downgrade(self)));
             let _runtime = self.rt.enter();
-            remote::Relay::open(SocketAddr::from(([0, 0, 0, 0], port)), &dir, upstream)
+            remote::Relay::open(SocketAddr::new(here, port), &dir, upstream)
         };
         let relay = Arc::new(
             open(port)

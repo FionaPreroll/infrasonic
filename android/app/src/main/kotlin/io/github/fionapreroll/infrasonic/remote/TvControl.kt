@@ -4,6 +4,8 @@ package io.github.fionapreroll.infrasonic.remote
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -241,46 +243,14 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         }
     }
 
-    /**
-     * Open the relay again for the TVs that play through it, after the app started or the phone came into another
-     * network: it answers only TVs it was handed to over their authenticated connection in the network the phone is
-     * in now ([Infrasonic.relayClose]). The TV this phone plays on gets it with its own connection; one that is not in
-     * this network stays shut out.
-     */
-    fun reopenRelay() {
-        if (!RelayService.isRunning.value) return
-        val relayed = tvs.value.filter { addresses.getBoolean(RELAYED + it.id, false) && it.id != playingOn()?.id }
-        if (relayed.isEmpty()) return
-        scope.launch {
-            discovery.start()
-            try {
-                for (tv in relayed) {
-                    val remote = runCatching { open(tv, Quiet) }.getOrNull() ?: continue
-                    runCatching { RelayService.handOver(remote) }
-                        .onFailure { logMessage("info", "relay for ${tv.name}: $it") }
-                    remote.disconnect()
-                }
-            } finally {
-                discovery.stop()
-            }
-        }
-    }
-
-    /** Hears nothing: for a connection that only hands the TV the relay. */
-    private object Quiet : RemoteListener {
-        override fun onRemoteEvent(event: RemoteEvent) = Unit
-    }
-
     /** Connect to [tv] where it was found or last seen; null if it is neither. */
-    private suspend fun open(tv: PairedTv, gen: Int): TvRemote? = open(tv, Listener(gen))
-
-    private suspend fun open(tv: PairedTv, listener: RemoteListener): TvRemote? {
+    private suspend fun open(tv: PairedTv, gen: Int): TvRemote? {
         // A TV just switched on needs a moment to be found again.
         val found = discovery.find(tv.id) ?: withTimeoutOrNull(FIND_MS) {
             discovery.found.first { list -> list.any { it.id == tv.id } }
         }?.let { discovery.find(tv.id) }
         val (address, port) = found?.let { it.address to it.port } ?: lastSeen(tv.id) ?: return null
-        val remote = core.remoteConnect(tv.id, address, port.toUShort(), listener)
+        val remote = core.remoteConnect(tv.id, address, port.toUShort(), Listener(gen))
         remember(tv.id, address, port)
         return remote
     }
@@ -392,7 +362,8 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
 
     /**
      * A new network (another Wi-Fi, back from mobile data) is a reason to connect again at once. The relay closes
-     * with the old network: in the new one it opens only for a TV of this phone's that is reached there.
+     * with the old network: in the new one it opens only for a TV of this phone's that is reached there. Wi-Fi is
+     * watched on its own, as a VPN (a tailnet) stays the default network while the Wi-Fi under it changes.
      */
     private fun watchNetwork() {
         val cm = app.getSystemService<ConnectivityManager>() ?: return
@@ -409,13 +380,21 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
                             networkChanged.tryEmit(Unit)
                             // The connection of the old network is gone, even if it does not know yet.
                             (_on.value as? PlayingOn.Tv)?.let { connect(it.tv, handOver = false) }
-                            reopenRelay()
                         }
                     }
                 }
 
                 override fun onLost(network: Network) {
                     main.post { if (last == network) core.relayClose() }
+                }
+            },
+        )
+        val wifi = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+        cm.registerNetworkCallback(
+            wifi,
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onLost(network: Network) {
+                    main.post { core.relayClose() }
                 }
             },
         )
