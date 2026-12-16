@@ -67,3 +67,48 @@ async fn payloads_reach_the_screen_as_text() {
     }
     assert!(server.elsewhere().is_empty(), "{:?}", server.elsewhere());
 }
+
+/// When the player gives up on a server, the server's error goes to the terminal outside the
+/// screen (stderr), where ratatui filters nothing: it arrives as text.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_servers_error_reaches_the_terminal_as_text() {
+    if std::env::var("INFRASONIC_HOSTILE").is_err() {
+        eprintln!("INFRASONIC_HOSTILE not set; skipping hostile server test");
+        return;
+    }
+    let server = hostile::start().await.expect("hostile server");
+    let dir = tempfile::tempdir().expect("dir");
+    let config = dir.path().join("config.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "default_profile = \"hostile\"\n\n[profiles.hostile]\nurl = \"{}\"\nusername = \"alice\"\n",
+            server.url(Scenario::Error)
+        ),
+    )
+    .expect("config");
+    let home = dir.path().to_path_buf();
+    let out = tokio::task::spawn_blocking(move || {
+        std::process::Command::new(env!("CARGO_BIN_EXE_infrasonic-tui"))
+            .arg("--config")
+            .arg(&config)
+            .env("INFRASONIC_PASSWORD", "secret")
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_DATA_HOME", home.join("data"))
+            .env("XDG_CACHE_HOME", home.join("cache"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .stdin(std::process::Stdio::null())
+            .output()
+    })
+    .await
+    .expect("join")
+    .expect("the terminal player runs");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("infrasonic:"), "{stderr}");
+    assert!(
+        !stderr.chars().any(|c| c.is_control() && c != '\n'),
+        "{stderr:?}"
+    );
+}

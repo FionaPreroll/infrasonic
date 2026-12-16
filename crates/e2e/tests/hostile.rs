@@ -27,8 +27,9 @@ fn client(server: &Hostile, scenario: Scenario) -> Client {
 
 /// Every id in `value` (as the client hands it on, serialized), with the field it is in.
 fn ids(value: &Value, out: &mut Vec<(String, String)>) {
-    const ID_FIELDS: [&str; 7] = [
+    const ID_FIELDS: [&str; 8] = [
         "id",
+        "current",
         "parent",
         "coverArt",
         "albumId",
@@ -124,18 +125,51 @@ async fn the_client_reads_payloads_as_plain_data() {
     assert!(server.elsewhere().is_empty(), "{:?}", server.elsewhere());
 }
 
-/// Ids in the player's namespaces never reach a player: lists leave such items out, a single
-/// item with one is an error.
+/// Ids in the player's namespaces never reach a player: lists leave such items out and keep the
+/// rest, a single item with one is an error.
 #[tokio::test]
 async fn ids_of_the_players_namespaces_never_arrive() {
+    // The answers of one item, whose id is always one of the player's.
+    const SINGLE: [&str; 5] = [
+        "getArtist",
+        "getAlbum",
+        "getMusicDirectory",
+        "getSong",
+        "getPlaylist",
+    ];
+    // Lists in which every fifth item is clean.
+    const LISTS: [&str; 12] = [
+        "getArtists",
+        "getIndexes",
+        "getArtistInfo2",
+        "getAlbumList2",
+        "getRandomSongs",
+        "getTopSongs",
+        "getSimilarSongs2",
+        "getStarred2",
+        "search3",
+        "getPlaylists",
+        "getPlayQueue",
+        "getInternetRadioStations",
+    ];
     let Some(server) = server().await else { return };
     let c = client(&server, Scenario::Ids);
     c.connect().await.expect("connect");
     let mut seen = Vec::new();
     for (endpoint, result) in everything(&c).await {
         match result {
-            Ok(value) => ids(&value, &mut seen),
-            Err(Error::Decode { .. }) => {}
+            Err(Error::Decode { .. }) if SINGLE.contains(&endpoint) => {}
+            Ok(value) if SINGLE.contains(&endpoint) => {
+                panic!("{endpoint}: a single item with the player's id arrived: {value}")
+            }
+            Ok(value) => {
+                let before = seen.len();
+                ids(&value, &mut seen);
+                assert!(
+                    !LISTS.contains(&endpoint) || seen.len() > before,
+                    "{endpoint}: the clean items did not arrive: {value}"
+                );
+            }
             Err(e) => panic!("{endpoint}: {e}"),
         }
     }
@@ -160,6 +194,16 @@ async fn redirects_take_no_credentials_along() {
             .await
             .expect_err("redirected away");
         assert!(matches!(err, Error::Http(_)), "{}: {err}", scenario.name());
+    }
+    // Audio goes through a client of its own, with the credentials in the query.
+    for scenario in [Scenario::Redirect, Scenario::RedirectToHost] {
+        let c = client(&server, scenario);
+        let url = c.stream_url("song-0", &StreamOptions::default());
+        c.stream_http()
+            .get(url)
+            .send()
+            .await
+            .expect_err("a stream redirected away");
     }
     let leaked: Vec<_> = server
         .hits()

@@ -22,7 +22,7 @@ of sleeping a fixed time; CI runners are slow.
 | Android, on a device | `android/app/src/androidTest` (phone and TV, with screenshots) | `scripts/android-device-test.sh` on a running emulator; CI only |
 | Fuzzing | `fuzz/fuzz_targets` (every parser of outside input) | `scripts/fuzz.sh 60` (60 s per target; needs nightly and cargo-fuzz) |
 | Soak | Each build for a long time, with random commands, keys or clicks: `crates/e2e/tests/soak.rs` (the core), `crates/ffi/tests/soak.rs` (the app's calls), `crates/tui/tests/soak.rs` (keys), `soak_random_actions` in `crates/desktop` and `crates/web/tests/soak.mjs` (Chromium). They check for errors, a consistent queue, playback that moves on, and memory and threads that stay flat. | see below |
-| Hostile server | `crates/e2e/tests/hostile.rs` (the Subsonic client), `crates/tui/tests/hostile.rs` (the terminal player's screen), `crates/web/tests/hostile.mjs` (the web player in a browser) against a Subsonic server that cannot be trusted | see below |
+| Hostile server | `crates/e2e/tests/hostile.rs` (the Subsonic client), `crates/tui/tests/hostile.rs` (the terminal player's screen and what it prints to stderr), `crates/web/tests/hostile.mjs` (the web player in a browser) against a Subsonic server that cannot be trusted | see below |
 | Benches | `crates/engine/benches`, `crates/library/benches` | see [profiling.md](profiling.md) |
 
 `scripts/e2e-servers.sh COMMAND` starts Navidrome and gonic in Docker with `testdata/music`, runs

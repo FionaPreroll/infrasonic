@@ -357,17 +357,16 @@ impl World {
         self.payloads[i % self.payloads.len()].clone()
     }
 
-    /// The id of the `i`th item of `kind`: in [`Scenario::Ids`], one in a player's namespace.
+    /// The id of the `i`th item of `kind`: in [`Scenario::Ids`], one in a player's namespace,
+    /// except every fifth item (4, 9, …), so that lists keep clean items and the first item, which
+    /// single answers show, always has one.
     fn id(&self, kind: &str, i: usize) -> String {
-        if self.scenario == Scenario::Ids {
-            match i % 4 {
-                0 => format!("radio:http://{}/{kind}{i}", self.elsewhere),
-                1 => format!("local:{kind}{i}"),
-                2 => format!("local-{kind}:{i}@phone"),
-                _ => format!("local-folder:{i}"),
-            }
-        } else {
-            format!("{kind}-{i}")
+        match (self.scenario, i % 5) {
+            (Scenario::Ids, 0) => format!("radio:http://{}/{kind}{i}", self.elsewhere),
+            (Scenario::Ids, 1) => format!("local:{kind}{i}"),
+            (Scenario::Ids, 2) => format!("local-{kind}:{i}@phone"),
+            (Scenario::Ids, 3) => format!("local-folder:{i}"),
+            _ => format!("{kind}-{i}"),
         }
     }
 
