@@ -691,6 +691,15 @@ fn the_tv_shows_a_pairing_link() {
     assert_eq!((read.port, read.code.clone()), (port, code));
     assert_eq!(Some(read.id.clone()), tv.tv_id());
     assert_eq!(remote_parse_link("https://example.com".into()), None);
+    // Links lead only into a home network.
+    assert!(
+        tv.tv_pairing_link("203.0.113.7".into(), "000000".into())
+            .is_err()
+    );
+    assert_eq!(
+        remote_parse_link(link.replace("a=127.0.0.1", "a=203.0.113.7")),
+        None
+    );
     let qr = qr_code(link).expect("a QR code");
     assert_eq!(qr.modules.len(), (qr.size * qr.size) as usize);
     assert!(qr.modules.iter().any(|m| *m) && qr.modules.iter().any(|m| !*m));

@@ -426,8 +426,9 @@ async fn accept(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared
 
 /// Whether `ip` is in a home network: a private or link-local address, or this device. The
 /// relay listens on every interface, but a TV in the WLAN has such an address, while the mobile
-/// network's and the tailnet's (100.64.0.0/10, fd7a:115c:a1e0::/48) are none.
-pub(crate) fn in_home_network(ip: IpAddr) -> bool {
+/// network's and the tailnet's (100.64.0.0/10, fd7a:115c:a1e0::/48) are none. Pairing links
+/// hold only such addresses too ([`Link`](crate::Link)).
+pub fn in_home_network(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(ip) => ip.is_private() || ip.is_link_local() || ip.is_loopback(),
         IpAddr::V6(ip) => {

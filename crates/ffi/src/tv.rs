@@ -586,12 +586,18 @@ pub fn qr_code(text: String) -> Option<QrCode> {
 /// On the TV: its pairing link.
 #[uniffi::export]
 impl Infrasonic {
-    /// The link for the TV's QR code: this TV at `address` with the pairing `code`.
+    /// The link for the TV's QR code: this TV at `address` with the pairing `code`. Only for an
+    /// address of a home network, the only links a phone takes.
     pub fn tv_pairing_link(&self, address: String, code: String) -> TvResult<String> {
         let tv = self.tv.read().clone();
         let tv = tv.ok_or_else(|| invalid("the TV is not receiving"))?;
+        let addr = socket_address(&address, tv.port())?;
+        // A phone takes only links into a home network.
+        if !remote::relay::in_home_network(addr.ip()) {
+            return Err(invalid("the address is not in a home network"));
+        }
         let link = remote::Link {
-            addr: socket_address(&address, tv.port())?,
+            addr,
             id: tv.id().to_string(),
             code: remote::Code::parse(&code).ok_or_else(|| invalid("the code has six digits"))?,
         };

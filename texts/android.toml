@@ -934,6 +934,12 @@ remote_server_relay_hint = [
     "Oder der TV spielt über dieses Handy, für einen Server, den nur das Handy erreicht. Deine Anmeldung bleibt hier.",
 ]
 remote_server_not_now = ["Not now", "Nicht jetzt"]
+remote_library_title = ["Let “%1$s” play this phone's music?", "„%1$s“ die Musik auf diesem Handy spielen lassen?"]
+remote_library_hint = [
+    "The TV plays the music files on this phone through it, as long as the phone is in the same network. Allow it only for your own TV.",
+    "Der TV spielt die Musikdateien auf diesem Handy über das Handy ab, solange es im selben Netz ist. Erlaube das nur deinem eigenen TV.",
+]
+remote_library_allow = ["Allow", "Erlauben"]
 
 # the TV's side of pairing
 tv_pair_phone = ["Pair phone", "Handy koppeln"]
