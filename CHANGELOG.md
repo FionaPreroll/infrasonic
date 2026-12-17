@@ -680,6 +680,9 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
   hostile server cannot send the terminal escape sequences (window title, clipboard) through them,
   nor marks that turn the text around.
   All players keep at most 512 characters of a server's error message.
+- Web player: the window title and the system's media controls show a song's title, artist and
+  album without control characters or marks that turn the text around; Firefox and WebKit passed
+  a hostile server's escape sequences on to them.
 - Desktop player: "Measure this device again" in Settings › Visualizer says what it does: until
   the measuring begins, the next time the visualizer shows, the row says so, and while it
   measures, the visualizer says "Measuring this device …", as in the other players.

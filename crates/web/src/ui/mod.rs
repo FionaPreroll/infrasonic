@@ -682,9 +682,9 @@ fn update_metadata(app: App, ms: &JsValue, snap: &Snapshot) {
     };
     let t = &cur.track;
     let init = Object::new();
-    let _ = Reflect::set(&init, &"title".into(), &t.title.as_str().into());
-    let _ = Reflect::set(&init, &"artist".into(), &t.artist.as_str().into());
-    let _ = Reflect::set(&init, &"album".into(), &t.album.as_str().into());
+    let _ = Reflect::set(&init, &"title".into(), &crate::plain(&t.title).into());
+    let _ = Reflect::set(&init, &"artist".into(), &crate::plain(&t.artist).into());
+    let _ = Reflect::set(&init, &"album".into(), &crate::plain(&t.album).into());
     if let (Some(c), Some(art)) = (app.client(), &t.cover_art) {
         let img = Object::new();
         let _ = Reflect::set(
@@ -708,7 +708,7 @@ fn update_metadata(app: App, ms: &JsValue, snap: &Snapshot) {
 fn set_title(song: Option<&str>) {
     if let Some(d) = web_sys::window().and_then(|w| w.document()) {
         d.set_title(&match song {
-            Some(s) => format!("{s} · infrasonic"),
+            Some(s) => format!("{} · infrasonic", crate::plain(s)),
             None => "infrasonic".into(),
         });
     }
