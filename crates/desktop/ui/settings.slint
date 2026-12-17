@@ -1327,9 +1327,34 @@ export component SettingsPage inherits Rectangle {
     property <bool> narrow: root.width < Tokens.layout-medium;
     property <bool> form: Settings.group == Group.servers && Settings.form-open;
     property <bool> searching: Settings.query != "";
+    // Each group keeps where it was scrolled to while the settings stay open; a group not seen yet, the server form
+    // and the search start at the top (-1).
+    property <int> page: root.searching || root.form ? -1 : root.slot(Settings.group);
+    property <int> shown;
+    property <[length]> scrolled: [0px, 0px, 0px, 0px, 0px, 0px, 0px, 0px, 0px];
+    // Where the page shown goes back to. The Flickable keeps it within the last page's height until the new page is
+    // laid out, so it is set again whenever the height changes, until the page is scrolled.
+    property <length> back;
+    property <bool> going-back;
+    pure function slot(g: Group) -> int {
+        return g == Group.playback ? 0 : g == Group.visualizer ? 1 : g == Group.appearance ? 2 : g == Group.keyboard ? 3 : g == Group.offline ? 4 : g == Group.local ? 5 : g == Group.servers ? 6 : g == Group.troubleshooting ? 7 : 8;
+    }
+    init => {
+        root.shown = root.page;
+    }
+    changed page => {
+        if root.shown >= 0 {
+            root.scrolled[root.shown] = flick.content-y;
+        }
+        root.shown = root.page;
+        root.back = root.page >= 0 ? root.scrolled[root.page] : 0px;
+        root.going-back = true;
+        flick.content-y = root.back;
+    }
     // A setting found asks to be scrolled to: a third down the page.
     property <int> reveals: Find.reveals;
     changed reveals => {
+        root.going-back = false;
         flick.content-y = max(min(0, flick.height - flick.content-height), min(0, -(Find.reveal-y - flick.absolute-position.y - flick.content-y - flick.height / 3)));
     }
     // It lights up a moment.
@@ -1354,6 +1379,14 @@ export component SettingsPage inherits Rectangle {
         }
         flick := Flickable {
             horizontal-stretch: 1;
+            changed content-height => {
+                if root.going-back {
+                    self.content-y = root.back;
+                }
+            }
+            flicked => {
+                root.going-back = false;
+            }
             VerticalLayout {
                 padding-left: root.narrow ? root.pad : 40px;
                 padding-right: root.narrow ? root.pad : 40px;

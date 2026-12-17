@@ -653,6 +653,8 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 - All players: jumping back in an AAC or ALAC song (`.m4a`, `.mp4`) shortly before its end, once
   the player had read the whole song, plays on from there. Before, the song stopped with "could
   not decode audio: … no atom pending read".
+- Desktop player: another group of the settings starts at the top instead of where the last one
+  was scrolled to, and a group shown again is where it was left, while the settings stay open.
 - Desktop player: after full screen on another screen, the window goes back where it stood.
 - Android: a paired TV can no longer make the phone hold more than a TV's own limits: what it
   reports is cut to 10,000 songs and the usual lengths of titles, ids and error texts, a current
