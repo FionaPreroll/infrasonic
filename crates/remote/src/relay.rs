@@ -15,8 +15,13 @@
 //!   reaches nothing until it is handed the relay again. Forgetting the TV revokes it.
 //! - The TV's authentication and client parameters are dropped; the phone's take their place.
 //!   Of the headers only those for ranges go up, and those describing the content come back.
-//! - Only devices with an address of a home network get an answer: not the mobile network,
-//!   not the tailnet.
+//! - It takes TLS only from TVs the phone has just reached over their authenticated connection
+//!   ([`Relay::admit`]), and only at an address of a home network: not the mobile network, not
+//!   the tailnet. A connection from anyone else is closed right after TCP accepted it, before
+//!   TLS, so a port scan sees the port open but gets no further. For IPv6 the TV's /64 counts
+//!   (temporary addresses), so there every device of that network gets as far as TLS and still
+//!   needs a token. The app opens the relay only once it hands a TV the relay, on the phone's
+//!   address of that connection alone, and closes it when the phone leaves that network.
 //! - Connections, header and form sizes and the time to send a request have limits
 //!   ([`limits`]). Audio is passed on chunk by chunk, as fast as the TV reads it, and never
 //!   held whole.
@@ -155,6 +160,7 @@ pub struct LocalSong {
 /// Passes the requests of TVs on to the phone's server while it lives.
 pub struct Relay {
     shared: Arc<Shared>,
+    address: std::net::IpAddr,
     port: u16,
     certificate: String,
     task: tokio::task::JoinHandle<()>,
@@ -179,25 +185,44 @@ struct Shared {
     upstream: Arc<dyn Upstream>,
     grants: Grants,
     connections: Arc<Semaphore>,
+    /// The addresses of the TVs the relay answers, newest last ([`Relay::admit`]).
+    admitted: Mutex<Vec<IpAddr>>,
+}
+
+impl Shared {
+    fn admits(&self, peer: IpAddr) -> bool {
+        self.admitted.lock().iter().any(|&tv| same_device(tv, peer))
+    }
 }
 
 impl Relay {
     /// Listen on `addr` (port 0: any free one). `dir` keeps the relay's key, its certificate
     /// and the hashes of the TVs' tokens. Must be called within a Tokio runtime.
     pub async fn start(addr: SocketAddr, dir: &Path, upstream: Arc<dyn Upstream>) -> Result<Self> {
+        Self::open(addr, dir, upstream)
+    }
+
+    /// [`Relay::start`] for callers outside the runtime: must be called within its context
+    /// (`Runtime::enter`).
+    pub fn open(addr: SocketAddr, dir: &Path, upstream: Arc<dyn Upstream>) -> Result<Self> {
         let (certificate, key) = load_or_create_certificate(dir)?;
         let fingerprint = infrasonic_subsonic::certificate_fingerprint(certificate.as_ref());
         let acceptor = TlsAcceptor::from(server_config(certificate, key)?);
-        let listener = TcpListener::bind(addr).await?;
-        let port = listener.local_addr()?.port();
+        let listener = std::net::TcpListener::bind(addr)?;
+        listener.set_nonblocking(true)?;
+        let listener = TcpListener::from_std(listener)?;
+        let local = listener.local_addr()?;
+        let (address, port) = (local.ip(), local.port());
         let shared = Arc::new(Shared {
             upstream,
             grants: Grants::load(dir),
             connections: Arc::new(Semaphore::new(limits::RELAY_CONNECTIONS)),
+            admitted: Mutex::new(Vec::new()),
         });
         let task = tokio::spawn(accept(listener, acceptor, shared.clone()));
         Ok(Self {
             shared,
+            address,
             port,
             certificate: fingerprint,
             task,
@@ -206,6 +231,11 @@ impl Relay {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// The address the relay listens on.
+    pub fn address(&self) -> IpAddr {
+        self.address
     }
 
     /// SHA-256 (hex) of the relay's certificate, for the TV to pin.
@@ -233,6 +263,19 @@ impl Relay {
     /// The TV `tv` reaches nothing through the relay any more.
     pub fn revoke(&self, tv: &str) -> Result<()> {
         self.shared.grants.revoke(tv)
+    }
+
+    /// Take TLS from the device at `ip`: a TV the phone has just reached over a connection that
+    /// proved its pinned key, so a TV of the phone's in this very network. Every other connection
+    /// is closed once TCP accepted it. The oldest of more than [`limits::RELAY_TVS`] is let go.
+    pub fn admit(&self, ip: IpAddr) {
+        let ip = ip.to_canonical();
+        let mut admitted = self.shared.admitted.lock();
+        admitted.retain(|&a| a != ip);
+        admitted.push(ip);
+        if admitted.len() > limits::RELAY_TVS {
+            admitted.remove(0);
+        }
     }
 }
 
@@ -360,7 +403,8 @@ async fn accept(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared
         tokio::select! {
             r = listener.accept() => match r {
                 Ok((tcp, peer)) => {
-                    if !in_home_network(peer.ip()) {
+                    // Closed at once: no TLS for anyone else.
+                    if !in_home_network(peer.ip()) || !shared.admits(peer.ip()) {
                         continue;
                     }
                     // More at once than this wait for a later try.
@@ -390,6 +434,23 @@ pub(crate) fn in_home_network(ip: IpAddr) -> bool {
             let tailnet = ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0];
             (ip.is_unique_local() && !tailnet) || ip.is_unicast_link_local() || ip.is_loopback()
         }
+    }
+}
+
+/// Whether `peer` is the TV that was admitted at `tv`. A TV may reach the phone from another
+/// IPv6 address than the one the phone reached it at (a temporary one of the same network), so
+/// for IPv6 the network's /64 counts, except for link-local addresses, which all share one and
+/// are never temporary; the token still has to match.
+pub(crate) fn same_device(tv: IpAddr, peer: IpAddr) -> bool {
+    match (tv.to_canonical(), peer.to_canonical()) {
+        (IpAddr::V4(a), IpAddr::V4(b)) => a == b,
+        (IpAddr::V6(a), IpAddr::V6(b)) => {
+            a == b
+                || (!a.is_loopback()
+                    && !a.is_unicast_link_local()
+                    && a.segments()[..4] == b.segments()[..4])
+        }
+        _ => false,
     }
 }
 

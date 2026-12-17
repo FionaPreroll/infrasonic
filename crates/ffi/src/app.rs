@@ -137,7 +137,7 @@ pub(crate) type TvReceiver = Arc<RwLock<Option<Arc<infrasonic_remote::Receiver>>
 /// The app's connection to infrasonic: server, library and player.
 #[derive(uniffi::Object)]
 pub struct Infrasonic {
-    rt: tokio::runtime::Runtime,
+    pub(crate) rt: tokio::runtime::Runtime,
     pub(crate) data_dir: PathBuf,
     cache_dir: PathBuf,
     output: Output,
@@ -145,7 +145,7 @@ pub struct Infrasonic {
     listener: Listener,
     pub(crate) tv: TvReceiver,
     /// The relay for TVs while the app is a phone that passes its server on (crates/ffi/src/tv.rs).
-    pub(crate) relay: RwLock<Option<Arc<infrasonic_remote::Relay>>>,
+    pub(crate) relay: RwLock<crate::tv::RelayState>,
     settings: Mutex<Settings>,
     /// The network costs: streams take the mobile bit rate.
     metered: Mutex<bool>,
@@ -381,7 +381,7 @@ impl Infrasonic {
             active: RwLock::new(None),
             listener: Arc::new(RwLock::new(None)),
             tv: Arc::new(RwLock::new(None)),
-            relay: RwLock::new(None),
+            relay: RwLock::new(Default::default()),
             settings: Mutex::new(settings),
             metered: Mutex::new(false),
             equalizer: Mutex::new(None),

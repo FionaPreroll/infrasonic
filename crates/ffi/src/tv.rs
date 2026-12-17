@@ -404,6 +404,14 @@ impl remote::Host for TvHost {
     }
 }
 
+/// The phone's relay: switched on with its port, and open once a TV was handed it
+/// ([`Infrasonic::relay_start`]).
+#[derive(Default)]
+pub(crate) struct RelayState {
+    on: Option<u16>,
+    open: Option<Arc<remote::Relay>>,
+}
+
 /// The relay's way to the phone's server: whichever the app is connected to now.
 struct PhoneUpstream(Weak<Infrasonic>);
 
@@ -637,7 +645,7 @@ impl Infrasonic {
     /// Forget a TV; pairing with it again needs a new code. It reaches nothing through the
     /// relay any more.
     pub fn remote_forget_tv(&self, id: String) -> TvResult<()> {
-        match self.relay.read().as_ref() {
+        match self.relay.read().open.as_ref() {
             Some(relay) => relay.revoke(&id)?,
             None => remote::relay::revoke(&self.data_dir.join(RELAY_DIR), &id)?,
         }
@@ -673,37 +681,42 @@ impl Infrasonic {
 
     /// Pass the phone's server on to paired TVs in the LAN, on `port` (0: any free port), for
     /// a server the TVs cannot reach themselves (e.g. one in a tailnet). The app keeps it
-    /// running in a foreground service. Returns the port; a relay that runs already is
-    /// replaced.
+    /// switched on in a foreground service. Nothing listens yet: the relay opens when the phone
+    /// hands a TV it over their authenticated connection, and answers only such TVs
+    /// ([`remote::Relay::admit`]). Returns `port`; a relay that is open already is closed.
     pub async fn relay_start(self: Arc<Self>, port: u16) -> TvResult<u16> {
-        let dir = self.data_dir.join(RELAY_DIR);
-        let upstream = Arc::new(PhoneUpstream(Arc::downgrade(&self)));
-        let addr = SocketAddr::from(([0, 0, 0, 0], port));
-        let relay = self
-            .run_with(async move {
-                remote::Relay::start(addr, &dir, upstream)
-                    .await
-                    .map_err(TvError::from)
-            })
-            .await?;
-        let port = relay.port();
-        *self.relay.write() = Some(Arc::new(relay));
+        *self.relay.write() = RelayState {
+            on: Some(port),
+            open: None,
+        };
         Ok(port)
     }
 
     /// Stop passing the server on; the TVs keep their tokens for the next start.
     pub fn relay_stop(&self) {
-        self.relay.write().take();
+        *self.relay.write() = RelayState::default();
     }
 
+    /// Whether the relay is switched on, open or not.
     pub fn relay_running(&self) -> bool {
-        self.relay.read().is_some()
+        self.relay.read().on.is_some()
+    }
+
+    /// Close the relay and forget the TVs it answered, but leave it switched on: the phone is
+    /// in another network now, where no TV of its own has been reached yet.
+    pub fn relay_close(&self) {
+        self.relay.write().open.take();
+    }
+
+    /// The port the relay listens on, while it is open.
+    pub fn relay_port(&self) -> Option<u16> {
+        self.relay.read().open.as_ref().map(|r| r.port())
     }
 
     /// Hand the connected TV this phone's server through the relay: the TV gets the phone's
     /// address, a new token for the relay only and the relay's certificate to pin. The
     /// server's credentials stay on the phone.
-    pub fn remote_use_relay(&self, remote: Arc<TvRemote>) -> TvResult<()> {
+    pub fn remote_use_relay(self: Arc<Self>, remote: Arc<TvRemote>) -> TvResult<()> {
         let (relay, addr) = self.relay_for(&remote)?;
         let name = self.session()?.profile_name().to_string();
         let token = relay.grant(&remote.tv)?;
@@ -720,7 +733,7 @@ impl Infrasonic {
 
     /// Let the connected TV play the songs of this phone's local library through the relay,
     /// also while the phone has no server: the TV gets a token for the library alone.
-    pub fn remote_use_library(&self, remote: Arc<TvRemote>) -> TvResult<()> {
+    pub fn remote_use_library(self: Arc<Self>, remote: Arc<TvRemote>) -> TvResult<()> {
         let (relay, addr) = self.relay_for(&remote)?;
         let key = relay.grant_library(&remote.tv)?;
         remote.send(Request::UseLibrary {
@@ -734,22 +747,51 @@ impl Infrasonic {
 }
 
 impl Infrasonic {
-    /// The address and the relay to hand the connected TV.
-    fn relay_for(&self, remote: &TvRemote) -> TvResult<(Arc<remote::Relay>, SocketAddr)> {
-        let relay = self
-            .relay
-            .read()
-            .clone()
-            .ok_or_else(|| invalid("the relay is not running"))?;
-        let local = {
+    /// The address and the relay to hand the connected TV. The TV proved its pinned key on
+    /// this connection, so it is in the phone's network: the relay opens on the phone's address
+    /// of this connection, if it is not open there yet, and answers the TV's address.
+    fn relay_for(
+        self: &Arc<Self>,
+        remote: &TvRemote,
+    ) -> TvResult<(Arc<remote::Relay>, SocketAddr)> {
+        let (local, tv) = {
             let c = remote.connection.lock();
             let c = c
                 .as_ref()
                 .ok_or_else(|| invalid("the connection to the TV is closed"))?;
-            c.local_addr()
+            (c.local_addr(), c.peer_addr())
         };
-        let addr = SocketAddr::new(local.ip(), relay.port());
-        Ok((relay, addr))
+        let relay = self.open_relay(local.ip())?;
+        relay.admit(tv.ip());
+        Ok((relay.clone(), SocketAddr::new(local.ip(), relay.port())))
+    }
+
+    /// The relay, listening on `here` only, the phone's address in the TV's network: on its
+    /// port, or any free one if something else holds it. A relay open on another address (the
+    /// phone is in another network now, also behind a VPN that stays the default network) is
+    /// closed with the TVs it answered.
+    fn open_relay(self: &Arc<Self>, here: IpAddr) -> TvResult<Arc<remote::Relay>> {
+        let mut state = self.relay.write();
+        let port = state
+            .on
+            .ok_or_else(|| invalid("the relay is not running"))?;
+        if let Some(relay) = state.open.as_ref().filter(|r| r.address() == here) {
+            return Ok(relay.clone());
+        }
+        state.open = None;
+        let dir = self.data_dir.join(RELAY_DIR);
+        let open = |port: u16| {
+            let upstream = Arc::new(PhoneUpstream(Arc::downgrade(self)));
+            let _runtime = self.rt.enter();
+            remote::Relay::open(SocketAddr::new(here, port), &dir, upstream)
+        };
+        let relay = Arc::new(
+            open(port)
+                .or_else(|e| if port == 0 { Err(e) } else { open(0) })
+                .map_err(TvError::from)?,
+        );
+        state.open = Some(relay.clone());
+        Ok(relay)
     }
 
     fn stored_tvs(&self) -> Vec<remote::PairedTv> {

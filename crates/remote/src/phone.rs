@@ -150,6 +150,7 @@ pub async fn connect(
     })
     .await??;
     let local = stream.get_ref().0.local_addr()?;
+    let peer = stream.get_ref().0.peer_addr()?;
     let mirror = Arc::new(Mutex::new(Mirror {
         name,
         state,
@@ -165,6 +166,7 @@ pub async fn connect(
         mirror,
         more,
         local,
+        peer,
         task: task.abort_handle(),
         closing: false,
     };
@@ -180,6 +182,8 @@ pub struct Connection {
     more: Arc<Notify>,
     /// The phone's end of the connection: where the TV reaches the phone.
     local: SocketAddr,
+    /// The TV's end, which proved the TV's pinned key.
+    peer: SocketAddr,
     task: tokio::task::AbortHandle,
     /// [`Connection::close`]: the requests still waiting go out first.
     closing: bool,
@@ -296,6 +300,11 @@ impl Connection {
     /// The phone's address as the TV sees it, e.g. for the relay.
     pub fn local_addr(&self) -> SocketAddr {
         self.local
+    }
+
+    /// The TV's address: the relay answers it ([`crate::Relay::admit`]).
+    pub fn peer_addr(&self) -> SocketAddr {
+        self.peer
     }
 }
 

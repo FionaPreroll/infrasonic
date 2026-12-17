@@ -50,6 +50,8 @@ pub const VISUALIZER_EVERY: Duration = Duration::from_millis(500);
 /// Songs the TV asks its server for at once.
 pub const PARALLEL_LOOKUPS: usize = 8;
 
+/// TVs whose addresses the relay answers at once.
+pub const RELAY_TVS: usize = 16;
 /// Connections to the phone's relay at once; a TV's player keeps a few open.
 pub const RELAY_CONNECTIONS: usize = 32;
 /// The request line and headers of a request to the relay.

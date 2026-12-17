@@ -30,7 +30,9 @@ import kotlinx.coroutines.launch
  * Passes the phone's server on to paired TVs in the WLAN (crates/remote/src/relay.rs), for a
  * server only the phone reaches, e.g. one in a tailnet. A TV gets the relay with
  * [handOver]: the phone's address and a token for the relay alone; the server's credentials
- * stay on the phone. It also serves the music on the phone ([startForLibrary]). A foreground service, so that Android keeps it while the phone sleeps;
+ * stay on the phone. Switched on, it listens only once it was handed to a TV over their
+ * authenticated connection, on the phone's address in that network, takes TLS only from such TVs,
+ * and closes when the phone changes networks ([TvControl]). It also serves the music on the phone ([startForLibrary]). A foreground service, so that Android keeps it while the phone sleeps;
  * its notification stops it.
  */
 class RelayService : Service() {
@@ -137,9 +139,9 @@ class RelayService : Service() {
         /** Hand the TV behind [remote] the phone's server through the relay. */
         fun handOver(remote: TvRemote) = Graph.core.remoteUseRelay(remote)
 
-        /** On the usual port, or any free one if something else holds it. */
+        /** On the usual port, or any free one if something else holds it once it opens. */
         private suspend fun startRelay(core: Infrasonic) {
-            runCatching { core.relayStart(PORT) }.getOrElse { core.relayStart(0u) }
+            core.relayStart(PORT)
         }
     }
 

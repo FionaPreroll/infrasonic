@@ -573,7 +573,7 @@
     <string name="visualizer_collections">Sammlungen</string>
     <string name="relay">Weiterreichen an TVs</string>
     <string name="relay_setting">Meinen Server an TVs weiterreichen</string>
-    <string name="relay_setting_hint">Für einen Server, den nur dieses Handy erreicht, z. B. im Tailnet: gekoppelte TVs im selben WLAN spielen über das Handy davon. Deine Anmeldung bleibt auf dem Handy.</string>
+    <string name="relay_setting_hint">Für einen Server, den nur dieses Handy erreicht, z. B. im Tailnet: gekoppelte TVs im selben WLAN spielen über das Handy davon. Das Handy öffnet den Zugang nur für diese TVs und schließt ihn, sobald es das WLAN verlässt. Deine Anmeldung bleibt auf dem Handy.</string>
     <string name="relay_running">Reicht Musik an TVs weiter</string>
     <string name="relay_running_hint">Bleibt an, solange TVs von deinem Server oder diesem Handy spielen</string>
     <string name="relay_stop">Beenden</string>

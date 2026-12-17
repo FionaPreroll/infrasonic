@@ -4,6 +4,8 @@ package io.github.fionapreroll.infrasonic.remote
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -358,7 +360,11 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         }
     }
 
-    /** A new network (another Wi-Fi, back from mobile data) is a reason to connect again at once. */
+    /**
+     * A new network (another Wi-Fi, back from mobile data) is a reason to connect again at once. The relay closes
+     * with the old network: in the new one it opens only for a TV of this phone's that is reached there. Wi-Fi is
+     * watched on its own, as a VPN (a tailnet) stays the default network while the Wi-Fi under it changes.
+     */
     private fun watchNetwork() {
         val cm = app.getSystemService<ConnectivityManager>() ?: return
         cm.registerDefaultNetworkCallback(
@@ -370,11 +376,25 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
                         val changed = last != null && last != network
                         last = network
                         if (changed) {
+                            core.relayClose()
                             networkChanged.tryEmit(Unit)
                             // The connection of the old network is gone, even if it does not know yet.
                             (_on.value as? PlayingOn.Tv)?.let { connect(it.tv, handOver = false) }
                         }
                     }
+                }
+
+                override fun onLost(network: Network) {
+                    main.post { if (last == network) core.relayClose() }
+                }
+            },
+        )
+        val wifi = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+        cm.registerNetworkCallback(
+            wifi,
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onLost(network: Network) {
+                    main.post { core.relayClose() }
                 }
             },
         )
