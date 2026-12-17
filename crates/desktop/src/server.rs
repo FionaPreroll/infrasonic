@@ -224,7 +224,10 @@ mod tests {
         ss::ensure_crypto_provider();
         let cert = CertificateDer::from_pem_file(format!("{tls}/{name}.crt")).expect("cert");
         let key = PrivateKeyDer::from_pem_file(format!("{tls}/{name}.key")).expect("key");
-        let config = rustls::ServerConfig::builder()
+        let provider = std::sync::Arc::new(ss::crypto_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("protocol versions")
             .with_no_client_auth()
             .with_single_cert(vec![cert], key)
             .expect("server config");
