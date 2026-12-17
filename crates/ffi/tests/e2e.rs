@@ -923,7 +923,7 @@ fn the_tv_plays_through_the_phones_relay() {
             .iter()
             .rev()
             .find_map(|e| match e {
-                TvEvent::Server { profile } => Some(profile.clone()),
+                TvEvent::Server { profile, .. } => Some(profile.clone()),
                 _ => None,
             })
             .expect("server");
