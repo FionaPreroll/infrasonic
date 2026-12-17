@@ -19,7 +19,10 @@ fn cert(name: &str) -> CertificateDer<'static> {
 async fn server(name: &str) -> String {
     infrasonic_subsonic::ensure_crypto_provider();
     let key = PrivateKeyDer::from_pem_file(format!("{TLS}/{name}.key")).expect("key");
-    let config = rustls::ServerConfig::builder()
+    let provider = Arc::new(infrasonic_subsonic::crypto_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("protocol versions")
         .with_no_client_auth()
         .with_single_cert(vec![cert(name)], key)
         .expect("server config");
