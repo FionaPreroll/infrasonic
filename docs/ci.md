@@ -37,8 +37,11 @@ carries build provenance: `gh attestation verify FILE --repo FionaPreroll/infras
 The desktop and terminal players (together), the web player and the Android app are released on
 their own, and only when a release is asked for. A release:
 
-1. moves the lines of its part in [CHANGELOG.md](../CHANGELOG.md) from `Unreleased` under a
-   heading with its tag and date, such as `## android-v0.1.0 - 2026-12-01`;
+1. folds the files of [changelog.d/](../changelog.d/) into `Unreleased` of
+   [CHANGELOG.md](../CHANGELOG.md) with `python3 scripts/changelog.py --fold`, which puts each
+   entry at the top of its heading, the newest first, and deletes the files; then moves the lines
+   of its part from `Unreleased` under a heading with its tag and date, such as
+   `## android-v0.1.0 - 2026-12-01`;
 2. raises the version in the same commit: `version` in the workspace `Cargo.toml` for the
    desktop, terminal and web players, together with the `version` of the `infrasonic-*` entries in its
    `[workspace.dependencies]`, `appVersion` in `android/app/build.gradle.kts` for the app

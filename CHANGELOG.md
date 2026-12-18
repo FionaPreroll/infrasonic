@@ -4,7 +4,9 @@ All notable changes to infrasonic are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The desktop and terminal players (tags
 `v*`), the web player (`web-v*`) and the Android app (`android-v*`) are released on their own; each line
 says which part it is about. Nothing has been released yet, so everything so far is under
-Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#releases).
+Unreleased. Changes merged since the last release are in [changelog.d/](changelog.d/), one file
+each, until a release folds them in here. How versions are made is in "Releases" in
+[docs/ci.md](docs/ci.md#releases).
 
 ## [Unreleased]
 
