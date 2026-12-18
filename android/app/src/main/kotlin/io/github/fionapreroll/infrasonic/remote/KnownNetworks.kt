@@ -130,7 +130,7 @@ class KnownNetworks(private val app: Context) {
     private fun update() {
         val here = up.values.lastOrNull()
         _here.value = here
-        _allowed.value = here != null && (here.network in forNow || (here.name != null && _known.value.any { it.name == here.name }))
+        _allowed.value = isAllowed(here?.network, here?.name, _known.value, forNow)
     }
 
     /** Follow Wi-Fi and Ethernet networks, with the Wi-Fi's name where Android gives it ([NetworkCapabilities]). */
@@ -195,6 +195,13 @@ class KnownNetworks(private val app: Context) {
         const val ASK_EVERY_TIME = "ask_every_time"
     }
 }
+
+/**
+ * The one rule: the phone may talk to TVs in [network] if the user allowed it until the phone leaves it ([forNow]), or
+ * if it is a Wi-Fi whose [name] Android tells and that is on the [known] list. No network (mobile data) never.
+ */
+internal fun <N> isAllowed(network: N?, name: String?, known: List<KnownNetwork>, forNow: Set<N>): Boolean =
+    network != null && (network in forNow || (name != null && known.any { it.name == name }))
 
 /** What Android says for a Wi-Fi's name it does not tell (WifiManager.UNKNOWN_SSID). */
 private const val UNKNOWN_SSID = "<unknown ssid>"
