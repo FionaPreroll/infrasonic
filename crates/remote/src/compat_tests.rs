@@ -296,22 +296,38 @@ fn every_event_and_value_keeps_its_json() {
             "{json}"
         );
     }
-    for (state, json) in [
-        (PlayState::Stopped, "Stopped"),
-        (PlayState::Buffering, "Buffering"),
-        (PlayState::Playing, "Playing"),
-        (PlayState::Paused, "Paused"),
+    for state in [
+        PlayState::Stopped,
+        PlayState::Buffering,
+        PlayState::Playing,
+        PlayState::Paused,
+        PlayState::Unknown,
     ] {
+        // Every value is in the list: a new one has to be added here.
+        let json = match state {
+            PlayState::Stopped => "Stopped",
+            PlayState::Buffering => "Buffering",
+            PlayState::Playing => "Playing",
+            PlayState::Paused => "Paused",
+            PlayState::Unknown => "Unknown",
+        };
         assert_eq!(
             serde_json::to_string(&state).expect("json"),
             format!(r#""{json}""#)
         );
     }
-    for (repeat, json) in [
-        (RepeatMode::Off, "Off"),
-        (RepeatMode::All, "All"),
-        (RepeatMode::One, "One"),
+    for repeat in [
+        RepeatMode::Off,
+        RepeatMode::All,
+        RepeatMode::One,
+        RepeatMode::Unknown,
     ] {
+        let json = match repeat {
+            RepeatMode::Off => "Off",
+            RepeatMode::All => "All",
+            RepeatMode::One => "One",
+            RepeatMode::Unknown => "Unknown",
+        };
         assert_eq!(
             serde_json::to_string(&repeat).expect("json"),
             format!(r#""{json}""#)
@@ -484,6 +500,77 @@ fn a_phone_of_version_1_reads_what_a_tv_sends_it() {
             _ => assert!(serde_json::from_slice::<v1::Message>(&frame[4..]).is_err()),
         }
     }
+}
+
+#[test]
+fn every_value_of_the_engine_reads_in_version_1() {
+    // Every value the engine can have; a new one has to be added here. The TV writes a state
+    // once for all phones, so while version 1 is spoken a new value goes out as one it knows.
+    let states = [
+        engine::PlayState::Stopped,
+        engine::PlayState::Buffering,
+        engine::PlayState::Playing,
+        engine::PlayState::Paused,
+    ];
+    for s in states {
+        match s {
+            engine::PlayState::Stopped
+            | engine::PlayState::Buffering
+            | engine::PlayState::Playing
+            | engine::PlayState::Paused => {}
+        }
+    }
+    let repeats = [
+        engine::RepeatMode::Off,
+        engine::RepeatMode::All,
+        engine::RepeatMode::One,
+    ];
+    for r in repeats {
+        match r {
+            engine::RepeatMode::Off | engine::RepeatMode::All | engine::RepeatMode::One => {}
+        }
+    }
+    if VERSIONS.oldest > 1 {
+        return;
+    }
+    for state in states {
+        for repeat in repeats {
+            let status = engine::Snapshot {
+                state,
+                repeat,
+                ..Default::default()
+            };
+            let message = Message::Event {
+                event: Event::StateChanged(state.into()),
+                status: Snapshot::from_engine(&status, false),
+            };
+            assert!(matches!(
+                v1::message(&message.encode().expect("encode")),
+                v1::Message::Event { .. }
+            ));
+            let message = Message::Event {
+                event: Event::RepeatChanged(repeat.into()),
+                status: Snapshot::from_engine(&status, true),
+            };
+            assert!(matches!(
+                v1::message(&message.encode().expect("encode")),
+                v1::Message::Event { .. }
+            ));
+        }
+    }
+}
+
+#[test]
+fn what_was_read_can_be_written_and_read_again() {
+    // As fuzz/fuzz_targets/remote.rs holds: an event this side skipped is written as `null`.
+    let message = br#"{"type":"event","event":"Confetti","status":{}}"#;
+    let read = Message::decode(message).expect("read");
+    let frame = read.encode().expect("write");
+    assert_eq!(Message::decode(&frame[4..]).expect("read again"), read);
+    assert_eq!(
+        serde_json::to_string(&Event::Unknown(wire::Skipped)).expect("json"),
+        "null"
+    );
 }
 
 #[test]

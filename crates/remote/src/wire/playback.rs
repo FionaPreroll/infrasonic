@@ -13,7 +13,6 @@
 //! phone converts back for its app ([`crate::TvState`]).
 
 use infrasonic_engine as engine;
-use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
 /// Playback state.
@@ -64,9 +63,25 @@ pub enum Event {
         damaged: bool,
     },
     /// An event of a newer TV, or one this side cannot read: the status that comes with it
-    /// still counts. Never sent.
-    #[serde(untagged, skip_serializing)]
-    Unknown(IgnoredAny),
+    /// still counts. A TV never sends it; written, it is `null`, which reads as it again.
+    #[serde(untagged)]
+    Unknown(Skipped),
+}
+
+/// What a side skips: it reads anything and writes nothing (`null`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Skipped;
+
+impl<'de> Deserialize<'de> for Skipped {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        serde::de::IgnoredAny::deserialize(d).map(|_| Self)
+    }
+}
+
+impl Serialize for Skipped {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_unit()
+    }
 }
 
 impl Event {

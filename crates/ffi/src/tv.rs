@@ -569,12 +569,13 @@ pub struct TvLink {
     pub code: String,
 }
 
-/// The pairing link in `link` (from a QR code), if it is one.
 /// The protocol versions this app speaks as a TV, as it announces them (`1-2`).
 #[uniffi::export]
 pub fn tv_protocol_versions() -> String {
     remote::VERSIONS.to_string()
 }
+
+/// The pairing link in `link` (from a QR code), if it is one.
 
 #[uniffi::export]
 pub fn remote_parse_link(link: String) -> Option<TvLink> {

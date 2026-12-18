@@ -19,10 +19,17 @@
 //!
 //! What needs a new version: a change that a side of an older version would misread, such as
 //! a field that changes its meaning or a request that an older TV must not ignore. What does
-//! not: a new message, request, event or value (an older side skips it), or a new field with a
-//! default. A new version raises [`crate::VERSIONS`]`.newest` and says in its list what it
-//! brings; what older phones must not get carries the version in [`Event::since`] or a check
-//! like it. `crates/remote/src/compat_tests.rs` keeps the types of the oldest version spoken,
+//! not: a new message, request, event or value (from version 2 on a side skips it), or a new
+//! field with a default. A new version raises [`crate::VERSIONS`]`.newest` and says in its list
+//! what it brings; what older phones must not get carries the version in [`Event::since`] or a
+//! check like it.
+//!
+//! Phones of version 1 skip new messages but no new event and no new value of [`PlayState`] or
+//! [`RepeatMode`]. New events reach them only through [`Event::since`]. A new value of the
+//! engine is mapped to one version 1 knows as long as version 1 is spoken, because the TV
+//! writes a state once for all its phones; the wire gets the new value once version 1 is no
+//! longer spoken (`compat_tests.rs` checks that every value the engine can have reads in
+//! version 1). `crates/remote/src/compat_tests.rs` keeps the types of the oldest version spoken,
 //! frozen, and checks that they read what the TV sends them.
 //!
 //! Phones and TVs of version 1 sent the engine's types unchanged and fail on anything they do
@@ -32,7 +39,7 @@
 
 mod playback;
 
-pub use playback::{Event, PlayState, QueueEntry, RepeatMode, Snapshot, Track};
+pub use playback::{Event, PlayState, QueueEntry, RepeatMode, Skipped, Snapshot, Track};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};

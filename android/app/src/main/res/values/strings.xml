@@ -609,7 +609,7 @@
     <string name="remote_link_hint">Pair with the TV at %1$s?</string>
     <string name="remote_wrong_code">Wrong code. After three wrong ones the TV shows a new one.</string>
     <string name="remote_pairing_closed">The TV is not pairing. Choose Settings › “Pair phone” on the TV.</string>
-    <string name="remote_version">The apps on the phone and the TV need the same version.</string>
+    <string name="remote_version">The app on the phone or on the TV is too old for the other. Update both.</string>
     <string name="remote_busy">Too many phones are connected to the TV.</string>
     <string name="remote_too_many">The TV keeps no more phones. Forget one on the TV.</string>
     <string name="remote_unreachable">The TV cannot be reached. Is it on, in the same network, with infrasonic open?</string>

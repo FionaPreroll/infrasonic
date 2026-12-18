@@ -719,13 +719,14 @@ impl Shared {
         match request {
             Request::Ping => Some(Message::Pong),
             Request::Command { command } => match self.host.session() {
-                Some(s) => {
-                    // A repeat mode of a newer app: nothing to do.
-                    if let Some(command) = command.into_engine() {
+                Some(s) => match command.into_engine() {
+                    Some(command) => {
                         s.send(command);
+                        None
                     }
-                    None
-                }
+                    // A repeat mode of a newer app.
+                    None => problem(OLDER),
+                },
                 None => problem(NO_SERVER),
             },
             Request::Play { ids, start } => {
@@ -790,7 +791,7 @@ impl Shared {
                     Err(e) => problem(&format!("the phone's library: {e}")),
                 }
             }
-            Request::Unsupported => problem("the TV's app is older than the phone's; update it"),
+            Request::Unsupported => problem(OLDER),
         }
     }
 
@@ -860,6 +861,8 @@ impl Shared {
 }
 
 const NO_SERVER: &str = "the TV is not connected to a server";
+/// A request of a newer phone this TV cannot do.
+const OLDER: &str = "the TV's app is older than the phone's; update it";
 
 /// The ids of a song of the phone `phone`'s local library as the TV knows them, which name the
 /// phone ([`infrasonic_core::on_phone`]): its file, cover and lyrics come from that phone.
