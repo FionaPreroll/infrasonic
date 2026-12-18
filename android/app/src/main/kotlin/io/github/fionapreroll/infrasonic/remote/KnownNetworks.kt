@@ -119,6 +119,10 @@ class KnownNetworks(private val app: Context) {
         update()
     }
 
+    /** The names of the Wi-Fi networks the phone is in, where Android tells them. */
+    @MainThread
+    fun names(): Set<String> = up.values.mapNotNull { it.name }.toSet()
+
     @MainThread
     fun forget(name: String) {
         prefs.edit { remove(stored(KnownNetwork(name, 0, null)).first) }
@@ -129,17 +133,21 @@ class KnownNetworks(private val app: Context) {
     private fun read(): List<KnownNetwork> = prefs.all.mapNotNull { (key, value) -> knownNetwork(key, value) }.sortedBy { it.since }
 
     private fun update() {
-        _here.value = up.values.lastOrNull()
+        val known = _known.value
+        fun allowed(n: LocalNetwork) = isAllowed(listOf(n.network to n.name), known, forNow)
+        // In two local networks the one to ask about is the one not allowed yet.
+        _here.value = up.values.firstOrNull { !allowed(it) } ?: up.values.lastOrNull()
         // The discovery searches every local network at once: each of them has to be allowed.
-        _allowed.value = isAllowed(up.values.map { it.network to it.name }, _known.value, forNow)
+        _allowed.value = isAllowed(up.values.map { it.network to it.name }, known, forNow)
     }
 
     /** Follow Wi-Fi and Ethernet networks, with the Wi-Fi's name where Android gives it ([NetworkCapabilities]). */
     private fun watch() {
         val cm = cm ?: return
         // The networks stay as they are until the new callback reports them anew, with their names where Android
-        // tells them now: an app coming to the front must not close what is open for a moment.
-        callback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+        // tells them now: an app coming to the front must not close what is open for a moment. The old callback goes
+        // only once the new one watches, so that no network is lost in between unseen.
+        val old = callback
         val cb = if (Build.VERSION.SDK_INT >= 31) Watcher(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) else Watcher()
         callback = cb
         val request = NetworkRequest.Builder()
@@ -148,7 +156,17 @@ class KnownNetworks(private val app: Context) {
             // A home network need not reach the internet. A VPN is left out: it shows the transport under it too.
             .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
-        runCatching { cm.registerNetworkCallback(request, cb) }.onFailure { update() }
+        val watching = runCatching { cm.registerNetworkCallback(request, cb) }.isSuccess
+        when {
+            watching -> old?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+            // The one before watches on.
+            old != null -> callback = old
+            // Nothing watches: nothing counts as allowed.
+            else -> {
+                up.clear()
+                update()
+            }
+        }
     }
 
     /** What Android says about the local networks; from 12 on with the Wi-Fi's name, which it otherwise leaves out. */

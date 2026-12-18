@@ -132,7 +132,7 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
 
     /** Take [name] off the list of known Wi-Fi networks; a TV connected in it is let go, and plays on. */
     fun forgetNetwork(name: String) {
-        if (networks.here.value?.name == name) release()
+        if (networks.names().contains(name)) release()
         networks.forget(name)
     }
 
