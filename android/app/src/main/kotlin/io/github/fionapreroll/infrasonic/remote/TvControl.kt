@@ -86,6 +86,13 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
     val offerServer = MutableStateFlow<PairedTv?>(null)
     private val offered = mutableSetOf<String>()
 
+    /**
+     * A connected TV that may play the music on this phone: asked once per TV while the app runs, as a TV paired
+     * from a stranger's QR code should not get it without a tap. What the user allowed is kept per TV.
+     */
+    val offerLibrary = MutableStateFlow<PairedTv?>(null)
+    private val libraryAsked = mutableSetOf<String>()
+
     /** A pairing link from a QR code, waiting for the user. */
     val link = MutableStateFlow<TvLink?>(null)
 
@@ -118,6 +125,7 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         addresses.edit {
             remove(tv.id)
             remove(RELAYED + tv.id)
+            remove(LIBRARY + tv.id)
         }
         _tvs.value = core.remoteTvs()
     }
@@ -203,6 +211,7 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         _visualizer.value = null to false
         equalizer(null, null)
         offerServer.value = null
+        offerLibrary.value = null
         pending = null
     }
 
@@ -267,12 +276,16 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         _on.value = PlayingOn.Tv(tv, remote)
         _visualizer.value = remote.visualizerPreset() to remote.visualizerHeld()
         equalizer(tv, remote)
-        // While the relay runs, a TV without a server gets it at once: through this phone it needs no login, and a
-        // server only the phone reaches (a tailnet) is no use to it anyway. One that played through this phone before
-        // gets it again, as the phone's address may have changed. The TV takes it without asking
-        // only from the phone that handed it first, or as its very first server (ServerHandover.kt); else it asks.
-        val relay = RelayService.isRunning.value && (addresses.getBoolean(RELAYED + tv.id, false) || remote.server() == null)
-        handLibrary(remote)
+        // A TV that played through this phone before gets the relay again, as the phone's address may have changed.
+        // The first time takes a tap in the offer ([offerServer]): a TV paired from a stranger's QR code gets no
+        // token without one. The TV takes it without asking only from the phone that handed it first, or as its
+        // very first server (ServerHandover.kt); else it asks.
+        val relay = RelayService.isRunning.value && addresses.getBoolean(RELAYED + tv.id, false)
+        if (addresses.getBoolean(LIBRARY + tv.id, false)) {
+            handLibrary(remote)
+        } else if (Graph.local.songs.value > 0 && libraryAsked.add(tv.id)) {
+            offerLibrary.value = tv
+        }
         if (gen != generation) return
         val relayed = relay && runCatching { RelayService.handOver(remote) }
             .onSuccess { addresses.edit { putBoolean(RELAYED + tv.id, true) } }
@@ -286,6 +299,16 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
             remote.server() == null || relayed -> pending = handing
             else -> handOver(remote, handing)
         }
+    }
+
+    /** The answer to [offerLibrary]: [allow] the connected [tv] the music on this phone from now on, or not now. */
+    fun answerLibrary(tv: PairedTv, allow: Boolean) {
+        offerLibrary.value = null
+        val on = _on.value as? PlayingOn.Tv ?: return
+        if (!allow || on.tv.id != tv.id) return
+        addresses.edit { putBoolean(LIBRARY + tv.id, true) }
+        val gen = generation
+        scope.launch { if (gen == generation) handLibrary(on.remote) }
     }
 
     /** Let the TV play the music on this phone through the relay, which starts for it if it is off. */
@@ -420,6 +443,9 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
 
         /** Before a TV's id: the TV plays through this phone's relay. */
         const val RELAYED = "relay:"
+
+        /** Before a TV's id: the user let it play the music on this phone ([offerLibrary]). */
+        const val LIBRARY = "library:"
 
         /** The TV played on last ([lastTv]). */
         const val LAST = "last:"

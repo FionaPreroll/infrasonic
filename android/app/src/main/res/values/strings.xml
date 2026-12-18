@@ -623,6 +623,9 @@
     <string name="remote_server_relay">Through this phone</string>
     <string name="remote_server_relay_hint">Or the TV plays through this phone, for a server only the phone reaches. Your login stays here.</string>
     <string name="remote_server_not_now">Not now</string>
+    <string name="remote_library_title">Let “%1$s” play this phone\'s music?</string>
+    <string name="remote_library_hint">The TV plays the music files on this phone through it, as long as the phone is in the same network. Allow it only for your own TV.</string>
+    <string name="remote_library_allow">Allow</string>
     <string name="tv_pair_phone">Pair phone</string>
     <string name="tv_pair_phone_hint">A paired phone works the TV and plays its music here</string>
     <string name="tv_setup_with_phone">Set up with your phone</string>
