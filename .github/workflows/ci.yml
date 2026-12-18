@@ -10,9 +10,12 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run of the one before. On main every run finishes, so
+# that each merge is checked and can move the rolling builds; GitHub keeps only the newest
+# waiting run behind the one in progress.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -129,8 +132,9 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-llvm-cov
-      - name: Pull server images
-        run: docker pull deluan/navidrome:latest && docker pull sentriz/gonic:latest
+      # Pinned by digest in the script, from this repository's packages or a mirror, not Docker Hub.
+      - name: Server images
+        run: scripts/e2e-servers.sh --pull
       - run: scripts/e2e-servers.sh cargo llvm-cov --workspace --lcov --output-path lcov.info
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
@@ -179,8 +183,9 @@ jobs:
           npm ci --prefix crates/web/tests
           b=${{ matrix.browser }}; case "$b" in mobile|http-lan) b=chromium ;; esac
           npx --prefix crates/web/tests playwright install --with-deps "$b"
-      - name: Pull server images
-        run: docker pull deluan/navidrome:latest && docker pull sentriz/gonic:latest
+      # Pinned by digest in the script, from this repository's packages or a mirror, not Docker Hub.
+      - name: Server images
+        run: scripts/e2e-servers.sh --pull
       # The visualizer's WebGPU on SwiftShader: without Mesa's Vulkan, headless Chromium loses the
       # device at the first frame on a canvas.
       - name: Software Vulkan
@@ -269,8 +274,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
       - name: SDK, NDK, Rust targets
         run: scripts/android-sdk.sh
-      - name: Pull server images
-        run: docker pull deluan/navidrome:latest && docker pull sentriz/gonic:latest
+      # Pinned by digest in the script, from this repository's packages or a mirror, not Docker Hub.
+      - name: Server images
+        run: scripts/e2e-servers.sh --pull
       - name: Build, lint, unit tests against Navidrome and gonic
         run: |
           scripts/e2e-servers.sh android/gradlew -p android :app:assembleGithubDebug :app:lintGithubDebug \
@@ -564,7 +570,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      # The program, not cargo-deny-action: that one builds a Docker image from Docker Hub first.
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-deny@0.22.3
+      - run: cargo deny --log-level warn --all-features check
 
   # Every crate that goes to crates.io, also those it has in this version already, packed and built
   # as crates.io would get it (release.yml publishes them on a tag v*).

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Long-running checks: fuzzing and the soak test. Nightly, and on demand.
+# Long-running checks: fuzzing, the soak test and the newest Navidrome and gonic. Nightly, and on
+# demand.
 name: Fuzz and soak
 
 on:
@@ -114,3 +115,38 @@ jobs:
               python3 -m http.server 8098 --bind 127.0.0.1 --directory target/web &
               scripts/e2e-servers.sh node crates/web/tests/soak.mjs http://127.0.0.1:8098/ chromium ;;
           esac
+
+  # The end-to-end tests against the newest Navidrome and gonic. Everything else runs against the
+  # images scripts/e2e-servers.sh pins, so that a new server release cannot turn a pull request
+  # red; this job finds out first whether one breaks something, and says when a pin is behind.
+  servers-latest:
+    name: Newest Navidrome and gonic
+    runs-on: ubuntu-24.04
+    env:
+      NAVIDROME_IMAGE: mirror.gcr.io/deluan/navidrome:latest
+      GONIC_IMAGE: mirror.gcr.io/sentriz/gonic:latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
+      - run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: servers-latest
+      - name: Server images, compared with the pins
+        run: |
+          scripts/e2e-servers.sh --pull
+          for pin in $(scripts/e2e-servers.sh --pins); do
+            repo=${pin%%[:@]*}
+            case "$repo" in */navidrome) latest=$NAVIDROME_IMAGE ;; *) latest=$GONIC_IMAGE ;; esac
+            digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$latest")
+            digest=${digest#*@}
+            if [ "$digest" = "${pin#*@}" ]; then
+              echo "$repo: the pin is the newest image"
+            else
+              echo "::notice title=Newer $repo::$latest is $digest; scripts/e2e-servers.sh pins ${pin#*/}"
+            fi
+          done
+      - run: scripts/e2e-servers.sh cargo test --workspace

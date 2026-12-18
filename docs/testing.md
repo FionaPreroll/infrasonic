@@ -27,8 +27,16 @@ of sleeping a fixed time; CI runners are slow.
 
 `scripts/e2e-servers.sh COMMAND` starts Navidrome and gonic in Docker with `testdata/music`, runs
 the command with `INFRASONIC_E2E_SERVERS` pointing at them and removes them. Without that
-variable the end-to-end tests skip themselves. `NAVIDROME_IMAGE` and `GONIC_IMAGE` choose other
-images, such as `mirror.gcr.io/deluan/navidrome:latest` when Docker Hub answers 429.
+variable the end-to-end tests skip themselves. The script pins both images to a digest and
+fetches them from this repository's packages on ghcr.io, else from `mirror.gcr.io`, and only
+last from Docker Hub, which often refuses GitHub's runners. `NAVIDROME_IMAGE` and `GONIC_IMAGE`
+run other images as they are, such as `mirror.gcr.io/deluan/navidrome:latest`.
+
+The nightly run (`scheduled.yml`, job `servers-latest`) runs the tests against the newest
+release of both servers and leaves a notice when a pin is behind. To move a pin, put the
+version and the digest of `docker buildx imagetools inspect mirror.gcr.io/deluan/navidrome:latest`
+(or `sentriz/gonic`) into `PINS` in the script; once on `main`, `e2e-images.yml` copies the image
+to ghcr.io.
 
 **Web player.** Build the site, serve it, and run the browser test against the servers:
 
