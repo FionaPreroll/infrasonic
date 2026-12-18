@@ -287,13 +287,20 @@ impl Vis {
         let canvas: HtmlCanvasElement = canvas.unchecked_into();
         canvas.set_class_name("vis-canvas");
         let me = *self;
+        let player = app.player;
         let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
-            if let Some(m) = e
+            match e
                 .data()
                 .as_string()
                 .and_then(|t| parse::<FromVisualizer>(&t))
             {
-                me.on_worker(m);
+                Some(FromVisualizer::Stale { build }) => {
+                    if let Some(text) = super::stale::newer_worker(&build, player.is_playing()) {
+                        me.error.set(Some(text));
+                    }
+                }
+                Some(m) => me.on_worker(m),
+                None => {}
             }
         });
         worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
@@ -370,11 +377,7 @@ impl Vis {
                 self.ids.set(ids);
                 self.failed.set(failed);
             }
-            FromVisualizer::Stale { build } => {
-                if let Some(text) = super::stale::newer_worker(&build) {
-                    self.error.set(Some(text));
-                }
-            }
+            FromVisualizer::Stale { .. } => {}
             FromVisualizer::Cover { colours } => self.cover.set(colours),
             FromVisualizer::Log { line } => super::report::push(line),
             FromVisualizer::Performance {

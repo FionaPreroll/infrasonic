@@ -491,10 +491,18 @@ impl Player {
         Ok(())
     }
 
+    /// Whether a song plays or is about to (also through the `<audio>` element).
+    pub fn is_playing(&self) -> bool {
+        matches!(
+            self.snapshot.get_untracked().state,
+            PlayState::Playing | PlayState::Buffering
+        )
+    }
+
     fn on_worker(&self, m: FromWorker) {
         if let FromWorker::Stale { build } = &m {
             // The worker does nothing more; a new one would be of the same build.
-            if let Some(text) = super::stale::newer_worker(build) {
+            if let Some(text) = super::stale::newer_worker(build, self.is_playing()) {
                 self.message.set(Some(text));
             }
             return;

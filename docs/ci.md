@@ -50,8 +50,10 @@ their own, and only when a release is asked for. A release:
    `crates/web/Cargo.toml` for the web player, which has its own; `appVersion` in
    `android/app/build.gradle.kts` for the app (versionCode is `X*10000 + Y*100 + Z`);
 3. pushes the tag: `vX.Y.Z` for the desktop and terminal players, `web-vX.Y.Z` for the web player,
-   `android-vX.Y.Z` for the app. Each release workflow first checks that the tag and its version
-   agree.
+   `android-vX.Y.Z` for the app. `web.yml` checks that a `web-v*` tag and the web player's
+   version agree before it publishes the image, `android.yml` that an `android-v*` tag and
+   `appVersion` agree, and `release.yml` that a `v*` tag and the workspace's version agree before
+   it publishes the crates (job `crates-check`).
 
 A web release thus leaves the crates' version alone, and a release of the desktop and terminal
 players leaves the web player's; "About infrasonic" in the web player shows its own version.

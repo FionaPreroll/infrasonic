@@ -777,46 +777,79 @@ for (const [name, server] of servers) {
     }
   });
 
-  // A page opened before a deployment meets the workers of the next one: it reloads once, and
-  // should that bring the old page again, it says so instead of reloading over and over. Once,
-  // against the first server; only where the engine plays (not over plain HTTP on the LAN).
+  // A page opened before a deployment meets the workers of the next one: it reloads once while
+  // nothing plays, and should that bring the old page again, it says so instead of reloading over
+  // and over; while music plays it only says so. Once, against the first server; only where the
+  // engine plays (not over plain HTTP on the LAN).
   if (name === servers[0][0] && await page.evaluate(() => window.isSecureContext && "AudioWorkletNode" in window)) {
+    const stale = (opening, build) => `self.onmessage = (e) => {
+      const m = JSON.parse(typeof e.data === "string" ? e.data : e.data.msg);
+      if (m.t === "${opening}") self.postMessage(JSON.stringify({ t: "Stale", build: "${build}" }));
+    };`;
+    const fresh = async () => {
+      await page.evaluate(() => sessionStorage.removeItem("infrasonic.reloaded-for"));
+      await page.reload();
+      await page.waitForSelector(".layout");
+    };
+    const openAlbum = async () => {
+      await page.evaluate(() => { location.hash = "#/albums/alphabeticalByName"; });
+      await page.click('.grid .card .name:text("Sine Studies")');
+      await page.waitForSelector("table.songs tr");
+    };
+    // The queue the server keeps would start the audio worker as soon as the page opens.
+    const noQueue = (r) => r.abort("aborted");
+    await page.route(/\/rest\/getPlayQueue/, noQueue);
+
     await step("a worker of another build reloads the page once", async () => {
-      const stub = `self.onmessage = (e) => {
-        const m = JSON.parse(typeof e.data === "string" ? e.data : e.data.msg);
-        if (m.t === "Init") self.postMessage(JSON.stringify({ t: "Stale", build: "e2e-other" }));
-      };`;
-      const route = (r) => r.fulfill({ contentType: "text/javascript", body: stub });
-      await page.route("**/worker.js", route);
+      const worker = (r) => r.fulfill({ contentType: "text/javascript", body: stale("Init", "e2e-other") });
+      await page.route("**/worker.js", worker);
       try {
-        await page.evaluate(() => sessionStorage.removeItem("infrasonic.reloaded-for"));
-        // a new page, whose audio worker is not loaded yet
-        await page.reload();
-        await page.waitForSelector(".layout");
-        const play = async () => {
-          await page.evaluate(() => { location.hash = "#/albums/alphabeticalByName"; });
-          await page.click('.grid .card .name:text("Sine Studies")');
-          await page.waitForSelector("table.songs tr");
-          await page.click(".actions-row button.primary");
-        };
+        await fresh();
         const reloaded = page.waitForEvent("load", { timeout: 20000 });
-        await play();
+        await openAlbum();
+        await page.click(".actions-row button.primary");
         await reloaded;
         await page.waitForSelector(".layout");
         const noted = await page.evaluate(() => sessionStorage.getItem("infrasonic.reloaded-for"));
         if (noted !== "e2e-other") throw new Error(`noted ${noted}`);
         let again = false;
         page.once("load", () => { again = true; });
-        await play();
+        await openAlbum();
+        await page.click(".actions-row button.primary");
         await page.waitForSelector("text=/infrasonic was updated|infrasonic wurde aktualisiert/", { timeout: 20000 });
         await page.waitForTimeout(1000);
         if (again) throw new Error("reloaded a second time for the same build");
       } finally {
-        await page.unroute("**/worker.js", route);
-        await page.reload();
-        await page.waitForSelector(".layout");
+        await page.unroute("**/worker.js", worker);
       }
     });
+
+    const gpu = await page.evaluate(() => !!navigator.gpu);
+    if (engine === "chromium" && gpu) {
+      await step("a visualizer of another build does not stop the music", async () => {
+        const vis = (r) => r.fulfill({ contentType: "text/javascript", body: stale("Attach", "e2e-vis") });
+        await page.route("**/visualizer.js", vis);
+        try {
+          await fresh();
+          await openAlbum();
+          await page.click(".actions-row button.primary");
+          await waitPlaying(page, 1);
+          let reloaded = false;
+          page.once("load", () => { reloaded = true; });
+          await page.keyboard.press("v");
+          await page.waitForSelector(".vis-message:has-text('infrasonic')", { timeout: 20000 });
+          const text = await page.textContent(".vis-message");
+          if (!/was updated|wurde aktualisiert/.test(text)) throw new Error(`the visualizer says "${text}"`);
+          await waitPlaying(page, 1);
+          if (reloaded) throw new Error("the page reloaded while music played");
+        } finally {
+          await page.unroute("**/visualizer.js", vis);
+        }
+      });
+    }
+
+    await page.unroute(/\/rest\/getPlayQueue/, noQueue);
+    await fresh();
   }
 
   await step("log out forgets the server", async () => {
@@ -828,6 +861,48 @@ for (const [name, server] of servers) {
   });
   await page.close();
 }
+
+// The player registers its service worker only away from localhost (ui/mod.rs); here the test
+// registers it by hand: a reload goes through it, and an offline reload starts from its cache.
+await step("service worker: a reload and a start offline", async () => {
+  const page = await context.newPage();
+  try {
+    await page.goto(url + "#/login");
+    await page.waitForSelector("#login");
+    if (!await page.evaluate(() => window.isSecureContext && "serviceWorker" in navigator)) {
+      return; // plain HTTP on the LAN
+    }
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.register("sw.js");
+      await navigator.serviceWorker.ready;
+    });
+    await page.reload();
+    await page.waitForSelector("#login");
+    if (!await page.evaluate(() => !!navigator.serviceWorker.controller)) {
+      throw new Error("the reload did not go through the service worker");
+    }
+    const cached = await page.evaluate(async () => {
+      const [name] = await caches.keys();
+      return (await (await caches.open(name)).keys()).map((r) => new URL(r.url).pathname);
+    });
+    for (const f of ["index.html", "pkg/infrasonic-web_bg.wasm"]) {
+      if (!cached.some((p) => p.endsWith(f))) throw new Error(`${f} not cached: ${cached.join(", ")}`);
+    }
+    await context.setOffline(true);
+    try {
+      await page.reload();
+      await page.waitForSelector("#login", { timeout: 20000 });
+    } finally {
+      await context.setOffline(false);
+    }
+  } finally {
+    await page.evaluate(async () => {
+      for (const r of await navigator.serviceWorker?.getRegistrations?.() ?? []) await r.unregister();
+      for (const k of await caches.keys()) await caches.delete(k);
+    }).catch(() => {});
+    await page.close();
+  }
+});
 
 await step("the player does not start inside another page", async () => {
   const page = await context.newPage();

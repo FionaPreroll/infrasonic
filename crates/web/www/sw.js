@@ -21,7 +21,10 @@ const SHELL = [
 // is never cached here: the visualizer keeps it in the browser's storage if the user asks.
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // Past the browser's HTTP cache, as below: a copy from before the deployment must not be kept
+  // under this deployment's name.
+  const fresh = SHELL.map((u) => new Request(u, { cache: 'no-cache' }));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(fresh)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

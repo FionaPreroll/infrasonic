@@ -43,8 +43,10 @@ pub fn page_differs(text: &str, opening: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t")]
 pub enum ToWorker {
-    /// Start the engine for an output at `sample_rate`. `build` is the page's [`BUILD`].
+    /// Start the engine for an output at `sample_rate`. `build` is the page's [`BUILD`]; pages
+    /// from before the handshake send none (and still play).
     Init {
+        #[serde(default)]
         build: String,
         sample_rate: u32,
         volume: u8,
@@ -103,8 +105,10 @@ pub enum FromWorker {
 #[serde(tag = "t")]
 pub enum ToVisualizer {
     /// Render into the canvas that comes with it, `width` x `height` pixels; the audio port
-    /// comes along the first time. `build` is the page's [`BUILD`].
+    /// comes along the first time. `build` is the page's [`BUILD`]; pages from before the
+    /// handshake send none.
     Attach {
+        #[serde(default)]
         build: String,
         width: u32,
         height: u32,
@@ -451,5 +455,33 @@ mod tests {
         assert!(!page_differs(r#"{"t":"Command","build":"x"}"#, "Init"));
         assert!(!page_differs(r#"{"t":"Init","sample_rate":48000}"#, "Init"));
         assert!(!page_differs("not json", "Init"));
+    }
+
+    #[test]
+    fn pages_from_before_the_handshake_still_start_the_workers() {
+        // What such a page sends: the first messages as they are, without `build`.
+        let without_build = |json: String| {
+            let mut v: serde_json::Value = serde_json::from_str(&json).unwrap();
+            v.as_object_mut().unwrap().remove("build");
+            v.to_string()
+        };
+        let init = ToWorker::Init {
+            build: String::new(),
+            sample_rate: 48_000,
+            volume: 80,
+            replay_gain: ReplayGainConfig::default(),
+        };
+        let old = without_build(init.to_json());
+        assert!(!old.contains("build"));
+        assert!(!page_differs(&old, "Init"));
+        assert_eq!(parse::<ToWorker>(&old), Some(init));
+        let attach = ToVisualizer::Attach {
+            build: String::new(),
+            width: 300,
+            height: 150,
+        };
+        let old = without_build(attach.to_json());
+        assert!(!page_differs(&old, "Attach"));
+        assert_eq!(parse::<ToVisualizer>(&old), Some(attach));
     }
 }
