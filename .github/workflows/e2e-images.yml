@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Copies the Navidrome and gonic images that scripts/e2e-servers.sh pins into this repository's
+# Copies the Navidrome and gonic images that scripts/e2e-servers.Dockerfile pins into this repository's
 # packages (ghcr.io/fionapreroll/infrasonic-e2e-navidrome, -gonic), digest for digest, so that the
 # tests fetch them from GitHub instead of Docker Hub. When a pin changes on main, once a week (in
 # case a copy failed) and by hand. An image that is there already is left alone.
@@ -8,7 +8,7 @@ name: Test server images
 on:
   push:
     branches: [main]
-    paths: [scripts/e2e-servers.sh, .github/workflows/e2e-images.yml]
+    paths: [scripts/e2e-servers.Dockerfile, scripts/e2e-servers.sh, .github/workflows/e2e-images.yml]
   schedule:
     - cron: "41 3 * * 1"
   workflow_dispatch:
@@ -32,6 +32,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Copy
+        shell: bash # with pipefail: a failing --pins must not leave the loop with nothing to do
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

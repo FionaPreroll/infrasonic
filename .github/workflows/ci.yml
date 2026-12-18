@@ -573,7 +573,7 @@ jobs:
       # The program, not cargo-deny-action: that one builds a Docker image from Docker Hub first.
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: cargo-deny@0.22.3
+          tool: cargo-deny
       - run: cargo deny --log-level warn --all-features check
 
   # Every crate that goes to crates.io, also those it has in this version already, packed and built

@@ -117,8 +117,9 @@ jobs:
           esac
 
   # The end-to-end tests against the newest Navidrome and gonic. Everything else runs against the
-  # images scripts/e2e-servers.sh pins, so that a new server release cannot turn a pull request
-  # red; this job finds out first whether one breaks something, and says when a pin is behind.
+  # images scripts/e2e-servers.Dockerfile pins, so that a new server release cannot turn a pull
+  # request red; this job finds out first whether one breaks something, before Dependabot's pull
+  # request moves the pin, and says when a pin is behind.
   servers-latest:
     name: Newest Navidrome and gonic
     runs-on: ubuntu-24.04
@@ -138,7 +139,8 @@ jobs:
       - name: Server images, compared with the pins
         run: |
           scripts/e2e-servers.sh --pull
-          for pin in $(scripts/e2e-servers.sh --pins); do
+          pins=$(scripts/e2e-servers.sh --pins)
+          for pin in $pins; do
             repo=${pin%%[:@]*}
             case "$repo" in */navidrome) latest=$NAVIDROME_IMAGE ;; *) latest=$GONIC_IMAGE ;; esac
             digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "$latest")
@@ -146,7 +148,7 @@ jobs:
             if [ "$digest" = "${pin#*@}" ]; then
               echo "$repo: the pin is the newest image"
             else
-              echo "::notice title=Newer $repo::$latest is $digest; scripts/e2e-servers.sh pins ${pin#*/}"
+              echo "::notice title=Newer $repo::$latest is $digest; scripts/e2e-servers.Dockerfile pins ${pin#*/}"
             fi
           done
       - run: scripts/e2e-servers.sh cargo test --workspace
