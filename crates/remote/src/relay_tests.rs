@@ -709,3 +709,120 @@ async fn tokens_for_the_server_and_the_library_are_apart() {
         44
     );
 }
+
+/// Accepts any certificate: the tests below are about time, not about trust.
+#[derive(Debug)]
+struct AnyCertificate;
+
+impl rustls::client::danger::ServerCertVerifier for AnyCertificate {
+    fn verify_server_cert(
+        &self,
+        _: &rustls::pki_types::CertificateDer<'_>,
+        _: &[rustls::pki_types::CertificateDer<'_>],
+        _: &rustls::pki_types::ServerName<'_>,
+        _: &[u8],
+        _: rustls::pki_types::UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        Ok(rustls::client::danger::ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _: &[u8],
+        _: &rustls::pki_types::CertificateDer<'_>,
+        _: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        _: &[u8],
+        _: &rustls::pki_types::CertificateDer<'_>,
+        _: &rustls::DigitallySignedStruct,
+    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        rustls::crypto::aws_lc_rs::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+/// A TLS connection to the relay at `port`, as anyone in the network can open one.
+async fn tls_to(port: u16) -> tokio_rustls::client::TlsStream<tokio::net::TcpStream> {
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .expect("TLS versions")
+    .dangerous()
+    .with_custom_certificate_verifier(Arc::new(AnyCertificate))
+    .with_no_client_auth();
+    let tcp = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("connect");
+    tokio_rustls::TlsConnector::from(Arc::new(config))
+        .connect("127.0.0.1".try_into().expect("name"), tcp)
+        .await
+        .expect("TLS")
+}
+
+/// Red team (R2): the relay has [`limits::RELAY_CONNECTIONS`](crate::limits) places, so a
+/// device that holds connections open could keep the TV out. One that is silent after TLS,
+/// silent after an answer or sends its request a byte at a time is let go within the
+/// handshake time.
+#[tokio::test]
+async fn silent_and_slow_connections_are_let_go() {
+    let s = setup().await;
+    ping_answers(&s.server).await;
+    let token = s.relay.grant("tv-1").expect("grant");
+    let deadline = crate::limits::HANDSHAKE_TIME + std::time::Duration::from_secs(3);
+    let closed = |r: Result<std::io::Result<usize>, tokio::time::error::Elapsed>| {
+        matches!(r, Ok(Ok(0) | Err(_)))
+    };
+
+    let mut silent = tls_to(s.relay.port()).await;
+    let mut answered = tls_to(s.relay.port()).await;
+    let mut slow = tls_to(s.relay.port()).await;
+    let request = format!(
+        "GET /rest/ping?apiKey={}&f=json HTTP/1.1\r\nhost: relay\r\n\r\n",
+        token.0
+    );
+    answered
+        .write_all(request.as_bytes())
+        .await
+        .expect("request");
+    let mut buf = vec![0; 4096];
+    let n = answered.read(&mut buf).await.expect("answer");
+    assert!(buf[..n].starts_with(b"HTTP/1.1 200"), "the TV is answered");
+
+    let dribble = tokio::spawn(async move {
+        for b in b"GET /rest/ping?apiKey=".iter().cycle() {
+            if slow.write_all(&[*b]).await.is_err() || slow.flush().await.is_err() {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
+        false
+    });
+    let started = std::time::Instant::now();
+    assert!(
+        closed(tokio::time::timeout(deadline, silent.read(&mut buf)).await),
+        "silent after TLS"
+    );
+    assert!(
+        closed(tokio::time::timeout(deadline, answered.read(&mut buf)).await),
+        "silent after an answer"
+    );
+    assert!(
+        tokio::time::timeout(deadline + std::time::Duration::from_secs(2), dribble)
+            .await
+            .expect("the slow request is cut off")
+            .expect("task"),
+        "a byte at a time"
+    );
+    assert!(started.elapsed() < deadline + std::time::Duration::from_secs(2));
+}
