@@ -29,14 +29,12 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
-  # The test servers Navidrome and gonic (scripts/e2e-servers.Dockerfile), every version.
+  # The test servers Navidrome and gonic (scripts/e2e-servers.Dockerfile), every version, each in
+  # a pull request of its own, so that a release that breaks a test does not hold back the other.
   - package-ecosystem: docker
     directory: /scripts
     schedule:
       interval: weekly
-    groups:
-      servers:
-        patterns: ["*"]
 
   - package-ecosystem: cargo
     directory: /

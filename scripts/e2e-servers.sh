@@ -37,9 +37,9 @@ pinned() { # pin; prints a local reference to the image, pulled from the first s
   for round in 1 2 3; do
     for src in $(sources "$1"); do
       if out=$(docker pull -q "$src" 2>&1); then echo "$src"; return 0; fi
-      echo "Not from ${src%%/*} (${out##*$'\n'}), trying the next registry." >&2
+      echo "Not from ${src%%/*} (${out##*$'\n'})." >&2
     done
-    [ "$round" = 3 ] || sleep $((round * 20))
+    [ "$round" = 3 ] || { echo "Trying the registries again in $((round * 20)) s." >&2; sleep $((round * 20)); }
   done
   echo "no registry gave $1" >&2
   return 1

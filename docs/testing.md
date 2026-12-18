@@ -34,7 +34,7 @@ The versions are pinned to a digest in `scripts/e2e-servers.Dockerfile`, which n
 the script reads its `FROM` lines, and Dependabot moves them in a weekly pull request of their
 own. The script fetches a pinned image from this repository's packages on ghcr.io, else from
 `mirror.gcr.io`, and only last from Docker Hub, which often refuses GitHub's runners; a line
-"Not from ghcr.io …, trying the next registry" is no error. The packages
+"Not from ghcr.io (denied)." is no error when the next registry delivers. The packages
 `ghcr.io/fionapreroll/infrasonic-e2e-navidrome` and `-gonic` are unchanged copies of the
 upstream images (`e2e-images.yml` copies them, digest for digest), under the servers' own
 licences, GPL-3.0; their sources are [navidrome/navidrome](https://github.com/navidrome/navidrome)
