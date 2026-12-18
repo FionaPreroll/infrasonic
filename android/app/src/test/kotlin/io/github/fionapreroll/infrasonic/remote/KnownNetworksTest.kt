@@ -10,17 +10,20 @@ import org.junit.Test
 class KnownNetworksTest {
     @Test
     fun thePhoneTalksToTvsOnlyInAllowedNetworks() {
-        val home = KnownNetwork("Home", 1, "TV")
+        val home = listOf(KnownNetwork("Home", 1, "TV"))
         // Mobile data alone, or no network.
-        assertFalse(isAllowed<String>(null, null, listOf(home), emptySet()))
+        assertFalse(isAllowed<String>(emptyList(), home, emptySet()))
         // A known Wi-Fi, and one that is not.
-        assertTrue(isAllowed("net 1", "Home", listOf(home), emptySet()))
-        assertFalse(isAllowed("net 1", "Hotel guests", listOf(home), emptySet()))
+        assertTrue(isAllowed(listOf("net 1" to "Home"), home, emptySet()))
+        assertFalse(isAllowed(listOf("net 1" to "Hotel guests"), home, emptySet()))
         // A Wi-Fi whose name Android does not tell is never known, only allowed until the phone leaves it.
-        assertFalse(isAllowed("net 1", null, listOf(home), emptySet()))
-        assertTrue(isAllowed("net 1", null, listOf(home), setOf("net 1")))
-        assertFalse(isAllowed("net 2", null, listOf(home), setOf("net 1")))
-        assertTrue(isAllowed("net 2", "Hotel guests", emptyList(), setOf("net 2")))
+        assertFalse(isAllowed(listOf("net 1" to null), home, emptySet()))
+        assertTrue(isAllowed(listOf("net 1" to null), home, setOf("net 1")))
+        assertFalse(isAllowed(listOf("net 2" to null), home, setOf("net 1")))
+        assertTrue(isAllowed(listOf("net 2" to "Hotel guests"), emptyList(), setOf("net 2")))
+        // In two local networks at once (Wi-Fi and Ethernet), the search reaches both: both have to be allowed.
+        assertFalse(isAllowed(listOf("net 1" to "Home", "net 2" to null), home, emptySet()))
+        assertTrue(isAllowed(listOf("net 1" to "Home", "net 2" to null), home, setOf("net 2")))
     }
 
     @Test

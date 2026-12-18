@@ -94,27 +94,28 @@ class KnownNetworks(private val app: Context) {
     }
 
     /**
-     * Put the Wi-Fi the phone is in on the list, [pairedWith] a TV or allowed by the user; one whose name Android does
-     * not tell is allowed until the phone leaves it.
+     * Put the Wi-Fi networks the phone is in on the list, [pairedWith] a TV or allowed by the user; one whose name
+     * Android does not tell is allowed until the phone leaves it.
      */
     @MainThread
     fun remember(pairedWith: String? = null) {
-        val here = _here.value ?: return
-        val name = here.name
-        if (name == null) {
-            forNow += here.network
-        } else if (_known.value.none { it.name == name }) {
-            val (key, value) = stored(KnownNetwork(name, System.currentTimeMillis(), pairedWith))
-            prefs.edit { putString(key, value) }
-            _known.value = read()
+        for (here in up.values) {
+            val name = here.name
+            if (name == null) {
+                forNow += here.network
+            } else if (_known.value.none { it.name == name }) {
+                val (key, value) = stored(KnownNetwork(name, System.currentTimeMillis(), pairedWith))
+                prefs.edit { putString(key, value) }
+                _known.value = read()
+            }
         }
         update()
     }
 
-    /** Allow the network the phone is in until it leaves it. */
+    /** Allow the networks the phone is in until it leaves them. */
     @MainThread
     fun allowForNow() {
-        _here.value?.let { forNow += it.network }
+        forNow += up.keys
         update()
     }
 
@@ -128,16 +129,17 @@ class KnownNetworks(private val app: Context) {
     private fun read(): List<KnownNetwork> = prefs.all.mapNotNull { (key, value) -> knownNetwork(key, value) }.sortedBy { it.since }
 
     private fun update() {
-        val here = up.values.lastOrNull()
-        _here.value = here
-        _allowed.value = isAllowed(here?.network, here?.name, _known.value, forNow)
+        _here.value = up.values.lastOrNull()
+        // The discovery searches every local network at once: each of them has to be allowed.
+        _allowed.value = isAllowed(up.values.map { it.network to it.name }, _known.value, forNow)
     }
 
     /** Follow Wi-Fi and Ethernet networks, with the Wi-Fi's name where Android gives it ([NetworkCapabilities]). */
     private fun watch() {
         val cm = cm ?: return
+        // The networks stay as they are until the new callback reports them anew, with their names where Android
+        // tells them now: an app coming to the front must not close what is open for a moment.
         callback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
-        up.clear()
         val cb = if (Build.VERSION.SDK_INT >= 31) Watcher(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) else Watcher()
         callback = cb
         val request = NetworkRequest.Builder()
@@ -171,8 +173,8 @@ class KnownNetworks(private val app: Context) {
         }
 
         override fun onLost(network: Network) {
+            // From any callback, also one replaced meanwhile: a network that is gone stays gone.
             main.post {
-                if (callback !== this) return@post
                 up.remove(network)
                 forNow -= network
                 update()
@@ -197,11 +199,12 @@ class KnownNetworks(private val app: Context) {
 }
 
 /**
- * The one rule: the phone may talk to TVs in [network] if the user allowed it until the phone leaves it ([forNow]), or
- * if it is a Wi-Fi whose [name] Android tells and that is on the [known] list. No network (mobile data) never.
+ * The one rule: the phone may talk to TVs if it is in a local network and in each of its local [networks] (with their
+ * Wi-Fi names where Android tells them) the user allowed it until the phone leaves it ([forNow]), or it is a Wi-Fi on
+ * the [known] list. On mobile data alone never.
  */
-internal fun <N> isAllowed(network: N?, name: String?, known: List<KnownNetwork>, forNow: Set<N>): Boolean =
-    network != null && (network in forNow || (name != null && known.any { it.name == name }))
+internal fun <N> isAllowed(networks: List<Pair<N, String?>>, known: List<KnownNetwork>, forNow: Set<N>): Boolean =
+    networks.isNotEmpty() && networks.all { (network, name) -> network in forNow || (name != null && known.any { it.name == name }) }
 
 /** What Android says for a Wi-Fi's name it does not tell (WifiManager.UNKNOWN_SSID). */
 private const val UNKNOWN_SSID = "<unknown ssid>"
