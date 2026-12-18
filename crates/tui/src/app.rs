@@ -1152,7 +1152,11 @@ impl App {
                 KeyCode::Char(c) => input.push(c),
                 _ => {}
             },
-            Overlay::Confirm { .. } => match k.code {
+            // The song cache is asked about while J and Enter step its row: only y is a yes there.
+            Overlay::Confirm { action, .. } => match k.code {
+                KeyCode::Char('j' | 'J') | KeyCode::Enter if *action == ConfirmAction::CacheOff => {
+                    self.overlay = None;
+                }
                 KeyCode::Char('y' | 'Y' | 'j' | 'J') | KeyCode::Enter => {
                     if let Some(Overlay::Confirm { action, .. }) = self.overlay.take() {
                         self.confirmed(action);

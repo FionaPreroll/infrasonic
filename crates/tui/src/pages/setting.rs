@@ -211,11 +211,11 @@ fn next<T: Copy + PartialOrd>(values: &[T], current: T, by: isize) -> T {
     values[i.rem_euclid(values.len() as isize) as usize]
 }
 
-/// Like [`next`], but staying at the ends.
+/// Like [`next`], but staying at or beyond the ends: a step on never makes a value smaller.
 fn within<T: Copy + PartialOrd>(values: &[T], current: T, by: isize) -> T {
     let (first, last) = (values[0], values[values.len() - 1]);
     if (by > 0 && current >= last) || (by < 0 && current <= first) {
-        return if by > 0 { last } else { first };
+        return current;
     }
     next(values, current, by)
 }
@@ -247,9 +247,11 @@ mod tests {
         assert_eq!(c.offline.cache_mb, 0);
         Key::SongCache.step(&mut c, -1);
         assert_eq!(c.offline.cache_mb, 0);
-        // From config.toml, beyond the choices.
+        // From config.toml, beyond the choices: on stays, back goes to the largest choice.
         c.offline.cache_mb = 99_999;
         Key::SongCache.step(&mut c, 1);
+        assert_eq!(c.offline.cache_mb, 99_999);
+        Key::SongCache.step(&mut c, -1);
         assert_eq!(c.offline.cache_mb, 16384);
     }
 

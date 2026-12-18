@@ -166,8 +166,16 @@ async fn local_music_without_a_server() {
         h.key(KeyCode::Char('K'));
     }
     h.wait_for("Turn the song cache off?").await;
+    // The keys that step the row on leave the question: only y turns it off.
+    h.key(KeyCode::Char('J'));
+    h.key(KeyCode::Char('K'));
+    h.wait_for("Turn the song cache off?").await;
+    h.key(KeyCode::Enter);
+    assert!(h.app.overlay.is_none());
     let saved = Config::load(&h.dir.path().join("config.toml")).expect("saved");
     assert_eq!(saved.offline.cache_mb, 512);
+    h.key(KeyCode::Char('K'));
+    h.wait_for("Turn the song cache off?").await;
     h.key(KeyCode::Char('y'));
     h.settle().await;
     let saved = Config::load(&h.dir.path().join("config.toml")).expect("saved");
