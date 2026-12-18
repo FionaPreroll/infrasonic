@@ -31,8 +31,15 @@
 //! tailnet, the phone passes the TV's Subsonic requests on ([`relay`]).
 //!
 //! Everything a peer sends has limits ([`limits`]): frame sizes (4 KiB before a phone is
-//! known), the number and length of ids, connections, time.
+//! known), the number and length of ids, connections, time. The TV takes connections only from
+//! home-network addresses, gives one address only [`limits::HANDSHAKES_PER_PEER`] places before
+//! it said who it is, and lets pairings take turns, one at a time per address, with
+//! [`limits::PAIRING_CONFIRM_TIME`] for the confirmation, so a stranger cannot lock phones out.
+//!
+//! **Discovery**: the TV announces its name and id only while pairing is open; otherwise a
+//! [`Tag`] that only its paired phones recognize ([`discovery`]).
 
+pub mod discovery;
 mod identity;
 pub mod limits;
 mod link;
@@ -50,6 +57,7 @@ mod tls;
 mod tv;
 pub mod wire;
 
+pub use discovery::Tag;
 pub use link::Link;
 pub use pairing::Code;
 pub use phone::{Connection, PairedTv, Update, connect, pair};

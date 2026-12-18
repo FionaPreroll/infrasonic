@@ -37,8 +37,11 @@ player on GitHub Pages and `:snapshot`) as soon as they are on `main`.
   address in that network, takes TLS only from that TV (for IPv6 from its network; a token is
   needed all the same) and closes when the phone leaves the network. A TV gets the relay or the
   music on the phone only after a tap on the phone, the first time for each TV. A pairing link
-  from a QR code is taken only with an address of a home network. Details in
-  `crates/remote/src/lib.rs`.
+  from a QR code is taken only with an address of a home network. The TV answers only devices
+  of the home network, gives one device only two of its places for connections that have not
+  said who they are, and lets pairings take turns, so a stranger in the WLAN cannot lock phones
+  out. It announces its name only while pairing is open, otherwise a tag that changes every hour
+  and that only its paired phones recognize. Details in `crates/remote/src/lib.rs`.
 - **Updates.** The Android app installs an update only if its size and SHA-256 match the
   release's `version.json`, and Android only if it is signed with the same key. Release builds
   carry build provenance (`gh attestation verify FILE --repo FionaPreroll/infrasonic`).

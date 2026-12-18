@@ -57,7 +57,7 @@ sealed interface PlayingOn {
  * Wi-Fi, the TV or the phone asleep) is tried again, sooner when the network changes, for [GIVE_UP_MS].
  */
 class TvControl(private val app: Context, private val core: Infrasonic, private val player: PlayerController, private val scope: CoroutineScope) {
-    val discovery = TvDiscovery(app)
+    val discovery = TvDiscovery(app) { tag -> core.remoteFindTv(tag) }
     private val addresses = app.getSharedPreferences("remote", Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
 
