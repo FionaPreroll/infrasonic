@@ -45,11 +45,16 @@ their own, and only when a release is asked for. A release:
    moves the lines of its part from `Unreleased` under a heading with its tag and date, such as
    `## android-v0.1.0 - 2026-12-01`;
 2. raises the version in the same commit: `version` in the workspace `Cargo.toml` for the
-   desktop, terminal and web players, together with the `version` of the `infrasonic-*` entries in its
-   `[workspace.dependencies]`, `appVersion` in `android/app/build.gradle.kts` for the app
-   (versionCode is `X*10000 + Y*100 + Z`);
+   desktop and terminal players, together with the `version` of the `infrasonic-*` entries in its
+   `[workspace.dependencies]` (these are also the crates on crates.io); `version` in
+   `crates/web/Cargo.toml` for the web player, which has its own; `appVersion` in
+   `android/app/build.gradle.kts` for the app (versionCode is `X*10000 + Y*100 + Z`);
 3. pushes the tag: `vX.Y.Z` for the desktop and terminal players, `web-vX.Y.Z` for the web player,
-   `android-vX.Y.Z` for the app.
+   `android-vX.Y.Z` for the app. Each release workflow first checks that the tag and its version
+   agree.
+
+A web release thus leaves the crates' version alone, and a release of the desktop and terminal
+players leaves the web player's; "About infrasonic" in the web player shows its own version.
 
 The rolling builds get no heading in the changelog.
 
