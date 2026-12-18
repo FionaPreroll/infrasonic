@@ -175,10 +175,16 @@ pub enum PromptAction {
 /// Questions that need a yes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConfirmAction {
-    DeletePlaylist { id: String },
-    OverwritePlaylist { id: String },
+    DeletePlaylist {
+        id: String,
+    },
+    OverwritePlaylist {
+        id: String,
+    },
     LoadServerQueue,
     ClearCache,
+    /// The song cache set to "off", which deletes what it holds.
+    CacheOff,
 }
 
 /// An entry of the playlist picker.
@@ -1297,6 +1303,13 @@ impl App {
                     }
                 }
                 // What the cache takes up, in Settings › Offline and storage.
+                self.settings_refresh();
+            }
+            ConfirmAction::CacheOff => {
+                self.config.offline.cache_mb = 0;
+                self.session
+                    .apply(&self.config.playback, &self.config.offline);
+                self.save_config();
                 self.settings_refresh();
             }
         }

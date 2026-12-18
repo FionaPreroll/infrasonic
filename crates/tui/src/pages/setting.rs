@@ -159,7 +159,8 @@ impl Key {
                 o.download_bit_rate = cycle(&all, o.download_bit_rate, by);
             }
             Self::Preload => p.preload_songs = next(&PRELOAD_SONGS, p.preload_songs, by),
-            Self::SongCache => o.cache_mb = next(&CACHE_MB, o.cache_mb, by),
+            // No wrap: from the largest size one step on would delete the cache.
+            Self::SongCache => o.cache_mb = within(&CACHE_MB, o.cache_mb, by),
         }
     }
 }
@@ -210,6 +211,15 @@ fn next<T: Copy + PartialOrd>(values: &[T], current: T, by: isize) -> T {
     values[i.rem_euclid(values.len() as isize) as usize]
 }
 
+/// Like [`next`], but staying at the ends.
+fn within<T: Copy + PartialOrd>(values: &[T], current: T, by: isize) -> T {
+    let (first, last) = (values[0], values[values.len() - 1]);
+    if (by > 0 && current >= last) || (by < 0 && current <= first) {
+        return if by > 0 { last } else { first };
+    }
+    next(values, current, by)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,6 +234,23 @@ mod tests {
         assert_eq!(next(&SEEK_STEPS, 12, -1), 10);
         assert_eq!(next(&SEEK_STEPS, 90, 1), 5);
         assert_eq!(next(&SEEK_STEPS, 1, -1), 60);
+    }
+
+    #[test]
+    fn the_song_cache_stays_at_the_ends() {
+        let mut c = Config::default();
+        c.offline.cache_mb = 16384;
+        Key::SongCache.step(&mut c, 1);
+        assert_eq!(c.offline.cache_mb, 16384);
+        c.offline.cache_mb = 512;
+        Key::SongCache.step(&mut c, -1);
+        assert_eq!(c.offline.cache_mb, 0);
+        Key::SongCache.step(&mut c, -1);
+        assert_eq!(c.offline.cache_mb, 0);
+        // From config.toml, beyond the choices.
+        c.offline.cache_mb = 99_999;
+        Key::SongCache.step(&mut c, 1);
+        assert_eq!(c.offline.cache_mb, 16384);
     }
 
     #[test]

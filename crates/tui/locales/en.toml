@@ -197,6 +197,7 @@ overwrite_playlist = "Replace the songs of playlist “{name}” with the queue?
 delete_playlist = "Delete playlist “{name}”?"
 load_server_queue = "Replace the queue with the one saved on the server?"
 clear_cache = "Delete all cached songs? Pinned songs stay."
+cache_off = "Turn the song cache off? The cached songs are deleted; pinned songs stay."
 
 [picker]
 title = "Add {n} songs to"

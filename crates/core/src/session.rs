@@ -734,4 +734,63 @@ mod tests {
         assert_eq!(session.cache().map(|c| c.max_bytes()), Some(512 << 20));
         assert_eq!(session.playback_config(), playback);
     }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn songs_stream_and_are_kept_as_applied() {
+        let client = Client::builder("http://local.invalid", Auth::ApiKey { key: "k".into() })
+            .build()
+            .expect("client");
+        let spec = OutputSpec {
+            sample_rate: 48_000,
+            channels: 2,
+        };
+        let (session, _events) = Session::with_client(
+            client,
+            ServerInfo::default(),
+            "test",
+            Playback::default(),
+            Box::new(NullOutputFactory::new(spec, 1.0)),
+        );
+        let at = |kbps: u32, format: &str| StreamOptions {
+            max_bit_rate: Some(kbps),
+            format: Some(format.into()),
+            ..StreamOptions::default()
+        };
+        let files = stream_options(0, "opus");
+        assert_eq!(files.format.as_deref(), Some("raw"));
+        assert_eq!(
+            session.provider.options(),
+            (files.clone(), Some(files.clone()))
+        );
+
+        let mut playback = Playback {
+            max_bit_rate: 320,
+            mobile_bit_rate: Some(96),
+            format: "opus".into(),
+            ..Playback::default()
+        };
+        let mut offline = Offline::default();
+        session.apply(&playback, &offline);
+        assert_eq!(
+            session.provider.options(),
+            (at(320, "opus"), Some(at(320, "opus")))
+        );
+        // On mobile data songs stream in the mobile bit rate; kept songs stay at the Wi-Fi one.
+        session.set_metered(true);
+        assert_eq!(
+            session.provider.options(),
+            (at(96, "opus"), Some(at(320, "opus")))
+        );
+        offline.download_bit_rate = Some(0);
+        session.apply(&playback, &offline);
+        assert_eq!(
+            session.provider.options(),
+            (at(96, "opus"), Some(files.clone()))
+        );
+        session.set_metered(false);
+        playback.max_bit_rate = 0;
+        offline.download_bit_rate = Some(128);
+        session.apply(&playback, &offline);
+        assert_eq!(session.provider.options(), (files, Some(at(128, "opus"))));
+    }
 }

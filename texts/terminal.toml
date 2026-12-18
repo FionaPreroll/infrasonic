@@ -247,6 +247,10 @@ clear_cache = [
     "Delete all cached songs? Pinned songs stay.",
     "Alle zwischengespeicherten Titel löschen? Gepinnte bleiben.",
 ]
+cache_off = [
+    "Turn the song cache off? The cached songs are deleted; pinned songs stay.",
+    "Titel-Cache ausschalten? Die zwischengespeicherten Titel werden gelöscht, gepinnte bleiben.",
+]
 
 [picker]
 title = ["Add {n} songs to", "{n} Titel hinzufügen zu"]

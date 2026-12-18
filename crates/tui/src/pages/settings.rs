@@ -417,8 +417,21 @@ impl App {
     }
 
     /// Step a setting on (1) or back (-1), and hand the settings to the session.
+    /// The song cache asks before it goes off, which deletes what it holds.
     fn setting_changed(&mut self, key: Key, by: isize) {
-        key.step(&mut self.config, by);
+        let mut stepped = self.config.clone();
+        key.step(&mut stepped, by);
+        if key == Key::SongCache
+            && stepped.offline.cache_mb == 0
+            && self.config.offline.cache_mb > 0
+        {
+            self.overlay = Some(Overlay::Confirm {
+                text: t!("confirm.cache_off").into(),
+                action: ConfirmAction::CacheOff,
+            });
+            return;
+        }
+        self.config = stepped;
         self.session
             .apply(&self.config.playback, &self.config.offline);
         match key {
