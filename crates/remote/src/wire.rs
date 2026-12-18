@@ -448,7 +448,7 @@ impl EqualizerCommand {
     fn check(&self) -> Result<(), String> {
         match self {
             Self::Preset { id } | Self::Delete { id } => check_len("preset", id, limits::ID_LEN),
-            Self::Levels { gains, .. } => check_bands(gains),
+            Self::Levels { preamp, gains } => check_bands(*preamp, gains),
             Self::Save { name } => check_name(name),
             Self::Enable { .. } => Ok(()),
         }
@@ -508,7 +508,7 @@ impl EqualizerState {
     }
 
     fn check(&self) -> Result<(), String> {
-        check_bands(&self.gains)?;
+        check_bands(self.preamp, &self.gains)?;
         if self.presets.len() > limits::EQ_PRESETS {
             return Err(format!("more than {} presets", limits::EQ_PRESETS));
         }
@@ -694,9 +694,14 @@ fn check_hex(s: &str, bytes: usize) -> Result<(), String> {
     Ok(())
 }
 
-fn check_bands(gains: &[f32]) -> Result<(), String> {
+/// The preamp and one gain per band, each a number: JSON reads one beyond `f32` as infinity,
+/// which it cannot write again.
+fn check_bands(preamp: f32, gains: &[f32]) -> Result<(), String> {
     if gains.len() != limits::EQ_BANDS {
         return Err(format!("{} bands, not {}", gains.len(), limits::EQ_BANDS));
+    }
+    if !preamp.is_finite() || !gains.iter().all(|g| g.is_finite()) {
+        return Err("a level that is no finite number".into());
     }
     Ok(())
 }
@@ -786,6 +791,26 @@ mod tests {
         };
         let json = serde_json::to_vec(&fixed).expect("json");
         assert_eq!(Message::decode(&json).expect("decode"), fixed);
+    }
+
+    #[test]
+    fn levels_beyond_f32_are_refused() {
+        let gains = ["0"; limits::EQ_BANDS].join(",");
+        for (preamp, first) in [("1e39", "0"), ("0", "-1e39")] {
+            let gains = gains.replacen('0', first, 1);
+            let request = format!(
+                r#"{{"type":"equalizer","command":{{"type":"levels","preamp":{preamp},"gains":[{gains}]}}}}"#
+            );
+            assert!(Request::decode(request.as_bytes()).is_err(), "{request}");
+        }
+        let fine = format!(
+            r#"{{"type":"equalizer","command":{{"type":"levels","preamp":-3.5,"gains":[{gains}]}}}}"#
+        );
+        let read = Request::decode(fine.as_bytes()).expect("read");
+        assert_eq!(
+            Request::decode(&read.encode().expect("write")[4..]).expect("again"),
+            read
+        );
     }
 
     #[test]

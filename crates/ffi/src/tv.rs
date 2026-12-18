@@ -576,7 +576,6 @@ pub fn tv_protocol_versions() -> String {
 }
 
 /// The pairing link in `link` (from a QR code), if it is one.
-
 #[uniffi::export]
 pub fn remote_parse_link(link: String) -> Option<TvLink> {
     remote::Link::parse(&link).map(|l| TvLink {
