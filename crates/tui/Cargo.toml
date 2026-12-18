@@ -24,6 +24,7 @@ keyring = ["infrasonic-core/keyring"]
 infrasonic-core.workspace = true
 infrasonic-engine = { workspace = true, features = ["cpal-output"] }
 infrasonic-subsonic.workspace = true
+infrasonic-text.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 tokio = { workspace = true, features = ["fs"] }

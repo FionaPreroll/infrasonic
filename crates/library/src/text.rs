@@ -10,14 +10,11 @@ use unicode_normalization::char::is_combining_mark;
 /// The longest value kept of a tag, in characters.
 pub(crate) const MAX_VALUE_CHARS: usize = 1024;
 
-/// A tag value as it is shown: trimmed, without control characters, mojibake repaired, at most
-/// [`MAX_VALUE_CHARS`] long. `None` if nothing is left.
+/// A tag value as it is shown: one line, trimmed, without the characters
+/// [`infrasonic_text::is_hidden`] keeps out, mojibake repaired, at most [`MAX_VALUE_CHARS`] long.
+/// `None` if nothing is left.
 pub(crate) fn clean(raw: &str) -> Option<String> {
-    let text: String = raw
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(MAX_VALUE_CHARS)
-        .collect();
+    let text = infrasonic_text::line(raw, MAX_VALUE_CHARS);
     let text = text.trim();
     if text.is_empty() {
         return None;

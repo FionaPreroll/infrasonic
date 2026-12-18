@@ -24,12 +24,7 @@ pub mod worker;
 /// the places outside the page that show a server's names: the window title and the system's
 /// media controls. Firefox and WebKit pass them on as they are.
 pub fn plain(s: &str) -> String {
-    s.chars()
-        .filter(|&c| {
-            !c.is_control()
-                && !matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
-        .collect()
+    infrasonic_text::line(s, usize::MAX)
 }
 
 #[cfg(test)]

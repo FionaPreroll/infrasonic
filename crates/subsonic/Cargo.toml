@@ -14,6 +14,7 @@ categories = ["api-bindings", "multimedia::audio", "web-programming::http-client
 include = ["src/", "README.md", "LICENSE"]
 
 [dependencies]
+infrasonic-text.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

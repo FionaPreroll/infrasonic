@@ -213,8 +213,8 @@ pub fn lyrics<R: Read + Seek + Send + Sync>(mut reader: R, name: &str) -> Result
     Ok(text.and_then(|t| clean_lyrics(t.as_bytes())))
 }
 
-/// Lyrics text: without control characters but line breaks, cut at [`MAX_LYRICS`] bytes,
-/// `None` if empty. Also for the bytes of an `.lrc` file (UTF-8, else Latin-1).
+/// Lyrics text: without the characters [`infrasonic_text::is_hidden`] keeps out but line breaks,
+/// cut at [`MAX_LYRICS`] bytes, `None` if empty. Also for the bytes of an `.lrc` file (UTF-8, else Latin-1).
 pub fn clean_lyrics(bytes: &[u8]) -> Option<String> {
     let bytes = &bytes[..bytes.len().min(MAX_LYRICS)];
     let text = match std::str::from_utf8(bytes) {
@@ -225,11 +225,7 @@ pub fn clean_lyrics(bytes: &[u8]) -> Option<String> {
         }
         Err(_) => bytes.iter().map(|b| char::from(*b)).collect(),
     };
-    let text: String = text
-        .trim_start_matches('\u{feff}')
-        .chars()
-        .filter(|c| !c.is_control() || *c == '\n')
-        .collect();
+    let text = infrasonic_text::lines(&text, usize::MAX);
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_string())
 }
