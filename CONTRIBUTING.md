@@ -29,17 +29,32 @@ Run the checks of the part you changed, as CI runs them:
 | `Cargo.toml` or `Cargo.lock` | also `cargo deny check` |
 | An Android dependency | `scripts/gradle-verification.sh`, and commit `android/gradle/verification-metadata.xml` with it |
 | `texts/` | `python3 texts/texts.py` |
+| `changelog.d/` or `scripts/changelog.py` | `python3 scripts/changelog.py --check`, and for the script `python3 scripts/test_changelog.py` |
 | `design/tokens.toml` | `python3 design/tokens.py` |
 | The starter presets, `figtree.ttf` or the web player's icon | `scripts/desktop-assets.sh` (the desktop player builds in copies) |
 
 ## Changelog
 
-A change that users notice adds itself to [CHANGELOG.md](CHANGELOG.md), under `## [Unreleased]`,
-in `### Added`, `### Changed`, `### Fixed` or `### Removed`, in the same pull request. Write it
-for users, starting with the part it is about: `Terminal player:`, `Web player:`, `Android:`,
-`Desktop player:`, or `All players:` for the engine and the shared crates. Changes only
-developers notice (tests, tooling, CI, refactoring) need no entry. Releases are described in
-[docs/ci.md](docs/ci.md#releases).
+A change that users notice adds a file to [changelog.d/](changelog.d/) in the same pull request,
+named like its branch without `feature/` or `fix/`: `feature/fold_albums` adds
+`changelog.d/fold_albums.md`. It does not edit [CHANGELOG.md](CHANGELOG.md), where pull requests
+made side by side would collide; a release folds the files in. A file holds a heading
+`### Added`, `### Changed`, `### Removed`, `### Fixed` or `### Security`, then the entries as they
+will stand in CHANGELOG.md; a change that both adds and fixes something has both headings:
+
+```markdown
+### Added
+
+- Desktop player: the album lists below Albums fold away with the arrow beside it, and the
+  albums page then shows them as chips.
+```
+
+Write an entry for users, starting with the part it is about: `Terminal player:`, `Web player:`,
+`Android:`, `Desktop player:`, or `All players:` for the engine and the shared crates; a longer
+entry goes on in lines that start with two spaces. `python3 scripts/changelog.py --check` (CI
+runs it) checks the files, and `python3 scripts/changelog.py` shows Unreleased as it will read
+with them. Changes only developers notice (tests, tooling, CI, refactoring) need no entry.
+Releases are described in [docs/ci.md](docs/ci.md#releases).
 
 ## Documentation
 
