@@ -12,6 +12,14 @@
 //! The id is no secret: the TV shows its key to anyone who opens TLS to it, and the id is the
 //! key's hash. A device that connects once can recognize the tag from then on. What the tag
 //! keeps out of the air is the TV's name and its id, not the TV from a device that talks to it.
+//!
+//! Every announcement also carries the protocol versions the TV speaks, as `v=1-2`
+//! ([`crate::VERSIONS`]); TVs before version 2 announce none. It lets a phone tell that one of
+//! the apps needs an update before it connects, and a later change of the announcement itself
+//! be told apart. It is the same for every TV with the same app, so it tells a listener no more
+//! than that the app runs. Like the rest of the announcement anyone can send it: it is for
+//! telling the user something, never for choosing what to speak or for leaving out a check. The
+//! hello inside TLS decides ([`crate::wire`]).
 
 use crate::phone::PairedTv;
 

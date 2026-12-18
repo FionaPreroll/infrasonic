@@ -2,16 +2,16 @@
 //! A paired TV that lies: what it sends a phone stays within the limits on the phone, and a
 //! flood of messages does not pile up there.
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use infrasonic_engine::{QueueEntry, Snapshot, Track};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::server::TlsStream;
 
 use crate::identity::Identity;
-use crate::wire::{self, Answer, Hello, Message, Secret, State, Wire as _};
+use crate::wire::{
+    self, Answer, Hello, Message, QueueEntry, Secret, Snapshot, State, Track, Wire as _,
+};
 use crate::*;
 
 /// A TV with a key of its own that speaks the protocol as it likes, and the phone's record of it.
@@ -44,28 +44,37 @@ impl LyingTv {
 
     /// The phone's connection: its hello read, `state` sent as the welcome.
     async fn accept(&self, state: State) -> TlsStream<TcpStream> {
+        self.accept_as(VERSIONS.newest, state).await.0
+    }
+
+    /// The same as a TV of protocol `version`; also the phone's hello.
+    async fn accept_as(&self, version: u32, state: State) -> (TlsStream<TcpStream>, Hello) {
         let (tcp, _) = self.listener.accept().await.expect("accept");
         let mut tls = self.acceptor.accept(tcp).await.expect("tls");
-        let _: Hello = wire::read_message(&mut tls, limits::FRAME_BEFORE_AUTH)
+        let hello: Hello = wire::read_message(&mut tls, limits::FRAME_BEFORE_AUTH)
             .await
             .expect("hello");
         let welcome = Answer::Welcome {
-            version: PROTOCOL_VERSION,
+            version,
             tv: "Living room".into(),
             state,
         };
         wire::write(&mut tls, &welcome.encode().expect("encode"))
             .await
             .expect("welcome");
-        tls
+        (tls, hello)
     }
 }
 
 fn entry(uid: u64, text: &str) -> QueueEntry {
-    let mut track = Track::new(text, text);
-    track.artist = text.into();
-    track.album = text.into();
-    track.cover_art = Some(text.into());
+    let track = Track {
+        id: text.into(),
+        title: text.into(),
+        artist: text.into(),
+        album: text.into(),
+        cover_art: Some(text.into()),
+        ..Track::default()
+    };
     QueueEntry { uid, track }
 }
 
@@ -80,7 +89,7 @@ fn huge_state() -> State {
         snapshot: Snapshot {
             current: Some(entry(0, &long)),
             current_index: Some(1_000_000),
-            queue: Arc::new(queue),
+            queue,
             ..Snapshot::default()
         },
         visualizer: VisualizerState {
@@ -92,7 +101,7 @@ fn huge_state() -> State {
     }
 }
 
-fn within_limits(state: &State) {
+fn within_limits(state: &TvState) {
     let s = &state.snapshot;
     assert!(s.queue.len() <= limits::QUEUE, "{} songs", s.queue.len());
     assert!(
@@ -146,7 +155,7 @@ async fn a_lying_tvs_state_is_cut_to_the_limits() {
             state: huge_state(),
         },
         Message::Event {
-            event: infrasonic_engine::Event::QueueChanged,
+            event: wire::Event::QueueChanged,
             status: huge_state().snapshot,
         },
         Message::Visualizer {
@@ -156,11 +165,11 @@ async fn a_lying_tvs_state_is_cut_to_the_limits() {
             message: "p".repeat(100_000),
         },
         Message::Event {
-            event: infrasonic_engine::Event::Error("e".repeat(100_000)),
+            event: wire::Event::Error("e".repeat(100_000)),
             status: huge_state().snapshot,
         },
         Message::Event {
-            event: infrasonic_engine::Event::Unplayable {
+            event: wire::Event::Unplayable {
                 track: entry(1, &"u".repeat(1000)).track,
                 damaged: false,
             },
@@ -188,8 +197,8 @@ async fn a_lying_tvs_state_is_cut_to_the_limits() {
                 )
             }
             Update::Event(infrasonic_engine::Event::Unplayable { track, .. }) => {
-                let mut state = State::default();
-                state.snapshot.current = Some(QueueEntry { uid: 1, track });
+                let mut state = TvState::default();
+                state.snapshot.current = Some(infrasonic_engine::QueueEntry { uid: 1, track });
                 within_limits(&state);
             }
             Update::Closed(reason) => panic!("the phone hung up: {reason:?}"),
@@ -197,17 +206,21 @@ async fn a_lying_tvs_state_is_cut_to_the_limits() {
         }
     }
 
-    // A resume point is the TV's own business: the phone passes none on.
-    let resume = Message::Event {
-        event: infrasonic_engine::Event::ResumePoint {
-            id: "r".repeat(100_000),
-            position: Some(1.0),
-        },
-        status: Snapshot::default(),
-    };
-    wire::write(&mut tv_side, &resume.encode().expect("encode"))
-        .await
-        .expect("send");
+    // A resume point is the TV's own business, and an event of a newer TV unknown here: the
+    // phone passes neither on, and no text of theirs.
+    for event in [
+        format!(
+            r#"{{"ResumePoint":{{"id":"{}","position":1.0}}}}"#,
+            "r".repeat(100_000)
+        ),
+        format!(r#"{{"Confetti":"{}"}}"#, "c".repeat(100_000)),
+    ] {
+        let status = serde_json::to_string(&Snapshot::default()).expect("json");
+        let json = format!(r#"{{"type":"event","event":{event},"status":{status}}}"#);
+        let mut frame = (json.len() as u32).to_be_bytes().to_vec();
+        frame.extend(json.as_bytes());
+        wire::write(&mut tv_side, &frame).await.expect("send");
+    }
     let problem = Message::Problem {
         message: "after".into(),
     };
@@ -264,4 +277,46 @@ async fn a_flood_from_a_tv_does_not_pile_up_on_the_phone() {
         updates.len()
     );
     assert!(connection.is_open());
+}
+
+#[tokio::test]
+async fn a_phone_talks_to_a_tv_of_version_1_and_not_to_a_newer_one_it_does_not_speak() {
+    let tv = LyingTv::start().await;
+    let addr = tv.listener.local_addr().expect("addr");
+    let (phone, tv_side) =
+        tokio::join!(connect(addr, &tv.paired), tv.accept_as(1, State::default()));
+    let (connection, mut updates) = phone.expect("connect");
+    let (mut tv_side, hello) = tv_side;
+    // A TV of version 1 sees `version` 1, which is all it checks.
+    assert!(
+        matches!(hello, Hello::Hello { version: 1, .. }),
+        "{hello:?}"
+    );
+    // What it sends, as its engine wrote it.
+    let event = r#"{"type":"event","event":{"VolumeChanged":30},"status":{"state":"Paused","current":null,"current_index":null,"position":0.0,"duration":null,"volume":30,"repeat":"Off","queue":[],"underruns":0,"replay_gain_db":null}}"#;
+    let mut frame = (event.len() as u32).to_be_bytes().to_vec();
+    frame.extend(event.as_bytes());
+    wire::write(&mut tv_side, &frame).await.expect("send");
+    let update = tokio::time::timeout(Duration::from_secs(10), updates.recv())
+        .await
+        .expect("in time")
+        .expect("an update");
+    assert_eq!(
+        update,
+        Update::Event(infrasonic_engine::Event::VolumeChanged(30))
+    );
+    assert_eq!(
+        connection.state().snapshot.state,
+        infrasonic_engine::PlayState::Paused
+    );
+
+    // A TV that speaks only versions after this build's is refused by the phone.
+    let (phone, _) = tokio::join!(
+        connect(addr, &tv.paired),
+        tv.accept_as(VERSIONS.newest + 1, State::default())
+    );
+    assert!(
+        matches!(phone, Err(Error::Refused(wire::Refusal::Version))),
+        "{phone:?}"
+    );
 }

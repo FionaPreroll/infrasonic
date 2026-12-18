@@ -25,6 +25,7 @@ import io.github.fionapreroll.infrasonic.core.TvEvent
 import io.github.fionapreroll.infrasonic.core.TvException
 import io.github.fionapreroll.infrasonic.core.TvListener
 import io.github.fionapreroll.infrasonic.core.logMessage
+import io.github.fionapreroll.infrasonic.core.tvProtocolVersions
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.playback.EqLevels
 import io.github.fionapreroll.infrasonic.playback.PlaybackService
@@ -135,6 +136,7 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
             info.setAttribute(NONCE_ATTRIBUTE, tag.nonce)
             info.setAttribute(TAG_ATTRIBUTE, tag.hash)
         }
+        info.setAttribute(VERSIONS_ATTRIBUTE, tvProtocolVersions())
         return info
     }
 
