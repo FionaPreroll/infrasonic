@@ -3950,6 +3950,7 @@ dependencies = [
  "infrasonic-e2e",
  "infrasonic-engine",
  "infrasonic-subsonic",
+ "infrasonic-text",
  "tokio",
  "tracing",
  "tracing-subscriber",

@@ -18,9 +18,10 @@ const SONGS: TableDefinition<&str, &[u8]> = TableDefinition::new("songs");
 const SIDECARS: TableDefinition<&str, &[u8]> = TableDefinition::new("sidecars");
 /// `"version"` → [`VERSION`]: an index of another version is scanned again from scratch.
 const META: TableDefinition<&str, u32> = TableDefinition::new("meta");
-/// 2: songs note why their tags could not be read ([`Song::unreadable`]); an index of version 1
-/// keeps its songs, and the next scan reads every file once more to find them.
-const VERSION: u32 = 2;
+/// 2: songs note why their tags could not be read ([`Song::unreadable`]). 3: tags are cleaned by
+/// `infrasonic_text`, without the marks that turn text around. An index of version 1 or 2 keeps
+/// its songs, and the next scan reads every file once more.
+const VERSION: u32 = 3;
 /// Songs read between two commits of a scan, so that a scan cut short keeps most of its work.
 const COMMIT_EVERY: usize = 500;
 /// The most songs a library holds; a listing beyond it is cut off.
@@ -124,7 +125,7 @@ impl Index {
         {
             let mut meta = txn.open_table(META).map_err(db)?;
             let version = meta.get("version").map_err(db)?.map(|v| v.value());
-            reread = version == Some(1);
+            reread = matches!(version, Some(1 | 2));
             if version != Some(VERSION) && !reread {
                 txn.delete_table(SONGS).map_err(db)?;
                 txn.delete_table(SIDECARS).map_err(db)?;
@@ -575,34 +576,41 @@ mod tests {
     }
 
     #[test]
-    fn an_index_of_version_1_reads_every_file_again_and_keeps_when_it_was_added() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("index.redb");
-        let roots = vec!["r".to_string()];
-        let mut index = Index::open(&path).unwrap();
-        index
-            .scan(&roots, vec![entry("r", "a.mp3", 1)], 10, no_audio)
-            .unwrap();
-        // As version 1 wrote it: no reason for the tags it could not read.
-        let mut song = index.get(&song_id("r", "a.mp3")).unwrap().clone();
-        song.unreadable = None;
-        index.write(vec![song], &[]).unwrap();
-        let txn = index.db.begin_write().unwrap();
-        txn.open_table(META).unwrap().insert("version", 1).unwrap();
-        txn.commit().unwrap();
-        drop(index);
+    fn an_older_index_reads_every_file_again_and_keeps_when_it_was_added() {
+        // 1: before the reasons for unreadable tags; 2: before tags lost the marks that turn
+        // text around.
+        for old in [1, 2] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("index.redb");
+            let roots = vec!["r".to_string()];
+            let mut index = Index::open(&path).unwrap();
+            index
+                .scan(&roots, vec![entry("r", "a.mp3", 1)], 10, no_audio)
+                .unwrap();
+            // As the old version wrote it: no reason for the tags it could not read.
+            let mut song = index.get(&song_id("r", "a.mp3")).unwrap().clone();
+            song.unreadable = None;
+            index.write(vec![song], &[]).unwrap();
+            let txn = index.db.begin_write().unwrap();
+            txn.open_table(META)
+                .unwrap()
+                .insert("version", old)
+                .unwrap();
+            txn.commit().unwrap();
+            drop(index);
 
-        let mut index = Index::open(&path).unwrap();
-        assert_eq!(index.len(), 1);
-        assert_eq!(index.to_read(&[entry("r", "a.mp3", 1)]), 1);
-        index
-            .scan(&roots, vec![entry("r", "a.mp3", 1)], 20, no_audio)
-            .unwrap();
-        let a = index.get(&song_id("r", "a.mp3")).unwrap();
-        assert_eq!((a.added, a.unreadable.is_some()), (10, true));
-        drop(index);
-        let index = Index::open(&path).unwrap();
-        assert_eq!(index.to_read(&[entry("r", "a.mp3", 1)]), 0);
+            let mut index = Index::open(&path).unwrap();
+            assert_eq!(index.len(), 1, "version {old}");
+            assert_eq!(index.to_read(&[entry("r", "a.mp3", 1)]), 1, "version {old}");
+            index
+                .scan(&roots, vec![entry("r", "a.mp3", 1)], 20, no_audio)
+                .unwrap();
+            let a = index.get(&song_id("r", "a.mp3")).unwrap();
+            assert_eq!((a.added, a.unreadable.is_some()), (10, true));
+            drop(index);
+            let index = Index::open(&path).unwrap();
+            assert_eq!(index.to_read(&[entry("r", "a.mp3", 1)]), 0);
+        }
     }
 
     #[test]

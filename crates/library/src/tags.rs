@@ -330,6 +330,11 @@ mod tests {
         );
         assert_eq!(clean_lyrics(b"Gr\xfc\xdfe"), Some("Gr\u{fc}\u{df}e".into()));
         assert_eq!(clean_lyrics(" \n ".as_bytes()), None);
+        // No escape sequences and nothing turned around; right-to-left marks stay.
+        assert_eq!(
+            clean_lyrics("a\u{1b}[2J\u{202e}b\tc\n\u{5e9}\u{200f}!".as_bytes()),
+            Some("a[2Jb c\n\u{5e9}\u{200f}!".into())
+        );
         let long = "ä".repeat(MAX_LYRICS);
         assert_eq!(
             clean_lyrics(long.as_bytes()).map(|t| t.len()),

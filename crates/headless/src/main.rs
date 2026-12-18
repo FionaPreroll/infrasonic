@@ -42,7 +42,10 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
         Err(e) => {
-            eprintln!("infrasonic-headless: {e:#}");
+            eprintln!(
+                "infrasonic-headless: {}",
+                infrasonic_text::lines(&format!("{e:#}"), usize::MAX)
+            );
             ExitCode::FAILURE
         }
     }
