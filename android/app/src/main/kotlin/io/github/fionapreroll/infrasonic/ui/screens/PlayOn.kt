@@ -265,8 +265,8 @@ private fun pairingError(context: Context, e: TvException): String = when (e) {
 }
 
 /**
- * The phone's dialogs for TVs, wherever the app is: pairing from a TV's link (its QR code, opened by the camera), and
- * handing a TV without a server this phone's.
+ * The phone's dialogs for TVs, wherever the app is: pairing from a TV's link (its QR code, opened by the camera),
+ * handing a TV without a server this phone's, and letting a TV play the music on this phone.
  */
 @Composable
 fun PlayOnDialogs() {
@@ -280,7 +280,22 @@ fun PlayOnDialogs() {
         }
     }
     val offer by control.offerServer.collectAsState()
+    val library by control.offerLibrary.collectAsState()
+    // One question at a time: the server first, as the TV cannot play anything without one.
     offer?.let { tv -> HandServerToTv(tv) { control.offerServer.value = null } }
+        ?: library?.let { tv -> LibraryToTv(tv) { allow -> control.answerLibrary(tv, allow) } }
+}
+
+/** Ask once per TV whether [tv] may play the music on this phone: one paired from a stranger's QR code gets no token. */
+@Composable
+private fun LibraryToTv(tv: PairedTv, onDone: (Boolean) -> Unit) {
+    AlertDialog(
+        onDismissRequest = { onDone(false) },
+        title = { Text(stringResource(R.string.remote_library_title, tv.name)) },
+        text = { Text(stringResource(R.string.remote_library_hint)) },
+        confirmButton = { TextButton(onClick = { onDone(true) }) { Text(stringResource(R.string.remote_library_allow)) } },
+        dismissButton = { TextButton(onClick = { onDone(false) }) { Text(stringResource(R.string.remote_server_not_now)) } },
+    )
 }
 
 /** Offer [tv] this phone's server: never a password, so a server that needs one is for logging in on the TV. */

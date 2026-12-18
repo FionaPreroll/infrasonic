@@ -622,6 +622,9 @@
     <string name="remote_server_relay">Über dieses Handy</string>
     <string name="remote_server_relay_hint">Oder der TV spielt über dieses Handy, für einen Server, den nur das Handy erreicht. Deine Anmeldung bleibt hier.</string>
     <string name="remote_server_not_now">Nicht jetzt</string>
+    <string name="remote_library_title">„%1$s“ die Musik auf diesem Handy spielen lassen?</string>
+    <string name="remote_library_hint">Der TV spielt die Musikdateien auf diesem Handy über das Handy ab, solange es im selben Netz ist. Erlaube das nur deinem eigenen TV.</string>
+    <string name="remote_library_allow">Erlauben</string>
     <string name="tv_pair_phone">Handy koppeln</string>
     <string name="tv_pair_phone_hint">Ein gekoppeltes Handy bedient den TV und spielt seine Musik hier</string>
     <string name="tv_setup_with_phone">Mit dem Handy einrichten</string>

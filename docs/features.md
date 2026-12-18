@@ -184,7 +184,7 @@ in a side panel at the player.
 | UI-updates | Check for updates | ✓ (GitHub build) | ✗ (always current) | – | ✓ (desktop-latest, download page) | Kotlin |
 | UI-widget | Home screen widget | ✓ | ✗ (Android only) | ✗ (Android only) | ✗ (Android only) | Kotlin |
 | REM-tv | Phone as a remote for the TV | ✓ | – | – | – | remote, ffi `tv.rs` |
-| REM-relay | Phone serves its local music to the TV | ✓ | ✗ (no folders) | – | – | remote |
+| REM-relay | Phone serves its local music to the TV, after a tap per TV | ✓ | ✗ (no folders) | – | – | remote |
 
 ## Settings in the schema
 

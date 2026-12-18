@@ -685,6 +685,9 @@ Unreleased. How versions are made is in "Releases" in [docs/ci.md](docs/ci.md#re
 - Web player: the window title and the system's media controls show a song's title, artist and
   album without control characters or marks that turn the text around; Firefox and WebKit passed
   a hostile server's escape sequences on to them.
+- Android app: a TV gets the relay or the music on the phone only after a tap on the phone, the
+  first time for each TV; before, a newly paired TV got them at once. A pairing link from a QR
+  code is taken only with an address of a home network, and a TV makes links only for one.
 - Desktop player: "Measure this device again" in Settings › Visualizer says what it does: until
   the measuring begins, the next time the visualizer shows, the row says so, and while it
   measures, the visualizer says "Measuring this device …", as in the other players.

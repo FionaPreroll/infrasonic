@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The pairing link a TV shows as a QR code: `infrasonic://tv?a=…&p=…&id=…&c=…`, its address,
 //! port, the id of its key and the code. A phone's camera opens it in the app, which then
-//! pairs without anyone typing, and accepts only the TV with that key.
+//! pairs without anyone typing, and accepts only the TV with that key. A link holds only an
+//! address of a home network ([`in_home_network`](crate::relay::in_home_network)): a QR code
+//! elsewhere (a poster, a stranger's screen) cannot send the phone to a TV on the internet.
 
 use std::net::{IpAddr, SocketAddr};
 
@@ -31,7 +33,7 @@ impl Link {
         )
     }
 
-    /// The link in `s`, if it is a whole and valid one.
+    /// The link in `s`, if it is a whole and valid one with an address of a home network.
     pub fn parse(s: &str) -> Option<Self> {
         if s.len() > MAX_LEN {
             return None;
@@ -41,7 +43,14 @@ impl Link {
         for pair in query.split('&') {
             let (key, value) = pair.split_once('=')?;
             match key {
-                "a" => ip = Some(value.parse::<IpAddr>().ok()?),
+                "a" => {
+                    ip = Some(
+                        value
+                            .parse::<IpAddr>()
+                            .ok()
+                            .filter(|ip| crate::relay::in_home_network(*ip))?,
+                    )
+                }
                 "p" => port = Some(value.parse::<u16>().ok().filter(|p| *p != 0)?),
                 "id" => id = Some(value.to_string()),
                 "c" => code = Some(Code::parse(value)?),
@@ -74,7 +83,13 @@ mod tests {
 
     #[test]
     fn a_link_reads_back() {
-        for ip in ["192.168.1.20", "fd00::1"] {
+        for ip in [
+            "192.168.1.20",
+            "172.16.0.9",
+            "169.254.3.4",
+            "fd00::1",
+            "fe80::1",
+        ] {
             let l = link(ip);
             assert_eq!(Link::parse(&l.to_uri()), Some(l));
         }
@@ -94,6 +109,11 @@ mod tests {
         for bad in [
             "https://example.com".to_string(),
             good.replace("a=10.0.0.2", "a=tv.local"),
+            // Not a home network: the internet, a tailnet, the mobile network's carrier NAT.
+            good.replace("a=10.0.0.2", "a=203.0.113.7"),
+            good.replace("a=10.0.0.2", "a=2001:db8::7"),
+            good.replace("a=10.0.0.2", "a=100.101.102.103"),
+            good.replace("a=10.0.0.2", "a=fd7a:115c:a1e0::1"),
             good.replace("p=40123", "p=0"),
             good.replace("p=40123", "p=70000"),
             good.replace(&id, &"AB".repeat(32)),
