@@ -90,7 +90,8 @@ class Check(unittest.TestCase):
     def test_well_formed(self):
         self.assertEqual(self.errors(
             "### Added\n\n- Desktop player: a.\n  More of a.\n- Android: b.\n\n"
-            "### Security\n- All players: c.\n"), "")
+            "### Security\n- All players: c.\n- Terminal player and Android: d, é, `ü`.\n"
+            "- `infrasonic-headless`: e.\n- Web player: f.\n"), "")
 
     def test_the_repository_itself(self):
         self.assertEqual(changelog.check(), [])
@@ -105,6 +106,12 @@ class Check(unittest.TestCase):
             ("### Added\n- Android: a.\n### Added\n- Android: b.\n", "a second time"),
             ("### Added\n", "has no entries"),
             ("### Added\n- No part named.\n", "starts with its part"),
+            ("### Added\n- Destkop player: a typo.\n", "starts with its part"),
+            ("### Added\n- Android: \x1b[31mred.\n", "U+001B"),
+            ("### Added\n- Android: a.\n  b\tc.\n", "U+0009"),
+            ("### Added\n- Android: \u202eb.\n", "U+202E"),
+            ("\ufeff### Added\n- Android: a.\n", "U+FEFF"),
+            ("### Added\n- Android: a\x00.\n", "U+0000"),
             ("### Added\n-Android: a.\n", "neither an entry"),
             ("### Added\n- Android: a.\n\tmore\n", "neither an entry"),
             ("### Added\n  - Android: indented.\n", "neither an entry"),
@@ -116,7 +123,7 @@ class Check(unittest.TestCase):
     def test_names(self):
         for name in ["Big.md", "with-dash.md", "feature_x.txt", "a__b.md", "_a.md"]:
             with self.subTest(name=name):
-                self.assertIn("named like the branch", self.errors("### Added\n- A: b.\n", name))
+                self.assertIn("named like the branch", self.errors("### Added\n- Android: b.\n", name))
 
     def test_links_are_no_snippets(self):
         with Repo(UNRELEASED, {}) as repo:
@@ -131,7 +138,7 @@ class Check(unittest.TestCase):
 
 class Fold(unittest.TestCase):
     def test_nothing_to_fold_changes_nothing(self):
-        for unreleased in [UNRELEASED, "", "\n### Added\n\n- A: b.\n\n\n"]:
+        for unreleased in [UNRELEASED, "", "\n### Added\n\n- Android: b.\n\n\n"]:
             with self.subTest(unreleased=unreleased), Repo(unreleased, {}) as repo:
                 before = repo.changelog()
                 self.assertEqual(repo.run("--fold")[0], 0)
@@ -217,8 +224,39 @@ class Fold(unittest.TestCase):
             self.assertNotIn("v0.1.0", out)
             self.assertIn("newer.md", repo.snippets())
 
+    def test_a_shallow_clone_folds_nothing(self):
+        with Repo(UNRELEASED, {"a.md": "### Added\n- Android: a.\n"}) as repo:
+            before = repo.changelog()
+            with mock.patch.object(changelog, "shallow", return_value=True):
+                code, _, err = repo.run("--fold")
+                self.assertEqual(code, 1)
+                self.assertIn("git fetch --unshallow", err)
+                self.assertEqual(repo.changelog(), before)
+                self.assertEqual(repo.snippets(), ["README.md", "a.md"])
+                code, out, err = repo.run()
+                self.assertEqual(code, 0)
+                self.assertIn("warning", err)
+                self.assertIn("- Android: a.", out)
+
+    def test_shallow_is_what_git_says(self):
+        with Repo(UNRELEASED, {}) as repo:
+            self.assertFalse(changelog.shallow())  # no repository at all
+            source = repo.root / "source"
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+            subprocess.run(git + ["init", "-q", str(source)], check=True)
+            for n in range(2):
+                (source / "f").write_text(str(n))
+                subprocess.run(git + ["-C", str(source), "add", "f"], check=True)
+                subprocess.run(git + ["-C", str(source), "commit", "-qm", str(n)], check=True)
+            for depth, expected in [([], False), (["--depth", "1"], True)]:
+                clone = repo.root / f"clone{len(depth)}"
+                subprocess.run(["git", "clone", "-q", *depth, source.as_uri(), str(clone)],
+                               check=True)
+                with mock.patch.object(changelog, "ROOT", clone):
+                    self.assertEqual(changelog.shallow(), expected)
+
     def test_a_malformed_snippet_folds_nothing(self):
-        with Repo(UNRELEASED, {"good.md": "### Added\n- A: b.\n", "bad.md": "nothing\n"}) as repo:
+        with Repo(UNRELEASED, {"good.md": "### Added\n- Android: b.\n", "bad.md": "nothing\n"}) as repo:
             before = repo.changelog()
             code, _, err = repo.run("--fold")
             self.assertEqual(code, 1)

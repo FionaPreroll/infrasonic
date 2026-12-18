@@ -10,10 +10,12 @@ each once.
 
 Without arguments it prints `## [Unreleased]` of CHANGELOG.md as it reads with the snippets in.
 --check only says which snippets are malformed (CI runs that). --fold writes them into
-CHANGELOG.md, newest first at the top of their heading, and deletes them; a release runs it."""
+CHANGELOG.md, newest first at the top of their heading, and deletes them; a release runs it, in
+a clone with the whole history (it refuses a shallow one, where it cannot tell the order)."""
 import re
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,7 +25,9 @@ CHANGELOG = ROOT / "CHANGELOG.md"
 HEADINGS = ["Added", "Changed", "Removed", "Fixed", "Security"]
 UNRELEASED = "## [Unreleased]"
 NAME = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*\.md")
-ENTRY = re.compile(r"- [^\s:][^:]*: \S")
+ENTRY = re.compile(r"- ([^\s:][^:]*): \S")
+# What an entry's part names, as in "- Terminal player and Android: ".
+PARTS = ["All players", "Android", "Desktop", "Terminal", "Web player", "infrasonic-headless"]
 
 
 def snippet_files():
@@ -49,6 +53,10 @@ def parse(path):
         at = f"{where}:{n}"
         if not line:
             continue
+        hidden = sorted({f"U+{ord(c):04X}" for c in line
+                         if unicodedata.category(c) in ("Cc", "Cf")})
+        if hidden:
+            errors.append(f"{at}: has characters that do not show: {', '.join(hidden)}")
         if line.startswith("#"):
             name = line[4:] if line.startswith("### ") else None
             if name not in HEADINGS:
@@ -64,9 +72,10 @@ def parse(path):
             if not errors:
                 errors.append(f"{at}: a snippet starts with a heading such as '### Added'")
         elif line.startswith("- "):
-            if not ENTRY.match(line):
+            part = ENTRY.match(line)
+            if not part or not any(p in part[1] for p in PARTS):
                 errors.append(f"{at}: an entry starts with its part, such as "
-                              "'- Desktop player: '")
+                              "'- Desktop player: ', naming one of " + ", ".join(PARTS))
             current.append(line)
         elif line.startswith("  ") and current:
             current.append(line)
@@ -96,6 +105,20 @@ def added(path):
     except (OSError, subprocess.CalledProcessError):
         out = ""
     return int(out) if out else sys.maxsize
+
+
+def shallow():
+    """Whether git's history ends early, so that it cannot tell which snippet is older."""
+    try:
+        out = subprocess.run(["git", "rev-parse", "--is-shallow-repository"], cwd=ROOT,
+                             capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    return out == "true"
+
+
+SHALLOW = ("the clone is shallow, so the snippets' order would be wrong; "
+           "run `git fetch --unshallow` first")
 
 
 def unreleased(lines):
@@ -161,11 +184,16 @@ def main():
         return 1
     if args == ["--check"]:
         return 0
+    if shallow():
+        if args == ["--fold"]:
+            print(f"error: {SHALLOW}", file=sys.stderr)
+            return 1
+        print(f"warning: {SHALLOW}", file=sys.stderr)
     paths = sorted(snippet_files(), key=lambda p: (-added(p), p.name))
     lines = fold(CHANGELOG.read_text(encoding="utf-8").splitlines(),
                  [parse(p)[0] for p in paths])
     if args == ["--fold"]:
-        CHANGELOG.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        CHANGELOG.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
         for path in paths:
             path.unlink()
         print(f"folded {len(paths)} snippet{'' if len(paths) == 1 else 's'} into CHANGELOG.md")
