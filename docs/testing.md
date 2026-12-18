@@ -16,7 +16,7 @@ of sleeping a fixed time; CI runners are slow.
 | Local library (poor tags, compilations, Matroska) | `crates/library/tests`, with `testdata/local` | part of `cargo test` |
 | End-to-end against Navidrome and gonic | `crates/e2e`, `crates/ffi/tests/e2e.rs`, `crates/headless/tests` | `scripts/e2e-servers.sh cargo test -p infrasonic-e2e -p infrasonic-tui -p infrasonic-headless --tests` |
 | Terminal player, headless | `crates/tui/tests` (drives the UI without a terminal) | part of `cargo test`; against the servers under `scripts/e2e-servers.sh` |
-| Desktop player | `crates/desktop` (draws every page at three widths, dark and light; adds the servers through the form under `scripts/e2e-servers.sh`) | part of `cargo test`; `INFRASONIC_SCREENSHOTS=DIR` keeps the pictures |
+| Desktop player | `crates/desktop/src/ui_tests` (draws every page at three widths, dark and light, one scenario per test, side by side; adds the servers through the form under `scripts/e2e-servers.sh`) | part of `cargo test`; `INFRASONIC_SCREENSHOTS=DIR` keeps the pictures |
 | Web player in a browser | `crates/web/tests/browser.mjs` (Playwright) | see below |
 | Android, Kotlin | `android/app/src/test` (JVM, against the servers) | `scripts/e2e-servers.sh android/gradlew -p android :app:testGithubDebugUnitTest` |
 | Android, on a device | `android/app/src/androidTest` (phone and TV, with screenshots) | `scripts/android-device-test.sh` on a running emulator; CI only |

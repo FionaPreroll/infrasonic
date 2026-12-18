@@ -1,0 +1,477 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! The library: the album grid and the player bar, the album page and the songs, artists and genres, local music
+//! by folder, the tag editor.
+
+use std::sync::Arc;
+
+use infrasonic_core::Config;
+use infrasonic_core::engine::PlayState;
+use infrasonic_core::local::musicbrainz::MusicBrainz;
+use slint::{ComponentHandle, Model};
+
+use super::{Fixture, Waves, with_test_music};
+use crate::desktop::Msg;
+use crate::ui::{
+    AlbumList, Folders, Group, Library, MbState, Panel, Player, Queue, Settings, TagProblem, Tags,
+    View,
+};
+
+/// The library read from its folders and the album grid with covers; a song in the player bar, as it shows while
+/// paused, and one that could not be played; a list scrolled, the random albums and the years.
+#[test]
+fn albums_and_the_player_bar() {
+    with_test_music(|fx| {
+        let Waves { album, playing, .. } = fx.waves(false);
+        let Fixture {
+            screen,
+            ui,
+            library,
+            ..
+        } = fx;
+        let lib = ui.global::<Library>();
+        assert!(library.len() >= 9, "{} songs", library.len());
+        assert_eq!(lib.get_view(), View::Albums);
+        assert!(
+            lib.get_album_count() >= 3,
+            "{} albums",
+            lib.get_album_count()
+        );
+        let first_line = lib.get_album_rows().row_data(0).expect("a line of albums");
+        assert_eq!(
+            first_line.cards.row_count(),
+            5,
+            "covers side by side at 1280 px"
+        );
+
+        // A song in the player bar, as it shows while paused.
+        screen.shoot("albums", 1280, 800);
+        // A song that could not be played: a note over the player, which counts the ones after it and goes.
+        let player = ui.global::<Player>();
+        screen
+            .desktop
+            .borrow_mut()
+            .handle(Msg::Unplayable("Too Close".into(), true));
+        assert_eq!(player.get_unplayable_count(), 1);
+        assert_eq!(player.get_unplayable(), "Too Close");
+        assert!(player.get_unplayable_damaged());
+        screen.shoot("unplayable", 1280, 800);
+        player.set_unplayable_count(0);
+        for title in ["One", "Two", "Three"] {
+            screen
+                .desktop
+                .borrow_mut()
+                .handle(Msg::Unplayable(title.into(), false));
+        }
+        assert_eq!(player.get_unplayable_count(), 3);
+        screen.until("the note goes", || player.get_unplayable_count() == 0);
+        assert!(
+            lib.get_album_rows()
+                .iter()
+                .flat_map(|line| line.cards.iter().collect::<Vec<_>>())
+                .any(|card| card.cover.size().width > 0),
+            "a cover in the grid"
+        );
+
+        // Moved to three quarters, the bar stays there while the engine still reports where it was.
+        screen.desktop.borrow_mut().seek(0.75);
+        screen.desktop.borrow_mut().follow(&playing);
+        assert_eq!(ui.global::<Player>().get_progress(), 0.75);
+        assert_eq!(ui.global::<Player>().get_position(), "0:03");
+
+        // A list scrolled keeps its place while an album is open; a new selection starts at the top.
+        lib.set_albums_scroll(-120.0);
+        screen.desktop.borrow_mut().open(&album.id);
+        lib.set_view(View::Albums);
+        screen.settle(390, 844);
+        assert_eq!(lib.get_albums_scroll(), -120.0);
+        screen.desktop.borrow_mut().show_list(AlbumList::Random);
+        assert_eq!(lib.get_albums_scroll(), 0.0);
+        screen.shoot("random-compact", 390, 844);
+
+        // Years: the decades the albums are of, each with its albums.
+        screen.desktop.borrow_mut().show_list(AlbumList::Years);
+        let decades: Vec<i32> = lib.get_decades().iter().collect();
+        assert!(
+            !decades.is_empty() && decades.windows(2).all(|w| w[0] > w[1]),
+            "{decades:?}"
+        );
+        assert_eq!(lib.get_decade(), decades[0]);
+        assert!(lib.get_album_count() > 0);
+        let last = *decades.last().expect("a decade");
+        screen.desktop.borrow_mut().show_decade(last);
+        assert!(lib.get_album_count() > 0, "albums of the {last}s");
+        screen.shoot("years", 1280, 800);
+        screen.desktop.borrow_mut().show_list(AlbumList::All);
+    });
+}
+
+/// An album's page with its cover, a song's actions on hover, the album in the player bar as a link, the player's
+/// song picked on its album and lit up in the queue, the cover as large as it is, and all songs with their letters.
+#[test]
+fn the_album_page_and_songs() {
+    with_test_music(|fx| {
+        let Waves {
+            album,
+            song,
+            mut playing,
+        } = fx.waves(true);
+        let Fixture {
+            screen,
+            ui,
+            library,
+            ..
+        } = fx;
+        let lib = ui.global::<Library>();
+        screen.desktop.borrow_mut().open(&album.id);
+        assert_eq!(lib.get_view(), View::Album);
+        assert_eq!(
+            lib.get_album_songs().row_count(),
+            album.song_count.unwrap_or(0) as usize
+        );
+        screen.shoot("album", 1280, 800);
+        assert!(lib.get_album().cover.size().width > 0, "the album's cover");
+        screen.shoot("album-compact", 390, 844);
+
+        // A song's actions on hover sit at the end of its row, before its length.
+        let pointer = |x: f32, y: f32| {
+            ui.window()
+                .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                    position: slint::LogicalPosition::new(x, y),
+                });
+        };
+        screen.settle(1280, 800);
+        pointer(600.0, 420.0);
+        screen.shoot("album-hover", 1280, 800);
+        // The album's name in the player bar, a link.
+        pointer(160.0, 768.0);
+        screen.shoot("player-link", 1280, 800);
+        ui.window()
+            .dispatch_event(slint::platform::WindowEvent::PointerExited);
+
+        // The player's song: its album opens with the song picked, its title lights it up in the queue.
+        let now = ui.global::<Player>().get_now();
+        assert_eq!(now.album_id, album.id.as_str());
+        assert_eq!(
+            (now.artist.as_str(), now.album.as_str()),
+            (song.artist.as_deref().unwrap_or_default(), "Waves")
+        );
+        screen.desktop.borrow_mut().show_songs();
+        screen.desktop.borrow_mut().open_at(&now.album_id, &now.id);
+        assert_eq!(lib.get_view(), View::Album);
+        let picked: Vec<bool> = lib.get_album_songs().iter().map(|s| s.selected).collect();
+        assert_eq!(picked.iter().filter(|p| **p).count(), 1);
+        assert!(picked[1], "the song playing is picked");
+        screen.settle(1280, 800);
+        assert_eq!(lib.get_album_reveal(), -1, "scrolled to it");
+        let queue = ui.global::<Queue>();
+        queue.set_panel(Panel::Queue);
+        queue.set_flash(true);
+        screen.settle(1280, 800);
+        assert!(!queue.get_flash(), "lit up a moment");
+        queue.set_panel(Panel::Closed);
+
+        // The album's cover over the window, as large as it is.
+        screen.desktop.borrow_mut().enlarge();
+        assert!(lib.get_zoom());
+        screen.settle(1280, 800);
+        assert!(lib.get_zoom_cover().size().width > 0, "the whole cover");
+        screen.shoot("album-cover", 1280, 800);
+        lib.set_zoom(false);
+
+        screen.desktop.borrow_mut().show_songs();
+        assert_eq!(lib.get_songs().row_count(), library.len());
+        playing.state = PlayState::Playing;
+        screen.desktop.borrow_mut().follow(&playing);
+        screen.shoot("songs-medium", 800, 1000);
+        // The local songs are by title: the letters at the right begin where their first song is.
+        let jumps: Vec<_> = lib.get_song_jumps().iter().collect();
+        assert!(jumps.len() > 1, "{} letters", jumps.len());
+        assert_eq!(jumps[0].y, 0.0);
+        assert!(jumps.windows(2).all(|w| w[0].y < w[1].y));
+        screen.shoot("songs", 1280, 800);
+    });
+}
+
+/// Artists by letter, an artist with its albums and its biography, the genres and a genre's albums and songs.
+#[test]
+fn artists_and_genres() {
+    with_test_music(|fx| {
+        fx.waves(true);
+        let Fixture {
+            screen,
+            ui,
+            library,
+            ..
+        } = fx;
+        let lib = ui.global::<Library>();
+        screen.desktop.borrow_mut().show_artists();
+        let artists: usize = library.artists().iter().map(|g| g.artist.len()).sum();
+        assert_eq!(lib.get_artist_count() as usize, artists);
+        assert_eq!(lib.get_artist_jumps().row_count(), library.artists().len());
+        screen.shoot("artists", 1280, 800);
+        let named = library
+            .artists()
+            .into_iter()
+            .flat_map(|g| g.artist)
+            .find(|a| a.name == "The Codec Quartet")
+            .expect("an artist");
+        screen.desktop.borrow_mut().open_artist(&named.id);
+        assert_eq!(lib.get_view(), View::Artist);
+        assert_eq!(lib.get_artist().name, named.name.as_str());
+        assert!(lib.get_artist_albums().row_count() > 0, "its albums");
+        screen.shoot("artist", 1280, 800);
+        // A long biography shows three lines, and all of it after "Whole biography".
+        let mut head = lib.get_artist();
+        head.biography = "The Codec Quartet began as four friends who recorded test tones in a garage. \
+            Their first album held nothing but sine waves at every pitch a piano has, and their second \
+            the same waves through every codec they could find. Critics called it a catalogue; listeners \
+            played it to check their speakers, and some of them never stopped. Later albums added a \
+            drum machine, a cello and, once, a whole choir that sang the frequencies of the first album."
+            .into();
+        lib.set_artist(head);
+        screen.shoot("artist-biography", 1280, 800);
+        let click = |x: f32, y: f32| {
+            let position = slint::LogicalPosition::new(x, y);
+            let button = slint::platform::PointerEventButton::Left;
+            for event in [
+                slint::platform::WindowEvent::PointerPressed { position, button },
+                slint::platform::WindowEvent::PointerReleased { position, button },
+            ] {
+                ui.window().dispatch_event(event);
+            }
+        };
+        click(834.0, 249.0);
+        screen.shoot("artist-biography-whole", 1280, 800);
+        screen.desktop.borrow_mut().show_genres();
+        assert!(lib.get_genre_count() > 0, "genres");
+        screen.shoot("genres", 1280, 800);
+        let genre = lib
+            .get_genre_lines()
+            .row_data(0)
+            .and_then(|line| line.genres.row_data(0))
+            .expect("a genre");
+        screen.desktop.borrow_mut().open_genre(&genre.name);
+        assert_eq!(lib.get_view(), View::Genre);
+        assert_eq!(lib.get_album_count(), genre.albums);
+        screen.desktop.borrow_mut().genre_tab(true);
+        assert_eq!(lib.get_song_count(), genre.songs);
+        screen.shoot("genre-songs-compact", 390, 844);
+    });
+}
+
+/// Settings › Local with both library folders; the library by folder: a folder in one with its own and its songs.
+/// Leaving a folder out reads the library without it, and the file whose tags could not be read shows in
+/// Settings; taking it back reads it with it.
+#[test]
+fn local_music_by_folder() {
+    with_test_music(|fx| {
+        fx.waves(true);
+        let Fixture {
+            screen,
+            ui,
+            library,
+            config_path,
+            testdata,
+            ..
+        } = fx;
+        let lib = ui.global::<Library>();
+        lib.set_view(View::Settings);
+        ui.global::<Settings>().set_group(Group::Local);
+        screen.shoot("settings", 1280, 800);
+        assert_eq!(ui.global::<Settings>().get_folders().row_count(), 2);
+        screen.desktop.borrow_mut().show_folders();
+        screen.settle(1280, 800);
+        let folders = ui.global::<Folders>();
+        assert_eq!(lib.get_view(), View::Folders);
+        let line = |name: &str| {
+            folders
+                .get_lines()
+                .iter()
+                .find(|l| l.name == name)
+                .unwrap_or_else(|| panic!("the folder {name}"))
+        };
+        assert_eq!(folders.get_lines().row_count(), 2, "the library folders");
+        screen
+            .desktop
+            .borrow_mut()
+            .show_folder(line("music").id.into());
+        screen.settle(1280, 800);
+        let ensemble = line("Infrasonic Test Ensemble");
+        assert_eq!((ensemble.folders, ensemble.songs > 0), (1, true));
+        folders.set_menu_id(ensemble.id.clone());
+        folders.set_menu_x(1236.0);
+        folders.set_menu_y(250.0);
+        folders.set_menu(true);
+        screen.shoot("folders-menu", 1280, 800);
+        folders.set_menu(false);
+        screen
+            .desktop
+            .borrow_mut()
+            .show_folder(ensemble.id.to_string());
+        screen.settle(1280, 800);
+        screen
+            .desktop
+            .borrow_mut()
+            .show_folder(line("Sine Studies (2024)").id.into());
+        screen.settle(1280, 800);
+        let crumbs: Vec<_> = folders.get_crumbs().iter().map(|c| c.name).collect();
+        assert_eq!(crumbs.len(), 4, "{crumbs:?}");
+        assert_eq!(lib.get_songs().row_count(), ensemble.songs as usize);
+        assert!(folders.get_lines().iter().all(|l| l.kind == 2));
+        screen.shoot("folders", 1280, 800);
+        screen.desktop.borrow_mut().folder_play(&ensemble.id, false);
+        let before = library.len();
+        screen.desktop.borrow_mut().folder_exclude(&ensemble.id);
+        // The scan runs in a thread, which on a slow runner takes longer than the window to settle.
+        let left = before - ensemble.songs as usize;
+        screen.until("the folder is left out", || library.len() == left);
+        let excluded = Config::load(&config_path).expect("config").local.excluded;
+        assert_eq!(excluded, [testdata.join("music/Infrasonic Test Ensemble")]);
+        ui.global::<Settings>().set_group(Group::Local);
+        lib.set_view(View::Settings);
+        screen.shoot("settings-local", 1280, 800);
+        // Below the folders, the file whose tags could not be read (LOC-unreadable).
+        let unreadable = ui
+            .global::<Settings>()
+            .get_unreadable()
+            .row_data(0)
+            .map(|u| u.location.to_string())
+            .unwrap_or_default();
+        assert!(unreadable.ends_with("not audio.mp3"), "{unreadable}");
+        screen.shoot("settings-local-unreadable", 1280, 1300);
+        screen.desktop.borrow_mut().include_folder(0);
+        screen.until("the folder is back", || library.len() == before);
+    });
+}
+
+/// The tags of a local album: what its songs share, each song, the pattern of the file names. Saving writes the
+/// files and the album page shows them anew; undoing puts them back. Looked up on MusicBrainz (here a server of the
+/// test's), it fills the editor, which writes nothing before Save.
+#[test]
+fn the_tag_editor_and_musicbrainz() {
+    with_test_music(|fx| {
+        fx.waves(true);
+        let Fixture {
+            screen,
+            ui,
+            library,
+            testdata,
+            rt,
+            ..
+        } = fx;
+        let lib = ui.global::<Library>();
+        let waves = library
+            .albums(infrasonic_core::local::Order::Name)
+            .into_iter()
+            .find(|a| a.name == "Waves")
+            .expect("Waves");
+        let first = library.album(&waves.id).expect("album").song[0]
+            .title
+            .clone();
+        screen.desktop.borrow_mut().open(&waves.id);
+        screen.desktop.borrow_mut().edit_album_tags();
+        let tags = ui.global::<Tags>();
+        assert!(tags.get_open());
+        screen.until("the tags are read", || tags.get_lines().row_count() == 3);
+        let shared = |i| tags.get_common().row_data(i).expect("field");
+        assert_eq!(shared(0).text, "Waves");
+        assert!(tags.get_cover().size().width > 0, "the album's cover");
+        tags.invoke_set(3, "Ambient".into());
+        tags.invoke_set_line(0, 1, "Erste Welle".into());
+        assert_eq!(tags.get_changes(), 2);
+        assert!(shared(3).changed);
+        let year = shared(4).text;
+        tags.invoke_set(4, "MMXXI".into());
+        tags.invoke_save();
+        assert_eq!(tags.get_problem(), TagProblem::Numbers);
+        tags.invoke_set(4, year);
+        screen.shoot("tags", 1280, 800);
+        tags.set_naming(true);
+        tags.invoke_name();
+        assert!(
+            tags.get_pattern().contains("%title%"),
+            "{}",
+            tags.get_pattern()
+        );
+        assert_eq!(tags.get_fitting(), 3);
+        screen.shoot("tags-names", 1280, 800);
+        tags.set_naming(false);
+        tags.invoke_save();
+        screen.until("the tags are written", || !tags.get_open());
+        let titles = || -> Vec<String> {
+            lib.get_album_songs()
+                .iter()
+                .map(|s| s.title.to_string())
+                .collect()
+        };
+        assert_eq!(titles()[0], "Erste Welle");
+        let genre = |id: &str| library.song(id).expect("song").genre;
+        let id = library.album(&waves.id).expect("album").song[0].id.clone();
+        assert_eq!(genre(&id).as_deref(), Some("Ambient"));
+        // The note offers to undo for a while; the pictures take longer.
+        tags.set_saved(3);
+        screen.shoot("tags-saved", 1280, 800);
+        tags.invoke_undo();
+        screen.until("the tags are put back", || titles()[0] == first);
+        assert_ne!(genre(&id).as_deref(), Some("Ambient"));
+
+        // Looked up on MusicBrainz (here a server of the test's): the releases found, what the first gives the songs
+        // and its cover. It fills the editor, which writes nothing before Save.
+        const RELEASE: &str = "1c7b1f9d-2e20-4b6f-8d3c-4a6e8f9bac21";
+        let mb = rt.block_on(wiremock::MockServer::start());
+        let search =
+            std::fs::read(testdata.join("../crates/library/tests/musicbrainz/search.json"))
+                .expect("search");
+        let release = r#"{"id":"1c7b1f9d-2e20-4b6f-8d3c-4a6e8f9bac21","title":"Waves","date":"2021-05-07",
+            "artist-credit":[{"name":"Ada Sine","artist":{"id":"a"}}],
+            "media":[{"position":1,"tracks":[{"position":1,"title":"First Wave"}]},
+                     {"position":2,"tracks":[{"position":1,"title":"Second Wave"},{"position":2,"title":"Third Wave (Remix)"}]}]}"#;
+        let cover =
+            std::fs::read(testdata.join("local/Collection/Ada Sine/Waves (2021)/cover.jpg"))
+                .expect("cover");
+        rt.block_on(async {
+            use wiremock::matchers::{method, path};
+            use wiremock::{Mock, ResponseTemplate};
+            let ok =
+                |body: Vec<u8>, kind: &str| ResponseTemplate::new(200).set_body_raw(body, kind);
+            Mock::given(method("GET"))
+                .and(path("/ws/2/release"))
+                .respond_with(ok(search, "application/json"))
+                .mount(&mb)
+                .await;
+            Mock::given(method("GET"))
+                .and(path(format!("/ws/2/release/{RELEASE}")))
+                .respond_with(ok(release.as_bytes().to_vec(), "application/json"))
+                .mount(&mb)
+                .await;
+            Mock::given(method("GET"))
+                .and(path(format!("/covers/release/{RELEASE}/front-500")))
+                .respond_with(ok(cover, "image/jpeg"))
+                .mount(&mb)
+                .await;
+        });
+        screen.desktop.borrow_mut().musicbrainz = Arc::new(MusicBrainz::at(
+            format!("{}/ws/2/", mb.uri()),
+            format!("{}/covers/", mb.uri()),
+        ));
+        screen.desktop.borrow_mut().edit_album_tags();
+        screen.until("the tags are read", || tags.get_lines().row_count() == 3);
+        tags.invoke_mb_open();
+        screen.until("the release is read", || {
+            tags.get_mb_lines().row_count() > 0 && tags.get_mb_state() == MbState::Idle
+        });
+        assert!(tags.get_mb_releases().row_count() > 0);
+        assert_eq!((tags.get_mb_matched(), tags.get_mb_changed()), (3, 1));
+        assert!(tags.get_mb_cover().size().width > 0, "the release's cover");
+        screen.shoot("tags-musicbrainz", 1280, 800);
+        tags.invoke_mb_apply();
+        assert!(!tags.get_mb());
+        let third = tags.get_lines().row_data(2).expect("third");
+        assert_eq!(third.title, "Third Wave (Remix)");
+        assert!(third.title_changed && tags.get_cover_changed());
+        tags.invoke_cancel();
+        screen.settle(1280, 800);
+        assert!(!tags.get_open());
+        assert_ne!(titles()[2], "Third Wave (Remix)", "nothing written");
+    });
+}
