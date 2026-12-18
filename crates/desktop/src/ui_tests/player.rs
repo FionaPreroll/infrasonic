@@ -102,7 +102,7 @@ fn queue_lyrics_equalizer_and_player_menu() {
             (0..40).map(|i| 0.75 - i as f32 / 80.0).collect::<Vec<_>>(),
         )));
         screen.desktop.borrow_mut().tick();
-        let kept = Config::load(&config_path).expect("config").equalizer;
+        let kept = Config::load(config_path).expect("config").equalizer;
         assert_eq!(kept.presets[0].name, "Headphones at night");
         assert!(kept.per_device && kept.of("").on && kept.of("").gains_db[3] == 4.0);
         screen.shoot("equalizer", 1280, 800);
@@ -111,7 +111,7 @@ fn queue_lyrics_equalizer_and_player_menu() {
         screen.desktop.borrow_mut().set_speed(3);
         assert_eq!(comfort.get_speed(), 3);
         assert_eq!(
-            Config::load(&config_path)
+            Config::load(config_path)
                 .expect("config")
                 .playback
                 .speed_music,
@@ -203,7 +203,7 @@ fn the_visualizer() {
             .desktop
             .borrow_mut()
             .set_scene(|v, _| v.scope_view = infrasonic_core::settings::ScopeView::Stereo);
-        let kept = Config::load(&config_path).expect("config").visualizer;
+        let kept = Config::load(config_path).expect("config").visualizer;
         assert_eq!(
             kept.scope_view,
             infrasonic_core::settings::ScopeView::Stereo
@@ -306,7 +306,7 @@ fn the_visualizer() {
             d.set_vis(VisSetting::Battery, 2);
             d.set_vis(VisSetting::OverNotch, 0);
         }
-        let kept = Config::load(&config_path).expect("config").visualizer;
+        let kept = Config::load(config_path).expect("config").visualizer;
         assert_eq!(
             (
                 kept.fps,
@@ -331,10 +331,7 @@ fn the_visualizer() {
             "the scenes no longer among all presets"
         );
         screen.desktop.borrow_mut().set_vis(VisSetting::Rate, 0);
-        assert_eq!(
-            Config::load(&config_path).expect("config").visualizer.fps,
-            0
-        );
+        assert_eq!(Config::load(config_path).expect("config").visualizer.fps, 0);
         // Measuring again is asked for, and Settings says so until it begins.
         screen.desktop.borrow_mut().remeasure();
         assert!(vis.get_remeasure_asked() && !vis.get_measuring());
@@ -384,7 +381,7 @@ fn the_visualizer() {
         assert_eq!(vis.get_starter_presets(), 24);
         assert_eq!(engine.presets().len(), 24 + 1 + 3 + 2, "with the scenes");
         assert_eq!(
-            Config::load(&config_path).expect("config").presets.own,
+            Config::load(config_path).expect("config").presets.own,
             [own, zip]
         );
         screen.shoot("settings-visualizer-collections", 1280, 1400);

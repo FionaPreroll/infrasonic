@@ -325,7 +325,7 @@ fn local_music_by_folder() {
         // The scan runs in a thread, which on a slow runner takes longer than the window to settle.
         let left = before - ensemble.songs as usize;
         screen.until("the folder is left out", || library.len() == left);
-        let excluded = Config::load(&config_path).expect("config").local.excluded;
+        let excluded = Config::load(config_path).expect("config").local.excluded;
         assert_eq!(excluded, [testdata.join("music/Infrasonic Test Ensemble")]);
         ui.global::<Settings>().set_group(Group::Local);
         lib.set_view(View::Settings);

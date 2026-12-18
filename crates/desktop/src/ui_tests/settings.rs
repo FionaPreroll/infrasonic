@@ -63,7 +63,7 @@ fn the_sidebar_and_the_settings_search() {
         );
         assert!(lib.get_lists_folded());
         assert!(!lib.get_lists().iter().any(|l| l == AlbumList::Random));
-        let nav = Config::load(&config_path)
+        let nav = Config::load(config_path)
             .expect("config")
             .appearance
             .navigation;
@@ -169,7 +169,7 @@ fn the_sidebar_and_the_settings_search() {
         screen.desktop.borrow_mut().list_shown(1, true);
         screen.desktop.borrow_mut().fold_lists(false);
         assert_eq!(
-            Config::load(&config_path)
+            Config::load(config_path)
                 .expect("config")
                 .appearance
                 .navigation,
@@ -240,7 +240,7 @@ fn search_and_keys() {
         key("w".into());
         assert_eq!(ui.global::<Queue>().get_panel(), Panel::Queue);
         key("w".into());
-        let kept = Config::load(&config_path).expect("config").keys;
+        let kept = Config::load(config_path).expect("config").keys;
         assert_eq!(
             kept.get("desktop.queue").map(|k| k.keys()),
             Some(vec!["w".to_string()])
@@ -262,7 +262,7 @@ fn search_and_keys() {
         keys.set_listening(KeyAction::None);
         screen.desktop.borrow_mut().reset_key(KeyAction::Queue);
         assert!(
-            !Config::load(&config_path)
+            !Config::load(config_path)
                 .expect("config")
                 .keys
                 .contains_key("desktop.queue")
@@ -272,7 +272,7 @@ fn search_and_keys() {
         key("q".into());
         screen.desktop.borrow_mut().set_seek_step(3);
         assert_eq!(
-            Config::load(&config_path)
+            Config::load(config_path)
                 .expect("config")
                 .playback
                 .seek_step,
@@ -340,14 +340,14 @@ fn playback_settings() {
         assert_eq!(settings.get_fallback(), "-0.5 dB");
         assert_eq!(settings.get_device(), 2);
         assert_eq!(settings.get_resume(), 2);
-        let kept = Config::load(&config_path).expect("config");
+        let kept = Config::load(config_path).expect("config");
         assert_eq!(kept.playback.replay_gain_preamp, 1.5);
         assert_eq!(kept.playback.resume_after_minutes, 10);
         assert_eq!(kept.playback.device.as_deref(), Some("USB Audio"));
         screen.shoot("settings-playback", 1280, 800);
         screen.desktop.borrow_mut().set_device(0);
         assert_eq!(
-            Config::load(&config_path).expect("config").playback.device,
+            Config::load(config_path).expect("config").playback.device,
             None
         );
     });
@@ -402,7 +402,7 @@ fn troubleshooting_and_about() {
         assert!(text.contains("File names: anonymized") && !text.contains("somebody"));
         assert!(journal.text().contains("somebody"));
         assert!(
-            Config::load(&config_path)
+            Config::load(config_path)
                 .expect("config")
                 .troubleshooting
                 .anonymize_file_names

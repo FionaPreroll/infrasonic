@@ -67,7 +67,7 @@ fn add_through_the_form(fx: &mut Fixture, name: &str, url: &str) {
     screen.settle(1280, 800);
     assert!(!settings.get_form_open(), "{name}: kept");
     assert!(lib.get_server() && lib.get_server_name() == name);
-    let kept = Config::load(&config_path).expect("config");
+    let kept = Config::load(config_path).expect("config");
     assert_eq!(kept.default_profile.as_deref(), Some(name));
     assert_eq!(kept.profiles[name].password.as_deref(), Some("admin"));
     assert!(settings.get_server_kind() != "", "{name}: answered");
@@ -81,7 +81,7 @@ fn add_through_the_form(fx: &mut Fixture, name: &str, url: &str) {
         assert!(settings.get_with_server());
         screen.desktop.borrow_mut().set_bit_rate(5);
         screen.desktop.borrow_mut().set_format(0);
-        let kept = Config::load(&config_path).expect("config");
+        let kept = Config::load(config_path).expect("config");
         assert_eq!(
             (kept.playback.max_bit_rate, kept.playback.format.as_str()),
             (128, "opus")
@@ -240,7 +240,7 @@ fn offline_album(fx: &mut Fixture, name: &str, first: &AlbumCard) {
     );
     screen.desktop.borrow_mut().set_keep_quality(0);
     screen.desktop.borrow_mut().set_offline_mode(true);
-    let saved = Config::load(&config_path).expect("config");
+    let saved = Config::load(config_path).expect("config");
     assert_eq!(
         (saved.playback.preload_songs, saved.offline.cache_mb),
         (5, 512)
@@ -275,17 +275,24 @@ fn bookmarks(fx: &mut Fixture, name: &str) {
     let song = lib.get_album_songs().row_data(0).expect("a song").id;
     screen.desktop.borrow_mut().show_bookmarks();
     screen.desktop.borrow_mut().bookmark(song.to_string(), 1500);
-    screen.settle(1280, 800);
-    assert_eq!(lib.get_view(), View::Bookmarks);
     let comfort = ui.global::<Comfort>();
-    assert_eq!(comfort.get_bookmarks().row_count(), 1, "{name}: a bookmark");
+    // The server answers in its own time, which on a busy runner can be after the window is quiet.
+    screen.until(&format!("{name}: a bookmark"), || {
+        comfort.get_bookmarks().row_count() == 1
+    });
+    assert_eq!(lib.get_view(), View::Bookmarks);
     screen.desktop.borrow_mut().edit_bookmark(0);
     assert_eq!(lib.get_ask(), Ask::NoteBookmark);
     screen
         .desktop
         .borrow_mut()
         .answer_ask(Ask::NoteBookmark, "Here it gets loud");
-    screen.settle(1280, 800);
+    screen.until(&format!("{name}: the bookmark noted"), || {
+        comfort
+            .get_bookmarks()
+            .row_data(0)
+            .is_some_and(|m| m.comment == "Here it gets loud")
+    });
     let mark = comfort.get_bookmarks().row_data(0).expect("the bookmark");
     assert_eq!(
         (mark.comment.as_str(), mark.position.as_str(), mark.days),
@@ -296,8 +303,9 @@ fn bookmarks(fx: &mut Fixture, name: &str) {
         screen.shoot("bookmarks", 1280, 800);
     }
     screen.desktop.borrow_mut().remove_bookmark(0);
-    screen.settle(1280, 800);
-    assert_eq!(comfort.get_bookmarks().row_count(), 0, "{name}: deleted");
+    screen.until(&format!("{name}: the bookmark deleted"), || {
+        comfort.get_bookmarks().row_count() == 0
+    });
     // `b` asks to bookmark the playing song (with a server only).
     let asked = std::rc::Rc::new(std::cell::Cell::new(0));
     comfort.on_bookmark({
@@ -719,7 +727,7 @@ fn back_to_the_local_library(fx: &mut Fixture) {
     screen.settle(1280, 800);
     assert!(!lib.get_server());
     assert!(
-        Config::load(&config_path)
+        Config::load(config_path)
             .expect("config")
             .local
             .without_server
