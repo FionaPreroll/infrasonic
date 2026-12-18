@@ -5,9 +5,11 @@
 //! visualizer, what goes to the worklet also goes to the visualizer worker, with how long until
 //! it is heard.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
+use std::time::Duration;
 
+use infrasonic_core::retry::Backoff;
 use infrasonic_engine::output::{OutputSpec, PullHandle, PullOutputFactory};
 use infrasonic_engine::scope::{Scope, ScopeReader, ScopedOutputFactory};
 use infrasonic_engine::source::MAX_STREAM_BYTES;
@@ -19,7 +21,7 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, MessagePort, Response};
 
 use crate::js::sleep;
-use crate::protocol::{FromWorker, ToWorker, parse};
+use crate::protocol::{BUILD, FromWorker, ToWorker, page_differs, parse};
 use crate::sources::Sources;
 
 /// Audio the worklet should hold, in seconds: enough to bridge a busy main thread.
@@ -57,6 +59,8 @@ thread_local! {
     static PENDING: RefCell<Vec<ToWorker>> = const { RefCell::new(Vec::new()) };
     /// The visualizer's port, if it came before the engine started.
     static VIS_PORT: RefCell<Option<MessagePort>> = const { RefCell::new(None) };
+    /// The page is of another build: nothing it sends is read.
+    static STALE: Cell<bool> = const { Cell::new(false) };
 }
 
 fn scope() -> DedicatedWorkerGlobalScope {
@@ -89,6 +93,17 @@ pub fn start() {
                 .and_then(|p| p.dyn_into::<MessagePort>().ok());
             (msg.unwrap_or_default(), port)
         };
+        if STALE.get() {
+            return;
+        }
+        if page_differs(&text, "Init") {
+            STALE.set(true);
+            tracing::warn!("the page is of another build than this audio worker ({BUILD})");
+            post(&FromWorker::Stale {
+                build: BUILD.into(),
+            });
+            return;
+        }
         let Some(msg) = parse::<ToWorker>(&text) else {
             return;
         };
@@ -98,6 +113,7 @@ pub fn start() {
                     sample_rate,
                     volume,
                     replay_gain,
+                    ..
                 },
                 Some(port),
             ) => init(sample_rate, volume, replay_gain, port),
@@ -357,11 +373,6 @@ fn start_downloads(s: &mut State) {
     }
 }
 
-/// How long a download keeps trying after network errors (mobile connections drop and come
-/// back), in milliseconds, and the longest wait between two tries.
-const GIVE_UP_AFTER_MS: f64 = 90_000.0;
-const MAX_RETRY_MS: i32 = 8_000;
-
 /// Why a download did not deliver audio.
 enum Failure {
     /// The network or the server for a moment: worth trying again.
@@ -370,19 +381,25 @@ enum Failure {
     Final(String),
 }
 
+/// Download `url`, trying again after network errors by the rules of the other players
+/// (`infrasonic_core::retry`). Each try starts from the beginning, so data that came before a
+/// failure is no progress: the clock runs from the first failure.
 async fn download_retrying(url: &str) -> Result<Vec<u8>, String> {
-    let start = js_sys::Date::now();
-    let mut delay = 500;
+    let now = || Duration::from_secs_f64(js_sys::Date::now().max(0.0) / 1000.0);
+    let mut backoff: Option<Backoff> = None;
     loop {
         match download(url).await {
             Ok(bytes) => return Ok(bytes),
             Err(Failure::Final(e)) => return Err(e),
-            Err(Failure::Again(e)) if js_sys::Date::now() - start > GIVE_UP_AFTER_MS => {
-                return Err(e);
-            }
-            Err(Failure::Again(_)) => {
-                sleep(delay).await;
-                delay = (delay * 2).min(MAX_RETRY_MS);
+            Err(Failure::Again(e)) => {
+                let wait = backoff
+                    .get_or_insert_with(|| Backoff::new(now()))
+                    .failed(now());
+                let Some(wait) = wait else {
+                    return Err(e);
+                };
+                tracing::debug!("{e}; trying again in {wait:?}");
+                sleep(i32::try_from(wait.as_millis()).unwrap_or(i32::MAX)).await;
             }
         }
     }

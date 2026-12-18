@@ -58,6 +58,7 @@
  "common.loading": "Loading…",
  "common.more": "Show more",
  "error.connect": "Could not connect: {e}",
+ "error.stale_page": "infrasonic was updated. Reload the page.",
  "favorites.empty": "No favorites yet. Use the heart on songs, albums and artists.",
  "help.close": "Close dialogs, leave a text field",
  "help.full": "Visualizer in full screen",

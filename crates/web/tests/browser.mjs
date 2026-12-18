@@ -777,6 +777,48 @@ for (const [name, server] of servers) {
     }
   });
 
+  // A page opened before a deployment meets the workers of the next one: it reloads once, and
+  // should that bring the old page again, it says so instead of reloading over and over. Once,
+  // against the first server; only where the engine plays (not over plain HTTP on the LAN).
+  if (name === servers[0][0] && await page.evaluate(() => window.isSecureContext && "AudioWorkletNode" in window)) {
+    await step("a worker of another build reloads the page once", async () => {
+      const stub = `self.onmessage = (e) => {
+        const m = JSON.parse(typeof e.data === "string" ? e.data : e.data.msg);
+        if (m.t === "Init") self.postMessage(JSON.stringify({ t: "Stale", build: "e2e-other" }));
+      };`;
+      const route = (r) => r.fulfill({ contentType: "text/javascript", body: stub });
+      await page.route("**/worker.js", route);
+      try {
+        await page.evaluate(() => sessionStorage.removeItem("infrasonic.reloaded-for"));
+        // a new page, whose audio worker is not loaded yet
+        await page.reload();
+        await page.waitForSelector(".layout");
+        const play = async () => {
+          await page.evaluate(() => { location.hash = "#/albums/alphabeticalByName"; });
+          await page.click('.grid .card .name:text("Sine Studies")');
+          await page.waitForSelector("table.songs tr");
+          await page.click(".actions-row button.primary");
+        };
+        const reloaded = page.waitForEvent("load", { timeout: 20000 });
+        await play();
+        await reloaded;
+        await page.waitForSelector(".layout");
+        const noted = await page.evaluate(() => sessionStorage.getItem("infrasonic.reloaded-for"));
+        if (noted !== "e2e-other") throw new Error(`noted ${noted}`);
+        let again = false;
+        page.once("load", () => { again = true; });
+        await play();
+        await page.waitForSelector("text=/infrasonic was updated|infrasonic wurde aktualisiert/", { timeout: 20000 });
+        await page.waitForTimeout(1000);
+        if (again) throw new Error("reloaded a second time for the same build");
+      } finally {
+        await page.unroute("**/worker.js", route);
+        await page.reload();
+        await page.waitForSelector(".layout");
+      }
+    });
+  }
+
   await step("log out forgets the server", async () => {
     await page.evaluate(() => { location.hash = "#/settings/servers"; });
     await page.click("text=Log out and forget this server");

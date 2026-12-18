@@ -319,6 +319,7 @@ impl Vis {
         app.player.connect_visualizer(channel.port1());
         let msg = Object::new();
         let attach = ToVisualizer::Attach {
+            build: crate::protocol::BUILD.into(),
             width: 300,
             height: 150,
         };
@@ -368,6 +369,11 @@ impl Vis {
             FromVisualizer::Presets { ids, failed } => {
                 self.ids.set(ids);
                 self.failed.set(failed);
+            }
+            FromVisualizer::Stale { build } => {
+                if let Some(text) = super::stale::newer_worker(&build) {
+                    self.error.set(Some(text));
+                }
             }
             FromVisualizer::Cover { colours } => self.cover.set(colours),
             FromVisualizer::Log { line } => super::report::push(line),

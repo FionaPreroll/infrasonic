@@ -59,9 +59,13 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || !own(url)) {
     return;
   }
-  // The network first, so that deployments show up; the cache when offline.
+  // The network first, so that deployments show up; the cache when offline. `no-cache` asks the
+  // server even where the browser's HTTP cache still holds a copy (GitHub Pages allows ten
+  // minutes): otherwise a page and the workers it loads later could come from different
+  // deployments, and the reload that fixes this (crates/web/src/ui/stale.rs) would bring the old
+  // page again.
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then((r) => {
         if (r.ok) {
           const copy = r.clone();

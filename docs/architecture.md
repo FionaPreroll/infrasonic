@@ -142,6 +142,13 @@ instead. The site is static: `scripts/web.sh` builds it into `target/web`; a ser
 (`www/sw.js`) caches it, so the player starts offline and installs as an app. The page sends
 COEP `credentialless`, so covers from the music server load without CORP headers.
 
+The file names carry no hash, and the workers load only when first needed, so a page opened
+before a deployment can meet the workers of the next one. The page therefore names its build
+(`protocol::BUILD`, the tag or commit `scripts/web.sh` builds) in its first message to each
+worker. A worker of another build answers `Stale` and does nothing more, and the page reloads,
+once per worker build and tab (`ui/stale.rs`). The audio worker retries downloads by the same
+rules as the other players (`core::retry`).
+
 ## Android app
 
 ```mermaid
