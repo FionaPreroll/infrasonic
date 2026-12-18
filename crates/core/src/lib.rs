@@ -2,7 +2,7 @@
 //! Application logic shared by the infrasonic frontends: configuration and server profiles, the
 //! settings every player shares, streaming from Subsonic into the engine, the local library,
 //! scrobbling, lyrics and play queue synchronisation. For the web player (WebAssembly) only the settings, the lyrics,
-//! the scrobbling rules, the conversions between songs and tracks and the diagnostics; it streams
+//! the scrobbling rules, the conversions between songs and tracks, the retry rules and the diagnostics; it streams
 //! and stores its settings in the browser.
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -20,6 +20,7 @@ pub mod lyrics;
 pub mod offline;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod resume;
+pub mod retry;
 pub mod scrobble;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod scrobbles;
