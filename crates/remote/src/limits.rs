@@ -41,6 +41,8 @@ pub const HANDSHAKES_PER_PEER: usize = 2;
 pub const WRONG_CODES_PER_CODE: u32 = 3;
 pub const WRONG_CODES: u32 = 10;
 
+/// How long a new connection waits for the oldest one without a hello to make room.
+pub const MAKE_ROOM_TIME: Duration = Duration::from_millis(500);
 /// From the TCP connection to `welcome` or `paired`.
 pub const HANDSHAKE_TIME: Duration = Duration::from_secs(10);
 /// How often a TV announces itself anew with a fresh tag ([`crate::discovery`]).

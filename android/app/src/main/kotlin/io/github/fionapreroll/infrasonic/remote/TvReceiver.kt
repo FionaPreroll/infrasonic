@@ -94,9 +94,9 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
 
     /**
      * Announce the TV in the local network: with its name and the id of its key while pairing is open, so that a phone
-     * can offer it, otherwise under a neutral name with a fresh tag only its paired phones recognize
-     * (crates/remote/src/discovery.rs). The tag changes every hour and with the network, so that nobody can follow the
-     * TV by it.
+     * can offer it, otherwise under a neutral name with a fresh tag its paired phones recognize
+     * (crates/remote/src/discovery.rs). The tag changes every hour and with the network, so that a device that only
+     * listens cannot follow the TV by it.
      */
     private fun announce() {
         val nsd = app.getSystemService<NsdManager>() ?: return

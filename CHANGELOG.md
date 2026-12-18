@@ -866,11 +866,12 @@ release folds them in here. How versions are made is in "Releases" in
 ### Security
 
 - Android app on a TV: the receiver answers only devices of the home network, gives one device
-  at most two places before it says who it is, and lets pairings take turns, so a device in the
-  WLAN can no longer keep phones from connecting or pairing. The TV announces its name and key
-  only while pairing is open; otherwise it announces a tag that changes every hour and with the
-  network and that only its paired phones recognize. Unpaired TVs show up in "Play on" while
-  their pairing panel is open.
+  at most two places before it says who it is, makes the oldest such connection leave when all
+  places are taken, and lets pairings take turns, so a device in the WLAN can no longer keep a
+  paired phone from connecting, and one device alone can no longer keep phones from pairing. The
+  TV announces its name and key only while pairing is open; otherwise it announces a tag that
+  changes every hour and with the network, from which a device that only listens cannot tell
+  which TV it is. Unpaired TVs show up in "Play on" while their pairing panel is open.
 - Android app: the relay for TVs listens only once the phone handed it to a paired TV over
   their authenticated connection, and then only on the phone's address in that network. It
   takes TLS only from that TV (for IPv6 from its network) and closes when the phone leaves the

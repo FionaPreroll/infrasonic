@@ -23,7 +23,7 @@ const val SERVICE_TYPE = "_infrasonic._tcp"
 /** The TXT record with the id of the TV's key, there only while pairing is open. */
 const val ID_ATTRIBUTE = "id"
 
-/** The TXT records of a TV with pairing closed: a nonce and a hash only its paired phones recognize (TvTag). */
+/** The TXT records of a TV with pairing closed: a nonce and a hash its paired phones recognize (TvTag). */
 const val NONCE_ATTRIBUTE = "n"
 const val TAG_ATTRIBUTE = "t"
 

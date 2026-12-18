@@ -4,10 +4,14 @@
 //!
 //! While pairing is open the TV announces its name and the id of its key, so that a phone can
 //! offer it. The rest of the time it announces a neutral name and a [`Tag`]: a random nonce and
-//! a hash of the nonce and the TV's id. Only a phone that knows the id, one paired with the TV,
-//! can tell which TV it is; to everyone else the announcement is a fresh random value each time
-//! the TV makes it (at start, every [`crate::limits::ANNOUNCE_EVERY`] and when the network
-//! changes), so it cannot be followed from network to network or day to day.
+//! a hash of the nonce and the TV's id. A phone that knows the id, one paired with the TV, can
+//! tell which TV it is; to a device that only listens the announcement is a fresh random value
+//! each time the TV makes it (at start, every [`crate::limits::ANNOUNCE_EVERY`] and when the
+//! network changes), so it cannot be followed from network to network or day to day by it.
+//!
+//! The id is no secret: the TV shows its key to anyone who opens TLS to it, and the id is the
+//! key's hash. A device that connects once can recognize the tag from then on. What the tag
+//! keeps out of the air is the TV's name and its id, not the TV from a device that talks to it.
 
 use crate::phone::PairedTv;
 

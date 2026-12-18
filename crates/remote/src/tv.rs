@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The TV's side: the receiver that paired phones connect to.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use infrasonic_subsonic::{Auth, Child, Client};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot, watch};
 use tokio::time::timeout;
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::server::TlsStream;
@@ -103,6 +103,9 @@ struct Shared {
     handshakes: Arc<Semaphore>,
     /// Connections that have not said who they are yet, by the address they come from.
     strangers: Mutex<HashMap<IpAddr, usize>>,
+    /// The same connections in the order they came, each to be told when it has to make room
+    /// for a newer one ([`Shared::make_room`]).
+    queue: Mutex<VecDeque<oneshot::Sender<()>>>,
     /// One pairing at a time, in the order they came: a phone waits behind one that stalls
     /// instead of being turned away ([`limits::PAIRING_WAIT`]).
     pairing_turn: tokio::sync::Mutex<()>,
@@ -121,22 +124,22 @@ impl Drop for PairingFrom<'_> {
 }
 
 /// A connection's place in [`Shared::strangers`] until it said who it is.
-struct Stranger<'a>(&'a Shared, IpAddr);
+struct Stranger(Arc<Shared>, IpAddr);
 
-impl<'a> Stranger<'a> {
+impl Stranger {
     /// `None` if the address has as many connections without a hello as it may.
-    fn new(shared: &'a Shared, ip: IpAddr) -> Option<Self> {
+    fn new(shared: &Arc<Shared>, ip: IpAddr) -> Option<Self> {
         let mut strangers = shared.strangers.lock();
         let n = strangers.entry(ip).or_default();
         if *n >= limits::HANDSHAKES_PER_PEER {
             return None;
         }
         *n += 1;
-        Some(Self(shared, ip))
+        Some(Self(shared.clone(), ip))
     }
 }
 
-impl Drop for Stranger<'_> {
+impl Drop for Stranger {
     fn drop(&mut self) {
         let mut strangers = self.0.strangers.lock();
         if let Some(n) = strangers.get_mut(&self.1) {
@@ -210,6 +213,7 @@ impl Receiver {
             equalizer: Mutex::default(),
             handshakes: Arc::new(Semaphore::new(limits::HANDSHAKES)),
             strangers: Mutex::default(),
+            queue: Mutex::default(),
             pairing_turn: tokio::sync::Mutex::new(()),
             pairing_peers: Mutex::default(),
             connections: Arc::new(Semaphore::new(limits::CONNECTIONS)),
@@ -311,12 +315,34 @@ async fn accept(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared
                     if !crate::relay::in_home_network(peer.ip()) {
                         continue;
                     }
-                    // More strangers at once than this wait for a later try.
-                    let Ok(permit) = shared.handshakes.clone().try_acquire_owned() else {
+                    // One device cannot take every place for strangers: the others stay for the
+                    // phones.
+                    let peer = peer.ip().to_canonical();
+                    let Some(stranger) = Stranger::new(&shared, peer) else {
                         continue;
                     };
+                    // Every place taken by connections that have not said who they are: the
+                    // oldest makes room. A device that adds addresses of its own to take the
+                    // places then pushes out only its own connections, while a phone, which
+                    // says who it is at once, gets through.
+                    let permit = match shared.handshakes.clone().try_acquire_owned() {
+                        Ok(permit) => permit,
+                        Err(_) if shared.make_room() => {
+                            match timeout(limits::MAKE_ROOM_TIME, shared.handshakes.clone().acquire_owned()).await {
+                                Ok(Ok(permit)) => permit,
+                                _ => continue,
+                            }
+                        }
+                        Err(_) => continue,
+                    };
+                    let (leave, evicted) = oneshot::channel();
+                    {
+                        let mut queue = shared.queue.lock();
+                        queue.retain(|q| !q.is_closed());
+                        queue.push_back(leave);
+                    }
                     let _ = tcp.set_nodelay(true);
-                    connections.spawn(connection(tcp, peer.ip().to_canonical(), acceptor.clone(), shared.clone(), permit));
+                    connections.spawn(connection(tcp, peer, acceptor.clone(), shared.clone(), stranger, permit, evicted));
                 }
                 Err(e) => {
                     tracing::warn!("TV receiver: {e}");
@@ -335,17 +361,14 @@ async fn connection(
     peer: IpAddr,
     acceptor: TlsAcceptor,
     shared: Arc<Shared>,
+    stranger: Stranger,
     handshake: OwnedSemaphorePermit,
+    evicted: oneshot::Receiver<()>,
 ) {
-    // One device cannot take every place for strangers: the others stay for the phones.
-    let Some(stranger) = Stranger::new(&shared, peer) else {
-        return;
+    let known = tokio::select! {
+        known = timeout(limits::HANDSHAKE_TIME, shared.handshake(tcp, peer, acceptor)) => known,
+        _ = evicted => Ok(Err(Error::Closed)),
     };
-    let known = timeout(
-        limits::HANDSHAKE_TIME,
-        shared.handshake(tcp, peer, acceptor),
-    )
-    .await;
     drop(stranger);
     drop(handshake);
     let result = match known {
@@ -435,6 +458,17 @@ impl Shared {
             return refuse(stream, wire::Refusal::PairingClosed).await;
         };
         self.pair_with(stream, name, spake, &code).await
+    }
+
+    /// Tell the oldest connection that has not said who it is to end; false if there is none.
+    fn make_room(&self) -> bool {
+        let mut queue = self.queue.lock();
+        while let Some(oldest) = queue.pop_front() {
+            if oldest.send(()).is_ok() {
+                return true;
+            }
+        }
+        false
     }
 
     /// Note that `peer` is pairing, unless it is already.

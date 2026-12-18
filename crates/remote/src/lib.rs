@@ -33,11 +33,15 @@
 //! Everything a peer sends has limits ([`limits`]): frame sizes (4 KiB before a phone is
 //! known), the number and length of ids, connections, time. The TV takes connections only from
 //! home-network addresses, gives one address only [`limits::HANDSHAKES_PER_PEER`] places before
-//! it said who it is, and lets pairings take turns, one at a time per address, with
-//! [`limits::PAIRING_CONFIRM_TIME`] for the confirmation, so a stranger cannot lock phones out.
+//! it said who it is, makes the oldest of them leave when all are taken, and lets pairings take
+//! turns, one at a time per address, with [`limits::PAIRING_CONFIRM_TIME`] for the
+//! confirmation. A stranger in the WLAN cannot keep a paired phone out that way. Pairing it can
+//! still hinder: with addresses of its own it can hold the turns, and wrong codes close pairing
+//! ([`limits::WRONG_CODES`]), which guards the code against guessing; the TV then opens it anew.
 //!
 //! **Discovery**: the TV announces its name and id only while pairing is open; otherwise a
-//! [`Tag`] that only its paired phones recognize ([`discovery`]).
+//! [`Tag`] without either ([`discovery`]). It keeps a device that only listens from telling
+//! which TV it is; one that connects learns the TV's key, and with it its id, from TLS.
 
 pub mod discovery;
 mod identity;

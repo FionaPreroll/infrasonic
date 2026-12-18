@@ -537,9 +537,44 @@ async fn strangers_cannot_send_much() {
 /// A connection from 127.0.0.2, another device to the TV; `None` where the system has only
 /// 127.0.0.1 (macOS).
 async fn from_elsewhere(tv: &Tv) -> Option<TcpStream> {
+    from_address(tv, 2).await
+}
+
+/// A TCP connection from 127.0.0.`n`, if the system has that address.
+async fn from_address(tv: &Tv, n: u8) -> Option<TcpStream> {
     let socket = tokio::net::TcpSocket::new_v4().ok()?;
-    socket.bind("127.0.0.2:0".parse().expect("addr")).ok()?;
+    socket
+        .bind(std::net::SocketAddr::from(([127, 0, 0, n], 0)))
+        .ok()?;
     socket.connect(tv.addr()).await.ok()
+}
+
+#[tokio::test]
+async fn a_device_with_many_addresses_cannot_lock_phones_out() {
+    let tv = Tv::start().await;
+    let paired = tv.paired_phone().await;
+    if from_elsewhere(&tv).await.is_none() {
+        eprintln!("no second loopback address here; skipped");
+        return;
+    }
+    // Every place for connections that have not said who they are, and more, from addresses
+    // that each stay within their own share.
+    let mut idle = Vec::new();
+    let addresses =
+        u8::try_from(limits::HANDSHAKES / limits::HANDSHAKES_PER_PEER + 2).expect("few");
+    for n in 2..2 + addresses {
+        for _ in 0..limits::HANDSHAKES_PER_PEER {
+            idle.extend(from_address(&tv, n).await);
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    // The phone gets in all the same: the oldest of them made room.
+    let started = std::time::Instant::now();
+    let connected = connect(tv.addr(), &paired).await;
+    assert!(connected.is_ok(), "{:?}", connected.err());
+    assert!(started.elapsed() < limits::HANDSHAKE_TIME);
+    drop(idle);
 }
 
 #[tokio::test]
