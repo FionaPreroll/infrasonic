@@ -143,8 +143,10 @@ jobs:
           name: flatpak-${{ matrix.platform }}
           path: dist/
 
+  # Only once crates-check found the tag and the workspace version in agreement and the crates
+  # sound, so that a wrong tag publishes nothing.
   release:
-    needs: [build, flatpak]
+    needs: [build, flatpak, crates-check]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
