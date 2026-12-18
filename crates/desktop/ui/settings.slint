@@ -130,12 +130,13 @@ export global Settings {
     in-out property <int> language;
     // Off, track, album, auto.
     in-out property <int> replay-gain;
-    // The index of the crossfade: off, 2, 4, 6, 8 or 12 seconds.
+    // The index of the crossfade: off, 2, 4, 6, 8, 10 or 12 seconds. The menus offer the values of
+    // `core::settings::choices`, which a test checks.
     in-out property <int> crossfade;
     // The index of the seek step: 5, 10, 15, 30 or 60 seconds.
     in-out property <int> seek-step;
     // Whether songs come from a server, which streams them in the bit rate and format chosen (indexes into the
-    // lists of the page, as `desktop::BIT_RATES` and `FORMATS`).
+    // lists of the page, as `choices::BIT_RATES` and `FORMATS`).
     in property <bool> with-server;
     in-out property <int> bit-rate;
     in-out property <int> format;
@@ -143,7 +144,7 @@ export global Settings {
     in property <string> preamp;
     in property <string> fallback;
     in-out property <bool> prevent-clipping;
-    // From how many minutes long tracks start where they were left: an index into `desktop::RESUME`.
+    // From how many minutes long tracks start where they were left: an index into `choices::RESUME_MINUTES`.
     in-out property <int> resume;
     // The output devices, the first one "" for the system's, and the one chosen.
     in property <[string]> devices: [""];
@@ -171,8 +172,8 @@ export global Settings {
     in property <string> update-build;
     in property <string> update-problem;
     // Offline and storage: favorites kept offline by themselves, the quality songs are kept in (an index:
-    // as streaming, then `desktop::BIT_RATES`), songs loaded ahead (`desktop::PRELOAD`), the song cache
-    // (`desktop::CACHE_MB`) and how much it holds, and the songs kept offline.
+    // as streaming, then `choices::BIT_RATES`), songs loaded ahead (`choices::PRELOAD_SONGS`), the song cache
+    // (`choices::CACHE_MB`) and how much it holds, and the songs kept offline.
     in-out property <bool> auto-favorites;
     in-out property <int> keep-quality;
     in-out property <int> preload;
@@ -422,7 +423,7 @@ component Playback inherits VerticalLayout {
         Segmented {
             name: @tr("Crossfade");
             y: (parent.height - self.height) / 2;
-            options: [@tr("Off"), "2 s", "4 s", "6 s", "8 s", "12 s"];
+            options: [@tr("Off"), "2 s", "4 s", "6 s", "8 s", "10 s", "12 s"];
             selected: Settings.crossfade;
             chosen(i) => { Settings.set-crossfade(i); }
         }

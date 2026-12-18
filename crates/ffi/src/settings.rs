@@ -302,27 +302,34 @@ pub fn default_settings() -> Settings {
     Settings::default().fixed()
 }
 
-/// The bit rate to stream at, on a metered network or not, and the format for it.
-pub(crate) fn stream_quality(p: &Playback, metered: bool) -> (u32, Option<String>) {
-    let kbps = if metered {
-        p.mobile_bit_rate.unwrap_or(p.max_bit_rate)
-    } else {
-        p.max_bit_rate
-    };
-    (kbps, format(p, kbps))
+/// The values the settings pages offer, the same on every player (`core::settings::choices`).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SettingChoices {
+    pub bit_rates: Vec<u32>,
+    pub formats: Vec<String>,
+    pub crossfade_secs: Vec<f32>,
+    pub resume_minutes: Vec<u32>,
+    pub seek_steps: Vec<u32>,
+    pub random_songs: Vec<u32>,
+    pub preload_songs: Vec<u32>,
+    pub cache_mb: Vec<u64>,
+    pub gain_step_db: f32,
 }
 
-/// The bit rate and format of songs kept offline: as set, or as they stream over Wi-Fi.
-pub(crate) fn pin_quality(s: &Settings) -> (u32, Option<String>) {
-    let kbps = s
-        .offline
-        .download_bit_rate
-        .unwrap_or(s.playback.max_bit_rate);
-    (kbps, format(&s.playback, kbps))
-}
-
-fn format(p: &Playback, kbps: u32) -> Option<String> {
-    (kbps > 0 && !p.format.is_empty()).then(|| p.format.clone())
+#[uniffi::export]
+pub fn setting_choices() -> SettingChoices {
+    use infrasonic_core::settings::choices as c;
+    SettingChoices {
+        bit_rates: c::BIT_RATES.to_vec(),
+        formats: c::FORMATS.map(String::from).to_vec(),
+        crossfade_secs: c::CROSSFADE_SECS.to_vec(),
+        resume_minutes: c::RESUME_MINUTES.to_vec(),
+        seek_steps: c::SEEK_STEPS.to_vec(),
+        random_songs: c::RANDOM_SONGS.to_vec(),
+        preload_songs: c::PRELOAD_SONGS.to_vec(),
+        cache_mb: c::CACHE_MB.to_vec(),
+        gain_step_db: c::GAIN_STEP_DB,
+    }
 }
 
 #[cfg(test)]
@@ -377,23 +384,5 @@ mod tests {
         assert_eq!(load(&path), s);
         std::fs::write(&path, b"not json").expect("write");
         assert_eq!(load(&path), Settings::default().fixed());
-    }
-
-    #[test]
-    fn quality_follows_the_network() {
-        let mut s = Settings::default();
-        s.playback.max_bit_rate = 0;
-        s.playback.mobile_bit_rate = Some(128);
-        s.playback.format = "opus".into();
-        assert_eq!(stream_quality(&s.playback, false), (0, None));
-        assert_eq!(
-            stream_quality(&s.playback, true),
-            (128, Some("opus".into()))
-        );
-        assert_eq!(pin_quality(&s), (0, None));
-        s.offline.download_bit_rate = Some(96);
-        assert_eq!(pin_quality(&s), (96, Some("opus".into())));
-        s.playback.mobile_bit_rate = None;
-        assert_eq!(stream_quality(&s.playback, true), (0, None));
     }
 }

@@ -22,7 +22,6 @@ use parking_lot::{Mutex, RwLock};
 use tokio::sync::mpsc;
 
 use crate::local::{is_local_item, own};
-use crate::settings::{pin_quality, stream_quality};
 use crate::types::*;
 
 /// Receives playback events. Called on a background thread; keep it short.
@@ -302,55 +301,20 @@ pub(crate) fn write_json<T: serde::Serialize>(path: &std::path::Path, value: &T)
 }
 
 impl Infrasonic {
-    /// A session's playback settings: the bit rate for the network, the system's volume (the app
-    /// has none of its own), and no queue on the server (the app saves it when it goes to the
-    /// background).
-    fn session_config(&self, settings: &Settings) -> Playback {
-        let (max_bit_rate, format) = stream_quality(&settings.playback, *self.metered.lock());
+    /// A session's playback settings: the system's volume (the app has none of its own), and no
+    /// queue on the server (the app saves it when it goes to the background).
+    fn session_config(settings: &Settings) -> Playback {
         Playback {
-            max_bit_rate,
-            format: format.unwrap_or_default(),
             volume: 100,
             sync_queue: false,
             ..settings.playback.clone()
         }
     }
 
-    /// Hands what changed from `old` to the session.
-    fn apply(&self, old: &Settings, new: &Settings) {
-        let Ok(session) = self.session() else {
-            return;
-        };
-        let (o, n) = (&old.playback, &new.playback);
-        if (o.max_bit_rate, o.mobile_bit_rate, &o.format)
-            != (n.max_bit_rate, n.mobile_bit_rate, &n.format)
-        {
-            let (kbps, format) = stream_quality(n, *self.metered.lock());
-            session.set_max_bit_rate(kbps, format);
-        }
-        if pin_quality(old) != pin_quality(new) {
-            session.set_pin_bit_rate(Some(pin_quality(new)));
-        }
-        if o.replay_gain_config() != n.replay_gain_config() {
-            session.send(Command::SetReplayGain(n.replay_gain_config()));
-        }
-        if o.crossfade_secs != n.crossfade_secs {
-            session.send(Command::SetCrossfade(n.crossfade_secs));
-        }
-        if o.resume_after_minutes != n.resume_after_minutes {
-            session.set_resume_after(n.resume_after_minutes);
-        }
-        if old.offline.cache_mb != new.offline.cache_mb
-            && let Some(active) = self.active.read().as_ref()
-        {
-            let cache = AudioCache::new(
-                &self.cache_dir,
-                &self.data_dir,
-                &active.profile.key(),
-                new.offline.cache_mb * MIB,
-            );
-            cache.evict();
-            active.session.set_cache(Some(Arc::new(cache)));
+    /// Hands the settings to the session, which applies them at once.
+    fn apply(&self, settings: &Settings) {
+        if let Ok(session) = self.session() {
+            session.apply(&Self::session_config(settings), &settings.offline);
         }
     }
 
@@ -494,7 +458,7 @@ impl Infrasonic {
             client,
             info,
             &profile.name,
-            self.session_config(&settings),
+            Self::session_config(&settings),
             self.output.factory(&self.scope),
         );
         session.set_local_files(Some(self.local.clone()));
@@ -508,7 +472,8 @@ impl Infrasonic {
             Ok(store) => session.set_scrobble_store(Some(store)),
             Err(e) => tracing::warn!("scrobbles are not kept while the server is away: {e}"),
         }
-        session.set_pin_bit_rate(Some(pin_quality(&settings)));
+        session.set_metered(*self.metered.lock());
+        session.apply(&Self::session_config(&settings), &settings.offline);
         let eq = self
             .equalizer
             .lock()
@@ -521,10 +486,7 @@ impl Infrasonic {
         if speed != 1.0 {
             session.send(Command::SetSpeed(speed));
         }
-        session.set_resume_store(
-            ResumeStore::open(&self.data_dir, &profile.key()),
-            settings.playback.resume_after_minutes,
-        );
+        session.set_resume_store(ResumeStore::open(&self.data_dir, &profile.key()));
         forward_events(events, self.listener.clone(), self.tv.clone());
         let old = self.active.write().replace(Active {
             profile,
@@ -590,26 +552,22 @@ impl Infrasonic {
         self.settings.lock().clone()
     }
 
-    /// Change and save the settings, each value brought into its range. Quality, ReplayGain,
-    /// crossfade, resuming and the cache size apply right away; scrobbling and preloading from
-    /// the next connection on.
+    /// Change and save the settings, each value brought into its range. They apply at once
+    /// (`core::Session::apply`).
     pub fn set_settings(&self, settings: Settings) {
         let settings = settings.fixed();
-        let old = std::mem::replace(&mut *self.settings.lock(), settings.clone());
+        *self.settings.lock() = settings.clone();
         if let Err(e) = write_json(&self.data_dir.join(SETTINGS_FILE), &settings) {
             tracing::warn!("{e}");
         }
-        self.apply(&old, &settings);
+        self.apply(&settings);
     }
 
     /// Whether the network costs (mobile data): streams then take the mobile bit rate.
     pub fn set_metered(&self, metered: bool) {
-        let old = std::mem::replace(&mut *self.metered.lock(), metered);
-        if old != metered
-            && let Ok(session) = self.session()
-        {
-            let (kbps, format) = stream_quality(&self.settings.lock().playback, metered);
-            session.set_max_bit_rate(kbps, format);
+        *self.metered.lock() = metered;
+        if let Ok(session) = self.session() {
+            session.set_metered(metered);
         }
     }
 

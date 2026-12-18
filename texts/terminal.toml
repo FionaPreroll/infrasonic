@@ -158,7 +158,6 @@ server_queue_empty = ["The server queue is empty", "Die Server-Warteschlange ist
 loaded_queue = ["Loaded {n} songs from the server queue", "{n} Titel aus der Server-Warteschlange geladen"]
 loaded_queue_one = ["Loaded 1 song from the server queue", "1 Titel aus der Server-Warteschlange geladen"]
 cache_cleared = ["Cache cleared", "Cache geleert"]
-next_start = ["Changes at the next start", "Wirkt ab dem nächsten Start"]
 queue_ended = ["End of the queue", "Ende der Warteschlange"]
 similar = ["Looking for songs similar to {name}…", "Suche Titel ähnlich wie {name}…"]
 theme = ["Theme: {name}", "Farbschema: {name}"]

@@ -243,6 +243,14 @@ impl Playback {
         }
     }
 
+    /// The bit rate songs stream in, in kbit/s: on a metered network (mobile data) the mobile one.
+    pub fn stream_bit_rate(&self, metered: bool) -> u32 {
+        match self.mobile_bit_rate {
+            Some(kbps) if metered => kbps,
+            _ => self.max_bit_rate,
+        }
+    }
+
     /// ReplayGain settings for the engine.
     pub fn replay_gain_config(&self) -> infrasonic_engine::ReplayGainConfig {
         infrasonic_engine::ReplayGainConfig {
@@ -326,6 +334,34 @@ impl Offline {
             ..self
         }
     }
+
+    /// The bit rate songs are kept offline in: their own, or the one they stream in on Wi-Fi.
+    pub fn keep_bit_rate(&self, playback: &Playback) -> u32 {
+        self.download_bit_rate.unwrap_or(playback.max_bit_rate)
+    }
+}
+
+/// The values the settings pages offer, the same on every player. Each lies within its setting's
+/// limits; a value set in a file between them shows as the nearest.
+pub mod choices {
+    /// Bit rates in kbit/s, 0 for the files as they are.
+    pub const BIT_RATES: [u32; 8] = [0, 320, 256, 192, 160, 128, 96, 64];
+    /// Formats the server converts to; empty lets it choose.
+    pub const FORMATS: [&str; 4] = ["opus", "mp3", "aac", ""];
+    /// Seconds over which songs fade into each other, 0 for gapless.
+    pub const CROSSFADE_SECS: [f32; 7] = [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0];
+    /// From how many minutes on tracks start where they were left, 0 never.
+    pub const RESUME_MINUTES: [u32; 6] = [0, 5, 10, 15, 30, 60];
+    /// Seconds a seek key jumps.
+    pub const SEEK_STEPS: [u32; 5] = [5, 10, 15, 30, 60];
+    /// Songs that "random songs" adds.
+    pub const RANDOM_SONGS: [u32; 6] = [10, 25, 50, 100, 200, 500];
+    /// Songs after the next one loaded in advance, 0 none.
+    pub const PRELOAD_SONGS: [u32; 5] = [0, 1, 2, 3, 5];
+    /// Sizes of the song cache in MiB, 0 for none.
+    pub const CACHE_MB: [u64; 7] = [0, 512, 1024, 2048, 4096, 8192, 16384];
+    /// The step of the ReplayGain gains, in dB.
+    pub const GAIN_STEP_DB: f32 = 0.5;
 }
 
 /// What the player shows when it opens.
@@ -930,6 +966,75 @@ mod tests {
                 AlbumList::Frequent
             ]
         );
+    }
+
+    #[test]
+    fn every_choice_is_within_its_limits() {
+        let fixed = |p: Playback| p.clone().fixed() == p;
+        for kbps in choices::BIT_RATES {
+            assert!(fixed(Playback {
+                max_bit_rate: kbps,
+                mobile_bit_rate: Some(kbps),
+                ..Playback::default()
+            }));
+        }
+        for format in choices::FORMATS {
+            assert!(fixed(Playback {
+                format: format.into(),
+                ..Playback::default()
+            }));
+        }
+        for secs in choices::CROSSFADE_SECS {
+            assert!(CROSSFADE_SECS.contains(&secs));
+        }
+        for v in choices::RESUME_MINUTES {
+            assert!(RESUME_MINUTES.contains(&v));
+        }
+        for v in choices::SEEK_STEPS {
+            assert!(SEEK_STEP.contains(&v));
+        }
+        for v in choices::RANDOM_SONGS {
+            assert!(RANDOM_SONGS.contains(&v));
+        }
+        for v in choices::PRELOAD_SONGS {
+            assert!(PRELOAD_SONGS.contains(&v));
+        }
+        for v in choices::CACHE_MB {
+            assert!(CACHE_MB.contains(&v));
+        }
+        // The defaults are among the choices, so that every page shows them as they are.
+        let (p, o) = (Playback::default(), Offline::default());
+        assert!(choices::BIT_RATES.contains(&p.max_bit_rate));
+        assert!(choices::FORMATS.contains(&p.format.as_str()));
+        assert!(choices::CROSSFADE_SECS.contains(&p.crossfade_secs));
+        assert!(choices::RESUME_MINUTES.contains(&p.resume_after_minutes));
+        assert!(choices::SEEK_STEPS.contains(&p.seek_step));
+        assert!(choices::RANDOM_SONGS.contains(&p.random_songs));
+        assert!(choices::PRELOAD_SONGS.contains(&p.preload_songs));
+        assert!(choices::CACHE_MB.contains(&o.cache_mb));
+    }
+
+    #[test]
+    fn songs_stream_and_are_kept_in_the_bit_rate_for_the_network() {
+        let mut p = Playback {
+            max_bit_rate: 320,
+            ..Playback::default()
+        };
+        let mut o = Offline::default();
+        assert_eq!(
+            (p.stream_bit_rate(false), p.stream_bit_rate(true)),
+            (320, 320)
+        );
+        assert_eq!(o.keep_bit_rate(&p), 320);
+        p.mobile_bit_rate = Some(96);
+        assert_eq!(
+            (p.stream_bit_rate(false), p.stream_bit_rate(true)),
+            (320, 96)
+        );
+        // Kept songs follow Wi-Fi, not the network of the moment.
+        assert_eq!(o.keep_bit_rate(&p), 320);
+        o.download_bit_rate = Some(0);
+        assert_eq!(o.keep_bit_rate(&p), 0);
     }
 
     #[test]

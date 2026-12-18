@@ -168,22 +168,19 @@ async fn play(ctx: &mut Context, name: &str, profile: &Profile) -> anyhow::Resul
         Ok(store) => session.set_scrobble_store(Some(store)),
         Err(e) => tracing::warn!("scrobbles are not kept while the server is away: {e}"),
     }
-    session.set_resume_store(
-        ResumeStore::open(&ctx.paths.data_dir, &server),
-        ctx.config.playback.resume_after_minutes,
-    );
+    session.set_resume_store(ResumeStore::open(&ctx.paths.data_dir, &server));
     if let Some(eq) = ctx.config.equalizer.engine() {
         session.send(infrasonic_core::engine::Command::SetEqualizer(Some(eq)));
     }
-    if ctx.config.offline.cache_mb > 0 {
-        let cache = AudioCache::new(
-            &ctx.paths.cache_dir,
-            &ctx.paths.data_dir,
-            &server,
-            ctx.config.offline.cache_mb << 20,
-        );
-        session.set_cache(Some(Arc::new(cache)));
-    }
+    // Without room for streamed songs (0) the cache still keeps songs offline.
+    let cache = AudioCache::new(
+        &ctx.paths.cache_dir,
+        &ctx.paths.data_dir,
+        &server,
+        ctx.config.offline.cache_mb << 20,
+    );
+    session.set_cache(Some(Arc::new(cache)));
+    session.apply(&ctx.config.playback, &ctx.config.offline);
 
     let mut terminal = init_terminal(ctx.config.ui.mouse)?;
     let cover = Cover::new(
@@ -201,10 +198,7 @@ async fn play(ctx: &mut Context, name: &str, profile: &Profile) -> anyhow::Resul
     app.set_keymap(Keymap::with_overrides(&ctx.config.keys));
     app.profiles = ctx.config.profiles.keys().cloned().collect();
     app.themes_dir = ctx.themes_dir.clone();
-    session.set_pin_bit_rate(infrasonic_tui::pages::setting::pin_quality(&ctx.config));
-    if session.cache().is_some() {
-        app.downloads = Some(Arc::new(Downloads::open(&ctx.paths.data_dir, &server)));
-    }
+    app.downloads = Some(Arc::new(Downloads::open(&ctx.paths.data_dir, &server)));
     match Media::new(app.sender()) {
         Ok(m) => app.set_media(m),
         Err(e) => tracing::info!("media controls unavailable: {e}"),

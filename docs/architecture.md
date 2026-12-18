@@ -98,9 +98,18 @@ stores it: the terminal and desktop players in `config.toml` (`core::config`, de
 the app as `settings.json` through `crates/ffi/src/settings.rs`. Settings written by a newer
 player load in an older one: unknown fields are dropped, missing ones take their defaults.
 
+Settings apply at once, the same way on every player: the players hand the playback and offline
+settings to `core::Session::apply`, which tells the engine what changed (ReplayGain, crossfade,
+resuming) and follows the rest itself (bit rate and format, on mobile data too, scrobbling, the
+queue on the server, preloading, the quality of kept songs, the size of the song cache). Volume
+and speed are what plays now; the players set them as the user moves them. The values each
+settings page offers come from `core::settings::choices`. The web player has no session: its
+page applies the settings to its worker itself.
+
 A new shared setting needs: the field, its default and its limit in `core::settings`; its row in
 features.md's "Settings in the schema" and in CONFIG.md (tests check both); its texts in
-`texts/`; and the settings page of each player that has it.
+`texts/`; where the session follows it, a line in `Session::apply`; its choices, if it offers a
+list, in `core::settings::choices`; and the settings page of each player that has it.
 
 ## Terminal player
 
