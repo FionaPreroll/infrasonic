@@ -1394,8 +1394,9 @@ mod tests {
         screen.desktop.borrow_mut().folder_play(&ensemble.id, false);
         let before = library.len();
         screen.desktop.borrow_mut().folder_exclude(&ensemble.id);
-        screen.settle(1280, 800);
-        assert_eq!(library.len(), before - ensemble.songs as usize);
+        // The scan runs in a thread, which on a slow runner takes longer than the window to settle.
+        let left = before - ensemble.songs as usize;
+        screen.until("the folder is left out", || library.len() == left);
         let excluded = Config::load(&config_path).expect("config").local.excluded;
         assert_eq!(excluded, [testdata.join("music/Infrasonic Test Ensemble")]);
         ui.global::<Settings>().set_group(Group::Local);
@@ -1411,8 +1412,7 @@ mod tests {
         assert!(unreadable.ends_with("not audio.mp3"), "{unreadable}");
         screen.shoot("settings-local-unreadable", 1280, 1300);
         screen.desktop.borrow_mut().include_folder(0);
-        screen.settle(1280, 800);
-        assert_eq!(library.len(), before);
+        screen.until("the folder is back", || library.len() == before);
 
         // The tags of a local album: what its songs share, each song, the pattern of the file names. Saving writes
         // the files and the album page shows them anew; undoing puts them back.
