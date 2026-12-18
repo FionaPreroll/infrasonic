@@ -34,8 +34,9 @@ const val HIDDEN_NAME = "infrasonic"
 data class FoundTv(val name: String, val id: String, val address: String, val port: Int)
 
 /**
- * The TVs in the local network, found with Android's NsdManager while someone looks ([start] and [stop] count). The
- * announcements are anyone's, so only their form is trusted: a TV is paired and connected by the id of its key.
+ * The TVs in the local network, found with Android's NsdManager while someone looks ([start] and [stop] count) and the
+ * network is one the user allowed ([allow]). The announcements are anyone's, so only their form is trusted: a TV is
+ * paired and connected by the id of its key.
  */
 class TvDiscovery(context: Context, private val paired: (TvTag) -> PairedTv?) {
     private val nsd = context.getSystemService<NsdManager>()
@@ -53,15 +54,37 @@ class TvDiscovery(context: Context, private val paired: (TvTag) -> PairedTv?) {
     private val waiting = ArrayDeque<NsdServiceInfo>()
     private var resolving = false
 
+    /** Whether the phone may look in the network it is in ([KnownNetworks]): until then [start] only counts. */
+    private var allowed = false
+
     fun start() {
-        if (users++ > 0 || nsd == null) return
+        users++
+        begin()
+    }
+
+    fun stop() {
+        if (--users > 0) return
+        users = 0
+        end()
+    }
+
+    /** Look for TVs only while [on]: the phone sends nothing in a network the user did not allow. */
+    fun allow(on: Boolean) {
+        allowed = on
+        if (on) begin() else end()
+    }
+
+    private fun begin() {
+        if (users == 0 || !allowed || discovery != null || nsd == null) return
         val listener = object : NsdManager.DiscoveryListener {
             override fun onServiceFound(serviceInfo: NsdServiceInfo) = onMain {
+                if (discovery !== this) return@onMain
                 if (waiting.size < MAX_TVS) waiting.addLast(serviceInfo)
                 resolveNext()
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) = onMain {
+                if (discovery !== this) return@onMain
                 val id = services.remove(serviceInfo.serviceName) ?: return@onMain
                 _found.value = _found.value.filter { it.id != id }
             }
@@ -79,9 +102,7 @@ class TvDiscovery(context: Context, private val paired: (TvTag) -> PairedTv?) {
         nsd.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
     }
 
-    fun stop() {
-        if (--users > 0) return
-        users = 0
+    private fun end() {
         discovery?.let { runCatching { nsd?.stopServiceDiscovery(it) } }
         discovery = null
         waiting.clear()

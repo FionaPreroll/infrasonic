@@ -833,8 +833,66 @@ visualizer_collections = ["Collections", "Sammlungen"]
 relay = ["Relay for TVs", "Weiterreichen an TVs"]
 relay_setting = ["Pass my server on to TVs", "Meinen Server an TVs weiterreichen"]
 relay_setting_hint = [
-    "For a server only this phone reaches, e.g. in a tailnet: paired TVs in the same WLAN play from it through the phone. The phone opens the way in only for these TVs and closes it when it leaves the Wi-Fi. Your login stays on the phone.",
-    "Für einen Server, den nur dieses Handy erreicht, z. B. im Tailnet: gekoppelte TVs im selben WLAN spielen über das Handy davon. Das Handy öffnet den Zugang nur für diese TVs und schließt ihn, sobald es das WLAN verlässt. Deine Anmeldung bleibt auf dem Handy.",
+    "For a server only this phone reaches, e.g. in a tailnet. Only in known Wi-Fi networks and only for your paired TVs; your login stays on the phone.",
+    "Für einen Server, den nur dieses Handy erreicht, z. B. im Tailnet. Nur in bekannten WLANs und nur für deine gekoppelten TVs; deine Anmeldung bleibt auf dem Handy.",
+]
+known_networks = ["Known Wi-Fi networks", "Bekannte WLANs"]
+known_network_paired = ["Paired with %1$s here", "Beim Koppeln mit %1$s"]
+known_network_allowed = ["Allowed by you on %1$s", "Von dir erlaubt am %1$s"]
+known_network_connected = ["connected", "verbunden"]
+known_network_remove = ["Remove %1$s", "%1$s entfernen"]
+known_networks_none = [
+    "None yet: pairing with a TV adds the Wi-Fi you are in. In any other Wi-Fi the phone does not listen and does not look for TVs until you allow it there.",
+    "Noch keins: Koppeln mit einem TV trägt das WLAN ein, in dem du gerade bist. In jedem anderen WLAN lauscht das Handy nicht und sucht keine TVs, bis du es dort erlaubst.",
+]
+known_networks_hint = [
+    "Pairing adds the Wi-Fi you are in. In any other Wi-Fi the phone does not listen and does not look for TVs until you allow it there.",
+    "Koppeln trägt das WLAN ein, in dem du gerade bist. In jedem anderen WLAN lauscht das Handy nicht und sucht keine TVs, bis du es dort erlaubst.",
+]
+wifi_names = ["Recognize Wi-Fi names", "WLAN-Namen erkennen"]
+wifi_names_granted = [
+    "Location access allowed. infrasonic only reads the Wi-Fi's name with it.",
+    "Standortzugriff erlaubt. infrasonic liest damit nur den Namen des WLANs.",
+]
+wifi_names_location_off = [
+    "Location is switched off, so Android does not tell the Wi-Fi's name: the phone asks in every Wi-Fi.",
+    "Der Standort ist ausgeschaltet, daher nennt Android den Namen des WLANs nicht: Das Handy fragt in jedem WLAN.",
+]
+wifi_names_not_granted = [
+    "No location access: the phone asks in every Wi-Fi before it opens.",
+    "Kein Standortzugriff: Das Handy fragt in jedem WLAN, bevor es sich öffnet.",
+]
+wifi_names_change = ["Change", "Ändern"]
+wifi_names_title = ["Recognize Wi-Fi networks", "WLANs wiedererkennen"]
+wifi_names_explain = [
+    "To know whether it is in a known Wi-Fi, the phone needs its name. Android only gives it with location access.",
+    "Damit das Handy weiß, ob es in einem bekannten WLAN ist, braucht es dessen Namen. Android gibt ihn nur mit Standortzugriff heraus.",
+]
+wifi_names_explain_hint = [
+    "infrasonic only reads the Wi-Fi's name with it, never your location. Without the access the phone asks in every Wi-Fi before it opens.",
+    "infrasonic liest damit nur den Namen des WLANs, nie deinen Standort. Ohne den Zugriff fragt das Handy in jedem WLAN, bevor es sich öffnet.",
+]
+wifi_names_ask = ["Ask every time", "Jedes Mal fragen"]
+wifi_names_continue = ["Next", "Weiter"]
+unknown_network_title = ["Unknown Wi-Fi", "Unbekanntes WLAN"]
+unknown_network_named = [
+    "You are connected to “%1$s”. Should your phone look for your TVs here and pass music on to them?",
+    "Du bist mit „%1$s“ verbunden. Soll dein Handy hier nach deinen TVs suchen und Musik an sie weiterreichen?",
+]
+unknown_network_unnamed = [
+    "Android does not tell this Wi-Fi's name. Should your phone look for your TVs here and pass music on to them?",
+    "Android nennt den Namen dieses WLANs nicht. Soll dein Handy hier nach deinen TVs suchen und Musik an sie weiterreichen?",
+]
+unknown_network_hint = [
+    "The phone then answers only paired TVs. Other devices in this Wi-Fi see no open way in.",
+    "Das Handy antwortet dann nur gekoppelten TVs. Andere Geräte in diesem WLAN sehen keinen offenen Zugang.",
+]
+unknown_network_remember = ["Remember this Wi-Fi", "Dieses WLAN merken"]
+unknown_network_for_now = ["Only until I leave this Wi-Fi", "Nur bis ich das WLAN verlasse"]
+unknown_network_deny = ["Don't allow", "Nicht erlauben"]
+no_local_network = [
+    "Not in a Wi-Fi: TVs are reached only in the same Wi-Fi.",
+    "Nicht in einem WLAN: TVs sind nur im selben WLAN erreichbar.",
 ]
 relay_running = ["Passing music on to TVs", "Reicht Musik an TVs weiter"]
 relay_running_hint = [
@@ -909,6 +967,11 @@ remote_unreachable = [
     "The TV cannot be reached. Is it on, in the same network, with infrasonic open?",
     "Der TV ist nicht erreichbar. Ist er an, im selben Netz und infrasonic offen?",
 ]
+remote_unknown_network = [
+    "“%1$s”: this Wi-Fi is not allowed for TVs. Allow it under “Play on …”.",
+    "„%1$s“: Dieses WLAN ist für TVs nicht erlaubt. Erlaube es unter „Wiedergabe auf …“.",
+]
+remote_network_not_allowed = ["not in a known Wi-Fi", "nicht in einem bekannten WLAN"]
 remote_not_found = ["“%1$s” is not in this network", "„%1$s“ ist nicht in diesem Netz"]
 remote_lost = [
     "The connection to “%1$s” is lost; the phone shows its own player again.",

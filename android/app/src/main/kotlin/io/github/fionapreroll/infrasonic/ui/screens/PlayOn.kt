@@ -49,6 +49,7 @@ import io.github.fionapreroll.infrasonic.core.ServerAuth
 import io.github.fionapreroll.infrasonic.core.TvException
 import io.github.fionapreroll.infrasonic.core.TvRefusal
 import io.github.fionapreroll.infrasonic.data.Graph
+import io.github.fionapreroll.infrasonic.remote.NameAccess
 import io.github.fionapreroll.infrasonic.remote.PlayingOn
 import io.github.fionapreroll.infrasonic.remote.RelayService
 import io.github.fionapreroll.infrasonic.ui.LocalTv
@@ -76,7 +77,8 @@ private data class PairTarget(val address: String? = null, val port: Int? = null
 
 /**
  * "Play on …": this phone, the paired TVs (with whether they are connected or in this network), the TVs in this network
- * not paired yet, and a TV by its address. Choosing a TV hands it what plays; choosing the phone takes it back.
+ * not paired yet, and a TV by its address. Choosing a TV hands it what plays; choosing the phone takes it back. In a
+ * Wi-Fi the user has not allowed, it asks first and looks for nothing until then (remote/KnownNetworks.kt).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,9 +87,19 @@ private fun PlayOnSheet(onDismiss: () -> Unit) {
     val on by control.on.collectAsState()
     val paired by control.tvs.collectAsState()
     val found by control.discovery.found.collectAsState()
+    val allowed by control.networks.allowed.collectAsState()
+    val here by control.networks.here.collectAsState()
     DisposableEffect(Unit) {
+        // The discovery starts only once the network is allowed (TvDiscovery.allow).
         control.discovery.start()
         onDispose { control.discovery.stop() }
+    }
+    // Once per sheet, the first time there is a Wi-Fi without a name: why the app would ask for the location.
+    var explaining by remember {
+        mutableStateOf(
+            !control.networks.askEveryTime && control.networks.here.value?.let { it.wifi && it.name == null } == true &&
+                control.networks.access() == NameAccess.NOT_GRANTED,
+        )
     }
     var pairing by remember { mutableStateOf<PairTarget?>(null) }
     var forgetting by remember { mutableStateOf<PairedTv?>(null) }
@@ -107,7 +119,17 @@ private fun PlayOnSheet(onDismiss: () -> Unit) {
                 control.playHere()
                 onDismiss()
             }
-            paired.forEach { tv ->
+            val network = here
+            if (!allowed && network != null) {
+                UnknownNetwork(network, onDeny = onDismiss)
+            } else if (!allowed) {
+                Text(
+                    stringResource(R.string.no_local_network),
+                    Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (allowed) paired.forEach { tv ->
                 val status = when {
                     tv.id != current -> stringResource(R.string.remote_in_network).takeIf { found.any { it.id == tv.id } }
                     on is PlayingOn.Tv -> stringResource(R.string.remote_connected)
@@ -127,7 +149,7 @@ private fun PlayOnSheet(onDismiss: () -> Unit) {
                     onDismiss()
                 }
             }
-            found.filter { f -> paired.none { it.id == f.id } }.forEach { f ->
+            if (allowed) found.filter { f -> paired.none { it.id == f.id } }.forEach { f ->
                 Device(Icons.Default.Tv, f.name, stringResource(R.string.remote_new_tv), selected = false) {
                     pairing = PairTarget(f.address, f.port, f.id)
                 }
@@ -138,8 +160,8 @@ private fun PlayOnSheet(onDismiss: () -> Unit) {
                     onDismiss()
                 }
             }
-            Device(Icons.Default.Add, stringResource(R.string.remote_add), null, selected = false) { pairing = PairTarget() }
-            Text(
+            if (allowed) Device(Icons.Default.Add, stringResource(R.string.remote_add), null, selected = false) { pairing = PairTarget() }
+            if (allowed) Text(
                 stringResource(R.string.remote_help),
                 Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -159,6 +181,7 @@ private fun PlayOnSheet(onDismiss: () -> Unit) {
     forgetting?.let { tv ->
         ConfirmDialog(stringResource(R.string.remote_forget_confirm, tv.name), { forgetting = null }) { control.forget(tv) }
     }
+    if (explaining) WifiNamesDialog { explaining = false }
 }
 
 @Composable

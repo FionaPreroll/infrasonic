@@ -12,6 +12,9 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.core.content.edit
 import androidx.core.content.getSystemService
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.Infrasonic
 import io.github.fionapreroll.infrasonic.core.PairedTv
@@ -57,6 +60,8 @@ sealed interface PlayingOn {
  * Wi-Fi, the TV or the phone asleep) is tried again, sooner when the network changes, for [GIVE_UP_MS].
  */
 class TvControl(private val app: Context, private val core: Infrasonic, private val player: PlayerController, private val scope: CoroutineScope) {
+    /** The Wi-Fi networks in which the phone talks to TVs; anywhere else it neither looks, connects nor listens. */
+    val networks = KnownNetworks(app)
     val discovery = TvDiscovery(app) { tag -> core.remoteFindTv(tag) }
     private val addresses = app.getSharedPreferences("remote", Context.MODE_PRIVATE)
     private val main = Handler(Looper.getMainLooper())
@@ -109,11 +114,35 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
 
     init {
         watchNetwork()
+        scope.launch {
+            networks.allowed.collect { allowed ->
+                discovery.allow(allowed)
+                if (!allowed) core.relayClose()
+            }
+        }
+        // Android tells the Wi-Fi's name only to an app in front: read it again there, and let the relay read it on
+        // its own while it runs.
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                networks.refresh()
+                RelayService.refresh(app)
+            }
+        })
     }
 
-    /** Pair with the TV at [address] and [port] with the [code] it shows; with [id] (from its link) only that TV. */
+    /** Take [name] off the list of known Wi-Fi networks; a TV connected in it is let go, and plays on. */
+    fun forgetNetwork(name: String) {
+        if (networks.here.value?.name == name) release()
+        networks.forget(name)
+    }
+
+    /**
+     * Pair with the TV at [address] and [port] with the [code] it shows; with [id] (from its link) only that TV. Pairing
+     * is the user's own doing, so the Wi-Fi it happens in goes on the list of known ones ([networks]).
+     */
     suspend fun pair(address: String, port: Int, code: String, id: String?): PairedTv {
         val tv = core.remotePair(address, port.toUShort(), code, deviceName(), id)
+        networks.remember(pairedWith = tv.name)
         remember(tv.id, address, port)
         _tvs.value = core.remoteTvs()
         return tv
@@ -228,6 +257,19 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
                 val end = System.currentTimeMillis() + GIVE_UP_MS
                 var wait = FIRST_WAIT_MS
                 while (true) {
+                    // Not in a network the user allowed: nothing goes out there, not even an attempt. A tap there ends
+                    // at once ("Play on …" asks first); a connection lost on the way waits for an allowed network, e.g.
+                    // until the app is in front again and reads the Wi-Fi's name.
+                    if (!networks.allowed.value) {
+                        if ((handOver && lost == null && networks.here.value != null) || System.currentTimeMillis() > end) {
+                            release()
+                            player.say(app.getString(R.string.remote_unknown_network, tv.name))
+                            return@launch
+                        }
+                        _on.value = PlayingOn.Connecting(tv, app.getString(R.string.remote_network_not_allowed))
+                        withTimeoutOrNull((end - System.currentTimeMillis()).coerceAtLeast(1)) { networks.allowed.first { it } }
+                        continue
+                    }
                     val result = runCatching { open(tv, gen) }
                     val remote = result.getOrNull()
                     if (remote != null) {

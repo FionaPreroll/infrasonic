@@ -187,6 +187,7 @@ in a side panel at the player.
 | UI-widget | Home screen widget | ✓ | ✗ (Android only) | ✗ (Android only) | ✗ (Android only) | Kotlin |
 | REM-tv | Phone as a remote for the TV | ✓ | – | – | – | remote, ffi `tv.rs` |
 | REM-relay | Phone serves its local music to the TV, after a tap per TV | ✓ | ✗ (no folders) | – | – | remote |
+| REM-wifi | Talks to TVs only in known Wi-Fi networks (pairing adds one, another asks first; list in Settings › Devices) | ✓ | – | – | – | Kotlin `KnownNetworks` |
 
 ## Settings in the schema
 

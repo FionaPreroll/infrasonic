@@ -35,7 +35,11 @@ player on GitHub Pages and `:snapshot`) as soon as they are on `main`.
   of a TV that never had one; otherwise the TV asks. The phone's relay for TVs listens only once
   the phone handed it to a paired TV over their authenticated connection, only on the phone's
   address in that network, takes TLS only from that TV (for IPv6 from its network; a token is
-  needed all the same) and closes when the phone leaves the network. A TV gets the relay or the
+  needed all the same) and closes when the phone leaves the network. The phone looks for TVs,
+  connects to them and opens the relay only in Wi-Fi networks the user knows (pairing adds the
+  one it happens in) or allowed after a question; in any other network, and on mobile data, it
+  sends nothing to TVs and listens for nothing. A Wi-Fi is known by its name, which Android gives
+  only with the location permission; without it every Wi-Fi asks. A TV gets the relay or the
   music on the phone only after a tap on the phone, the first time for each TV. A pairing link
   from a QR code is taken only with an address of a home network. The TV answers only devices
   of the home network, gives one device only two of its places for connections that have not
