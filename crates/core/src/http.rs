@@ -13,7 +13,8 @@ use parking_lot::RwLock;
 use crate::cache::{AudioCache, CacheWriter};
 
 /// Opens tracks via the Subsonic `stream` endpoint. Downloads run on a Tokio runtime and feed
-/// a [`stream_pair`], so the engine can start decoding while the file is still arriving.
+/// the cache file the engine reads from, or a [`stream_pair`] in memory where there is no cache,
+/// so the engine can start decoding while the file is still arriving.
 #[derive(Debug, Clone)]
 pub struct HttpSourceProvider {
     client: Client,
@@ -230,14 +231,21 @@ impl SourceProvider for HttpSourceProvider {
 }
 
 impl HttpSourceProvider {
-    /// Play `url` while it downloads, keeping it in `tee` if given.
+    /// Play `url` while it downloads: from the cache file `tee` as it grows, if given, else
+    /// from memory.
     fn stream(
         &self,
         http: reqwest::Client,
         url: url::Url,
-        tee: Option<CacheWriter>,
+        mut tee: Option<CacheWriter>,
     ) -> Box<dyn MediaSource> {
-        let (writer, reader) = stream_pair(None);
+        let (writer, reader) = match tee.as_mut().and_then(CacheWriter::stream) {
+            Some(pair) => pair,
+            None => {
+                tee = None;
+                stream_pair(None)
+            }
+        };
         let playing = Playing::new(&self.playing);
         self.handle.spawn(async move {
             let _playing = playing;
@@ -487,31 +495,29 @@ async fn download_file(
         .ok_or_else(|| Failure::Final("could not store the song".into()))
 }
 
+/// Download `url` into `writer`; `tee` is the cache file `writer` writes, kept once complete.
 async fn download(
     http: reqwest::Client,
     url: url::Url,
     writer: StreamWriter,
-    mut tee: Option<CacheWriter>,
+    tee: Option<CacheWriter>,
 ) {
     let fetched = fetch(
         &http,
         &url,
         |len| writer.set_len(len),
-        |bytes| {
-            if let Some(t) = &mut tee {
-                t.write(bytes);
-            }
-            writer.push(bytes)
-        },
+        |bytes| writer.push(bytes),
         || writer.is_cancelled(),
         || false,
     )
     .await;
     match fetched {
         Ok(Fetched::Complete(len)) => {
+            // Without a length from the server, all that arrived must be in the file.
+            let len = len.unwrap_or(writer.len() as u64);
             writer.finish();
             if let Some(t) = tee {
-                t.commit(len);
+                t.commit(Some(len));
             }
         }
         // The reader is gone, or the song outgrew the stream (the reader hears why).
@@ -749,6 +755,77 @@ mod tests {
             ["played asked", "played ends", "pinned asked", "pinned ends"]
         );
         assert!(cache.lookup("pinned", "pinned").is_some());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_song_streamed_with_a_cache_plays_from_the_growing_file() {
+        // A server that sends the first half of the song, and the rest once `go` says so.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let (go, wait) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req = vec![0u8; 4096];
+            let _ = sock.read(&mut req).await;
+            let body = body();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: audio/flac\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            sock.write_all(head.as_bytes()).await.unwrap();
+            sock.write_all(&body[..100_000]).await.unwrap();
+            let _ = wait.await;
+            sock.write_all(&body[100_000..]).await.unwrap();
+            let _ = sock.shutdown().await;
+        });
+        let auth = infrasonic_subsonic::Auth::ApiKey { key: "k".into() };
+        let client = Client::builder(&base, auth).build().unwrap();
+        let provider = HttpSourceProvider::new(
+            client,
+            tokio::runtime::Handle::current(),
+            StreamOptions::default(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Arc::new(AudioCache::new(dir.path(), dir.path(), "server", 1 << 30));
+        provider.set_cache(Some(cache.clone()));
+        let track = Track {
+            id: "played".into(),
+            ..Track::default()
+        };
+        let mut reader = provider.open(&track).unwrap();
+        let (first, mut reader) = tokio::task::spawn_blocking(move || {
+            let mut first = vec![0u8; 100_000];
+            std::io::Read::read_exact(&mut reader, &mut first).map(|()| (first, reader))
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(first == body()[..100_000]);
+        // What was heard is in the file the download writes, not only in memory.
+        let part = std::fs::read_dir(dir.path().join("audio/server"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .find(|e| e.file_name().to_string_lossy().ends_with(".part"))
+            .expect("the file being written");
+        assert!(std::fs::read(part.path()).unwrap() == first);
+        go.send(()).unwrap();
+        let rest = tokio::task::spawn_blocking(move || {
+            let mut rest = Vec::new();
+            std::io::Read::read_to_end(&mut reader, &mut rest).map(|_| rest)
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert!([first, rest].concat() == body());
+        let mut cached = None;
+        for _ in 0..500 {
+            cached = cache.lookup("played", "raw");
+            if cached.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(std::fs::read(cached.expect("cached")).unwrap() == body());
     }
 
     #[tokio::test]

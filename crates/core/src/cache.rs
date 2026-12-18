@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
-use infrasonic_engine::source::MAX_STREAM_BYTES;
+use infrasonic_engine::source::{MAX_STREAM_BYTES, StreamReader, StreamWriter, file_pair};
 use infrasonic_subsonic::Child;
 use parking_lot::Mutex;
 
@@ -346,19 +346,37 @@ impl CacheWriter {
         true
     }
 
-    /// Move the complete file into place. `expected` is the Content-Length, if known.
+    /// The download as a source that plays while it arrives, from this file instead of memory:
+    /// the engine writes the file through the returned writer, [`CacheWriter::write`] is not
+    /// used. `None` if the file cannot be opened again for reading.
+    pub fn stream(&mut self) -> Option<(StreamWriter, StreamReader)> {
+        let file = self.file.as_ref()?.get_ref();
+        match (file.try_clone(), std::fs::File::open(&self.tmp)) {
+            (Ok(writer), Ok(reader)) => Some(file_pair(writer, reader, None)),
+            (Err(e), _) | (_, Err(e)) => {
+                tracing::warn!("cache: cannot read {}: {e}", self.tmp.display());
+                None
+            }
+        }
+    }
+
+    /// Move the complete file into place. `expected` is the length of the song, if known: a
+    /// file of another length is not kept.
     pub fn commit(mut self, expected: Option<u64>) -> Option<PathBuf> {
         let f = self.file.take()?;
-        if expected.is_some_and(|e| e != self.written) || self.written == 0 {
-            return None;
-        }
-        let ok = f
-            .into_inner()
-            .map_err(|e| e.into_error())
-            .and_then(|f| f.sync_all())
-            .and_then(|()| std::fs::rename(&self.tmp, &self.target));
+        let ok = f.into_inner().map_err(|e| e.into_error()).and_then(|f| {
+            // The file's own length: the engine may have written it (see `stream`).
+            let len = f.metadata()?.len();
+            if len == 0 || expected.is_some_and(|e| e != len) {
+                return Ok(false);
+            }
+            f.sync_all()?;
+            std::fs::rename(&self.tmp, &self.target)?;
+            Ok(true)
+        });
         match ok {
-            Ok(()) => {
+            Ok(false) => None,
+            Ok(true) => {
                 if !self.pin {
                     self.cache.evict();
                 }
