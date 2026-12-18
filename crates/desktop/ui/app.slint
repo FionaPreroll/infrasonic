@@ -588,7 +588,8 @@ component AlbumsView inherits VerticalLayout {
             selected: 0;
         }
     }
-    if !root.expanded: HorizontalLayout {
+    // Only with lists to choose from: an empty line would take the grid's room.
+    if !root.expanded && root.lists.length > 0: HorizontalLayout {
         padding-left: root.pad;
         ListChips {
             lists: root.lists;

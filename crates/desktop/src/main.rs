@@ -1137,6 +1137,21 @@ mod tests {
         );
         screen.desktop.borrow_mut().show_list(AlbumList::All);
         screen.shoot("albums-folded", 1280, 800);
+        // The local albums have no lists to choose from: no empty line of chips takes the grid's room, the
+        // covers begin below the title.
+        screen.desktop.borrow_mut().show_list(AlbumList::Local);
+        let pixels = screen.settle(1280, 800);
+        let ground = pixels[1280 * 200 + 250];
+        let covers = pixels[1280 * 120..1280 * 280]
+            .chunks(1280)
+            .flat_map(|line| &line[300..])
+            .filter(|p| **p != ground)
+            .count();
+        assert!(
+            covers > 10_000,
+            "no covers below the title ({covers} pixels)"
+        );
+        screen.desktop.borrow_mut().show_list(AlbumList::All);
         for i in 0..4 {
             screen.desktop.borrow_mut().nav_shown(i, false);
         }
