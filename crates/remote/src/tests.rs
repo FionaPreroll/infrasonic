@@ -12,7 +12,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
-use crate::wire::{Hello, Refusal};
+use crate::wire::{Answer, Hello, Refusal};
 use crate::*;
 
 #[derive(Default)]
@@ -493,13 +493,15 @@ async fn strangers_cannot_send_much() {
     let n = s.read(&mut buf).await.unwrap_or(0);
     assert_eq!(n, 0, "the TV closes the connection");
 
-    // Strangers that say nothing take only a few places; the TV turns more away.
-    let idle: Vec<TcpStream> =
-        futures::future::join_all((0..limits::HANDSHAKES).map(|_| TcpStream::connect(tv.addr())))
-            .await
-            .into_iter()
-            .map(|r| r.expect("tcp"))
-            .collect();
+    // A stranger that says nothing takes only a few places; the TV turns more from its address
+    // away.
+    let idle: Vec<TcpStream> = futures::future::join_all(
+        (0..limits::HANDSHAKES_PER_PEER).map(|_| TcpStream::connect(tv.addr())),
+    )
+    .await
+    .into_iter()
+    .map(|r| r.expect("tcp"))
+    .collect();
     let code = tv.receiver.open_pairing().expect("code");
     // The TV may not have seen all of them yet; wait until it turns one away.
     let mut turned_away = false;
@@ -530,6 +532,98 @@ async fn strangers_cannot_send_much() {
         paired.is_some(),
         "places are free again once the strangers left"
     );
+}
+
+/// A connection from 127.0.0.2, another device to the TV; `None` where the system has only
+/// 127.0.0.1 (macOS).
+async fn from_elsewhere(tv: &Tv) -> Option<TcpStream> {
+    from_address(tv, 2).await
+}
+
+/// A TCP connection from 127.0.0.`n`, if the system has that address.
+async fn from_address(tv: &Tv, n: u8) -> Option<TcpStream> {
+    let socket = tokio::net::TcpSocket::new_v4().ok()?;
+    socket
+        .bind(std::net::SocketAddr::from(([127, 0, 0, n], 0)))
+        .ok()?;
+    socket.connect(tv.addr()).await.ok()
+}
+
+#[tokio::test]
+async fn a_device_with_many_addresses_cannot_lock_phones_out() {
+    let tv = Tv::start().await;
+    let paired = tv.paired_phone().await;
+    if from_elsewhere(&tv).await.is_none() {
+        eprintln!("no second loopback address here; skipped");
+        return;
+    }
+    // Every place for connections that have not said who they are, and more, from addresses
+    // that each stay within their own share.
+    let mut idle = Vec::new();
+    let addresses =
+        u8::try_from(limits::HANDSHAKES / limits::HANDSHAKES_PER_PEER + 2).expect("few");
+    for n in 2..2 + addresses {
+        for _ in 0..limits::HANDSHAKES_PER_PEER {
+            idle.extend(from_address(&tv, n).await);
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    // The phone gets in all the same: the oldest of them made room.
+    let started = std::time::Instant::now();
+    let connected = connect(tv.addr(), &paired).await;
+    assert!(connected.is_ok(), "{:?}", connected.err());
+    assert!(started.elapsed() < limits::HANDSHAKE_TIME);
+    drop(idle);
+}
+
+#[tokio::test]
+async fn a_stranger_cannot_lock_phones_out() {
+    let tv = Tv::start().await;
+    if from_elsewhere(&tv).await.is_none() {
+        eprintln!("no second loopback address here; skipped");
+        return;
+    }
+    // The stranger starts pairing and stalls before the confirmation.
+    let code = tv.receiver.open_pairing().expect("code");
+    let (config, _) = tls::client_config(None).expect("config");
+    let tcp = from_elsewhere(&tv).await.expect("tcp");
+    let mut stalled = tokio_rustls::TlsConnector::from(config)
+        .connect(
+            rustls::pki_types::ServerName::IpAddress(tv.addr().ip().into()),
+            tcp,
+        )
+        .await
+        .expect("tls");
+    let (_, message) = pairing::PhoneSide::start(&code);
+    let hello = Hello::Pair {
+        version: PROTOCOL_VERSION,
+        name: "Stranger".into(),
+        spake: hex::encode(message),
+    };
+    wire::write_message(&mut stalled, &hello)
+        .await
+        .expect("pair");
+    let challenge: Answer = wire::read_message(&mut stalled, limits::FRAME_TO_PHONE)
+        .await
+        .expect("the stranger's turn");
+    assert!(
+        matches!(challenge, Answer::Challenge { .. }),
+        "{challenge:?}"
+    );
+    // And it holds every other place it can get.
+    let mut idle = Vec::new();
+    for _ in 0..limits::HANDSHAKES {
+        idle.extend(from_elsewhere(&tv).await);
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    // The phone pairs all the same, within the time it gives the TV.
+    let started = std::time::Instant::now();
+    let paired = pair(tv.addr(), &code, "Phone", None).await;
+    assert!(paired.is_ok(), "{paired:?}");
+    assert!(started.elapsed() < limits::HANDSHAKE_TIME);
+    drop((idle, stalled));
 }
 
 /// The engine's events and snapshot are part of the protocol: a change here needs a new

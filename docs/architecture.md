@@ -199,7 +199,8 @@ as wide as the page needs a row of its own or a full-width `focusGroup` around i
 by for the row beyond. New screens use these, so that they work with the remote too.
 
 **Phone as a remote.** On a TV the app waits for phones (`remote/`): it announces itself in the
-local network (mDNS, `_infrasonic._tcp`) and pairs a phone with a code, a QR code
+local network (mDNS, `_infrasonic._tcp`; with its name only while pairing is open, otherwise
+under a tag its paired phones recognize and a device that only listens does not) and pairs a phone with a code, a QR code
 (`infrasonic://tv?…`) or the address typed in. "Play on …" hands the TV the queue at the same
 song and second; from then on the phone's player, notification, widget and volume keys control
 the TV. The phone can also relay its server to the TV, for a server only the phone reaches.

@@ -9,6 +9,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.getSystemService
+import io.github.fionapreroll.infrasonic.core.PairedTv
+import io.github.fionapreroll.infrasonic.core.TvTag
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,8 +20,15 @@ import java.net.InetAddress
 /** How TVs with infrasonic announce themselves in the local network (mDNS / DNS-SD). */
 const val SERVICE_TYPE = "_infrasonic._tcp"
 
-/** The TXT record with the id of the TV's key. */
+/** The TXT record with the id of the TV's key, there only while pairing is open. */
 const val ID_ATTRIBUTE = "id"
+
+/** The TXT records of a TV with pairing closed: a nonce and a hash its paired phones recognize (TvTag). */
+const val NONCE_ATTRIBUTE = "n"
+const val TAG_ATTRIBUTE = "t"
+
+/** The name a TV announces itself by while pairing is closed. */
+const val HIDDEN_NAME = "infrasonic"
 
 /** A TV in the local network that announces its receiver: its name, the id of its key and where it listens. */
 data class FoundTv(val name: String, val id: String, val address: String, val port: Int)
@@ -28,11 +37,14 @@ data class FoundTv(val name: String, val id: String, val address: String, val po
  * The TVs in the local network, found with Android's NsdManager while someone looks ([start] and [stop] count). The
  * announcements are anyone's, so only their form is trusted: a TV is paired and connected by the id of its key.
  */
-class TvDiscovery(context: Context) {
+class TvDiscovery(context: Context, private val paired: (TvTag) -> PairedTv?) {
     private val nsd = context.getSystemService<NsdManager>()
     private val main = Handler(Looper.getMainLooper())
     private val _found = MutableStateFlow<List<FoundTv>>(emptyList())
     val found: StateFlow<List<FoundTv>> = _found.asStateFlow()
+
+    /** The TV id behind each service name found: a TV's name is not its service's while pairing is closed. */
+    private val services = mutableMapOf<String, String>()
 
     private var users = 0
     private var discovery: NsdManager.DiscoveryListener? = null
@@ -50,7 +62,8 @@ class TvDiscovery(context: Context) {
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) = onMain {
-                _found.value = _found.value.filter { it.name != serviceInfo.serviceName.take(MAX_NAME) }
+                val id = services.remove(serviceInfo.serviceName) ?: return@onMain
+                _found.value = _found.value.filter { it.id != id }
             }
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = onMain {
@@ -72,6 +85,7 @@ class TvDiscovery(context: Context) {
         discovery?.let { runCatching { nsd?.stopServiceDiscovery(it) } }
         discovery = null
         waiting.clear()
+        services.clear()
         _found.value = emptyList()
     }
 
@@ -92,7 +106,10 @@ class TvDiscovery(context: Context) {
             object : NsdManager.ResolveListener {
                 override fun onServiceResolved(serviceInfo: NsdServiceInfo) = onMain {
                     resolving = false
-                    if (discovery != null) found(serviceInfo)?.let { tv -> _found.value = (_found.value.filter { it.id != tv.id } + tv).take(MAX_TVS) }
+                    if (discovery != null) found(serviceInfo)?.let { tv ->
+                        if (services.size < MAX_TVS) services[serviceInfo.serviceName] = tv.id
+                        _found.value = (_found.value.filter { it.id != tv.id } + tv).take(MAX_TVS)
+                    }
                     resolveNext()
                 }
 
@@ -104,10 +121,16 @@ class TvDiscovery(context: Context) {
         )
     }
 
+    /** A TV open for pairing by its name and id, or one of this phone's by its tag; nothing else. */
     private fun found(info: NsdServiceInfo): FoundTv? {
-        val id = info.attributes[ID_ATTRIBUTE]?.decodeToString()?.takeIf(::isKeyId) ?: return null
         val address = address(info)?.hostAddress ?: return null
-        return FoundTv(info.serviceName.take(MAX_NAME), id, address, info.port)
+        info.attributes[ID_ATTRIBUTE]?.decodeToString()?.takeIf(::isKeyId)?.let { id ->
+            return FoundTv(info.serviceName.take(MAX_NAME), id, address, info.port)
+        }
+        val nonce = info.attributes[NONCE_ATTRIBUTE]?.decodeToString() ?: return null
+        val hash = info.attributes[TAG_ATTRIBUTE]?.decodeToString() ?: return null
+        val tv = paired(TvTag(nonce, hash)) ?: return null
+        return FoundTv(tv.name, tv.id, address, info.port)
     }
 
     /** An IPv4 address if there is one: IPv6 ones from mDNS are often link-local, which need the interface too. */

@@ -33,14 +33,25 @@ pub const UPDATES: usize = 256;
 /// Connections of paired phones at once.
 pub const CONNECTIONS: usize = 8;
 /// Connections that have not said who they are yet.
-pub const HANDSHAKES: usize = 4;
+pub const HANDSHAKES: usize = 16;
+/// Of those, from one address: a stranger cannot take the places of the phones.
+pub const HANDSHAKES_PER_PEER: usize = 2;
 
 /// Wrong codes before the TV shows a new one, and before it closes pairing.
 pub const WRONG_CODES_PER_CODE: u32 = 3;
 pub const WRONG_CODES: u32 = 10;
 
+/// How long a new connection waits for the oldest one without a hello to make room.
+pub const MAKE_ROOM_TIME: Duration = Duration::from_millis(500);
 /// From the TCP connection to `welcome` or `paired`.
 pub const HANDSHAKE_TIME: Duration = Duration::from_secs(10);
+/// How often a TV announces itself anew with a fresh tag ([`crate::discovery`]).
+pub const ANNOUNCE_EVERY: Duration = Duration::from_secs(3600);
+/// How long a pairing waits for its turn behind another one.
+pub const PAIRING_WAIT: Duration = Duration::from_secs(5);
+/// How long the TV waits for the phone's confirmation of the code; a pairing that stalls
+/// holds up the next one no longer than this.
+pub const PAIRING_CONFIRM_TIME: Duration = Duration::from_secs(4);
 /// A connection that says nothing for this long is gone.
 pub const IDLE_TIME: Duration = Duration::from_secs(45);
 /// How often a phone says it is still there.

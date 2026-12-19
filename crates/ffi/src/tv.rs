@@ -182,9 +182,17 @@ pub struct PairedPhone {
 /// A TV this phone paired with. The token it connects with stays in the Rust library.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PairedTv {
-    /// The id of the TV's key (also in its mDNS announcement).
+    /// The id of the TV's key (in its mDNS announcement only while pairing is open).
     pub id: String,
     pub name: String,
+}
+
+/// What a TV announces in place of its name and id while pairing is closed: only a phone
+/// paired with it can tell which TV it is (`crates/remote/src/discovery.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TvTag {
+    pub nonce: String,
+    pub hash: String,
 }
 
 /// What the TV reports to the phone. Called on a background thread; keep it short.
@@ -498,6 +506,15 @@ impl Infrasonic {
         Some(self.tv.read().as_ref()?.id().to_string())
     }
 
+    /// A fresh tag to announce this TV with while pairing is closed; `None` when not receiving.
+    pub fn tv_tag(&self) -> Option<TvTag> {
+        let tag = self.tv.read().as_ref()?.tag().ok()?;
+        Some(TvTag {
+            nonce: tag.nonce,
+            hash: tag.hash,
+        })
+    }
+
     /// Let one phone pair; returns the code to show.
     pub fn tv_open_pairing(&self) -> TvResult<String> {
         let tv = self.tv.read();
@@ -648,6 +665,18 @@ impl Infrasonic {
                 name: t.name,
             })
             .collect()
+    }
+
+    /// The paired TV that announced itself with `tag`, if it is one of this phone's.
+    pub fn remote_find_tv(&self, tag: TvTag) -> Option<PairedTv> {
+        let tag = remote::Tag {
+            nonce: tag.nonce,
+            hash: tag.hash,
+        };
+        tag.find(&self.stored_tvs()).map(|t| PairedTv {
+            id: t.id.clone(),
+            name: t.name.clone(),
+        })
     }
 
     /// Forget a TV; pairing with it again needs a new code. It reaches nothing through the
