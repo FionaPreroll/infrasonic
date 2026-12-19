@@ -336,7 +336,7 @@ impl Desktop {
             Msg::Opened(m) => self.opened_msg(m),
             Msg::Play(Err(e)) => tracing::warn!("cannot play: {e}"),
             Msg::Queue(m) => self.queue_msg(m),
-            Msg::Presets(m) => self.handle_presets(m),
+            Msg::Presets(m) => self.presets_msg(m),
             Msg::Unplayable(title, damaged) => self.unplayable(title, damaged),
             Msg::Playlists(m) => self.playlists_msg(m),
             Msg::Offline(m) => self.offline_msg(m),
@@ -1292,6 +1292,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     queue::wire(app, &on);
     equalizer::wire(app, &on);
     vis::wire(app, &on);
+    presets::wire(app, &on);
     let songs = app.global::<Songs>();
     let w = on();
     songs.on_pick(move |source, i, how| with(&w, move |d| d.pick(source, i as usize, how)));
