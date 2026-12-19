@@ -127,7 +127,7 @@ impl Desktop {
 
     /// Share the album open.
     pub fn share_album(&mut self) {
-        if let Some(a) = &self.album {
+        if let Some(a) = self.album.open() {
             self.share(vec![a.id.to_string()]);
         }
     }
