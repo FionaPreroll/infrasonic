@@ -69,6 +69,10 @@ async fn local_music_without_a_server() {
         h.app.browser(Section::Local).stack[0].list.items()[0].starred(),
         "favourite"
     );
+    // Ratings and playlists are the server's.
+    h.key(KeyCode::Char('*'));
+    h.wait_for("Only for songs from the server").await;
+    assert!(h.app.overlay.is_none());
 
     // The other lists of the section: artists, folders.
     h.key(KeyCode::Esc);

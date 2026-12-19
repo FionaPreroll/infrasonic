@@ -15,7 +15,7 @@ use infrasonic_core::engine::{Command, Event, PlayState, RepeatMode, Snapshot};
 use infrasonic_core::local::LocalLibrary;
 use infrasonic_core::offline::{Downloads, Run};
 use infrasonic_core::settings::Section;
-use infrasonic_core::{Config, Session, SessionEvent, is_local, is_local_item};
+use infrasonic_core::{Catalogue, Config, Session, SessionEvent};
 use infrasonic_subsonic::{Child, Playlist, PlaylistUpdate, StarTarget};
 use ratatui::layout::Rect;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -499,41 +499,30 @@ impl App {
             return;
         }
         let s = self.session.clone();
-        let local = self.local.clone();
+        let catalogue = self.catalogue();
         self.info(t!("status.loading", name = entry.name()));
         self.spawn(async move {
             Msg::Songs {
                 how,
-                result: entry.songs(&s, local.as_deref()).await,
+                result: entry.songs(&s, &catalogue).await,
             }
         });
     }
 
-    /// Star or unstar in the background. Items of the local library keep their favourite here.
+    /// The server and the local library, by id ([`Catalogue`]).
+    pub fn catalogue(&self) -> Catalogue {
+        Catalogue::new(Some(self.session.client().clone()), self.local.clone())
+    }
+
+    /// Star or unstar in the background: on the server, or in the local library for its items.
     pub fn toggle_star(&mut self, target: StarTarget, currently: bool) {
-        let ids = || {
-            target
-                .ids
-                .iter()
-                .chain(&target.album_ids)
-                .chain(&target.artist_ids)
-        };
-        if let Some(l) = self.local.clone()
-            && ids().any(|id| is_local_item(id))
-        {
-            for id in ids() {
-                if let Err(e) = l.set_favorite(id, !currently) {
-                    self.error(t!("error.star", e = e));
-                    return;
-                }
-            }
-            self.on_starred(&target, !currently);
-            return;
-        }
-        let s = self.session.clone();
+        let catalogue = self.catalogue();
         self.spawn(async move {
-            match s.set_starred(&target, !currently).await {
-                Ok(starred) => Msg::Starred { target, starred },
+            match catalogue.set_favorite(&target, !currently).await {
+                Ok(()) => Msg::Starred {
+                    target,
+                    starred: !currently,
+                },
                 Err(e) => Msg::Error(t!("error.star", e = e)),
             }
         });
@@ -573,7 +562,7 @@ impl App {
 
     /// Ask for a rating of `id`.
     pub fn rate(&mut self, id: String, name: String) {
-        if is_local_item(&id) {
+        if !self.catalogue().can(&id).rate {
             self.error(t!("error.local"));
             return;
         }
@@ -613,9 +602,10 @@ impl App {
 
     /// Download songs for offline use.
     pub fn pin_songs(&mut self, songs: Vec<Child>) {
+        let catalogue = self.catalogue();
         let songs: Vec<Child> = songs
             .into_iter()
-            .filter(|c| !c.is_dir && !is_local(&c.id))
+            .filter(|c| !c.is_dir && catalogue.can(&c.id).keep)
             .collect();
         if songs.is_empty() {
             self.error(t!("error.local"));
@@ -687,13 +677,17 @@ impl App {
             return;
         }
         let s = self.session.clone();
-        let local = self.local.clone();
-        self.spawn(async move { Msg::Pin(entry.songs(&s, local.as_deref()).await) });
+        let catalogue = self.catalogue();
+        self.spawn(async move { Msg::Pin(entry.songs(&s, &catalogue).await) });
     }
 
     /// Open the playlist picker for these songs.
     pub fn pick_playlist(&mut self, songs: Vec<String>) {
-        let songs: Vec<String> = songs.into_iter().filter(|id| !is_local(id)).collect();
+        let catalogue = self.catalogue();
+        let songs: Vec<String> = songs
+            .into_iter()
+            .filter(|id| catalogue.can(id).list)
+            .collect();
         if songs.is_empty() {
             self.error(t!("error.local"));
             return;
