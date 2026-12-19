@@ -88,7 +88,8 @@ to Google Play. The store texts are in `fastlane/metadata/android`, the F-Droid 
   job logs in). The test servers in `ci.yml` and `scheduled.yml` therefore come from ghcr.io or
   `mirror.gcr.io` by digest, Docker Hub only last; `cargo deny` runs as a program instead of
   `cargo-deny-action`, which builds its image from Docker Hub; `release.yml` takes Debian from
-  `mirror.gcr.io`. The web player's container image (`web.yml`) still builds from Docker Hub.
+  `mirror.gcr.io`, and buildx in `web.yml` pulls the base images of the web player's container
+  image through it, with Docker Hub as the fallback.
 - **Maven Central** answers 429 at times. `android/settings.gradle.kts` asks Google's mirror
   first, and `GRADLE_OPTS` in the workflows retries a request five times with growing pauses.
   Retrying more only makes the block last longer.
