@@ -45,7 +45,7 @@ pub enum FoldersMsg {
     Exclude(Option<PathBuf>),
 }
 
-/// The callbacks of Settings › Local music.
+/// The callbacks of Settings › Local music, of the local library's artists and folders, and leaving a folder out.
 pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     let settings = app.global::<Settings>();
     let w = on();
@@ -58,6 +58,16 @@ pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     settings.on_remove_folder(move |i| with(&w, move |d| d.remove_folder(i as usize)));
     let w = on();
     settings.on_rescan(move || with(&w, |d| d.scan()));
+    let lib = app.global::<Library>();
+    let w = on();
+    lib.on_show_local_artists(move || with(&w, |d| d.show_local_artists()));
+    let w = on();
+    lib.on_artists_back(move || with(&w, |d| d.artists_back()));
+    let w = on();
+    lib.on_show_folders(move || with(&w, |d| d.show_folders()));
+    let w = on();
+    app.global::<Folders>()
+        .on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
 }
 
 impl Desktop {

@@ -16,7 +16,7 @@ use slint::{ComponentHandle, Image, Model as _, ModelRc, VecModel};
 
 use super::{Desktop, Msg, with};
 use crate::covers::{Pixels, small};
-use crate::ui::{App, Library, TagLine, TagProblem, TagValue, Tags, View};
+use crate::ui::{App, Folders, Library, TagLine, TagProblem, TagValue, Tags, View};
 
 mod musicbrainz;
 
@@ -43,7 +43,7 @@ pub enum TagsMsg {
     MbRelease(u64, Result<(MbTags, Option<Vec<u8>>), String>),
 }
 
-/// The tag editor's callbacks, MusicBrainz's among them.
+/// The tag editor's callbacks, MusicBrainz's among them, and the ways to it from an album's page and a folder.
 pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     let tags = app.global::<Tags>();
     let w = on();
@@ -76,6 +76,12 @@ pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     tags.on_mb_choose(move |i| with(&w, move |d| d.mb_choose(i as usize)));
     let w = on();
     tags.on_mb_apply(move || with(&w, |d| d.mb_apply()));
+    let w = on();
+    app.global::<Library>()
+        .on_edit_album_tags(move || with(&w, |d| d.edit_album_tags()));
+    let w = on();
+    app.global::<Folders>()
+        .on_edit_tags(move |id| with(&w, move |d| d.edit_folder_tags(&id)));
 }
 
 /// The songs in the editor: their tags as read, and as edited.

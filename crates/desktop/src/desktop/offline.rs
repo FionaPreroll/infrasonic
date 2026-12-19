@@ -70,7 +70,7 @@ pub enum OfflineMsg {
     Starred,
 }
 
-/// The Offline page's callbacks.
+/// The Offline page's callbacks, and Keep offline on an album's and a playlist's page.
 pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     let kept = app.global::<Offline>();
     let w = on();
@@ -103,6 +103,11 @@ pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     kept.on_play_next(move |i| with(&w, move |d| d.play_next(d.single(i as usize))));
     let w = on();
     kept.on_settings(move || with(&w, |d| d.open_offline_settings()));
+    let lib = app.global::<Library>();
+    let w = on();
+    lib.on_album_keep(move || with(&w, |d| d.album_keep()));
+    let w = on();
+    lib.on_playlist_keep(move || with(&w, |d| d.playlist_keep()));
 }
 
 /// The songs kept, and the one downloading now, to mark songs in lists by.

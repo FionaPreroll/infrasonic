@@ -761,10 +761,6 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     lib.on_columns(move |n| with(&w, move |d| d.set_columns(n.max(1) as usize)));
     album::wire(app, &on);
-    let w = on();
-    lib.on_album_keep(move || with(&w, |d| d.album_keep()));
-    let w = on();
-    lib.on_playlist_keep(move || with(&w, |d| d.playlist_keep()));
     search::wire(app, &on);
     let w = on();
     lib.on_retry(move || {
@@ -777,26 +773,10 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
             }
         })
     });
-    let w = on();
-    lib.on_show_local_artists(move || with(&w, |d| d.show_local_artists()));
-    let w = on();
-    lib.on_show_local_songs(move || with(&w, |d| d.show_local_songs()));
-    let w = on();
-    lib.on_fold(move |folded| with(&w, move |d| d.fold_lists(folded)));
-    let w = on();
-    lib.on_artists_back(move || with(&w, |d| d.artists_back()));
-    let w = on();
-    lib.on_show_folders(move || with(&w, |d| d.show_folders()));
     server_folders::wire(app, &on);
     shares::wire(app, &on);
     radio::wire(app, &on);
     podcasts::wire(app, &on);
-    let w = on();
-    app.global::<Folders>()
-        .on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
-    let w = on();
-    app.global::<Folders>()
-        .on_edit_tags(move |id| with(&w, move |d| d.edit_folder_tags(&id)));
     tags::wire(app, &on);
     artists::wire(app, &on);
     playlists::wire(app, &on);
@@ -804,8 +784,6 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     lib.on_answer(move |ask, text| with(&w, move |d| d.answer_ask(ask, &text)));
 
     player::wire(app, &on);
-    let w = on();
-    lib.on_edit_album_tags(move || with(&w, |d| d.edit_album_tags()));
 
     queue::wire(app, &on);
     equalizer::wire(app, &on);
@@ -816,6 +794,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     offline::wire(app, &on);
 
     settings::wire(app, &on);
+    nav::wire(app, &on);
     keys::wire(app, &on);
     folders::wire(app, &on);
     servers::wire(app, &on);
