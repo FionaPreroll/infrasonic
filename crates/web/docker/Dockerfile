@@ -21,7 +21,7 @@ RUN OUT=/site VERSION=$VERSION INFRASONIC_PRESETS=1 scripts/web.sh \
  && find /site -type f ! -name config.js \( -name '*.wasm' -o -name '*.js' -o -name '*.css' \
       -o -name '*.html' -o -name '*.svg' -o -name '*.webmanifest' \) -exec gzip -9 -k {} +
 
-FROM joseluisq/static-web-server:2-alpine@sha256:b3f7db31db9a68754205b3c0831fe5b066bd1daeb4f45aaa5007847a8c29ede2
+FROM joseluisq/static-web-server:2-alpine@sha256:aea1e92c0356af5e512845dee98823bf684e6fa89959f274c62f9c052d27aa58
 LABEL org.opencontainers.image.title="infrasonic-web" \
       org.opencontainers.image.description="Web player for Subsonic and OpenSubsonic servers" \
       org.opencontainers.image.source="https://github.com/FionaPreroll/infrasonic" \
