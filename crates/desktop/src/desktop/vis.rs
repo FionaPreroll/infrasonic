@@ -274,9 +274,9 @@ impl Desktop {
 
     /// The song playing, if there is one.
     fn song_playing_id(&self) -> Option<String> {
-        self.now
-            .as_ref()
-            .map(|(id, _)| id.clone())
+        self.bar
+            .now_id()
+            .map(str::to_string)
             .filter(|id| !id.is_empty())
     }
 
