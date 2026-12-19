@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.fionapreroll.infrasonic.remote
 
+import android.Manifest
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,12 +10,16 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.Infrasonic
 import io.github.fionapreroll.infrasonic.core.TvRemote
@@ -47,12 +52,13 @@ class RelayService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        ServiceCompat.startForeground(
-            this,
-            NOTIFICATION_ID,
-            notification(),
-            if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0,
-        )
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), types(located = true))
+        } catch (e: SecurityException) {
+            // Android may refuse the location service (the permission taken back meanwhile): the relay runs on without.
+            Log.w(TAG, "the relay runs without reading the Wi-Fi's name: ${e.message}")
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), types(located = false))
+        }
         if (start == null) {
             start = Graph.scope.launch {
                 running.value = runCatching { startRelay(Graph.core) }
@@ -69,6 +75,19 @@ class RelayService : Service() {
         Graph.core.relayStop()
         running.value = false
         super.onDestroy()
+    }
+
+    /**
+     * A connected device, and a location service where Android allows it (the permission given, the app in front, [located] not ruled out):
+     * then the phone reads the Wi-Fi's name in the background too, to know a known Wi-Fi again after it dropped
+     * ([KnownNetworks]). It reads nothing else of the location.
+     */
+    private fun types(located: Boolean): Int {
+        if (Build.VERSION.SDK_INT < 29) return 0
+        val location = located &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
+            ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        return ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or (if (location) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
     }
 
     private fun notification(): android.app.Notification {
@@ -134,6 +153,13 @@ class RelayService : Service() {
             if (!Graph.prefs.relay.value || running.value) return
             runCatching { context.startForegroundService(Intent(context, RelayService::class.java)) }
                 .onFailure { Log.w(TAG, "the relay did not start again: ${it.message}") }
+        }
+
+        /** The app came to the front: a running relay may now read the Wi-Fi's name in the background too ([types]). */
+        fun refresh(context: Context) {
+            if (!running.value) return
+            runCatching { context.startForegroundService(Intent(context, RelayService::class.java)) }
+                .onFailure { Log.w(TAG, "the relay did not refresh: ${it.message}") }
         }
 
         /** Hand the TV behind [remote] the phone's server through the relay. */

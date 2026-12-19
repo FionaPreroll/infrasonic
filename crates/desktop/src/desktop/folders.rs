@@ -1,21 +1,95 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Local music by folder and artist (LOC-browse), the folders left out of the library (LOC-folders) and the files
-//! whose tags could not be read (LOC-unreadable).
+//! Local music by folder and artist (LOC-browse), the library folders, those left out of the library
+//! (LOC-folders) and their scan, and the files whose tags could not be read (LOC-unreadable). The scan's state is
+//! its own: nothing outside this module reaches its fields.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Weak;
+use std::sync::Arc;
 
 use infrasonic_core::local::root_folder_id;
 use infrasonic_subsonic as ss;
 use rand::seq::SliceRandom;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{Desktop, Listing, Msg};
-use crate::ui::{Crumb, FolderLine, Folders, Library, Settings, UnreadableFile, View};
+use super::{Desktop, Listing, Msg, with};
+use crate::ui::{App, Crumb, FolderLine, Folders, Library, Settings, UnreadableFile, View};
 
 /// The files whose tags could not be read that Settings › Local music lists; the log names all of them.
 const SHOWN_UNREADABLE: usize = 200;
 
+/// Whether the library folders are being read, and whether to read them again afterwards.
+#[derive(Debug, Default)]
+pub struct LibraryScan {
+    scanning: bool,
+    /// A folder was added while the library was read: read it again afterwards.
+    again: bool,
+}
+
+impl LibraryScan {
+    /// Whether the library folders are being read.
+    pub(super) fn scanning(&self) -> bool {
+        self.scanning
+    }
+}
+
+/// What comes back to the library folders.
+#[derive(Debug)]
+pub enum FoldersMsg {
+    /// The scan of the library folders ended: the number of songs, or what went wrong.
+    Scanned(Result<usize, String>),
+    /// The folder picked to add to the library.
+    Folder(Option<PathBuf>),
+    /// The folder picked to leave out of the library.
+    Exclude(Option<PathBuf>),
+}
+
+/// The callbacks of Settings › Local music, of the local library's artists and folders, and leaving a folder out.
+pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
+    let settings = app.global::<Settings>();
+    let w = on();
+    settings.on_add_folder(move || with(&w, |d| d.pick_folder(false)));
+    let w = on();
+    settings.on_exclude_folder(move || with(&w, |d| d.pick_folder(true)));
+    let w = on();
+    settings.on_include_folder(move |i| with(&w, move |d| d.include_folder(i as usize)));
+    let w = on();
+    settings.on_remove_folder(move |i| with(&w, move |d| d.remove_folder(i as usize)));
+    let w = on();
+    settings.on_rescan(move || with(&w, |d| d.scan()));
+    let lib = app.global::<Library>();
+    let w = on();
+    lib.on_show_local_artists(move || with(&w, |d| d.show_local_artists()));
+    let w = on();
+    lib.on_artists_back(move || with(&w, |d| d.artists_back()));
+    let w = on();
+    lib.on_show_folders(move || with(&w, |d| d.show_folders()));
+    let w = on();
+    app.global::<Folders>()
+        .on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
+}
+
 impl Desktop {
+    pub(super) fn folders_msg(&mut self, msg: FoldersMsg) {
+        match msg {
+            FoldersMsg::Scanned(r) => self.scanned(r),
+            FoldersMsg::Folder(Some(path)) => self.add_folder(path),
+            FoldersMsg::Exclude(Some(path)) => self.exclude_folder(path),
+            FoldersMsg::Folder(None) | FoldersMsg::Exclude(None) => {}
+        }
+    }
+
+    /// How far the scan of the library folders is, while it runs.
+    pub(super) fn follow_scan(&self, app: &App) {
+        if self.library_scan.scanning {
+            let p = self.library.progress();
+            let settings = app.global::<Settings>();
+            settings.set_scan_done(p.done as i32);
+            settings.set_scan_total(p.total as i32);
+        }
+    }
+
     /// The local library's artists, as a tab of Local beside a server.
     pub fn show_local_artists(&mut self) {
         self.asked.list = 0;
@@ -25,8 +99,7 @@ impl Desktop {
             lib.set_artists_local(true);
             lib.set_view(View::Artists);
         }
-        self.artists = self.library.artists();
-        self.lay_out_artists();
+        self.show_artist_index(self.library.artists());
     }
 
     /// Back from an artist's page: to the artists it was opened from.
@@ -196,11 +269,11 @@ impl Desktop {
             .name("folder".into())
             .spawn(move || {
                 let folder = rfd::FileDialog::new().pick_folder();
-                let _ = to.send(if exclude {
-                    Msg::Exclude(folder)
+                let _ = to.send(Msg::Folders(if exclude {
+                    FoldersMsg::Exclude(folder)
                 } else {
-                    Msg::Folder(folder)
-                });
+                    FoldersMsg::Folder(folder)
+                }));
             });
         if let Err(e) = picked {
             tracing::warn!("no folder dialog: {e}");
@@ -228,6 +301,77 @@ impl Desktop {
             self.show_settings(&app);
         }
         self.scan();
+    }
+
+    pub fn add_folder(&mut self, path: PathBuf) {
+        if self.config.local.folders.contains(&path) {
+            return;
+        }
+        self.config.local.folders.push(path);
+        self.save();
+        if let Some(app) = self.ui() {
+            self.show_settings(&app);
+        }
+        self.scan();
+    }
+
+    pub fn remove_folder(&mut self, i: usize) {
+        if i >= self.config.local.folders.len() {
+            return;
+        }
+        let path = self.config.local.folders.remove(i);
+        self.save();
+        if let Err(e) = self.library.forget(&path.to_string_lossy()) {
+            tracing::warn!("cannot forget {}: {e}", path.display());
+        }
+        self.scanned(Ok(self.library.len()));
+    }
+
+    /// Bring the library up to date with its folders, in the background.
+    pub fn scan(&mut self) {
+        if self.library_scan.scanning {
+            self.library_scan.again = true;
+            return;
+        }
+        self.library_scan.scanning = true;
+        if let Some(app) = self.ui() {
+            app.global::<Settings>().set_scanning(true);
+        }
+        let library = Arc::clone(&self.library);
+        let folders = self.config.local.clone();
+        let to = self.to.clone();
+        let spawned = std::thread::Builder::new()
+            .name("scan".into())
+            .spawn(move || {
+                let r = library
+                    .load()
+                    .and_then(|_| library.scan_folders(&folders.folders, &folders.excluded))
+                    .map(|_| library.len())
+                    .map_err(|e| e.to_string());
+                let _ = to.send(Msg::Folders(FoldersMsg::Scanned(r)));
+            });
+        if let Err(e) = spawned {
+            self.scanned(Err(e.to_string()));
+        }
+    }
+
+    fn scanned(&mut self, r: Result<usize, String>) {
+        self.library_scan.scanning = false;
+        match r {
+            Ok(n) => tracing::info!("local library: {n} songs"),
+            Err(e) => tracing::warn!("cannot read the library folders: {e}"),
+        }
+        if std::mem::take(&mut self.library_scan.again) {
+            self.scan();
+            return;
+        }
+        let Some(app) = self.ui() else { return };
+        app.global::<Settings>().set_scanning(false);
+        self.show_settings(&app);
+        // The pages of the local library show it anew.
+        if self.server.is_none() || self.lists.listing().local() {
+            self.open_listing(self.lists.listing().clone());
+        }
     }
 
     /// The library folders, those left out and the files that could not be read, as Settings › Local music shows

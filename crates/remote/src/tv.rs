@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The TV's side: the receiver that paired phones connect to.
 
-use std::net::SocketAddr;
+use std::collections::{HashMap, VecDeque};
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ use infrasonic_subsonic::{Auth, Child, Client};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot, watch};
 use tokio::time::timeout;
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::server::TlsStream;
@@ -21,7 +22,7 @@ use crate::identity::Identity;
 use crate::pairing::{self, Code};
 use crate::wire::{self, Answer, Hello, Message, Request, Secret, State, Wire as _};
 use crate::{
-    EqualizerCommand, EqualizerState, Error, PROTOCOL_VERSION, Result, ServerHandover,
+    EqualizerCommand, EqualizerState, Error, Result, ServerHandover, VERSIONS, Versions,
     VisualizerCommand, VisualizerState, limits, tls,
 };
 
@@ -96,11 +97,58 @@ struct Shared {
     /// Ids of the phones connected now, once per connection.
     connected: Mutex<Vec<String>>,
     /// Frames for every connected phone.
-    updates: broadcast::Sender<Arc<Vec<u8>>>,
+    updates: broadcast::Sender<Arc<Frame>>,
     visualizer: Mutex<VisualizerState>,
     equalizer: Mutex<Option<EqualizerState>>,
     handshakes: Arc<Semaphore>,
+    /// Connections that have not said who they are yet, by the address they come from.
+    strangers: Mutex<HashMap<IpAddr, usize>>,
+    /// The same connections in the order they came, each to be told when it has to make room
+    /// for a newer one ([`Shared::make_room`]).
+    queue: Mutex<VecDeque<oneshot::Sender<()>>>,
+    /// One pairing at a time, in the order they came: a phone waits behind one that stalls
+    /// instead of being turned away ([`limits::PAIRING_WAIT`]).
+    pairing_turn: tokio::sync::Mutex<()>,
+    /// The addresses pairing now or waiting for their turn.
+    pairing_peers: Mutex<Vec<IpAddr>>,
     connections: Arc<Semaphore>,
+}
+
+/// An address's place in [`Shared::pairing_peers`].
+struct PairingFrom<'a>(&'a Shared, IpAddr);
+
+impl Drop for PairingFrom<'_> {
+    fn drop(&mut self) {
+        self.0.pairing_peers.lock().retain(|p| *p != self.1);
+    }
+}
+
+/// A connection's place in [`Shared::strangers`] until it said who it is.
+struct Stranger(Arc<Shared>, IpAddr);
+
+impl Stranger {
+    /// `None` if the address has as many connections without a hello as it may.
+    fn new(shared: &Arc<Shared>, ip: IpAddr) -> Option<Self> {
+        let mut strangers = shared.strangers.lock();
+        let n = strangers.entry(ip).or_default();
+        if *n >= limits::HANDSHAKES_PER_PEER {
+            return None;
+        }
+        *n += 1;
+        Some(Self(shared.clone(), ip))
+    }
+}
+
+impl Drop for Stranger {
+    fn drop(&mut self) {
+        let mut strangers = self.0.strangers.lock();
+        if let Some(n) = strangers.get_mut(&self.1) {
+            *n -= 1;
+            if *n == 0 {
+                strangers.remove(&self.1);
+            }
+        }
+    }
 }
 
 /// A phone's place in [`Shared::connected`] while its connection lasts.
@@ -125,22 +173,11 @@ impl Drop for Connected<'_> {
     }
 }
 
-/// Ends a phone's pairing, also when it timed out.
-struct Busy<'a>(&'a Mutex<Pairing>);
-
-impl Drop for Busy<'_> {
-    fn drop(&mut self) {
-        self.0.lock().busy = false;
-    }
-}
-
 #[derive(Default)]
 struct Pairing {
     code: Option<Code>,
     wrong: u32,
     wrong_total: u32,
-    /// A phone is pairing now.
-    busy: bool,
 }
 
 impl Receiver {
@@ -160,11 +197,7 @@ impl Receiver {
         let phones = crate::load_json(&phones_file).unwrap_or_default();
         let shared = Arc::new(Shared {
             host,
-            name: name
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(limits::NAME)
-                .collect(),
+            name: infrasonic_text::line(name, limits::NAME),
             id: identity.id().to_string(),
             phones_file,
             phones: Mutex::new(phones),
@@ -175,6 +208,10 @@ impl Receiver {
             visualizer: Mutex::new(VisualizerState::default()),
             equalizer: Mutex::default(),
             handshakes: Arc::new(Semaphore::new(limits::HANDSHAKES)),
+            strangers: Mutex::default(),
+            queue: Mutex::default(),
+            pairing_turn: tokio::sync::Mutex::new(()),
+            pairing_peers: Mutex::default(),
             connections: Arc::new(Semaphore::new(limits::CONNECTIONS)),
         });
         let task = tokio::spawn(accept(listener, acceptor, shared.clone()));
@@ -188,6 +225,11 @@ impl Receiver {
     /// The id of the TV's key, which paired phones know it by.
     pub fn id(&self) -> &str {
         &self.shared.id
+    }
+
+    /// A new tag to announce the TV with while pairing is closed ([`crate::discovery`]).
+    pub fn tag(&self) -> Result<crate::Tag> {
+        crate::Tag::new(&self.shared.id)
     }
 
     /// Let one phone pair with the code returned, to be shown on the TV.
@@ -224,19 +266,19 @@ impl Receiver {
         if s.updates.receiver_count() == 0 {
             return;
         }
-        let message = match event {
-            Event::ResumePoint { .. } => return,
-            Event::QueueChanged => Message::State { state: s.state() },
-            event => {
-                let mut status = s.host.session().map(|s| s.snapshot()).unwrap_or_default();
-                status.queue = Arc::default();
-                Message::Event {
-                    event: event.clone(),
-                    status,
-                }
-            }
+        let Some(event) = wire::Event::from_engine(event) else {
+            return;
         };
-        s.broadcast(&message);
+        if event == wire::Event::QueueChanged {
+            return s.broadcast(&Message::State { state: s.state() });
+        }
+        let since = event.since();
+        let status = s.host.session().map(|s| s.snapshot()).unwrap_or_default();
+        let message = Message::Event {
+            event,
+            status: wire::Snapshot::from_engine(&status, false),
+        };
+        s.broadcast_since(since, &message);
     }
 
     /// The equalizer as the TV's app has it now; the phones get it at once.
@@ -264,13 +306,39 @@ async fn accept(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared
     loop {
         tokio::select! {
             r = listener.accept() => match r {
-                Ok((tcp, _)) => {
-                    // More strangers at once than this wait for a later try.
-                    let Ok(permit) = shared.handshakes.clone().try_acquire_owned() else {
+                Ok((tcp, peer)) => {
+                    // Phones are in the home network: not the mobile network, not a tailnet.
+                    if !crate::net::in_home_network(peer.ip()) {
+                        continue;
+                    }
+                    // One device cannot take every place for strangers: the others stay for the
+                    // phones.
+                    let peer = peer.ip().to_canonical();
+                    let Some(stranger) = Stranger::new(&shared, peer) else {
                         continue;
                     };
+                    // Every place taken by connections that have not said who they are: the
+                    // oldest makes room. A device that adds addresses of its own to take the
+                    // places then pushes out only its own connections, while a phone, which
+                    // says who it is at once, gets through.
+                    let permit = match shared.handshakes.clone().try_acquire_owned() {
+                        Ok(permit) => permit,
+                        Err(_) if shared.make_room() => {
+                            match timeout(limits::MAKE_ROOM_TIME, shared.handshakes.clone().acquire_owned()).await {
+                                Ok(Ok(permit)) => permit,
+                                _ => continue,
+                            }
+                        }
+                        Err(_) => continue,
+                    };
+                    let (leave, evicted) = oneshot::channel();
+                    {
+                        let mut queue = shared.queue.lock();
+                        queue.retain(|q| !q.is_closed());
+                        queue.push_back(leave);
+                    }
                     let _ = tcp.set_nodelay(true);
-                    connections.spawn(connection(tcp, acceptor.clone(), shared.clone(), permit));
+                    connections.spawn(connection(tcp, peer, acceptor.clone(), shared.clone(), stranger, permit, evicted));
                 }
                 Err(e) => {
                     tracing::warn!("TV receiver: {e}");
@@ -283,17 +351,31 @@ async fn accept(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared
     }
 }
 
+/// An encoded message for the phones that speak at least protocol version `since`.
+#[derive(Debug)]
+struct Frame {
+    bytes: Vec<u8>,
+    since: u32,
+}
+
 /// One connection, from TLS to its end.
 async fn connection(
     tcp: TcpStream,
+    peer: IpAddr,
     acceptor: TlsAcceptor,
     shared: Arc<Shared>,
+    stranger: Stranger,
     handshake: OwnedSemaphorePermit,
+    evicted: oneshot::Receiver<()>,
 ) {
-    let known = timeout(limits::HANDSHAKE_TIME, shared.handshake(tcp, acceptor)).await;
+    let known = tokio::select! {
+        known = timeout(limits::HANDSHAKE_TIME, shared.handshake(tcp, peer, acceptor)) => known,
+        _ = evicted => Ok(Err(Error::Closed)),
+    };
+    drop(stranger);
     drop(handshake);
     let result = match known {
-        Ok(Ok(Some((stream, phone, slot)))) => shared.serve(stream, &phone, slot).await,
+        Ok(Ok(Some(known))) => shared.serve(known).await,
         Ok(Ok(None)) => Ok(()),
         Ok(Err(e)) => Err(e),
         Err(_) => Err(Error::Timeout),
@@ -309,23 +391,44 @@ async fn refuse(stream: &mut Stream, reason: wire::Refusal) -> Result<()> {
     wire::write_message(stream, &Answer::Refused { reason }).await
 }
 
+/// A known phone that said hello: its connection, its id, the version both speak and its place
+/// among the connected phones.
+struct Known {
+    stream: Stream,
+    phone: String,
+    version: u32,
+    _slot: OwnedSemaphorePermit,
+}
+
 impl Shared {
     /// TLS and the first message: a known phone, or a pairing (`None` afterwards).
     async fn handshake(
         &self,
         tcp: TcpStream,
+        peer: IpAddr,
         acceptor: TlsAcceptor,
-    ) -> Result<Option<(Stream, String, OwnedSemaphorePermit)>> {
+    ) -> Result<Option<Known>> {
         let mut stream = acceptor.accept(tcp).await?;
         let hello: Hello = wire::read_message(&mut stream, limits::FRAME_BEFORE_AUTH).await?;
+        // The newest version both speak; a hello of version 1 has no `newest`.
+        let agree = |version: u32, newest: Option<u32>| {
+            VERSIONS.agree(Versions {
+                oldest: version,
+                newest: newest.unwrap_or(version),
+            })
+        };
         match hello {
-            Hello::Hello { version, .. } | Hello::Pair { version, .. }
-                if version != PROTOCOL_VERSION =>
-            {
-                refuse(&mut stream, wire::Refusal::Version).await?;
-                Ok(None)
-            }
-            Hello::Hello { phone, token, .. } => {
+            Hello::Hello {
+                version,
+                newest,
+                phone,
+                token,
+            } => {
+                let Some(version) = agree(version, newest) else {
+                    return refuse(&mut stream, wire::Refusal::Version)
+                        .await
+                        .map(|()| None);
+                };
                 if !self.knows(&phone, &token) {
                     refuse(&mut stream, wire::Refusal::UnknownPhone).await?;
                     return Ok(None);
@@ -334,10 +437,25 @@ impl Shared {
                     refuse(&mut stream, wire::Refusal::Busy).await?;
                     return Ok(None);
                 };
-                Ok(Some((stream, phone, slot)))
+                Ok(Some(Known {
+                    stream,
+                    phone,
+                    version,
+                    _slot: slot,
+                }))
             }
-            Hello::Pair { name, spake, .. } => {
-                self.pair(&mut stream, name, &spake).await?;
+            Hello::Pair {
+                version,
+                newest,
+                name,
+                spake,
+            } => {
+                if agree(version, newest).is_none() {
+                    return refuse(&mut stream, wire::Refusal::Version)
+                        .await
+                        .map(|()| None);
+                }
+                self.pair(&mut stream, peer, name, &spake).await?;
                 Ok(None)
             }
             Hello::Confirm { .. } => Err(Error::Protocol("a confirmation before pairing".into())),
@@ -355,24 +473,50 @@ impl Shared {
             .any(|p| p.id == phone && crate::same(p.token_sha256.as_bytes(), hash.as_bytes()))
     }
 
-    async fn pair(&self, stream: &mut Stream, name: String, spake: &str) -> Result<()> {
-        let code = {
-            let mut p = self.pairing.lock();
-            match (p.code.clone(), p.busy) {
-                (Some(code), false) => {
-                    p.busy = true;
-                    Ok(code)
-                }
-                (Some(_), true) => Err(wire::Refusal::Busy),
-                (None, _) => Err(wire::Refusal::PairingClosed),
-            }
+    async fn pair(
+        &self,
+        stream: &mut Stream,
+        peer: IpAddr,
+        name: String,
+        spake: &str,
+    ) -> Result<()> {
+        if self.pairing.lock().code.is_none() {
+            return refuse(stream, wire::Refusal::PairingClosed).await;
+        }
+        // Pairings take turns, first come first served; one that stalls holds the turn for
+        // [`limits::PAIRING_CONFIRM_TIME`] at most. A device that is pairing already does not
+        // queue a second time, so a stranger is at most once ahead of a phone.
+        let Some(_pairing) = self.pairing_from(peer) else {
+            return refuse(stream, wire::Refusal::Busy).await;
         };
-        let code = match code {
-            Ok(code) => code,
-            Err(reason) => return refuse(stream, reason).await,
+        let Ok(_turn) = timeout(limits::PAIRING_WAIT, self.pairing_turn.lock()).await else {
+            return refuse(stream, wire::Refusal::Busy).await;
         };
-        let _busy = Busy(&self.pairing);
+        let Some(code) = self.pairing.lock().code.clone() else {
+            return refuse(stream, wire::Refusal::PairingClosed).await;
+        };
         self.pair_with(stream, name, spake, &code).await
+    }
+
+    /// Tell the oldest connection that has not said who it is to end; false if there is none.
+    fn make_room(&self) -> bool {
+        let mut queue = self.queue.lock();
+        while let Some(oldest) = queue.pop_front() {
+            if oldest.send(()).is_ok() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Note that `peer` is pairing, unless it is already.
+    fn pairing_from(&self, peer: IpAddr) -> Option<PairingFrom<'_>> {
+        let mut pairing = self.pairing_peers.lock();
+        if pairing.contains(&peer) {
+            return None;
+        }
+        pairing.push(peer);
+        Some(PairingFrom(self, peer))
     }
 
     async fn pair_with(
@@ -388,8 +532,8 @@ impl Shared {
             spake: hex::encode(answer),
         };
         wire::write_message(stream, &challenge).await?;
-        let Hello::Confirm { mac } = wire::read_message(stream, limits::FRAME_BEFORE_AUTH).await?
-        else {
+        let confirm = wire::read_message(stream, limits::FRAME_BEFORE_AUTH);
+        let Hello::Confirm { mac } = timeout(limits::PAIRING_CONFIRM_TIME, confirm).await?? else {
             return Err(Error::Protocol("no confirmation".into()));
         };
         let exporter = tls::exporter(stream.get_ref().1)?;
@@ -458,7 +602,9 @@ impl Shared {
     fn state(&self) -> State {
         let session = self.host.session();
         State {
-            snapshot: session.as_ref().map(|s| s.snapshot()).unwrap_or_default(),
+            snapshot: session.as_ref().map_or_else(wire::Snapshot::default, |s| {
+                wire::Snapshot::from_engine(&s.snapshot(), true)
+            }),
             visualizer: self.host.visualizer(),
             server: session.map(|s| s.profile_name().to_string()),
             equalizer: self.equalizer.lock().clone(),
@@ -466,9 +612,14 @@ impl Shared {
     }
 
     fn broadcast(&self, message: &Message) {
+        self.broadcast_since(VERSIONS.oldest, message);
+    }
+
+    /// Send to the phones that speak at least version `since`.
+    fn broadcast_since(&self, since: u32, message: &Message) {
         match message.encode() {
-            Ok(frame) => {
-                let _ = self.updates.send(Arc::new(frame));
+            Ok(bytes) => {
+                let _ = self.updates.send(Arc::new(Frame { bytes, since }));
             }
             Err(e) => tracing::warn!("TV receiver: {e}"),
         }
@@ -488,13 +639,20 @@ impl Shared {
     }
 
     /// A known phone, until it goes, is forgotten or breaks a rule.
-    async fn serve(&self, stream: Stream, phone: &str, _slot: OwnedSemaphorePermit) -> Result<()> {
+    async fn serve(&self, known: Known) -> Result<()> {
+        let Known {
+            stream,
+            phone,
+            version,
+            _slot,
+        } = known;
+        let phone = phone.as_str();
         let _connected = Connected::new(self, phone);
         let mut updates = self.updates.subscribe();
         let mut phones = self.phones_changed.subscribe();
         let (mut rd, mut wr) = tokio::io::split(stream);
         let welcome = Answer::Welcome {
-            version: PROTOCOL_VERSION,
+            version,
             tv: self.name.clone(),
             state: self.state(),
         };
@@ -502,21 +660,23 @@ impl Shared {
         let (replies, mut to_write) = mpsc::channel::<Message>(16);
         let writer = async {
             loop {
-                let frame = tokio::select! {
+                tokio::select! {
                     m = to_write.recv() => match m {
-                        Some(m) => Arc::new(m.encode()?),
+                        Some(m) => wire::write_message(&mut wr, &m).await?,
                         None => return Ok(()),
                     },
                     u = updates.recv() => match u {
-                        Ok(frame) => frame,
+                        // Not for the version this phone speaks.
+                        Ok(frame) if frame.since > version => {}
+                        Ok(frame) => wire::write(&mut wr, &frame.bytes).await?,
                         // Behind: start over from the whole state.
                         Err(broadcast::error::RecvError::Lagged(_)) => {
-                            Arc::new(Message::State { state: self.state() }.encode()?)
+                            let state = Message::State { state: self.state() };
+                            wire::write_message(&mut wr, &state).await?;
                         }
                         Err(broadcast::error::RecvError::Closed) => return Ok(()),
                     },
-                };
-                wire::write(&mut wr, &frame).await?;
+                }
             }
         };
         let reader = async {
@@ -555,10 +715,14 @@ impl Shared {
         match request {
             Request::Ping => Some(Message::Pong),
             Request::Command { command } => match self.host.session() {
-                Some(s) => {
-                    s.send(command.into());
-                    None
-                }
+                Some(s) => match command.into_engine() {
+                    Some(command) => {
+                        s.send(command);
+                        None
+                    }
+                    // A repeat mode of a newer app.
+                    None => problem(OLDER),
+                },
                 None => problem(NO_SERVER),
             },
             Request::Play { ids, start } => {
@@ -623,7 +787,7 @@ impl Shared {
                     Err(e) => problem(&format!("the phone's library: {e}")),
                 }
             }
-            Request::Unsupported => problem("the TV's app is older than the phone's; update it"),
+            Request::Unsupported => problem(OLDER),
         }
     }
 
@@ -693,6 +857,8 @@ impl Shared {
 }
 
 const NO_SERVER: &str = "the TV is not connected to a server";
+/// A request of a newer phone this TV cannot do.
+const OLDER: &str = "the TV's app is older than the phone's; update it";
 
 /// The ids of a song of the phone `phone`'s local library as the TV knows them, which name the
 /// phone ([`infrasonic_core::on_phone`]): its file, cover and lyrics come from that phone.

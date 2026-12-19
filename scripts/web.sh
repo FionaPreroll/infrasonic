@@ -24,6 +24,11 @@ if INFRASONIC_COMMIT=$(git rev-parse --short HEAD 2>/dev/null); then
   INFRASONIC_DATE=$(git log -1 --format=%cs)
   export INFRASONIC_COMMIT INFRASONIC_DATE
 fi
+# The build: names the service worker's cache, and the page and its workers check that they are
+# of the same one (crates/web/src/protocol.rs). The container image passes the tag or commit,
+# since its build sees no .git.
+VERSION=${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}
+export INFRASONIC_WEB_BUILD=$VERSION
 cargo build -p infrasonic-web --target $T --profile web --bin infrasonic-web
 cargo build -p infrasonic-web --target $T --profile web-worker \
   --bin infrasonic-engine-worker --bin infrasonic-visualizer-worker
@@ -62,7 +67,6 @@ if [ -n "${INFRASONIC_PRESETS:-}" ]; then
   grep -q "\"sha256\": *\"$PRESETS_SHA256\"" "$PRESETS_CACHE/lactea-presets.json"
   cp "$PRESETS_CACHE/$zip" "$PRESETS_CACHE/lactea-presets.json" "$OUT/visualizer/"
 fi
-VERSION=${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}
 sed -i.bak "s/__VERSION__/$VERSION/" "$OUT/sw.js" && rm "$OUT/sw.js.bak"
 
 size() { gzip -9 -c "$1" | wc -c | awk '{printf "%.0f kB", $1 / 1000}'; }

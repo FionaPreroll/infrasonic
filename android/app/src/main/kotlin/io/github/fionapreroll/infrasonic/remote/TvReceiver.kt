@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
@@ -24,6 +25,8 @@ import io.github.fionapreroll.infrasonic.core.TvEvent
 import io.github.fionapreroll.infrasonic.core.TvException
 import io.github.fionapreroll.infrasonic.core.TvListener
 import io.github.fionapreroll.infrasonic.core.logMessage
+import io.github.fionapreroll.infrasonic.core.shownName
+import io.github.fionapreroll.infrasonic.core.tvProtocolVersions
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.playback.EqLevels
 import io.github.fionapreroll.infrasonic.playback.PlaybackService
@@ -32,10 +35,16 @@ import io.github.fionapreroll.infrasonic.ui.MainActivity
 import io.github.fionapreroll.infrasonic.ui.Routes
 import io.github.fionapreroll.infrasonic.ui.openRoute
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet4Address
 
 /**
@@ -67,7 +76,8 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
     private var service: ListenableFuture<MediaController>? = null
 
     fun start() {
-        name = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
+        // The model where nothing of the name could be shown, so that phones never list an empty name.
+        name = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.let(::shownName)?.takeIf { it.isNotBlank() } ?: Build.MODEL
         scope.launch {
             // The same port as last time where it is free, so that phones that know the address find the TV again.
             val started = runCatching { core.tvStart(name, PORT.toUShort(), this@TvReceiver) }
@@ -85,25 +95,61 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
         }
     }
 
+    /**
+     * Announce the TV in the local network: with its name and the id of its key while pairing is open, so that a phone
+     * can offer it, otherwise under a neutral name with a fresh tag its paired phones recognize
+     * (crates/remote/src/discovery.rs). The tag changes every hour and with the network, so that a device that only
+     * listens cannot follow the TV by it.
+     */
     private fun announce() {
         val nsd = app.getSystemService<NsdManager>() ?: return
-        val id = core.tvId() ?: return
+        val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        app.getSystemService<ConnectivityManager>()?.registerDefaultNetworkCallback(
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    changed.tryEmit(Unit)
+                }
+            },
+        )
+        scope.launch {
+            var registered: NsdManager.RegistrationListener? = null
+            while (true) {
+                val open = code.value != null
+                registered?.let { runCatching { nsd.unregisterService(it) } }
+                registered = announcement(open)?.let { info -> registration().also { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, it) } }
+                withTimeoutOrNull(ANNOUNCE_MS) {
+                    merge(code.map { (it != null) != open }.filter { it }, changed).first()
+                }
+            }
+        }
+    }
+
+    private fun announcement(open: Boolean): NsdServiceInfo? {
         val info = NsdServiceInfo().apply {
-            serviceName = name
             serviceType = SERVICE_TYPE
             port = this@TvReceiver.port
-            setAttribute(ID_ATTRIBUTE, id)
         }
-        val listener = object : NsdManager.RegistrationListener {
-            override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                Log.w("infrasonic", "the TV is not announced: $errorCode")
-            }
+        if (open) {
+            info.serviceName = name
+            info.setAttribute(ID_ATTRIBUTE, core.tvId() ?: return null)
+        } else {
+            val tag = core.tvTag() ?: return null
+            info.serviceName = HIDDEN_NAME
+            info.setAttribute(NONCE_ATTRIBUTE, tag.nonce)
+            info.setAttribute(TAG_ATTRIBUTE, tag.hash)
+        }
+        info.setAttribute(VERSIONS_ATTRIBUTE, tvProtocolVersions())
+        return info
+    }
 
-            override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
-            override fun onServiceRegistered(serviceInfo: NsdServiceInfo) = Unit
-            override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) = Unit
+    private fun registration() = object : NsdManager.RegistrationListener {
+        override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+            Log.w("infrasonic", "the TV is not announced: $errorCode")
         }
-        nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+
+        override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
+        override fun onServiceRegistered(serviceInfo: NsdServiceInfo) = Unit
+        override fun onServiceUnregistered(serviceInfo: NsdServiceInfo) = Unit
     }
 
     /** Let one phone pair while the code shows. */
@@ -213,5 +259,8 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
     private companion object {
         /** Where the TV listens if it can; any free port if not. */
         const val PORT = 47_321
+
+        /** A new tag at least this often (limits::ANNOUNCE_EVERY). */
+        const val ANNOUNCE_MS = 60 * 60_000L
     }
 }

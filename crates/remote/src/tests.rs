@@ -12,7 +12,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 
-use crate::wire::{Hello, Refusal};
+use crate::wire::{Answer, Hello, Refusal};
 use crate::*;
 
 #[derive(Default)]
@@ -235,6 +235,21 @@ async fn a_paired_phone_connects_and_controls_the_tv() {
         .expect("send");
     until("the server", || !tv.host.servers.lock().is_empty()).await;
     assert_eq!(tv.host.servers.lock()[0], server);
+    // A name typed longer than a TV accepts and a password in the address: the TV gets the
+    // server as it may show it, the password stays on the phone.
+    phone
+        .send(Request::UseServer {
+            server: ServerHandover {
+                name: format!("\u{202e}{}", "n".repeat(100)),
+                url: " https://anna:secret@music.example/rest ".into(),
+                ..server.clone()
+            },
+        })
+        .expect("send");
+    until("the second server", || tv.host.servers.lock().len() == 2).await;
+    let handed = tv.host.servers.lock()[1].clone();
+    assert_eq!(handed.name, "n".repeat(limits::NAME));
+    assert_eq!(handed.url, "https://music.example/rest");
 
     // The phone's library through its relay: a client for that phone, pinning the relay.
     phone
@@ -459,25 +474,105 @@ async fn raw(tv: &Tv) -> tokio_rustls::client::TlsStream<TcpStream> {
 }
 
 #[tokio::test]
-async fn another_protocol_version_is_refused() {
+async fn a_phone_without_a_version_in_common_is_refused() {
     let tv = Tv::start().await;
     let paired = tv.paired_phone().await;
-    let mut s = raw(&tv).await;
-    let hello = Hello::Hello {
-        version: PROTOCOL_VERSION + 1,
-        phone: paired.phone,
-        token: paired.token,
-    };
-    wire::write_message(&mut s, &hello).await.expect("write");
-    let answer: wire::Answer = wire::read_message(&mut s, limits::FRAME_TO_PHONE)
+    // Only newer versions; and a range that is none.
+    for (version, newest) in [
+        (VERSIONS.newest + 1, None),
+        (VERSIONS.newest + 1, Some(VERSIONS.newest + 5)),
+        (VERSIONS.newest, Some(VERSIONS.oldest)),
+    ] {
+        let mut s = raw(&tv).await;
+        let hello = Hello::Hello {
+            version,
+            newest,
+            phone: paired.phone.clone(),
+            token: paired.token.clone(),
+        };
+        wire::write_message(&mut s, &hello).await.expect("write");
+        let answer: wire::Answer = wire::read_message(&mut s, limits::FRAME_TO_PHONE)
+            .await
+            .expect("answer");
+        assert_eq!(
+            answer,
+            wire::Answer::Refused {
+                reason: Refusal::Version
+            },
+            "{version}..{newest:?}"
+        );
+    }
+}
+
+/// A phone of `version`..`newest` says hello as it would; the welcome as JSON.
+async fn hello_as(
+    tv: &Tv,
+    paired: &PairedTv,
+    hello: &str,
+) -> (
+    tokio_rustls::client::TlsStream<TcpStream>,
+    serde_json::Value,
+) {
+    let mut s = raw(tv).await;
+    let hello = hello
+        .replace("PHONE", &paired.phone)
+        .replace("TOKEN", &paired.token.0);
+    let mut frame = (hello.len() as u32).to_be_bytes().to_vec();
+    frame.extend(hello.as_bytes());
+    wire::write(&mut s, &frame).await.expect("hello");
+    let welcome = wire::read(&mut s, limits::FRAME_TO_PHONE)
         .await
-        .expect("answer");
-    assert_eq!(
-        answer,
-        wire::Answer::Refused {
-            reason: Refusal::Version
-        }
+        .expect("welcome");
+    (s, serde_json::from_slice(&welcome).expect("json"))
+}
+
+#[tokio::test]
+async fn each_phone_gets_what_its_version_reads() {
+    let tv = Tv::start().await;
+    let paired = tv.paired_phone().await;
+    // A phone of version 1, with its hello as it writes it, reads its welcome.
+    let (mut old, welcome) = hello_as(
+        &tv,
+        &paired,
+        r#"{"type":"hello","version":1,"phone":"PHONE","token":"TOKEN"}"#,
+    )
+    .await;
+    match serde_json::from_value(welcome).expect("v1 reads it") {
+        compat_tests::v1::Answer::Welcome { version, .. } => assert_eq!(version, 1),
+        other => panic!("{other:?}"),
+    }
+    // A phone of this build.
+    let (mut new, welcome) = hello_as(
+        &tv,
+        &paired,
+        r#"{"type":"hello","version":1,"newest":2,"phone":"PHONE","token":"TOKEN"}"#,
+    )
+    .await;
+    assert_eq!(welcome["version"], 2);
+
+    // An event phones of version 1 do not know goes only to the newer phone.
+    tv.receiver.engine_event(&Event::Unplayable {
+        track: infrasonic_engine::Track::new("s", "Song"),
+        damaged: false,
+    });
+    tv.receiver.engine_event(&Event::VolumeChanged(40));
+    let next =
+        |frame: Vec<u8>| -> serde_json::Value { serde_json::from_slice(&frame).expect("json") };
+    let first = next(
+        wire::read(&mut new, limits::FRAME_TO_PHONE)
+            .await
+            .expect("read"),
     );
+    assert!(first["event"]["Unplayable"].is_object(), "{first}");
+    let frame = wire::read(&mut old, limits::FRAME_TO_PHONE)
+        .await
+        .expect("read");
+    match serde_json::from_slice(&frame).expect("v1 reads it") {
+        compat_tests::v1::Message::Event { event, .. } => {
+            assert_eq!(event, compat_tests::v1::Event::VolumeChanged(40))
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[tokio::test]
@@ -493,13 +588,15 @@ async fn strangers_cannot_send_much() {
     let n = s.read(&mut buf).await.unwrap_or(0);
     assert_eq!(n, 0, "the TV closes the connection");
 
-    // Strangers that say nothing take only a few places; the TV turns more away.
-    let idle: Vec<TcpStream> =
-        futures::future::join_all((0..limits::HANDSHAKES).map(|_| TcpStream::connect(tv.addr())))
-            .await
-            .into_iter()
-            .map(|r| r.expect("tcp"))
-            .collect();
+    // A stranger that says nothing takes only a few places; the TV turns more from its address
+    // away.
+    let idle: Vec<TcpStream> = futures::future::join_all(
+        (0..limits::HANDSHAKES_PER_PEER).map(|_| TcpStream::connect(tv.addr())),
+    )
+    .await
+    .into_iter()
+    .map(|r| r.expect("tcp"))
+    .collect();
     let code = tv.receiver.open_pairing().expect("code");
     // The TV may not have seen all of them yet; wait until it turns one away.
     let mut turned_away = false;
@@ -532,29 +629,97 @@ async fn strangers_cannot_send_much() {
     );
 }
 
-/// The engine's events and snapshot are part of the protocol: a change here needs a new
-/// [`PROTOCOL_VERSION`].
-#[test]
-fn the_engine_types_keep_their_json() {
-    let event = Message::Event {
-        event: Event::Position {
-            position: 1.5,
-            duration: Some(3.0),
-        },
-        status: infrasonic_engine::Snapshot::default(),
+/// A connection from 127.0.0.2, another device to the TV; `None` where the system has only
+/// 127.0.0.1 (macOS).
+async fn from_elsewhere(tv: &Tv) -> Option<TcpStream> {
+    from_address(tv, 2).await
+}
+
+/// A TCP connection from 127.0.0.`n`, if the system has that address.
+async fn from_address(tv: &Tv, n: u8) -> Option<TcpStream> {
+    let socket = tokio::net::TcpSocket::new_v4().ok()?;
+    socket
+        .bind(std::net::SocketAddr::from(([127, 0, 0, n], 0)))
+        .ok()?;
+    socket.connect(tv.addr()).await.ok()
+}
+
+#[tokio::test]
+async fn a_device_with_many_addresses_cannot_lock_phones_out() {
+    let tv = Tv::start().await;
+    let paired = tv.paired_phone().await;
+    if from_elsewhere(&tv).await.is_none() {
+        eprintln!("no second loopback address here; skipped");
+        return;
+    }
+    // Every place for connections that have not said who they are, and more, from addresses
+    // that each stay within their own share.
+    let mut idle = Vec::new();
+    let addresses =
+        u8::try_from(limits::HANDSHAKES / limits::HANDSHAKES_PER_PEER + 2).expect("few");
+    for n in 2..2 + addresses {
+        for _ in 0..limits::HANDSHAKES_PER_PEER {
+            idle.extend(from_address(&tv, n).await);
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    // The phone gets in all the same: the oldest of them made room.
+    let started = std::time::Instant::now();
+    let connected = connect(tv.addr(), &paired).await;
+    assert!(connected.is_ok(), "{:?}", connected.err());
+    assert!(started.elapsed() < limits::HANDSHAKE_TIME);
+    drop(idle);
+}
+
+#[tokio::test]
+async fn a_stranger_cannot_lock_phones_out() {
+    let tv = Tv::start().await;
+    if from_elsewhere(&tv).await.is_none() {
+        eprintln!("no second loopback address here; skipped");
+        return;
+    }
+    // The stranger starts pairing and stalls before the confirmation.
+    let code = tv.receiver.open_pairing().expect("code");
+    let (config, _) = tls::client_config(None).expect("config");
+    let tcp = from_elsewhere(&tv).await.expect("tcp");
+    let mut stalled = tokio_rustls::TlsConnector::from(config)
+        .connect(
+            rustls::pki_types::ServerName::IpAddress(tv.addr().ip().into()),
+            tcp,
+        )
+        .await
+        .expect("tls");
+    let (_, message) = pairing::PhoneSide::start(&code);
+    let hello = Hello::Pair {
+        version: VERSIONS.oldest,
+        newest: Some(VERSIONS.newest),
+        name: "Stranger".into(),
+        spake: hex::encode(message),
     };
-    assert_eq!(
-        serde_json::to_string(&event).expect("json"),
-        r#"{"type":"event","event":{"Position":{"position":1.5,"duration":3.0}},"status":{"state":"Stopped","current":null,"current_index":null,"position":0.0,"duration":null,"volume":0,"repeat":"Off","queue":[],"underruns":0,"replay_gain_db":null}}"#
+    wire::write_message(&mut stalled, &hello)
+        .await
+        .expect("pair");
+    let challenge: Answer = wire::read_message(&mut stalled, limits::FRAME_TO_PHONE)
+        .await
+        .expect("the stranger's turn");
+    assert!(
+        matches!(challenge, Answer::Challenge { .. }),
+        "{challenge:?}"
     );
-    let entry = infrasonic_engine::QueueEntry {
-        uid: 7,
-        track: infrasonic_engine::Track::new("id", "Title"),
-    };
-    assert_eq!(
-        serde_json::to_string(&entry).expect("json"),
-        r#"{"uid":7,"track":{"id":"id","title":"Title","artist":"","album":"","duration":null,"suffix":null,"content_type":null,"cover_art":null,"track_number":null,"disc_number":null,"year":null,"genre":null,"bit_rate":null,"album_id":null,"artist_id":null,"starred":false,"rating":null,"replay_gain":null}}"#
-    );
+    // And it holds every other place it can get.
+    let mut idle = Vec::new();
+    for _ in 0..limits::HANDSHAKES {
+        idle.extend(from_elsewhere(&tv).await);
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    // The phone pairs all the same, within the time it gives the TV.
+    let started = std::time::Instant::now();
+    let paired = pair(tv.addr(), &code, "Phone", None).await;
+    assert!(paired.is_ok(), "{paired:?}");
+    assert!(started.elapsed() < limits::HANDSHAKE_TIME);
+    drop((idle, stalled));
 }
 
 #[tokio::test]

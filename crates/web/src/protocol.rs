@@ -3,18 +3,51 @@
 //! with `postMessage`. Ports, canvases and files travel next to them as transferables: the
 //! AudioWorklet's port with [`ToWorker::Init`], the audio worker's end of the visualizer's port
 //! with [`ToWorker::VisualizerPort`], the canvas and the other end with [`ToVisualizer::Attach`].
+//!
+//! The page and the workers must come from the same build: the file names carry no hash, so a
+//! page opened before a deployment can load the workers of the next one. The page names its
+//! [`BUILD`] in the first message to each worker ([`ToWorker::Init`], [`ToVisualizer::Attach`]);
+//! a worker of another build reads only that much of it ([`page_differs`]), answers
+//! [`FromWorker::Stale`] or [`FromVisualizer::Stale`] and nothing else, and the page reloads.
+//! These two answers and the `build` of the first messages keep their JSON across builds
+//! (`the_build_handshake_keeps_its_json`).
 
 use infrasonic_core::diagnostics::Line;
 use infrasonic_engine::{Command, Event, QueueEntry, ReplayGainConfig, Snapshot};
 use infrasonic_visualizer::PresetPerformance;
 use serde::{Deserialize, Serialize};
 
+/// This build of the page and both workers. `scripts/web.sh` sets `INFRASONIC_WEB_BUILD` (its
+/// `VERSION`: the tag or commit, `-dirty` for changes not committed) for all three programs.
+pub const BUILD: &str = match option_env!("INFRASONIC_WEB_BUILD") {
+    Some(b) => b,
+    None => "dev",
+};
+
+/// Whether `text`, a message a worker received, is the first message `opening` of a page of
+/// another build. Reads only the tag and `build`, so that it holds whatever else changed between
+/// the builds. A page from before the handshake sends no `build`: it gets the benefit of the
+/// doubt, since it would not understand the answer anyway.
+pub fn page_differs(text: &str, opening: &str) -> bool {
+    #[derive(Deserialize)]
+    struct First {
+        t: String,
+        #[serde(default)]
+        build: Option<String>,
+    }
+    serde_json::from_str::<First>(text)
+        .is_ok_and(|m| m.t == opening && m.build.is_some_and(|b| b != BUILD))
+}
+
 /// Page → worker.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "t")]
 pub enum ToWorker {
-    /// Start the engine for an output at `sample_rate`.
+    /// Start the engine for an output at `sample_rate`. `build` is the page's [`BUILD`]; pages
+    /// from before the handshake send none (and still play).
     Init {
+        #[serde(default)]
+        build: String,
         sample_rate: u32,
         volume: u8,
         replay_gain: ReplayGainConfig,
@@ -61,6 +94,10 @@ pub enum FromWorker {
     Log {
         line: Line,
     },
+    /// The page is of another build than this worker (`build`); the worker does nothing more.
+    Stale {
+        build: String,
+    },
 }
 
 /// Page → visualizer worker.
@@ -68,8 +105,11 @@ pub enum FromWorker {
 #[serde(tag = "t")]
 pub enum ToVisualizer {
     /// Render into the canvas that comes with it, `width` x `height` pixels; the audio port
-    /// comes along the first time.
+    /// comes along the first time. `build` is the page's [`BUILD`]; pages from before the
+    /// handshake send none.
     Attach {
+        #[serde(default)]
+        build: String,
         width: u32,
         height: u32,
     },
@@ -167,6 +207,8 @@ pub enum FromVisualizer {
         auto: infrasonic_visualizer::AutoMemory,
         summary: String,
     },
+    /// The page is of another build than this worker (`build`); the worker does nothing more.
+    Stale { build: String },
 }
 
 /// A download or import into the browser's storage.
@@ -236,6 +278,7 @@ mod tests {
         t.duration = Some(3.5);
         let msgs = [
             ToWorker::Init {
+                build: BUILD.into(),
                 sample_rate: 48_000,
                 volume: 80,
                 replay_gain: ReplayGainConfig::default(),
@@ -276,6 +319,7 @@ mod tests {
     fn visualizer_messages_roundtrip() {
         let msgs = [
             ToVisualizer::Attach {
+                build: BUILD.into(),
                 width: 640,
                 height: 360,
             },
@@ -352,5 +396,92 @@ mod tests {
         ] {
             assert_eq!(parse::<FromVisualizer>(&back.to_json()), Some(back));
         }
+    }
+
+    #[test]
+    fn the_build_handshake_keeps_its_json() {
+        // What a page and a worker of different builds must both still read.
+        assert_eq!(
+            FromWorker::Stale {
+                build: "web-v1.0.0".into()
+            }
+            .to_json(),
+            r#"{"t":"Stale","build":"web-v1.0.0"}"#
+        );
+        assert_eq!(
+            FromVisualizer::Stale {
+                build: "web-v1.0.0".into()
+            }
+            .to_json(),
+            r#"{"t":"Stale","build":"web-v1.0.0"}"#
+        );
+        let init = ToWorker::Init {
+            build: "abc".into(),
+            sample_rate: 48_000,
+            volume: 80,
+            replay_gain: ReplayGainConfig::default(),
+        }
+        .to_json();
+        assert!(init.starts_with(r#"{"t":"Init","build":"abc","#), "{init}");
+        let attach = ToVisualizer::Attach {
+            build: "abc".into(),
+            width: 1,
+            height: 1,
+        }
+        .to_json();
+        assert!(
+            attach.starts_with(r#"{"t":"Attach","build":"abc","#),
+            "{attach}"
+        );
+    }
+
+    #[test]
+    fn a_worker_knows_a_page_of_another_build() {
+        let other = |build: &str| ToWorker::Init {
+            build: build.into(),
+            sample_rate: 48_000,
+            volume: 80,
+            replay_gain: ReplayGainConfig::default(),
+        };
+        assert!(!page_differs(&other(BUILD).to_json(), "Init"));
+        assert!(page_differs(&other("web-v0.0.1").to_json(), "Init"));
+        // Whatever else the other build changed in its first message.
+        assert!(page_differs(
+            r#"{"t":"Init","build":"x","rate":"no"}"#,
+            "Init"
+        ));
+        assert!(page_differs(r#"{"t":"Attach","build":"x"}"#, "Attach"));
+        // Only the first message counts, and pages from before the handshake name no build.
+        assert!(!page_differs(r#"{"t":"Command","build":"x"}"#, "Init"));
+        assert!(!page_differs(r#"{"t":"Init","sample_rate":48000}"#, "Init"));
+        assert!(!page_differs("not json", "Init"));
+    }
+
+    #[test]
+    fn pages_from_before_the_handshake_still_start_the_workers() {
+        // What such a page sends: the first messages as they are, without `build`.
+        let without_build = |json: String| {
+            let mut v: serde_json::Value = serde_json::from_str(&json).unwrap();
+            v.as_object_mut().unwrap().remove("build");
+            v.to_string()
+        };
+        let init = ToWorker::Init {
+            build: String::new(),
+            sample_rate: 48_000,
+            volume: 80,
+            replay_gain: ReplayGainConfig::default(),
+        };
+        let old = without_build(init.to_json());
+        assert!(!old.contains("build"));
+        assert!(!page_differs(&old, "Init"));
+        assert_eq!(parse::<ToWorker>(&old), Some(init));
+        let attach = ToVisualizer::Attach {
+            build: String::new(),
+            width: 300,
+            height: 150,
+        };
+        let old = without_build(attach.to_json());
+        assert!(!page_differs(&old, "Attach"));
+        assert_eq!(parse::<ToVisualizer>(&old), Some(attach));
     }
 }

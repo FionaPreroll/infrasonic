@@ -231,7 +231,11 @@ for it:
 - **MusicBrainz and the Cover Art Archive**, when you look up an album in the tag editor.
 
 Scrobbles go to your server, which may pass them on to Last.fm or ListenBrainz. The TV and the
-phone talk to each other only in your local network. There is no telemetry and no crash
+phone talk to each other only in your local network, and the phone only in Wi-Fi networks it
+knows: pairing adds the one you are in if it has a password, any other asks first (Settings ›
+Devices). To know a
+Wi-Fi again Android gives the app its name only with the location permission, which the app
+asks for with an explanation and uses for nothing else. There is no telemetry and no crash
 reporting: an error report is a file that you send yourself, if you want.
 
 ## Problems and error reports

@@ -2,27 +2,26 @@
 //! Offline (OFF-pin, OFF-autofav, OFF-cache, CON-offline): the songs kept on this computer for the server chosen,
 //! their download queue ([`Downloads`], one song after the other), the song cache, and playing only what is kept.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
 use infrasonic_core::cache::{AudioCache, server_key};
+use infrasonic_core::catalogue::Source as Where;
 use infrasonic_core::offline::{Downloads, Run};
-use infrasonic_core::{is_local, is_local_item};
+use infrasonic_core::settings::choices::{BIT_RATES, CACHE_MB, PRELOAD_SONGS};
 use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 
-use super::{BIT_RATES, Desktop, Msg, lines, song_row};
+use super::settings::nearest;
+use super::{Desktop, Msg, SONG_LISTS, lines, song_row, toggle_star, with};
 use crate::ui::{
-    AlbumCard, AlbumRow, Ask, Group, KeptPlaylist, Library, Offline, OfflineLoad, Settings,
+    AlbumCard, AlbumRow, App, Ask, Group, KeptPlaylist, Library, Offline, OfflineLoad, Settings,
     SongRow, Songs, View,
 };
 
-/// The songs loaded ahead to choose from, as the settings page lists them.
-pub const PRELOAD: [u32; 5] = [0, 1, 2, 3, 5];
-/// The sizes of the song cache to choose from, in MiB, as the settings page lists them; 0 turns it off.
-pub const CACHE_MB: [u64; 7] = [0, 512, 1024, 2048, 4096, 8192, 16384];
 /// How long downloads wait when the server could not be reached.
 const RETRY: Duration = Duration::from_secs(30);
 
@@ -56,6 +55,74 @@ impl std::fmt::Debug for Kept {
     }
 }
 
+/// What comes back to what is kept offline.
+#[derive(Debug)]
+pub enum OfflineMsg {
+    /// The downloads moved on.
+    Downloads,
+    /// The downloads stopped: all done, or the server is away.
+    Downloaded(Run),
+    /// The server's favorite songs, to keep offline.
+    Favorites(Vec<ss::Child>),
+    /// A playlist kept offline as the server has it now.
+    KeptPlaylist(ss::Playlist),
+    /// The server keeps a favorite more or less.
+    Starred,
+}
+
+/// The Offline page's callbacks, Keep offline on an album's and a playlist's page, and Settings › Offline.
+pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
+    let kept = app.global::<Offline>();
+    let w = on();
+    kept.on_set_mode(move |on| with(&w, move |d| d.set_offline_mode(on)));
+    let w = on();
+    kept.on_pause(move |on| with(&w, move |d| d.pause_downloads(on)));
+    let w = on();
+    kept.on_cancel(move || with(&w, |d| d.cancel_downloads()));
+    let w = on();
+    kept.on_retry(move || with(&w, |d| d.retry_downloads()));
+    let w = on();
+    kept.on_open(move |id| with(&w, move |d| d.open(&id)));
+    let w = on();
+    kept.on_play_album(move |id| with(&w, move |d| d.play_kept_album(&id)));
+    let w = on();
+    kept.on_remove_album(move |id| with(&w, move |d| d.unkeep_album(&id)));
+    let w = on();
+    kept.on_open_playlist(move |id| with(&w, move |d| d.open_playlist(&id)));
+    let w = on();
+    kept.on_play_playlist(move |id| with(&w, move |d| d.play_kept_playlist(&id)));
+    let w = on();
+    kept.on_remove_playlist(move |id| with(&w, move |d| d.unkeep_playlist(&id)));
+    let w = on();
+    kept.on_wants_cover(move |id| with(&w, move |d| d.wants_cover(&id)));
+    let w = on();
+    kept.on_play(move |i| with(&w, move |d| d.play_single(i as usize)));
+    let w = on();
+    kept.on_star(move |i| with(&w, move |d| toggle_star(d, d.single(i as usize))));
+    let w = on();
+    kept.on_play_next(move |i| with(&w, move |d| d.play_next(d.single(i as usize))));
+    let w = on();
+    kept.on_settings(move || with(&w, |d| d.open_offline_settings()));
+    let lib = app.global::<Library>();
+    let w = on();
+    lib.on_album_keep(move || with(&w, |d| d.album_keep()));
+    let w = on();
+    lib.on_playlist_keep(move || with(&w, |d| d.playlist_keep()));
+    let settings = app.global::<Settings>();
+    let w = on();
+    settings.on_set_auto_favorites(move |on| with(&w, move |d| d.set_auto_favorites(on)));
+    let w = on();
+    settings.on_set_keep_quality(move |i| with(&w, move |d| d.set_keep_quality(i as usize)));
+    let w = on();
+    settings.on_set_preload(move |i| with(&w, move |d| d.set_preload(i as usize)));
+    let w = on();
+    settings.on_set_cache(move |i| with(&w, move |d| d.set_cache_size(i as usize)));
+    let w = on();
+    settings.on_clear_cache(move || with(&w, |d| d.clear_cache()));
+    let w = on();
+    settings.on_unkeep_all(move || with(&w, |d| d.ask_unkeep_all()));
+}
+
 /// The songs kept, and the one downloading now, to mark songs in lists by.
 #[derive(Debug)]
 pub struct Marks {
@@ -77,6 +144,19 @@ impl Marks {
 }
 
 impl Desktop {
+    pub(super) fn offline_msg(&mut self, msg: OfflineMsg) {
+        match msg {
+            OfflineMsg::Downloads => {
+                self.download();
+                self.show_offline();
+            }
+            OfflineMsg::Downloaded(run) => self.downloaded(run),
+            OfflineMsg::Favorites(songs) => self.favorites(songs),
+            OfflineMsg::KeptPlaylist(p) => self.playlist_seen(&p),
+            OfflineMsg::Starred => self.keep_favorites(),
+        }
+    }
+
     /// Keep songs offline for the server of the session just made, and start the downloads waiting.
     pub(super) fn open_offline(&mut self) {
         if let Some(run) = self.kept.run.take() {
@@ -95,20 +175,14 @@ impl Desktop {
                 self.config.offline.cache_mb << 20,
             );
             self.session.set_cache(Some(Arc::new(cache)));
-            self.session.set_pin_bit_rate(self.keep_quality());
+            self.session
+                .apply(&self.config.playback, &self.config.offline);
             self.kept.downloads = Some(Arc::new(Downloads::open(&self.data_dir, &key)));
             self.keep_favorites();
             self.follow_playlists();
             self.download();
         }
         self.show_offline();
-    }
-
-    fn keep_quality(&self) -> Option<(u32, Option<String>)> {
-        self.config
-            .offline
-            .download_bit_rate
-            .map(|kbps| (kbps, Some(self.config.playback.format.clone())))
     }
 
     /// The songs kept and the one downloading, to mark rows by.
@@ -156,11 +230,11 @@ impl Desktop {
             let changed = {
                 let to = to.clone();
                 move || {
-                    let _ = to.send(Msg::Downloads);
+                    let _ = to.send(Msg::Offline(OfflineMsg::Downloads));
                 }
             };
             let run = d.run(&session, true, &changed).await;
-            let _ = to.send(Msg::Downloaded(run));
+            let _ = to.send(Msg::Offline(OfflineMsg::Downloaded(run)));
         }));
     }
 
@@ -170,7 +244,7 @@ impl Desktop {
             let to = self.to.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(RETRY).await;
-                let _ = to.send(Msg::Downloads);
+                let _ = to.send(Msg::Offline(OfflineMsg::Downloads));
             });
         } else {
             // Songs queued meanwhile.
@@ -219,7 +293,7 @@ impl Desktop {
         tokio::spawn(async move {
             match c.get_starred2().await {
                 Ok(starred) => {
-                    let _ = to.send(Msg::Favorites(starred.song));
+                    let _ = to.send(Msg::Offline(OfflineMsg::Favorites(starred.song)));
                 }
                 Err(e) => tracing::warn!("cannot keep the favorites offline: {e}"),
             }
@@ -239,7 +313,7 @@ impl Desktop {
             tokio::spawn(async move {
                 match c.get_playlist(&kept.id).await {
                     Ok(p) => {
-                        let _ = to.send(Msg::KeptPlaylist(p));
+                        let _ = to.send(Msg::Offline(OfflineMsg::KeptPlaylist(p)));
                     }
                     Err(e) => tracing::info!("cannot follow the playlist {}: {e}", kept.name),
                 }
@@ -433,7 +507,7 @@ impl Desktop {
 
     /// The offline state of the playlist open: whether it can be kept, is downloading, or is kept.
     fn show_playlist_offline(&self, marks: &Marks, waiting: &[ss::Child]) {
-        let (Some(app), Some(playlist)) = (self.ui(), &self.playlist) else {
+        let (Some(app), Some(playlist)) = (self.ui(), self.playlists.open()) else {
             return;
         };
         let lib = app.global::<Library>();
@@ -441,11 +515,12 @@ impl Desktop {
         if info.id != playlist.id.as_str() {
             return;
         }
+        let catalogue = self.catalogue();
         let songs: HashSet<&str> = playlist
             .entry
             .iter()
             .map(|s| s.id.as_str())
-            .filter(|id| !is_local(id))
+            .filter(|id| catalogue.source(id) == Where::Server)
             .collect();
         let kept = self
             .kept
@@ -467,7 +542,7 @@ impl Desktop {
 
     /// The offline state of the album open: whether it can be kept, is downloading, or is kept.
     fn show_album_offline(&self, marks: &Marks, waiting: &[ss::Child]) {
-        let (Some(app), Some(album)) = (self.ui(), &self.album) else {
+        let (Some(app), Some(album)) = (self.ui(), self.album.open()) else {
             return;
         };
         let lib = app.global::<Library>();
@@ -475,15 +550,16 @@ impl Desktop {
         if info.id != album.id.as_str() {
             return;
         }
+        let catalogue = self.catalogue();
         let songs: Vec<&str> = album
             .song
             .iter()
             .map(|s| s.id.as_str())
-            .filter(|id| !is_local(id))
+            .filter(|id| catalogue.source(id) == Where::Server)
             .collect();
         info.kept = songs.iter().filter(|id| marks.kept.contains(**id)).count() as i32;
         info.offline =
-            if self.kept.downloads.is_none() || is_local_item(&album.id) || songs.is_empty() {
+            if self.kept.downloads.is_none() || self.in_library(&album.id) || songs.is_empty() {
                 -1
             } else if waiting.iter().any(|s| songs.contains(&s.id.as_str())) {
                 1
@@ -497,13 +573,8 @@ impl Desktop {
 
     /// Mark the songs kept and the one downloading in every list.
     fn mark_lists(&self, marks: &Marks) {
-        for rows in [
-            &self.album_songs,
-            &self.songs_model,
-            &self.found_songs,
-            &self.artist_songs,
-            &self.playlist_songs,
-        ] {
+        for source in SONG_LISTS {
+            let rows = self.list(source).1;
             for i in 0..rows.row_count() {
                 if let Some(mut row) = rows.row_data(i) {
                     let now = marks.of(&row.id);
@@ -545,14 +616,15 @@ impl Desktop {
 
     /// The album page's button: keep the album, stop its downloads, or ask whether it goes.
     pub fn album_keep(&mut self) {
-        let (Some(album), Some(app)) = (self.album.clone(), self.ui()) else {
+        let (Some(album), Some(app)) = (self.album.open().cloned(), self.ui()) else {
             return;
         };
+        let catalogue = self.catalogue();
         let ids: Vec<String> = album
             .song
             .iter()
             .map(|s| s.id.clone())
-            .filter(|id| !is_local(id))
+            .filter(|id| catalogue.source(id) == Where::Server)
             .collect();
         match app.global::<Library>().get_album().offline {
             0 => self.keep(album.song),
@@ -571,7 +643,7 @@ impl Desktop {
     /// ask whether it goes.
     pub fn playlist_keep(&mut self) {
         let (Some(playlist), Some(app), Some(d), Some(cache)) = (
-            self.playlist.clone(),
+            self.playlists.open().cloned(),
             self.ui(),
             self.kept.downloads.clone(),
             self.session.cache(),
@@ -729,7 +801,9 @@ impl Desktop {
             return (songs.to_vec(), start);
         }
         let marks = self.marks();
-        let keeps = |s: &ss::Child| is_local(&s.id) || marks.kept.contains(&s.id);
+        let catalogue = self.catalogue();
+        let keeps =
+            |s: &ss::Child| catalogue.source(&s.id) == Where::Library || marks.kept.contains(&s.id);
         let start = songs.iter().take(start).filter(|s| keeps(s)).count();
         (songs.iter().filter(|s| keeps(s)).cloned().collect(), start)
     }
@@ -759,9 +833,9 @@ impl Desktop {
         s.set_auto_favorites(o.auto_favorites);
         s.set_keep_quality(match o.download_bit_rate {
             None => 0,
-            Some(kbps) => 1 + super::nearest(&BIT_RATES, kbps) as i32,
+            Some(kbps) => 1 + nearest(&BIT_RATES, kbps) as i32,
         });
-        s.set_preload(super::nearest(&PRELOAD, self.config.playback.preload_songs) as i32);
+        s.set_preload(nearest(&PRELOAD_SONGS, self.config.playback.preload_songs) as i32);
         let cache = (0..CACHE_MB.len()).min_by_key(|&i| CACHE_MB[i].abs_diff(o.cache_mb));
         s.set_cache(cache.unwrap_or(0) as i32);
     }
@@ -787,32 +861,17 @@ impl Desktop {
         self.config.offline.download_bit_rate =
             i.checked_sub(1).and_then(|i| BIT_RATES.get(i)).copied();
         self.chosen();
-        self.session.set_pin_bit_rate(self.keep_quality());
     }
 
     pub fn set_preload(&mut self, i: usize) {
-        self.config.playback.preload_songs = PRELOAD.get(i).copied().unwrap_or(0);
+        self.config.playback.preload_songs = PRELOAD_SONGS.get(i).copied().unwrap_or(0);
         self.chosen();
-        self.session.set_preload(self.config.playback.preload_songs);
     }
 
+    /// The session makes the cache smaller or larger at once.
     pub fn set_cache_size(&mut self, i: usize) {
         self.config.offline.cache_mb = CACHE_MB.get(i).copied().unwrap_or(0);
         self.chosen();
-        if let Some(c) = self.client() {
-            let key = server_key(
-                c.base_url().as_str(),
-                c.auth().username().unwrap_or_default(),
-            );
-            let cache = AudioCache::new(
-                &self.cache_dir,
-                &self.data_dir,
-                &key,
-                self.config.offline.cache_mb << 20,
-            );
-            cache.evict();
-            self.session.set_cache(Some(Arc::new(cache)));
-        }
         self.show_offline();
     }
 

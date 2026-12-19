@@ -2,7 +2,7 @@
 //! A connected session: Subsonic client + playback engine + scrobbling + queue sync.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use infrasonic_engine::output::OutputFactory;
@@ -19,7 +19,7 @@ use crate::http::{Failure, HttpSourceProvider};
 use crate::resume::ResumeStore;
 use crate::scrobble::{ScrobbleAction, ScrobbleTracker};
 use crate::scrobbles::{self, ScrobbleStore};
-use crate::settings::Playback;
+use crate::settings::{Offline, Playback};
 use crate::{CoreError, track_from_child};
 
 /// Events for frontends.
@@ -35,10 +35,6 @@ pub enum SessionEvent {
     Error(String),
 }
 
-/// Limits for recursive directory expansion.
-const MAX_DEPTH: usize = 8;
-const MAX_SONGS: usize = 5000;
-
 /// A connected server plus the engine that plays from it.
 #[derive(Debug)]
 pub struct Session {
@@ -46,7 +42,8 @@ pub struct Session {
     info: ServerInfo,
     engine: Engine,
     provider: HttpSourceProvider,
-    playback: Playback,
+    /// The settings the session follows (see [`Session::apply`]).
+    settings: parking_lot::Mutex<Applied>,
     profile_name: String,
     events: mpsc::UnboundedSender<SessionEvent>,
     scrobbles: Arc<parking_lot::Mutex<Option<Arc<ScrobbleStore>>>>,
@@ -55,6 +52,16 @@ pub struct Session {
     resume: Arc<parking_lot::Mutex<Option<ResumeStore>>>,
     /// How many songs after the next one are loaded ahead into the cache.
     preload: Arc<AtomicUsize>,
+    /// Whether plays go to the server.
+    scrobble: Arc<AtomicBool>,
+}
+
+/// The settings a session follows, and the network it is on.
+#[derive(Debug)]
+struct Applied {
+    playback: Playback,
+    offline: Offline,
+    metered: bool,
 }
 
 fn now_ms() -> u64 {
@@ -64,11 +71,12 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn stream_options(p: &Playback) -> StreamOptions {
-    if p.max_bit_rate > 0 {
+/// Songs at `kbps` (0: the files as they are) in `format` (empty: the server's choice).
+fn stream_options(kbps: u32, format: &str) -> StreamOptions {
+    if kbps > 0 {
         StreamOptions {
-            max_bit_rate: Some(p.max_bit_rate),
-            format: (!p.format.is_empty()).then(|| p.format.clone()),
+            max_bit_rate: Some(kbps),
+            format: (!format.is_empty()).then(|| format.to_string()),
             ..StreamOptions::default()
         }
     } else {
@@ -117,7 +125,8 @@ impl Session {
         ))
     }
 
-    /// Build a session around an already connected client.
+    /// Build a session around an already connected client. It follows `playback` and the
+    /// default offline settings until [`Session::apply`] says otherwise.
     pub fn with_client(
         client: Client,
         info: ServerInfo,
@@ -126,8 +135,11 @@ impl Session {
         output: Box<dyn OutputFactory>,
     ) -> (Self, mpsc::UnboundedReceiver<SessionEvent>) {
         let handle = tokio::runtime::Handle::current();
-        let provider =
-            HttpSourceProvider::new(client.clone(), handle.clone(), stream_options(&playback));
+        let provider = HttpSourceProvider::new(
+            client.clone(),
+            handle.clone(),
+            stream_options(playback.max_bit_rate, &playback.format),
+        );
         let engine = Engine::new(
             EngineConfig {
                 volume: playback.volume,
@@ -142,6 +154,7 @@ impl Session {
         let scrobbles = Arc::default();
         let resume = Arc::default();
         let preload = Arc::new(AtomicUsize::new(playback.preload_songs as usize));
+        let scrobble = Arc::new(AtomicBool::new(playback.scrobble));
         let (submit, wake) = mpsc::unbounded_channel();
         handle.spawn(scrobbles::run(
             client.clone(),
@@ -154,7 +167,7 @@ impl Session {
             tx: tx.clone(),
             client: client.clone(),
             handle,
-            scrobble: playback.scrobble,
+            scrobble: Arc::clone(&scrobble),
             scrobbles: Arc::clone(&scrobbles),
             submit: submit.clone(),
             provider: provider.clone(),
@@ -162,22 +175,26 @@ impl Session {
             preload: Arc::clone(&preload),
             resume: Arc::clone(&resume),
         });
-        (
-            Self {
-                client,
-                info,
-                engine,
-                provider,
+        let session = Self {
+            client,
+            info,
+            engine,
+            provider,
+            settings: parking_lot::Mutex::new(Applied {
                 playback,
-                profile_name: profile_name.to_string(),
-                events: tx,
-                scrobbles,
-                submit,
-                resume,
-                preload,
-            },
-            rx,
-        )
+                offline: Offline::default(),
+                metered: false,
+            }),
+            profile_name: profile_name.to_string(),
+            events: tx,
+            scrobbles,
+            submit,
+            resume,
+            preload,
+            scrobble,
+        };
+        session.follow_quality(&session.settings.lock());
+        (session, rx)
     }
 
     pub fn client(&self) -> &Client {
@@ -189,8 +206,9 @@ impl Session {
     pub fn profile_name(&self) -> &str {
         &self.profile_name
     }
-    pub fn playback_config(&self) -> &Playback {
-        &self.playback
+    /// The playback settings the session follows.
+    pub fn playback_config(&self) -> Playback {
+        self.settings.lock().playback.clone()
     }
     pub fn engine(&self) -> &Engine {
         &self.engine
@@ -227,15 +245,63 @@ impl Session {
         let _ = self.submit.send(());
     }
 
-    /// Keep where long tracks were left in `store`, and start them there again: tracks of at
-    /// least `after_minutes` minutes (0: none, the store is only kept).
-    pub fn set_resume_store(&self, store: ResumeStore, after_minutes: u32) {
+    /// Apply settings at once, to what plays now and what comes: quality, ReplayGain,
+    /// crossfade, resuming, scrobbling, the queue on the server, preloading, the quality of songs
+    /// kept offline and the size of the song cache. Volume and speed are what plays now: the
+    /// players set them as the user changes them (`Command::SetVolume`, `Command::SetSpeed`).
+    /// The output device opens with the session.
+    pub fn apply(&self, playback: &Playback, offline: &Offline) {
+        let mut now = self.settings.lock();
+        let old = &now.playback;
+        if old.replay_gain_config() != playback.replay_gain_config() {
+            self.send(Command::SetReplayGain(playback.replay_gain_config()));
+        }
+        if old.crossfade_secs != playback.crossfade_secs {
+            self.send(Command::SetCrossfade(playback.crossfade_secs));
+        }
+        if old.resume_after_minutes != playback.resume_after_minutes {
+            self.send_resume(playback.resume_after_minutes);
+        }
+        self.scrobble.store(playback.scrobble, Ordering::Relaxed);
+        self.preload
+            .store(playback.preload_songs as usize, Ordering::Relaxed);
+        if let Some(cache) = self.cache() {
+            cache.set_max_bytes(offline.cache_mb << 20);
+        }
+        now.playback = playback.clone();
+        now.offline = offline.clone();
+        self.follow_quality(&now);
+    }
+
+    /// Whether the network costs (mobile data): songs opened from now on then stream in the
+    /// mobile bit rate. Songs kept offline stay in theirs.
+    pub fn set_metered(&self, metered: bool) {
+        let mut now = self.settings.lock();
+        now.metered = metered;
+        self.follow_quality(&now);
+    }
+
+    /// The quality of songs opened and kept from now on.
+    fn follow_quality(&self, now: &Applied) {
+        let p = &now.playback;
+        self.provider
+            .set_options(stream_options(p.stream_bit_rate(now.metered), &p.format));
+        self.provider.set_pin_options(Some(stream_options(
+            now.offline.keep_bit_rate(p),
+            &p.format,
+        )));
+    }
+
+    /// Keep where long tracks were left in `store`, and start them there again, as
+    /// `resume_after_minutes` says.
+    pub fn set_resume_store(&self, store: ResumeStore) {
         *self.resume.lock() = Some(store);
-        self.set_resume_after(after_minutes);
+        let after_minutes = self.settings.lock().playback.resume_after_minutes;
+        self.send_resume(after_minutes);
     }
 
     /// Which tracks start where they were left: those of at least `after_minutes` minutes.
-    pub fn set_resume_after(&self, after_minutes: u32) {
+    fn send_resume(&self, after_minutes: u32) {
         let points = self.resume.lock().as_ref().map(ResumeStore::points);
         self.send(Command::SetResume {
             min_duration: (after_minutes > 0).then(|| f64::from(after_minutes) * 60.0),
@@ -250,7 +316,7 @@ impl Session {
 
     /// How many plays wait to be submitted, in words for the error report.
     pub fn scrobbles_waiting(&self) -> String {
-        if !self.playback.scrobble {
+        if !self.scrobble.load(Ordering::Relaxed) {
             return "off".into();
         }
         self.scrobbles
@@ -288,29 +354,6 @@ impl Session {
                 c.unpin(id);
             }
         }
-    }
-
-    /// Change streaming quality for tracks opened from now on.
-    pub fn set_max_bit_rate(&self, kbps: u32, format: Option<String>) {
-        let mut p = self.playback.clone();
-        p.max_bit_rate = kbps;
-        p.format = format.unwrap_or_default();
-        self.provider.set_options(stream_options(&p));
-    }
-
-    /// Load `songs` after the next one ahead into the cache, from the next song on.
-    pub fn set_preload(&self, songs: u32) {
-        self.preload.store(songs as usize, Ordering::Relaxed);
-    }
-
-    /// Change the quality of songs pinned from now on; `None` pins like streaming.
-    pub fn set_pin_bit_rate(&self, setting: Option<(u32, Option<String>)>) {
-        self.provider.set_pin_options(setting.map(|(kbps, format)| {
-            let mut p = self.playback.clone();
-            p.max_bit_rate = kbps;
-            p.format = format.unwrap_or_default();
-            stream_options(&p)
-        }));
     }
 
     /// Replace the queue with `songs` and start playing at `start`.
@@ -355,45 +398,16 @@ impl Session {
         }
     }
 
-    /// All songs below a directory, depth first, in server order.
+    /// All songs below a directory, depth first, in server order
+    /// ([`crate::catalogue::Catalogue::folder_songs`]).
     pub async fn directory_songs(&self, id: &str) -> Result<Vec<Child>, CoreError> {
-        let mut out = Vec::new();
-        let mut stack = vec![(id.to_string(), 0usize)];
-        let mut dirs_seen = std::collections::HashSet::new();
-        while let Some((dir, depth)) = stack.pop() {
-            if !dirs_seen.insert(dir.clone()) || depth > MAX_DEPTH {
-                continue;
-            }
-            let d = self.client.get_music_directory(&dir).await?;
-            let mut subdirs = Vec::new();
-            for c in d.child {
-                if c.is_dir {
-                    subdirs.push((c.id, depth + 1));
-                } else {
-                    out.push(c);
-                    if out.len() >= MAX_SONGS {
-                        return Ok(out);
-                    }
-                }
-            }
-            // Reverse so that popping keeps the server order.
-            stack.extend(subdirs.into_iter().rev());
-        }
-        Ok(out)
+        Ok(crate::catalogue::server_folder_songs(&self.client, id).await?)
     }
 
-    /// All songs of an artist (ID3), album by album.
+    /// All songs of an artist (ID3), album by album
+    /// ([`crate::catalogue::Catalogue::artist_songs`]).
     pub async fn artist_songs(&self, artist_id: &str) -> Result<Vec<Child>, CoreError> {
-        let artist = self.client.get_artist(artist_id).await?;
-        let mut out = Vec::new();
-        for album in artist.album {
-            let a = self.client.get_album(&album.id).await?;
-            out.extend(a.song);
-            if out.len() >= MAX_SONGS {
-                break;
-            }
-        }
-        Ok(out)
+        Ok(crate::catalogue::server_artist_songs(&self.client, artist_id).await?)
     }
 
     /// Star or unstar an item. Returns the new state.
@@ -477,7 +491,8 @@ impl Session {
     /// Save the queue if configured and stop playback. The engine keeps running until the
     /// session is dropped.
     pub async fn finish(&self) -> Result<(), CoreError> {
-        let result = if self.playback.sync_queue && !self.snapshot().queue.is_empty() {
+        let sync = self.settings.lock().playback.sync_queue;
+        let result = if sync && !self.snapshot().queue.is_empty() {
             self.save_play_queue().await
         } else {
             Ok(())
@@ -526,7 +541,7 @@ struct Pump {
     tx: mpsc::UnboundedSender<SessionEvent>,
     client: Client,
     handle: tokio::runtime::Handle,
-    scrobble: bool,
+    scrobble: Arc<AtomicBool>,
     scrobbles: Arc<parking_lot::Mutex<Option<Arc<ScrobbleStore>>>>,
     submit: mpsc::UnboundedSender<()>,
     provider: HttpSourceProvider,
@@ -597,7 +612,7 @@ fn spawn_event_pump(p: Pump) {
     let _ = std::thread::Builder::new()
         .name("infrasonic-events".into())
         .spawn(move || {
-            let (events, tx, scrobble) = (p.events.clone(), p.tx.clone(), p.scrobble);
+            let (events, tx) = (p.events.clone(), p.tx.clone());
             let mut tracker = ScrobbleTracker::new();
             while let Ok(ev) = events.recv() {
                 if let Event::TrackChanged(Some(e)) = &ev {
@@ -622,7 +637,9 @@ fn spawn_event_pump(p: Pump) {
                         crate::on_server(id)
                     }
                 };
-                if scrobble && let Some(action) = action.filter(known) {
+                if p.scrobble.load(Ordering::Relaxed)
+                    && let Some(action) = action.filter(known)
+                {
                     submit(&p, action);
                 }
                 if tx.send(SessionEvent::Engine(ev)).is_err() {
@@ -630,4 +647,117 @@ fn spawn_event_pump(p: Pump) {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use infrasonic_engine::output::{NullOutputFactory, OutputSpec};
+    use infrasonic_subsonic::Auth;
+
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn settings_apply_at_once() {
+        let client = Client::builder("http://local.invalid", Auth::ApiKey { key: "k".into() })
+            .build()
+            .expect("client");
+        let spec = OutputSpec {
+            sample_rate: 48_000,
+            channels: 2,
+        };
+        let (session, _events) = Session::with_client(
+            client,
+            ServerInfo::default(),
+            "test",
+            Playback::default(),
+            Box::new(NullOutputFactory::new(spec, 1.0)),
+        );
+        let dir = tempfile::tempdir().expect("dir");
+        session.set_cache(Some(Arc::new(AudioCache::new(
+            dir.path(),
+            dir.path(),
+            "test",
+            1 << 30,
+        ))));
+        assert_ne!(session.scrobbles_waiting(), "off");
+
+        let playback = Playback {
+            crossfade_secs: 4.0,
+            replay_gain: crate::settings::ReplayGainSetting::Off,
+            scrobble: false,
+            sync_queue: false,
+            preload_songs: 0,
+            ..Playback::default()
+        };
+        let offline = Offline {
+            cache_mb: 512,
+            ..Offline::default()
+        };
+        session.apply(&playback, &offline);
+
+        assert_eq!(session.scrobbles_waiting(), "off");
+        assert!(!session.scrobble.load(Ordering::Relaxed));
+        assert_eq!(session.preload.load(Ordering::Relaxed), 0);
+        assert_eq!(session.cache().map(|c| c.max_bytes()), Some(512 << 20));
+        assert_eq!(session.playback_config(), playback);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn songs_stream_and_are_kept_as_applied() {
+        let client = Client::builder("http://local.invalid", Auth::ApiKey { key: "k".into() })
+            .build()
+            .expect("client");
+        let spec = OutputSpec {
+            sample_rate: 48_000,
+            channels: 2,
+        };
+        let (session, _events) = Session::with_client(
+            client,
+            ServerInfo::default(),
+            "test",
+            Playback::default(),
+            Box::new(NullOutputFactory::new(spec, 1.0)),
+        );
+        let at = |kbps: u32, format: &str| StreamOptions {
+            max_bit_rate: Some(kbps),
+            format: Some(format.into()),
+            ..StreamOptions::default()
+        };
+        let files = stream_options(0, "opus");
+        assert_eq!(files.format.as_deref(), Some("raw"));
+        assert_eq!(
+            session.provider.options(),
+            (files.clone(), Some(files.clone()))
+        );
+
+        let mut playback = Playback {
+            max_bit_rate: 320,
+            mobile_bit_rate: Some(96),
+            format: "opus".into(),
+            ..Playback::default()
+        };
+        let mut offline = Offline::default();
+        session.apply(&playback, &offline);
+        assert_eq!(
+            session.provider.options(),
+            (at(320, "opus"), Some(at(320, "opus")))
+        );
+        // On mobile data songs stream in the mobile bit rate; kept songs stay at the Wi-Fi one.
+        session.set_metered(true);
+        assert_eq!(
+            session.provider.options(),
+            (at(96, "opus"), Some(at(320, "opus")))
+        );
+        offline.download_bit_rate = Some(0);
+        session.apply(&playback, &offline);
+        assert_eq!(
+            session.provider.options(),
+            (at(96, "opus"), Some(files.clone()))
+        );
+        session.set_metered(false);
+        playback.max_bit_rate = 0;
+        offline.download_bit_rate = Some(128);
+        session.apply(&playback, &offline);
+        assert_eq!(session.provider.options(), (files, Some(at(128, "opus"))));
+    }
 }

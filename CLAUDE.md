@@ -23,7 +23,9 @@ and the design language. Follow CONTRIBUTING.md in every session; these rules co
   another. Who changes a file another session is working on says so first.
 - After a push, follow its CI run until it is green; a red `main` is fixed before anything else.
   On a pull request, `ci.yml` cancels the run of the previous push, so pushes in quick
-  succession only get the last one checked; on `main` every run finishes.
+  succession only get the last one checked. On `main` a run that has started finishes, but of the
+  merges that wait behind it only the newest runs, so merges in quick succession are checked
+  together.
 
 ## Keeping the documentation true
 

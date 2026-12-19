@@ -69,6 +69,10 @@ async fn local_music_without_a_server() {
         h.app.browser(Section::Local).stack[0].list.items()[0].starred(),
         "favourite"
     );
+    // Ratings and playlists are the server's.
+    h.key(KeyCode::Char('*'));
+    h.wait_for("Only for songs from the server").await;
+    assert!(h.app.overlay.is_none());
 
     // The other lists of the section: artists, folders.
     h.key(KeyCode::Esc);
@@ -147,6 +151,40 @@ async fn local_music_without_a_server() {
     h.key(KeyCode::Char('j'));
     h.key(KeyCode::Char('j'));
     h.wait_for("Download favorites").await;
+    // The song cache stops at its largest size, and asks before it goes off.
+    h.key(KeyCode::Enter);
+    let cache = h
+        .app
+        .settings
+        .items
+        .items()
+        .iter()
+        .position(|i| matches!(i, Item::Setting(Key::SongCache, _)))
+        .expect("Song cache");
+    h.app.settings.items.set_cursor(cache);
+    for _ in 0..5 {
+        h.key(KeyCode::Char('J'));
+    }
+    h.wait_for("16 GB").await;
+    for _ in 0..6 {
+        h.key(KeyCode::Char('K'));
+    }
+    h.wait_for("Turn the song cache off?").await;
+    // The keys that step the row on leave the question: only y turns it off.
+    h.key(KeyCode::Char('J'));
+    h.key(KeyCode::Char('K'));
+    h.wait_for("Turn the song cache off?").await;
+    h.key(KeyCode::Enter);
+    assert!(h.app.overlay.is_none());
+    let saved = Config::load(&h.dir.path().join("config.toml")).expect("saved");
+    assert_eq!(saved.offline.cache_mb, 512);
+    h.key(KeyCode::Char('K'));
+    h.wait_for("Turn the song cache off?").await;
+    h.key(KeyCode::Char('y'));
+    h.settle().await;
+    let saved = Config::load(&h.dir.path().join("config.toml")).expect("saved");
+    assert_eq!(saved.offline.cache_mb, 0);
+    h.key(KeyCode::Esc);
     h.key(KeyCode::Char('k'));
 
     // Hide Offline in Appearance and move Local to the top; both are saved.

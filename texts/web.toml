@@ -76,6 +76,7 @@ more = ["Show more", "Mehr anzeigen"]
 
 [error]
 connect = ["Could not connect: {e}", "Verbindung fehlgeschlagen: {e}"]
+stale_page = ["infrasonic was updated. Reload the page.", "infrasonic wurde aktualisiert. Lade die Seite neu."]
 
 [favorites]
 empty = [

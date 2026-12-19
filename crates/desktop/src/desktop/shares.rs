@@ -1,17 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The server's shares (LIB-shares): Share in the menus makes a public link of an album, a playlist or the songs
-//! picked and copies it; the section lists the links, to copy, change (description, expiry) or delete.
+//! picked and copies it; the section lists the links, to copy, change (description, expiry) or delete. Its state is
+//! its own: nothing outside this module reaches its fields.
 
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 
 use infrasonic_core::diagnostics::now_ms;
 use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, Image, Model as _, ModelRc, VecModel};
 
-use super::{Desktop, Msg, comfort};
-use crate::ui::{Library, ShareLine, Shares, View};
+use super::{Desktop, Msg, comfort, with};
+use crate::ui::{App, Library, ShareLine, Shares, Songs, View};
 
 const DAY_MS: u64 = 86_400_000;
+
+/// What comes back to the shares.
+#[derive(Debug)]
+pub enum SharesMsg {
+    /// The server's shares.
+    List(u64, Result<Vec<ss::Share>, String>),
+    /// The link the server made, to copy.
+    Shared(Result<ss::Share, String>),
+}
 
 /// The shares as the server sent them, and their lines.
 #[derive(Default)]
@@ -20,7 +31,42 @@ pub struct Links {
     lines: Rc<VecModel<ShareLine>>,
 }
 
+/// The share section's callbacks and Share in the menus of songs, albums and playlists.
+pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
+    let shares = app.global::<Shares>();
+    let w = on();
+    shares.on_show(move || with(&w, |d| d.show_shares()));
+    let w = on();
+    shares.on_copy(move |id| with(&w, move |d| d.copy_share(&id)));
+    let w = on();
+    shares.on_edit(move |id| with(&w, move |d| d.edit_share(&id)));
+    let w = on();
+    shares.on_delete(move |id| with(&w, move |d| d.delete_share(&id)));
+    let w = on();
+    shares.on_save(move |text, expiry| {
+        with(&w, move |d| d.save_share(&text, expiry.max(0) as usize))
+    });
+    let w = on();
+    shares.on_wants_cover(move |id| with(&w, move |d| d.share_wants_cover(&id)));
+    let songs = app.global::<Songs>();
+    let w = on();
+    songs.on_share(move || with(&w, |d| d.share_picked()));
+    let w = on();
+    songs.on_share_album(move || with(&w, |d| d.share_album()));
+    let w = on();
+    songs.on_share_playlist(move || with(&w, |d| d.share_playlist()));
+}
+
 impl Desktop {
+    pub(super) fn shares_msg(&mut self, msg: SharesMsg) {
+        match msg {
+            SharesMsg::List(n, r) if n == self.asked.list => self.shares_came(r),
+            SharesMsg::Shared(r) => self.shared(r),
+            // An answer to a question asked again since.
+            SharesMsg::List(..) => {}
+        }
+    }
+
     /// The server's shares, asked again; those known stay until it answers.
     pub fn show_shares(&mut self) {
         let Some(c) = self.client() else { return };
@@ -31,11 +77,11 @@ impl Desktop {
         }
         self.asked.list = self.ask(
             async move { c.get_shares().await.map_err(|e| e.to_string()) },
-            Msg::Shares,
+            |n, r| Msg::Shares(SharesMsg::List(n, r)),
         );
     }
 
-    pub(super) fn shares_came(&mut self, r: Result<Vec<ss::Share>, String>) {
+    fn shares_came(&mut self, r: Result<Vec<ss::Share>, String>) {
         let mut list = self.answer(r);
         list.sort_by(|a, b| b.created.cmp(&a.created));
         self.links.list = list;
@@ -117,28 +163,29 @@ impl Desktop {
 
     /// Share the songs picked.
     pub fn share_picked(&mut self) {
+        let catalogue = self.catalogue();
         let ids = (self.picked_songs().into_iter())
             .map(|s| s.id)
-            .filter(|id| infrasonic_core::on_server(id))
+            .filter(|id| catalogue.can(id).list)
             .collect();
         self.share(ids);
     }
 
     /// Share the album open.
     pub fn share_album(&mut self) {
-        if let Some(a) = &self.album {
+        if let Some(a) = self.album.open() {
             self.share(vec![a.id.to_string()]);
         }
     }
 
     /// Share the playlist open.
     pub fn share_playlist(&mut self) {
-        if let Some(p) = &self.playlist {
+        if let Some(p) = self.playlists.open() {
             self.share(vec![p.id.to_string()]);
         }
     }
 
-    /// Have the server make a link to `ids`; it comes as [`Msg::Shared`], to copy.
+    /// Have the server make a link to `ids`; it comes as [`SharesMsg::Shared`], to copy.
     fn share(&mut self, ids: Vec<String>) {
         let Some(c) = self.client() else { return };
         if ids.is_empty() {
@@ -151,11 +198,11 @@ impl Desktop {
                     .await
                     .map_err(|e| e.to_string())
             },
-            |_, r| Msg::Shared(r),
+            |_, r| Msg::Shares(SharesMsg::Shared(r)),
         );
     }
 
-    pub(super) fn shared(&mut self, r: Result<ss::Share, String>) {
+    fn shared(&mut self, r: Result<ss::Share, String>) {
         let Some(app) = self.ui() else { return };
         let shares = app.global::<Shares>();
         match r {
@@ -218,7 +265,7 @@ impl Desktop {
                 c.update_share(&id, &description, expires).await?;
                 c.get_shares().await
             },
-            |n, r| Msg::Shares(n, r.map_err(|e| e.to_string())),
+            |n, r| Msg::Shares(SharesMsg::List(n, r.map_err(|e| e.to_string()))),
         );
     }
 
@@ -234,7 +281,7 @@ impl Desktop {
                 c.delete_share(&id).await?;
                 c.get_shares().await
             },
-            |n, r| Msg::Shares(n, r.map_err(|e| e.to_string())),
+            |n, r| Msg::Shares(SharesMsg::List(n, r.map_err(|e| e.to_string()))),
         );
     }
 

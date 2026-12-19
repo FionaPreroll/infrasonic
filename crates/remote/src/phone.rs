@@ -17,7 +17,7 @@ use tokio_rustls::client::TlsStream;
 
 use crate::pairing::{Code, PhoneSide};
 use crate::wire::{self, Answer, Hello, Message, Request, Secret, State, Wire as _};
-use crate::{EqualizerState, Error, PROTOCOL_VERSION, Result, VisualizerState, limits, tls};
+use crate::{EqualizerState, Error, Result, VERSIONS, VisualizerState, limits, tls};
 
 /// A TV this phone paired with: what it takes to connect again.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -28,6 +28,32 @@ pub struct PairedTv {
     /// The id the TV gave this phone, and its token.
     pub phone: String,
     pub token: Secret,
+}
+
+/// The TV's state as the phone's app sees it: in the engine's types, converted from the
+/// protocol's ([`wire::State`]) and within the limits a TV's own state keeps.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TvState {
+    pub snapshot: Snapshot,
+    pub visualizer: VisualizerState,
+    /// Name of the server the TV plays from, if it is connected to one.
+    pub server: Option<String>,
+    /// The TV's equalizer, once its app reported it (an older app never does).
+    pub equalizer: Option<EqualizerState>,
+}
+
+impl TvState {
+    /// The state the TV sent; what this phone does not know of it stays as in `self`.
+    fn received(&self, state: State) -> Self {
+        let mut new = Self {
+            snapshot: state.snapshot.into_engine(&self.snapshot),
+            visualizer: state.visualizer,
+            server: state.server,
+            equalizer: state.equalizer,
+        };
+        tame_state(&mut new);
+        new
+    }
 }
 
 /// What the TV reports, for the phone's app.
@@ -76,12 +102,9 @@ pub async fn pair(
         let mut stream = open(addr, config).await?;
         let (side, message) = PhoneSide::start(code);
         let hello = Hello::Pair {
-            version: PROTOCOL_VERSION,
-            name: phone_name
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(limits::NAME)
-                .collect(),
+            version: VERSIONS.oldest,
+            newest: Some(VERSIONS.newest),
+            name: infrasonic_text::line(phone_name, limits::NAME),
             spake: hex::encode(message),
         };
         wire::write_message(&mut stream, &hello).await?;
@@ -130,19 +153,15 @@ pub async fn connect(
     let (stream, name, state) = timeout(limits::HANDSHAKE_TIME, async {
         let mut stream = open(addr, config).await?;
         let hello = Hello::Hello {
-            version: PROTOCOL_VERSION,
+            version: VERSIONS.oldest,
+            newest: Some(VERSIONS.newest),
             phone: tv.phone.clone(),
             token: tv.token.clone(),
         };
         wire::write_message(&mut stream, &hello).await?;
         match wire::read_message(&mut stream, limits::FRAME_TO_PHONE).await? {
-            Answer::Welcome {
-                version,
-                tv,
-                mut state,
-            } if version == PROTOCOL_VERSION => {
-                tame_state(&mut state);
-                Ok((stream, tv, state))
+            Answer::Welcome { version, tv, state } if VERSIONS.contains(version) => {
+                Ok((stream, tv, TvState::default().received(state)))
             }
             Answer::Welcome { .. } => Err(Error::Refused(wire::Refusal::Version)),
             other => Err(unexpected(&other)),
@@ -205,8 +224,13 @@ impl Connection {
 
     /// Send a request; it fails at once if it breaks the limits or too many wait. A new queue
     /// drops the pieces of an earlier one still waiting; songs added while pieces wait go after
-    /// them.
-    pub fn send(&self, request: Request) -> Result<()> {
+    /// them. A server handed over goes as a TV accepts it ([`wire::ServerHandover::limited`]).
+    pub fn send(&self, mut request: Request) -> Result<()> {
+        if let Request::UseServer { server } = request {
+            request = Request::UseServer {
+                server: server.limited(),
+            };
+        }
         request.check().map_err(Error::Invalid)?;
         let mut mirror = self.mirror.lock();
         match &request {
@@ -285,7 +309,7 @@ impl Connection {
     }
 
     /// The TV's state as last reported.
-    pub fn state(&self) -> State {
+    pub fn state(&self) -> TvState {
         self.mirror.lock().state.clone()
     }
 
@@ -383,7 +407,7 @@ fn enqueue_pieces(pieces: &[&[String]]) -> Vec<Request> {
 #[derive(Debug)]
 struct Mirror {
     name: String,
-    state: State,
+    state: TvState,
     /// Pieces of a long list: each goes out once the TV loaded the one before, so that the
     /// phone's other requests (pause, next) do not wait behind all of them.
     later: VecDeque<Request>,
@@ -416,18 +440,22 @@ fn loads_songs(request: &Request) -> bool {
 impl Mirror {
     fn apply(&mut self, message: Message) -> Option<Update> {
         match message {
-            Message::Event {
-                mut event,
-                mut status,
-            } => {
+            Message::Event { event, status } => {
+                let mut status = status.into_engine(&self.state.snapshot);
+                tame_snapshot(&mut status);
+                let queue = std::mem::take(&mut self.state.snapshot.queue);
+                self.state.snapshot = status;
+                self.state.snapshot.queue = queue;
+                tame_index(&mut self.state.snapshot);
+                // One of a newer TV: its status counts, the app hears of it with the next one.
+                let mut event = event.into_engine()?;
                 match &mut event {
                     Event::TrackChanged(Some(entry)) => tame_track(&mut entry.track),
                     Event::Unplayable { track, .. } => tame_track(track),
-                    Event::Error(message) => cut_chars(message, limits::FIELD),
-                    // A TV keeps its own resume points and never sends them.
-                    Event::ResumePoint { .. } => return None,
+                    Event::Error(message) => shown(message, limits::FIELD),
                     // No text of their own: a new event with text has to be tamed here.
-                    Event::TrackChanged(None)
+                    Event::ResumePoint { .. }
+                    | Event::TrackChanged(None)
                     | Event::StateChanged(_)
                     | Event::QueueChanged
                     | Event::Position { .. }
@@ -435,16 +463,10 @@ impl Mirror {
                     | Event::RepeatChanged(_)
                     | Event::QueueEnded => {}
                 }
-                tame_snapshot(&mut status);
-                let queue = std::mem::take(&mut self.state.snapshot.queue);
-                self.state.snapshot = status;
-                self.state.snapshot.queue = queue;
-                tame_index(&mut self.state.snapshot);
                 Some(Update::Event(event))
             }
-            Message::State { mut state } => {
-                tame_state(&mut state);
-                self.state = state;
+            Message::State { state } => {
+                self.state = self.state.received(state);
                 self.loading = false;
                 Some(Update::State)
             }
@@ -458,7 +480,7 @@ impl Mirror {
                 Some(Update::Equalizer(state))
             }
             Message::Problem { mut message } => {
-                cut_chars(&mut message, limits::FIELD);
+                shown(&mut message, limits::FIELD);
                 self.loading = false;
                 Some(Update::Problem(message))
             }
@@ -470,16 +492,17 @@ impl Mirror {
 // What a TV reports is shown and played on the phone: a TV that lies (one the user paired by
 // mistake, or a stranger's) must not make the phone hold more than a TV's own limits allow.
 
-fn tame_state(state: &mut State) {
+fn tame_state(state: &mut TvState) {
     tame_snapshot(&mut state.snapshot);
     tame_index(&mut state.snapshot);
     tame_visualizer(&mut state.visualizer);
     if let Some(server) = &mut state.server {
-        cut_chars(server, limits::NAME);
+        shown(server, limits::NAME);
     }
 }
 
-/// The queue to [`limits::QUEUE`] songs and every song's texts and ids to their limits.
+/// The queue to [`limits::QUEUE`] songs and every song's texts and ids to their limits, the
+/// texts as they may be shown.
 fn tame_snapshot(snapshot: &mut Snapshot) {
     if let Some(current) = &mut snapshot.current {
         tame_track(&mut current.track);
@@ -505,7 +528,7 @@ fn tame_index(snapshot: &mut Snapshot) {
 fn tame_track(t: &mut Track) {
     cut_bytes(&mut t.id, limits::ID_LEN);
     for text in [&mut t.title, &mut t.artist, &mut t.album] {
-        cut_chars(text, limits::FIELD);
+        shown(text, limits::FIELD);
     }
     for id in [&mut t.cover_art, &mut t.album_id, &mut t.artist_id]
         .into_iter()
@@ -517,7 +540,7 @@ fn tame_track(t: &mut Track) {
         .into_iter()
         .flatten()
     {
-        cut_chars(text, limits::NAME);
+        shown(text, limits::NAME);
     }
 }
 
@@ -527,10 +550,9 @@ fn tame_visualizer(state: &mut VisualizerState) {
     }
 }
 
-fn cut_chars(s: &mut String, max: usize) {
-    if let Some((at, _)) = s.char_indices().nth(max) {
-        s.truncate(at);
-    }
+/// `s` as it may be shown ([`infrasonic_text::line`]), at most `max` characters long.
+fn shown(s: &mut String, max: usize) {
+    *s = infrasonic_text::line(s, max);
 }
 
 fn cut_bytes(s: &mut String, max: usize) {
@@ -705,7 +727,7 @@ mod tests {
     fn a_piece_waits_until_the_tv_answered_the_one_before() {
         let mut mirror = Mirror {
             name: String::new(),
-            state: State::default(),
+            state: TvState::default(),
             later: VecDeque::from([
                 Request::Enqueue { ids: ids(1) },
                 Request::Enqueue { ids: ids(2) },

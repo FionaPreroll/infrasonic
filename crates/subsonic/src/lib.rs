@@ -48,12 +48,6 @@ pub const MAX_COVER_BYTES: u64 = 32 * 1024 * 1024;
 /// Characters of a server's error message that the client keeps.
 const MAX_ERROR_MESSAGE: usize = 512;
 
-/// The characters that change the direction of the text after them: kept out of error messages,
-/// where they could make a name read as another.
-fn is_bidi_control(c: char) -> bool {
-    matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-}
-
 /// The body of `resp`, at most `limit` bytes.
 pub async fn read_body(resp: reqwest::Response, endpoint: &str, limit: u64) -> Result<Vec<u8>> {
     let too_large = || Error::TooLarge {
@@ -475,20 +469,12 @@ fn parse<T: DeserializeOwned + Default>(
             .and_then(|c| i32::try_from(c).ok())
             .unwrap_or(0);
         // Shown to users and kept in logs: no control characters, and not a novel.
-        let message = err
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown error")
-            .chars()
-            .take(MAX_ERROR_MESSAGE)
-            .map(|c| {
-                if c.is_control() || is_bidi_control(c) {
-                    ' '
-                } else {
-                    c
-                }
-            })
-            .collect();
+        let message = infrasonic_text::line(
+            err.get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown error"),
+            MAX_ERROR_MESSAGE,
+        );
         return Err(Error::Api { code, message });
     }
     let info = ServerInfo {
@@ -1538,8 +1524,7 @@ mod tests {
         let Error::Api { message, .. } = err else {
             panic!("{err}")
         };
-        assert!(!message.contains(char::is_control), "{message:?}");
-        assert!(!message.contains(is_bidi_control), "{message:?}");
+        assert!(!message.contains(infrasonic_text::is_hidden), "{message:?}");
         assert_eq!(message.chars().count(), MAX_ERROR_MESSAGE);
     }
 

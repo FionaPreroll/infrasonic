@@ -1,0 +1,18 @@
+[package]
+name = "infrasonic-text"
+description = "Text from servers, tags and other devices made safe to show: no control characters, no direction marks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+readme = "README.md"
+keywords = ["unicode", "sanitize", "bidi", "terminal", "text"]
+categories = ["text-processing"]
+include = ["src/", "README.md", "LICENSE"]
+
+[dependencies]
+
+[lints]
+workspace = true

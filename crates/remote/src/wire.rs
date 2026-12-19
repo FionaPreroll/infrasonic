@@ -5,9 +5,41 @@
 //! Before the TV knows the phone, the phone sends a [`Hello`] and the TV answers with an
 //! [`Answer`]. Afterwards the phone sends [`Request`]s and the TV [`Message`]s. Kinds a side
 //! does not know yet arrive as `Unsupported` / `Unknown` instead of breaking the connection,
-//! so that a newer phone can talk to an older TV.
+//! so that a newer phone can talk to an older TV, and so do events and values of the TV's
+//! engine ([`Event`], [`Snapshot`]).
+//!
+//! # Versions
+//!
+//! Each side speaks a range of protocol versions ([`crate::VERSIONS`]). The phone's hello says
+//! the oldest it speaks as `version` and the newest as `newest`; a hello without `newest`, that
+//! of a phone of version 1, speaks only `version`. The TV answers with the newest version both
+//! speak in its welcome, or refuses with [`Refusal::Version`] if there is none, and from then on
+//! sends that phone only what its version reads ([`Event::since`]). A TV of version 1 checks
+//! only `version`, which stays 1 as long as phones speak version 1.
+//!
+//! What needs a new version: a change that a side of an older version would misread, such as
+//! a field that changes its meaning or a request that an older TV must not ignore. What does
+//! not: a new message, request, event or value (from version 2 on a side skips it), or a new
+//! field with a default. A new version raises [`crate::VERSIONS`]`.newest` and says in its list
+//! what it brings; what older phones must not get carries the version in [`Event::since`] or a
+//! check like it.
+//!
+//! Phones of version 1 skip new messages but no new event and no new value of [`PlayState`] or
+//! [`RepeatMode`]. New events reach them only through [`Event::since`]. A new value of the
+//! engine is mapped to one version 1 knows as long as version 1 is spoken, because the TV
+//! writes a state once for all its phones; the wire gets the new value once version 1 is no
+//! longer spoken (`compat_tests.rs` checks that every value the engine can have reads in
+//! version 1). `crates/remote/src/compat_tests.rs` keeps the types of the oldest version spoken,
+//! frozen, and checks that they read what the TV sends them.
+//!
+//! Phones and TVs of version 1 sent the engine's types unchanged and fail on anything they do
+//! not know. A TV of version 2 sends them what they read: the same JSON, without `Unplayable`
+//! events (a phone of version 1 shows the `Error` before one all the same). A phone of version
+//! 2 reads a TV of version 1 as it is.
 
-use infrasonic_engine::{Event, RepeatMode, Snapshot};
+mod playback;
+
+pub use playback::{Event, PlayState, QueueEntry, RepeatMode, Skipped, Snapshot, Track};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
@@ -85,15 +117,21 @@ fn closed(e: std::io::Error) -> Error {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Hello {
-    /// A paired phone: the id and token it got when pairing.
+    /// A paired phone: the id and token it got when pairing. `version` and `newest`: the oldest
+    /// and the newest protocol version the phone speaks (see [Versions](self#versions)).
     Hello {
         version: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        newest: Option<u32>,
         phone: String,
         token: Secret,
     },
     /// A phone that wants to pair: its name and the first SPAKE2 message (hex).
     Pair {
         version: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        newest: Option<u32>,
+        #[serde(deserialize_with = "shown")]
         name: String,
         spake: String,
     },
@@ -121,10 +159,11 @@ impl Wire for Hello {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Answer {
-    /// The phone is in; what the TV plays now.
+    /// The phone is in, speaking protocol `version`; what the TV plays now.
     Welcome {
         version: u32,
         /// The TV's name.
+        #[serde(deserialize_with = "shown")]
         tv: String,
         state: State,
     },
@@ -137,6 +176,7 @@ pub enum Answer {
         mac: String,
         phone: String,
         token: Secret,
+        #[serde(deserialize_with = "shown")]
         tv: String,
     },
     Refused {
@@ -172,7 +212,7 @@ impl Wire for Answer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
-    /// The phone and the TV speak different versions of the protocol: update both apps.
+    /// The phone and the TV speak no version of the protocol in common: update both apps.
     Version,
     /// The TV does not know this phone (any more): pair again.
     UnknownPhone,
@@ -190,7 +230,7 @@ pub enum Refusal {
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Version => "the apps on the phone and the TV need the same version",
+            Self::Version => "the apps on the phone and the TV are too far apart; update both",
             Self::UnknownPhone => "the TV does not know this phone; pair again",
             Self::PairingClosed => "the TV is not pairing",
             Self::WrongCode => "wrong code",
@@ -312,10 +352,11 @@ pub enum Command {
     },
 }
 
-impl From<Command> for infrasonic_engine::Command {
-    fn from(c: Command) -> Self {
+impl Command {
+    /// The engine's command; `None` for a repeat mode of a newer app.
+    pub fn into_engine(self) -> Option<infrasonic_engine::Command> {
         use infrasonic_engine::Command as E;
-        match c {
+        Some(match self {
             Command::Play => E::Play,
             Command::Pause => E::Pause,
             Command::TogglePause => E::TogglePause,
@@ -332,9 +373,9 @@ impl From<Command> for infrasonic_engine::Command {
             },
             Command::Clear => E::Clear,
             Command::Shuffle => E::Shuffle,
-            Command::SetRepeat { repeat } => E::SetRepeat(repeat),
+            Command::SetRepeat { repeat } => E::SetRepeat(repeat.known()?),
             Command::SetVolume { volume } => E::SetVolume(volume.min(100)),
-        }
+        })
     }
 }
 
@@ -398,6 +439,7 @@ pub enum EqualizerCommand {
     },
     /// Save the bands as a preset of this name (replacing one of the same name).
     Save {
+        #[serde(deserialize_with = "shown")]
         name: String,
     },
     /// Delete a saved preset.
@@ -410,7 +452,7 @@ impl EqualizerCommand {
     fn check(&self) -> Result<(), String> {
         match self {
             Self::Preset { id } | Self::Delete { id } => check_len("preset", id, limits::ID_LEN),
-            Self::Levels { gains, .. } => check_bands(gains),
+            Self::Levels { preamp, gains } => check_bands(*preamp, gains),
             Self::Save { name } => check_name(name),
             Self::Enable { .. } => Ok(()),
         }
@@ -428,7 +470,9 @@ pub struct EqualizerState {
     pub presets: Vec<EqualizerPreset>,
     /// The output the settings are for, as the TV's app names its kind, and its name; with
     /// `per_device` off they are the same for every output.
+    #[serde(deserialize_with = "shown")]
     pub output_kind: String,
+    #[serde(deserialize_with = "shown")]
     pub output: String,
     pub per_device: bool,
 }
@@ -437,6 +481,7 @@ pub struct EqualizerState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EqualizerPreset {
     pub id: String,
+    #[serde(deserialize_with = "shown")]
     pub name: String,
     pub built_in: bool,
 }
@@ -445,12 +490,7 @@ impl EqualizerState {
     /// Within the limits a phone checks: what does not fit is cut, so that a TV with a long
     /// preset name or very many presets stays reachable.
     pub fn limited(mut self) -> Self {
-        let name = |s: &str| -> String {
-            s.chars()
-                .filter(|c| !c.is_control())
-                .take(limits::NAME)
-                .collect()
-        };
+        let name = |s: &str| infrasonic_text::line(s, limits::NAME);
         self.presets.retain(|p| p.id.len() <= limits::ID_LEN);
         self.presets.truncate(limits::EQ_PRESETS);
         for p in &mut self.presets {
@@ -470,7 +510,7 @@ impl EqualizerState {
     }
 
     fn check(&self) -> Result<(), String> {
-        check_bands(&self.gains)?;
+        check_bands(self.preamp, &self.gains)?;
         if self.presets.len() > limits::EQ_PRESETS {
             return Err(format!("more than {} presets", limits::EQ_PRESETS));
         }
@@ -490,7 +530,10 @@ impl EqualizerState {
 /// or a salted token.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ServerHandover {
+    #[serde(deserialize_with = "shown")]
     pub name: String,
+    /// As the client reads it once it arrives ([`parsed_url`]).
+    #[serde(deserialize_with = "parsed_url")]
     pub url: String,
     pub credential: Credential,
     /// Trust the server's own certificate: `pinned_certificate` (SHA-256, hex).
@@ -499,11 +542,41 @@ pub struct ServerHandover {
 }
 
 impl ServerHandover {
+    /// As a TV accepts it, which every handover passes through before it is sent
+    /// ([`crate::phone::Connection::send`]): the name as it may be shown, cut to the limit (it
+    /// is typed freely on the phone, and a longer one could not be handed over), and the
+    /// address without a user name or password in it, which the client never used and the TV
+    /// would show.
+    pub fn limited(mut self) -> Self {
+        self.name = infrasonic_text::line(&self.name, limits::NAME);
+        self.url = self.url.trim().to_string();
+        if let Ok(mut url) = url::Url::parse(&self.url)
+            && (!url.username().is_empty() || url.password().is_some())
+            && url.set_username("").is_ok()
+            && url.set_password(None).is_ok()
+        {
+            self.url = url.into();
+        }
+        self
+    }
+
     fn check(&self) -> Result<(), String> {
         check_name(&self.name)?;
         check_len("url", &self.url, limits::URL)?;
-        if !(self.url.starts_with("https://") || self.url.starts_with("http://")) {
+        // The TV shows the address before it uses it: what it shows has to be what it connects
+        // to. So refused rather than cleaned: characters that cannot be seen (a direction
+        // override turns the rest around), spaces at the ends the parser drops, and a user
+        // name, behind which https://music.home@evil.example/ reaches evil.example.
+        if self.url.chars().any(unseen_in_url) || self.url.trim() != self.url {
+            return Err("the server's address carries characters that cannot be seen".into());
+        }
+        let url = url::Url::parse(&self.url)
+            .map_err(|e| format!("the server's address is no URL: {e}"))?;
+        if !matches!(url.scheme(), "https" | "http") || !url.has_host() {
             return Err("the server's address is no http(s) URL".into());
+        }
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err("the server's address carries a user name".into());
         }
         if let Some(c) = &self.pinned_certificate {
             check_hex(c, 32)?;
@@ -617,6 +690,7 @@ pub struct State {
     pub snapshot: Snapshot,
     pub visualizer: VisualizerState,
     /// Name of the server the TV plays from, if it is connected to one.
+    #[serde(default, deserialize_with = "shown_option")]
     pub server: Option<String>,
     /// The TV's equalizer, once its app reported it (an older app never does).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -638,14 +712,62 @@ fn check_len(what: &str, s: &str, max: usize) -> Result<(), String> {
     Ok(())
 }
 
+/// A name: what it carries that may not be shown is gone already ([`shown`]).
 fn check_name(s: &str) -> Result<(), String> {
-    if s.chars().count() > limits::NAME || s.chars().any(char::is_control) {
-        return Err(format!(
-            "a name longer than {} characters or with control characters",
-            limits::NAME
-        ));
+    if s.chars().count() > limits::NAME {
+        return Err(format!("a name longer than {} characters", limits::NAME));
     }
     Ok(())
+}
+
+/// A name from the other side as it may be shown ([`infrasonic_text::line`]): cleaned as it
+/// arrives rather than refused, so that a device whose name carries a direction override stays
+/// reachable, without it.
+fn shown<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<String, D::Error> {
+    Ok(infrasonic_text::line(&String::deserialize(d)?, usize::MAX))
+}
+
+fn shown_option<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.map(|s| infrasonic_text::line(&s, usize::MAX)))
+}
+
+/// A server's address as the client reads it, which is what the TV shows before it connects:
+/// the parser drops or maps what the host cannot hold (blank fillers, variation selectors,
+/// fullwidth letters, `%2E`), so a host shown as written could read as another one than it
+/// reaches. One with characters that cannot be seen or spaces at its ends stays as written,
+/// for [`ServerHandover::check`] to refuse rather than clean, as does one that does not parse.
+/// An address the app's form wrote (trimmed, no slash at the end, lower case) stays as it is.
+fn parsed_url<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<String, D::Error> {
+    let url = String::deserialize(d)?;
+    if url.chars().any(unseen_in_url) || url.trim() != url {
+        return Ok(url);
+    }
+    let Ok(parsed) = url::Url::parse(&url) else {
+        return Ok(url);
+    };
+    // Without the slash the parser adds to an empty path: the apps keep a server's address
+    // without it (Servers.kt), and compare it so.
+    let bare = parsed.path() == "/" && parsed.query().is_none() && parsed.fragment().is_none();
+    let parsed = String::from(parsed);
+    Ok(match parsed.strip_suffix('/') {
+        Some(without) if bare => without.to_string(),
+        _ => parsed,
+    })
+}
+
+/// A character that hides itself or turns the text around it in an address as it is shown:
+/// [`infrasonic_text::is_hidden`], white space other than a plain space (which a path may
+/// hold and shows as it is), and the marks that only a name may keep (direction marks,
+/// zero-width characters, the soft hyphen).
+fn unseen_in_url(c: char) -> bool {
+    infrasonic_text::is_hidden(c)
+        || (c.is_whitespace() && c != ' ')
+        || matches!(
+            c,
+            '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{2064}'
+        )
 }
 
 /// `s` is `bytes` bytes in lowercase hex.
@@ -656,9 +778,14 @@ fn check_hex(s: &str, bytes: usize) -> Result<(), String> {
     Ok(())
 }
 
-fn check_bands(gains: &[f32]) -> Result<(), String> {
+/// The preamp and one gain per band, each a number: JSON reads one beyond `f32` as infinity,
+/// which it cannot write again.
+fn check_bands(preamp: f32, gains: &[f32]) -> Result<(), String> {
     if gains.len() != limits::EQ_BANDS {
         return Err(format!("{} bands, not {}", gains.len(), limits::EQ_BANDS));
+    }
+    if !preamp.is_finite() || !gains.iter().all(|g| g.is_finite()) {
+        return Err("a level that is no finite number".into());
     }
     Ok(())
 }
@@ -682,6 +809,212 @@ fn check_ids(ids: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_server_name_is_cut_before_it_is_sent() {
+        let server = ServerHandover {
+            name: "\u{202e}Navidrome ".repeat(20),
+            url: "https://music.example".into(),
+            credential: Credential::ApiKey {
+                key: Secret("k".into()),
+            },
+            allow_self_signed: false,
+            pinned_certificate: None,
+        };
+        assert!(server.check().is_err());
+        let server = server.limited();
+        assert_eq!(server.name.chars().count(), limits::NAME);
+        assert!(!server.name.contains('\u{202e}'));
+        assert_eq!(server.check(), Ok(()));
+        // An address with spaces at its ends, as a form may keep it, goes without them.
+        let padded = ServerHandover {
+            url: " https://music.example/rest ".into(),
+            ..server
+        };
+        assert!(padded.check().is_err());
+        let trimmed = padded.limited();
+        assert_eq!(trimmed.url, "https://music.example/rest");
+        assert_eq!(trimmed.check(), Ok(()));
+    }
+
+    #[test]
+    fn an_address_that_hides_what_it_reaches_is_refused() {
+        let server = |url: &str| ServerHandover {
+            name: "Music".into(),
+            url: url.into(),
+            credential: Credential::ApiKey {
+                key: Secret("k".into()),
+            },
+            allow_self_signed: false,
+            pinned_certificate: None,
+        };
+        // Shown, the override turns it into https://music.home/library?id=/elpmaxe.live@
+        for url in [
+            "https://\u{202e}@evil.example/=di?yrarbil/emoh.cisum",
+            "https://music.home\u{200f}/",
+            "https://music.home/\u{a0}x",
+            "https://music.home/\u{1b}[2J",
+            "https://music\u{ad}.home/",
+            "https://music.home@evil.example/",
+            "https://music.home      @evil.example/",
+            "https:///music.home@evil.example/",
+            "https://anna:secret@music.home/",
+            " https://music.home/",
+            "https://music.home/ ",
+            "ftp://music.home/",
+        ] {
+            let request = Request::UseServer {
+                server: server(url),
+            };
+            let decoded = Request::decode(&serde_json::to_vec(&request).expect("json"));
+            assert!(matches!(decoded, Err(Error::Protocol(_))), "{url:?}");
+        }
+        // What the parser makes of the host is what the TV shows.
+        for (sent, shown) in [
+            (
+                "https://music.home\u{3164}\u{3164}\u{3164}.evil.example/",
+                "https://music.home.evil.example",
+            ),
+            ("https://music\u{fe0f}.home/", "https://music.home"),
+            ("https://music%2Ehome/", "https://music.home"),
+            ("https://\u{ff4d}usic.home/", "https://music.home"),
+            ("https://2130706433/", "https://127.0.0.1"),
+            ("https:\\\\music.home\\rest", "https://music.home/rest"),
+            ("https://music.example", "https://music.example"),
+            ("https://music.example/?a#b", "https://music.example/?a#b"),
+            ("https://music.example/?", "https://music.example/?"),
+            (
+                "https://music.home:4533/navidrome/",
+                "https://music.home:4533/navidrome/",
+            ),
+            (
+                "https://music.home:4533/navidrome",
+                "https://music.home:4533/navidrome",
+            ),
+        ] {
+            let request = Request::UseServer {
+                server: server(sent),
+            };
+            let decoded = Request::decode(&serde_json::to_vec(&request).expect("json"));
+            assert!(
+                matches!(&decoded, Ok(Request::UseServer { server }) if server.url == shown),
+                "{sent:?}: {decoded:?}"
+            );
+        }
+        let braille = format!("https://music.home{}.evil.example/", "\u{2800}".repeat(40));
+        let request = Request::UseServer {
+            server: server(&braille),
+        };
+        match Request::decode(&serde_json::to_vec(&request).expect("json")) {
+            Ok(Request::UseServer { server }) => assert!(server.url.is_ascii(), "{}", server.url),
+            other => panic!("{other:?}"),
+        }
+        for url in [
+            "https://music.home:4533/navidrome",
+            "https://müsik.example/",
+            "https://music.home/my music/",
+            "HTTPS://music.home/",
+        ] {
+            assert_eq!(server(url).check(), Ok(()), "{url}");
+        }
+    }
+
+    #[test]
+    fn names_arrive_as_they_may_be_shown() {
+        // A terminal's title, a name turned around, an isolate that never closes.
+        let hostile = "Living\u{1b}]0;x\u{7} room\u{202e}VT\u{2067}";
+        let shown = "Living]0;x roomVT";
+        let json = |s: &str| serde_json::to_string(s).expect("json");
+        let pair = format!(
+            r#"{{"type":"pair","version":2,"name":{},"spake":"00"}}"#,
+            json(hostile)
+        );
+        assert!(matches!(
+            Hello::decode(pair.as_bytes()).expect("pair"),
+            Hello::Pair { name, .. } if name == shown
+        ));
+        let welcome = Answer::Welcome {
+            version: 2,
+            tv: hostile.into(),
+            state: State {
+                server: Some(hostile.into()),
+                equalizer: Some(EqualizerState {
+                    output: hostile.into(),
+                    output_kind: hostile.into(),
+                    presets: vec![EqualizerPreset {
+                        id: "p".into(),
+                        name: hostile.into(),
+                        built_in: false,
+                    }],
+                    ..EqualizerState::default().limited()
+                }),
+                ..State::default()
+            },
+        };
+        let json_welcome = serde_json::to_vec(&welcome).expect("json");
+        let Answer::Welcome { tv, state, .. } = Answer::decode(&json_welcome).expect("welcome")
+        else {
+            panic!("not a welcome")
+        };
+        let eq = state.equalizer.expect("equalizer");
+        for name in [
+            &tv,
+            &state.server.expect("server"),
+            &eq.output,
+            &eq.output_kind,
+            &eq.presets[0].name,
+        ] {
+            assert_eq!(name, shown);
+        }
+        let paired = Answer::Paired {
+            mac: "0".repeat(64),
+            phone: "0".repeat(32),
+            token: Secret("0".repeat(64)),
+            tv: hostile.into(),
+        };
+        let json_paired = serde_json::to_vec(&paired).expect("json");
+        assert!(matches!(
+            Answer::decode(&json_paired).expect("paired"),
+            Answer::Paired { tv, .. } if tv == shown
+        ));
+        let save = Request::Equalizer {
+            command: EqualizerCommand::Save {
+                name: hostile.into(),
+            },
+        };
+        let decoded = Request::decode(&serde_json::to_vec(&save).expect("json"));
+        assert!(
+            matches!(&decoded, Ok(Request::Equalizer { command: EqualizerCommand::Save { name } }) if name == shown),
+            "{decoded:?}"
+        );
+        let use_server = Request::UseServer {
+            server: ServerHandover {
+                name: hostile.into(),
+                url: "https://music.example".into(),
+                credential: Credential::ApiKey {
+                    key: Secret("k".into()),
+                },
+                allow_self_signed: false,
+                pinned_certificate: None,
+            },
+        };
+        let decoded = Request::decode(&serde_json::to_vec(&use_server).expect("json"));
+        assert!(
+            matches!(&decoded, Ok(Request::UseServer { server }) if server.name == shown),
+            "{decoded:?}"
+        );
+        // A state without a server still reads.
+        let mut state = serde_json::to_value(Message::State {
+            state: State::default(),
+        })
+        .expect("json");
+        state["state"]
+            .as_object_mut()
+            .expect("state")
+            .remove("server");
+        let state = Message::decode(&serde_json::to_vec(&state).expect("json"));
+        assert!(matches!(state, Ok(Message::State { state }) if state.server.is_none()));
+    }
 
     #[test]
     fn a_frame_is_its_length_and_json() {
@@ -751,9 +1084,30 @@ mod tests {
     }
 
     #[test]
+    fn levels_beyond_f32_are_refused() {
+        let gains = ["0"; limits::EQ_BANDS].join(",");
+        for (preamp, first) in [("1e39", "0"), ("0", "-1e39")] {
+            let gains = gains.replacen('0', first, 1);
+            let request = format!(
+                r#"{{"type":"equalizer","command":{{"type":"levels","preamp":{preamp},"gains":[{gains}]}}}}"#
+            );
+            assert!(Request::decode(request.as_bytes()).is_err(), "{request}");
+        }
+        let fine = format!(
+            r#"{{"type":"equalizer","command":{{"type":"levels","preamp":-3.5,"gains":[{gains}]}}}}"#
+        );
+        let read = Request::decode(fine.as_bytes()).expect("read");
+        assert_eq!(
+            Request::decode(&read.encode().expect("write")[4..]).expect("again"),
+            read
+        );
+    }
+
+    #[test]
     fn secrets_stay_out_of_debug_output() {
         let h = Hello::Hello {
             version: 1,
+            newest: None,
             phone: "00".repeat(16),
             token: Secret("cafe".repeat(16)),
         };

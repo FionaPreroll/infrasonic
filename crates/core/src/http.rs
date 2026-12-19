@@ -11,9 +11,11 @@ use infrasonic_subsonic::{Client, StreamOptions};
 use parking_lot::RwLock;
 
 use crate::cache::{AudioCache, CacheWriter};
+use crate::retry::Backoff;
 
 /// Opens tracks via the Subsonic `stream` endpoint. Downloads run on a Tokio runtime and feed
-/// a [`stream_pair`], so the engine can start decoding while the file is still arriving.
+/// the cache file the engine reads from, or a [`stream_pair`] in memory where there is no cache,
+/// so the engine can start decoding while the file is still arriving.
 #[derive(Debug, Clone)]
 pub struct HttpSourceProvider {
     client: Client,
@@ -168,6 +170,12 @@ impl HttpSourceProvider {
         *self.options.write() = options;
     }
 
+    /// The options of songs opened and pinned from now on.
+    #[cfg(test)]
+    pub(crate) fn options(&self) -> (StreamOptions, Option<StreamOptions>) {
+        (self.options.read().clone(), self.pin_options.read().clone())
+    }
+
     /// The file the song `id` would play from without the server: pinned, or cached as
     /// streamed now.
     pub fn local_file(&self, id: &str) -> Option<std::path::PathBuf> {
@@ -224,14 +232,21 @@ impl SourceProvider for HttpSourceProvider {
 }
 
 impl HttpSourceProvider {
-    /// Play `url` while it downloads, keeping it in `tee` if given.
+    /// Play `url` while it downloads: from the cache file `tee` as it grows, if given, else
+    /// from memory.
     fn stream(
         &self,
         http: reqwest::Client,
         url: url::Url,
-        tee: Option<CacheWriter>,
+        mut tee: Option<CacheWriter>,
     ) -> Box<dyn MediaSource> {
-        let (writer, reader) = stream_pair(None);
+        let (writer, reader) = match tee.as_mut().and_then(CacheWriter::stream) {
+            Some(pair) => pair,
+            None => {
+                tee = None;
+                stream_pair(None)
+            }
+        };
         let playing = Playing::new(&self.playing);
         self.handle.spawn(async move {
             let _playing = playing;
@@ -301,11 +316,6 @@ impl Drop for Playing {
         self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
-
-/// How long a download keeps trying while no data arrives (mobile links drop and come back).
-const GIVE_UP_AFTER: Duration = Duration::from_secs(120);
-const FIRST_RETRY: Duration = Duration::from_millis(500);
-const MAX_RETRY: Duration = Duration::from_secs(10);
 
 /// Why a request or a download did not deliver audio.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -387,8 +397,8 @@ enum Fetched {
 /// Download `url`, going on with a range request where the connection broke. `on_len` hears
 /// the total length once it is known, `on_data` gets every byte once and in order and returns
 /// false to stop. While `hold` says so, nothing is asked or read (a connection that times out
-/// meanwhile goes on with a range). Gives up after [`GIVE_UP_AFTER`] without progress
-/// ([`Failure::Again`]) or on a refusal.
+/// meanwhile goes on with a range). Gives up after [`GIVE_UP_AFTER`](crate::retry::GIVE_UP_AFTER)
+/// without progress ([`Failure::Again`]) or on a refusal.
 async fn fetch(
     http: &reqwest::Client,
     url: &url::Url,
@@ -399,11 +409,12 @@ async fn fetch(
 ) -> Result<Fetched, Failure> {
     let mut received = 0u64;
     let mut total = None;
-    let mut delay = FIRST_RETRY;
-    let mut progress = tokio::time::Instant::now();
+    let start = tokio::time::Instant::now();
+    let now = || start.elapsed();
+    let mut backoff = Backoff::new(now());
     loop {
         if wait_while(&hold).await {
-            progress = tokio::time::Instant::now();
+            backoff.held(now());
         }
         let error = match request(http, url, received).await {
             Ok(None) => return Ok(Fetched::Complete(total)),
@@ -419,7 +430,7 @@ async fn fetch(
                 }
                 loop {
                     if wait_while(&hold).await {
-                        progress = tokio::time::Instant::now();
+                        backoff.held(now());
                     }
                     match resp.chunk().await {
                         Ok(Some(bytes)) => {
@@ -430,8 +441,7 @@ async fn fetch(
                                 continue;
                             }
                             received += bytes.len() as u64;
-                            progress = tokio::time::Instant::now();
-                            delay = FIRST_RETRY;
+                            backoff.progress(now());
                             if !on_data(bytes) {
                                 return Ok(Fetched::Stopped);
                             }
@@ -442,15 +452,14 @@ async fn fetch(
                 }
             }
         };
-        if progress.elapsed() > GIVE_UP_AFTER {
+        let Some(delay) = backoff.failed(now()) else {
             return Err(Failure::Again(error));
-        }
+        };
         tracing::debug!("{error}; trying again in {delay:?} from byte {received}");
         tokio::time::sleep(delay).await;
         if cancelled() {
             return Ok(Fetched::Stopped);
         }
-        delay = (delay * 2).min(MAX_RETRY);
     }
 }
 
@@ -481,31 +490,29 @@ async fn download_file(
         .ok_or_else(|| Failure::Final("could not store the song".into()))
 }
 
+/// Download `url` into `writer`; `tee` is the cache file `writer` writes, kept once complete.
 async fn download(
     http: reqwest::Client,
     url: url::Url,
     writer: StreamWriter,
-    mut tee: Option<CacheWriter>,
+    tee: Option<CacheWriter>,
 ) {
     let fetched = fetch(
         &http,
         &url,
         |len| writer.set_len(len),
-        |bytes| {
-            if let Some(t) = &mut tee {
-                t.write(bytes);
-            }
-            writer.push(bytes)
-        },
+        |bytes| writer.push(bytes),
         || writer.is_cancelled(),
         || false,
     )
     .await;
     match fetched {
         Ok(Fetched::Complete(len)) => {
+            // Without a length from the server, all that arrived must be in the file.
+            let len = len.unwrap_or(writer.len() as u64);
             writer.finish();
             if let Some(t) = tee {
-                t.commit(len);
+                t.commit(Some(len));
             }
         }
         // The reader is gone, or the song outgrew the stream (the reader hears why).
@@ -743,6 +750,114 @@ mod tests {
             ["played asked", "played ends", "pinned asked", "pinned ends"]
         );
         assert!(cache.lookup("pinned", "pinned").is_some());
+    }
+
+    /// A provider with a cache in `dir` for a server that sends the first 100 000 bytes of
+    /// [`body`] for the song "played", and the rest once the returned sender says so; the song
+    /// opened, and its first 100 000 bytes read.
+    async fn half_played(
+        dir: &std::path::Path,
+    ) -> (
+        Arc<AudioCache>,
+        tokio::sync::oneshot::Sender<()>,
+        Vec<u8>,
+        Box<dyn MediaSource>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let (go, wait) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut req = vec![0u8; 4096];
+            let _ = sock.read(&mut req).await;
+            let body = body();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: audio/flac\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            sock.write_all(head.as_bytes()).await.unwrap();
+            sock.write_all(&body[..100_000]).await.unwrap();
+            let _ = wait.await;
+            sock.write_all(&body[100_000..]).await.unwrap();
+            let _ = sock.shutdown().await;
+        });
+        let auth = infrasonic_subsonic::Auth::ApiKey { key: "k".into() };
+        let client = Client::builder(&base, auth).build().unwrap();
+        let provider = HttpSourceProvider::new(
+            client,
+            tokio::runtime::Handle::current(),
+            StreamOptions::default(),
+        );
+        let cache = Arc::new(AudioCache::new(dir, dir, "server", 1 << 30));
+        provider.set_cache(Some(cache.clone()));
+        let track = Track {
+            id: "played".into(),
+            ..Track::default()
+        };
+        let mut reader = provider.open(&track).unwrap();
+        let (first, reader) = tokio::task::spawn_blocking(move || {
+            let mut first = vec![0u8; 100_000];
+            std::io::Read::read_exact(&mut reader, &mut first).map(|()| (first, reader))
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(first == body()[..100_000]);
+        (cache, go, first, reader)
+    }
+
+    async fn read_rest(mut reader: Box<dyn MediaSource>) -> Vec<u8> {
+        tokio::task::spawn_blocking(move || {
+            let mut rest = Vec::new();
+            std::io::Read::read_to_end(&mut reader, &mut rest).map(|_| rest)
+        })
+        .await
+        .unwrap()
+        .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_song_streamed_with_a_cache_plays_from_the_growing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, go, first, reader) = half_played(dir.path()).await;
+        // What was heard is in the file the download writes, not only in memory.
+        let part = std::fs::read_dir(dir.path().join("audio/server"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .find(|e| e.file_name().to_string_lossy().ends_with(".part"))
+            .expect("the file being written");
+        assert!(std::fs::read(part.path()).unwrap() == first);
+        go.send(()).unwrap();
+        let rest = read_rest(reader).await;
+        assert!([first, rest].concat() == body());
+        let mut cached = None;
+        for _ in 0..500 {
+            cached = cache.lookup("played", "raw");
+            if cached.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(std::fs::read(cached.expect("cached")).unwrap() == body());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_song_plays_on_when_the_cache_is_turned_off_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, go, first, reader) = half_played(dir.path()).await;
+        cache.set_max_bytes(0);
+        go.send(()).unwrap();
+        let rest = read_rest(reader).await;
+        assert!([first, rest].concat() == body());
+        // Committed and evicted at once, or not kept: no song and no partial file stays.
+        for _ in 0..500 {
+            if cache.usage().files == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(cache.usage().files, 0);
+        assert!(cache.lookup("played", "raw").is_none());
     }
 
     #[tokio::test]

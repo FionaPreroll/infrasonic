@@ -5,7 +5,7 @@
 //! a frame per `requestAnimationFrame` while the page shows it, from the audio the audio worker
 //! sends over a port: what it gave the worklet, and how long until that is heard.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ use web_sys::{Blob, DedicatedWorkerGlobalScope, File, MessageEvent, MessagePort,
 
 use crate::archives;
 use crate::js::{err as js_err, sleep};
-use crate::protocol::{FromVisualizer, Storing, ToVisualizer, parse};
+use crate::protocol::{BUILD, FromVisualizer, Storing, ToVisualizer, page_differs, parse};
 /// Side of the picture the cover's colours are taken from.
 const COVER_SIDE: u32 = 48;
 /// Times the graphics device is opened again within [`REOPEN_WINDOW_MS`] before the page hears that
@@ -57,6 +57,8 @@ struct State {
 thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
     static FRAME: RefCell<Option<Closure<dyn FnMut()>>> = const { RefCell::new(None) };
+    /// The page is of another build: nothing it sends is read.
+    static STALE: Cell<bool> = const { Cell::new(false) };
 }
 
 fn scope() -> DedicatedWorkerGlobalScope {
@@ -118,6 +120,17 @@ pub fn start() {
                 )
             }
         };
+        if STALE.get() {
+            return;
+        }
+        if page_differs(&text, "Attach") {
+            STALE.set(true);
+            tracing::warn!("the page is of another build than this visualizer worker ({BUILD})");
+            post(&FromVisualizer::Stale {
+                build: BUILD.into(),
+            });
+            return;
+        }
         if let Some(m) = parse::<ToVisualizer>(&text) {
             handle(m, extra);
         }
@@ -139,7 +152,7 @@ fn handle(m: ToVisualizer, extra: Extra) {
         return;
     };
     match m {
-        ToVisualizer::Attach { width, height } => {
+        ToVisualizer::Attach { width, height, .. } => {
             if let Some(port) = extra.port {
                 listen_to_audio(port);
             }

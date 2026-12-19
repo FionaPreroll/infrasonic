@@ -3920,6 +3920,7 @@ dependencies = [
  "infrasonic-library",
  "infrasonic-remote",
  "infrasonic-subsonic",
+ "infrasonic-text",
  "infrasonic-visualizer",
  "jni-sys 0.4.1",
  "ndk",
@@ -3950,6 +3951,7 @@ dependencies = [
  "infrasonic-e2e",
  "infrasonic-engine",
  "infrasonic-subsonic",
+ "infrasonic-text",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -4045,6 +4047,7 @@ name = "infrasonic-library"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "infrasonic-text",
  "lofty",
  "redb",
  "serde",
@@ -4078,6 +4081,7 @@ dependencies = [
  "infrasonic-core",
  "infrasonic-engine",
  "infrasonic-subsonic",
+ "infrasonic-text",
  "parking_lot",
  "rcgen",
  "reqwest",
@@ -4100,6 +4104,7 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.4.4",
  "hex",
+ "infrasonic-text",
  "md-5",
  "proptest",
  "rand 0.10.5",
@@ -4117,6 +4122,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "infrasonic-text"
+version = "0.1.0"
+
+[[package]]
 name = "infrasonic-tui"
 version = "0.1.0"
 dependencies = [
@@ -4129,6 +4138,7 @@ dependencies = [
  "infrasonic-e2e",
  "infrasonic-engine",
  "infrasonic-subsonic",
+ "infrasonic-text",
  "parking_lot",
  "ratatui",
  "ratatui-image",
@@ -4177,6 +4187,7 @@ dependencies = [
  "infrasonic-core",
  "infrasonic-engine",
  "infrasonic-subsonic",
+ "infrasonic-text",
  "infrasonic-visualizer",
  "js-sys",
  "leptos",

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The visualizer's presets: the one on screen in the bar over the picture, and the Presets tab with the list that
 //! plays, favorites, skipped presets, one's own lists, the song's preset and the scenes' settings. The library of
-//! presets is kept in `visualizer/presets.json` in the data directory, as the Android app keeps it.
+//! presets is kept in `visualizer/presets.json` in the data directory, as the Android app keeps it. Its state is its
+//! own: nothing outside this module reaches its fields.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -22,6 +23,7 @@ use slint::{
 };
 
 use super::Desktop;
+use super::settings::nearest;
 use crate::battery::Level;
 use crate::ui::{Ask, Library, Player, PresetRow, PresetSource, Vis as VisUi, VisSetting};
 
@@ -274,9 +276,9 @@ impl Desktop {
 
     /// The song playing, if there is one.
     fn song_playing_id(&self) -> Option<String> {
-        self.now
-            .as_ref()
-            .map(|(id, _)| id.clone())
+        self.bar
+            .now_id()
+            .map(str::to_string)
             .filter(|id| !id.is_empty())
     }
 
@@ -648,14 +650,14 @@ impl Desktop {
         let ui = app.global::<VisUi>();
         let v = &self.config.visualizer;
         let index = |i: usize| i32::try_from(i).unwrap_or(0);
-        ui.set_change(index(super::nearest(&CHANGE, v.seconds)));
+        ui.set_change(index(nearest(&CHANGE, v.seconds)));
         ui.set_blend(index(v.blend as usize));
         ui.set_new_on_song(v.new_on_song);
         ui.set_scenes_in_all(v.scenes_in_all);
         ui.set_rate(if v.fps == 0 {
             0
         } else {
-            index(super::nearest(&RATES, v.fps) + 1)
+            index(nearest(&RATES, v.fps) + 1)
         });
         ui.set_hd(v.hd);
         ui.set_show_fps(v.show_fps);
@@ -663,7 +665,7 @@ impl Desktop {
         ui.set_delay(index(v.delay_ms as usize));
         ui.set_timeout(i32::from(v.timeout));
         let timeouts = TIMEOUTS.map(u32::from);
-        ui.set_timeout_choice(index(super::nearest(&timeouts, u32::from(v.timeout))));
+        ui.set_timeout_choice(index(nearest(&timeouts, u32::from(v.timeout))));
         ui.set_title_shown(match v.screen_title {
             Show::Always => 0,
             Show::Sometimes => 1,
@@ -940,10 +942,12 @@ pub fn afterglow_at(i: i32) -> Afterglow {
 }
 
 /// Let the presets' controls ask the player.
-pub(super) fn connect(weak: &std::rc::Weak<std::cell::RefCell<Desktop>>, app: &crate::ui::App) {
+pub(super) fn wire(
+    app: &crate::ui::App,
+    on: &dyn Fn() -> std::rc::Weak<std::cell::RefCell<Desktop>>,
+) {
     use super::with;
     let vis = app.global::<VisUi>();
-    let on = || weak.clone();
     let w = on();
     vis.on_previous(move || with(&w, |d| d.previous_preset()));
     let w = on();
@@ -1010,18 +1014,6 @@ pub(super) fn connect(weak: &std::rc::Weak<std::cell::RefCell<Desktop>>, app: &c
     vis.on_remeasure(move || with(&w, |d| d.remeasure()));
     let w = on();
     vis.on_find_screens(move || with(&w, |d| d.find_screens()));
-    let w = on();
-    vis.on_load_collection(move || with(&w, |d| d.load_newest_collection()));
-    let w = on();
-    vis.on_remove_collection(move || with(&w, |d| d.remove_collection()));
-    let w = on();
-    vis.on_pick_collection(move |zip| with(&w, move |d| d.pick_collection(zip)));
-    let w = on();
-    vis.on_remove_own_collection(move |i| {
-        with(&w, move |d| {
-            d.remove_own_collection(usize::try_from(i).unwrap_or(usize::MAX))
-        })
-    });
     let w = on();
     vis.on_set_full(move |on| with(&w, move |d| d.set_full(on)));
     let w = on();

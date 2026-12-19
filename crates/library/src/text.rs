@@ -10,19 +10,27 @@ use unicode_normalization::char::is_combining_mark;
 /// The longest value kept of a tag, in characters.
 pub(crate) const MAX_VALUE_CHARS: usize = 1024;
 
-/// A tag value as it is shown: trimmed, without control characters, mojibake repaired, at most
-/// [`MAX_VALUE_CHARS`] long. `None` if nothing is left.
+/// A tag value as it is shown: mojibake repaired, then one line without the characters
+/// [`infrasonic_text::is_hidden`] keeps out, trimmed, at most [`MAX_VALUE_CHARS`] long. `None` if
+/// nothing is left. Repaired first, because UTF-8 read as Latin-1 carries characters that the
+/// cleaning drops (`Ã\u{84}` is "Ä"), and the repair can bring back one it keeps out (a byte
+/// order mark).
 pub(crate) fn clean(raw: &str) -> Option<String> {
-    let text: String = raw
+    // Hidden characters above U+00FF are never part of mojibake, but would stop its repair: out
+    // before it, a line or paragraph separator as a space, as `line` keeps it.
+    let raw: String = raw
         .chars()
-        .filter(|c| !c.is_control())
-        .take(MAX_VALUE_CHARS)
+        .filter_map(|c| {
+            if u32::from(c) <= 0xFF || !infrasonic_text::is_hidden(c) {
+                Some(c)
+            } else {
+                c.is_whitespace().then_some(' ')
+            }
+        })
         .collect();
+    let text = infrasonic_text::line(&fix_mojibake(&raw), MAX_VALUE_CHARS);
     let text = text.trim();
-    if text.is_empty() {
-        return None;
-    }
-    Some(fix_mojibake(text).into_owned())
+    (!text.is_empty()).then(|| text.to_string())
 }
 
 /// UTF-8 that was read as Latin-1 somewhere (`MotÃ¶rhead`) turned back into what was meant
@@ -238,8 +246,32 @@ mod tests {
 
     #[test]
     fn cleans_values() {
-        assert_eq!(clean("  Title\u{0}\n "), Some("Title".into()));
-        assert_eq!(clean(" \t"), None);
+        // (tag value, as shown)
+        let table = [
+            ("  Title\u{0}\n ", Some("Title")),
+            (" \t", None),
+            ("Line\none\tand two", Some("Line one and two")),
+            // Turned around by an override or an isolate: not any more.
+            ("song\u{202e}3pm.exe", Some("song3pm.exe")),
+            ("a\u{2067}b", Some("ab")),
+            ("שיר\u{200f} (Live)", Some("שיר\u{200f} (Live)")),
+            // Mojibake whose second byte is a control character, repaired before cleaning.
+            ("Ã\u{84}rzte", Some("Ärzte")),
+            ("StraÃ\u{9f}e", Some("Straße")),
+            ("Ã\u{85}se", Some("Åse")),
+            ("Ð\u{9c}Ð¾Ñ\u{81}ÐºÐ²Ð°", Some("Москва")),
+            // A byte order mark read as Latin-1: repaired, then kept out.
+            ("\u{ef}\u{bb}\u{bf}Song", Some("Song")),
+            ("\u{ef}\u{bb}\u{bf}", None),
+            // A hidden character beside mojibake does not stop the repair.
+            ("\u{feff}MotÃ¶rhead", Some("Motörhead")),
+            ("\u{202e}Ã\u{84}rzte", Some("Ärzte")),
+            ("one\u{2028}Mot\u{c3}\u{b6}rhead", Some("one Motörhead")),
+            ("Artist A\u{2029}Artist B", Some("Artist A Artist B")),
+        ];
+        for (raw, shown) in table {
+            assert_eq!(clean(raw).as_deref(), shown, "{raw:?}");
+        }
         assert_eq!(
             clean(&"a".repeat(5000)).map(|s| s.len()),
             Some(MAX_VALUE_CHARS)

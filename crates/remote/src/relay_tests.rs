@@ -337,34 +337,6 @@ async fn the_relay_keeps_its_certificate_and_tokens() {
     assert!(!tokens.contains(&token.0));
 }
 
-#[test]
-fn only_home_networks_reach_the_relay() {
-    let home = [
-        "192.168.1.20",
-        "10.0.0.5",
-        "172.16.3.4",
-        "169.254.1.1",
-        "127.0.0.1",
-        "::1",
-        "fd00::1",
-        "fe80::1",
-        "::ffff:192.168.1.20",
-    ];
-    let away = [
-        "100.101.102.103",
-        "8.8.8.8",
-        "2a00:1450::1",
-        "fd7a:115c:a1e0::1",
-        "::ffff:100.64.0.1",
-    ];
-    for ip in home {
-        assert!(relay::in_home_network(ip.parse().expect("ip")), "{ip}");
-    }
-    for ip in away {
-        assert!(!relay::in_home_network(ip.parse().expect("ip")), "{ip}");
-    }
-}
-
 #[tokio::test]
 async fn only_admitted_tvs_get_an_answer() {
     let mut s = setup().await;
@@ -386,33 +358,6 @@ async fn only_admitted_tvs_get_an_answer() {
     s.relay.admit(LOOPBACK);
     tv.ping().await.expect("admitted");
     assert!(s.server.received_requests().await.expect("recorded").len() == 1);
-}
-
-#[test]
-fn a_tv_is_known_by_its_address_and_its_ipv6_network() {
-    let ip = |s: &str| -> std::net::IpAddr { s.parse().expect("ip") };
-    let same = [
-        ("192.168.1.20", "192.168.1.20"),
-        ("192.168.1.20", "::ffff:192.168.1.20"),
-        // A temporary address of the same network.
-        ("2001:db8:1:2::20", "2001:db8:1:2:a1b2:c3d4:e5f6:1"),
-        ("fd00:1:2:3::20", "fd00:1:2:3::99"),
-        ("fe80::20", "fe80::20"),
-    ];
-    let other = [
-        ("192.168.1.20", "192.168.1.21"),
-        ("2001:db8:1:2::20", "2001:db8:1:3::20"),
-        // Every device on the link has an fe80::/64 address.
-        ("fe80::20", "fe80::21"),
-        ("::1", "::2"),
-        ("192.168.1.20", "fe80::20"),
-    ];
-    for (tv, peer) in same {
-        assert!(relay::same_device(ip(tv), ip(peer)), "{tv} {peer}");
-    }
-    for (tv, peer) in other {
-        assert!(!relay::same_device(ip(tv), ip(peer)), "{tv} {peer}");
-    }
 }
 
 /// A phone whose server cannot be reached, with songs of its own.

@@ -191,7 +191,10 @@ struct Shared {
 
 impl Shared {
     fn admits(&self, peer: IpAddr) -> bool {
-        self.admitted.lock().iter().any(|&tv| same_device(tv, peer))
+        self.admitted
+            .lock()
+            .iter()
+            .any(|&tv| crate::net::same_device(tv, peer))
     }
 }
 
@@ -404,7 +407,7 @@ async fn accept(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared
             r = listener.accept() => match r {
                 Ok((tcp, peer)) => {
                     // Closed at once: no TLS for anyone else.
-                    if !in_home_network(peer.ip()) || !shared.admits(peer.ip()) {
+                    if !crate::net::in_home_network(peer.ip()) || !shared.admits(peer.ip()) {
                         continue;
                     }
                     // More at once than this wait for a later try.
@@ -421,37 +424,6 @@ async fn accept(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared
             },
             Some(_) = connections.join_next(), if !connections.is_empty() => {}
         }
-    }
-}
-
-/// Whether `ip` is in a home network: a private or link-local address, or this device. The
-/// relay listens on every interface, but a TV in the WLAN has such an address, while the mobile
-/// network's and the tailnet's (100.64.0.0/10, fd7a:115c:a1e0::/48) are none. Pairing links
-/// hold only such addresses too ([`Link`](crate::Link)).
-pub fn in_home_network(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
-        IpAddr::V4(ip) => ip.is_private() || ip.is_link_local() || ip.is_loopback(),
-        IpAddr::V6(ip) => {
-            let tailnet = ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0];
-            (ip.is_unique_local() && !tailnet) || ip.is_unicast_link_local() || ip.is_loopback()
-        }
-    }
-}
-
-/// Whether `peer` is the TV that was admitted at `tv`. A TV may reach the phone from another
-/// IPv6 address than the one the phone reached it at (a temporary one of the same network), so
-/// for IPv6 the network's /64 counts, except for link-local addresses, which all share one and
-/// are never temporary; the token still has to match.
-pub(crate) fn same_device(tv: IpAddr, peer: IpAddr) -> bool {
-    match (tv.to_canonical(), peer.to_canonical()) {
-        (IpAddr::V4(a), IpAddr::V4(b)) => a == b,
-        (IpAddr::V6(a), IpAddr::V6(b)) => {
-            a == b
-                || (!a.is_loopback()
-                    && !a.is_unicast_link_local()
-                    && a.segments()[..4] == b.segments()[..4])
-        }
-        _ => false,
     }
 }
 
