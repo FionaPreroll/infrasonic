@@ -155,7 +155,7 @@ impl Desktop {
     pub(super) fn show_comfort(&self) {
         let Some(app) = self.ui() else { return };
         let c = app.global::<Comfort>();
-        let comma = super::language_code(self.config.appearance.language) == "de";
+        let comma = super::settings::language_code(self.config.appearance.language) == "de";
         let label = |speed: f32| {
             let text = speed_label(speed);
             SharedString::from(if comma { text.replace('.', ",") } else { text })
