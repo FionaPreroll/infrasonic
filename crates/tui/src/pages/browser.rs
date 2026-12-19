@@ -7,7 +7,6 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use infrasonic_core::is_local_item;
 use infrasonic_core::local::{self, Order};
 use infrasonic_core::settings::{AlbumList, Section};
 use infrasonic_subsonic::{AlbumListType, SearchOptions};
@@ -481,12 +480,12 @@ impl App {
             b.stack = vec![level];
         }
         let s = self.session.clone();
-        let local = self.local.clone();
+        let catalogue = self.catalogue();
         self.spawn(async move {
             Msg::BrowserDir {
                 section,
                 id: entry.id().to_string(),
-                result: entry.children(&s, local.as_deref()).await,
+                result: entry.children(&s, &catalogue).await,
             }
         });
     }
@@ -646,10 +645,8 @@ impl App {
             Action::AddToPlaylist => {
                 if let Some(sel) = b.selected().cloned() {
                     let s = self.session.clone();
-                    let local = self.local.clone();
-                    self.spawn(
-                        async move { Msg::PickPlaylist(sel.songs(&s, local.as_deref()).await) },
-                    );
+                    let catalogue = self.catalogue();
+                    self.spawn(async move { Msg::PickPlaylist(sel.songs(&s, &catalogue).await) });
                 }
             }
             Action::Remove if !b.focus_right => self.browser_remove(section),
@@ -667,7 +664,7 @@ impl App {
                 let Some(sel) = b.selected().cloned() else {
                     return;
                 };
-                if is_local_item(sel.id()) {
+                if !self.catalogue().can(sel.id()).explore {
                     self.error(t!("error.local"));
                     return;
                 }

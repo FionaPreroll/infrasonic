@@ -3,8 +3,8 @@
 //! local library (`core::local`), which come in the same shapes.
 
 use infrasonic_core::engine::QueueEntry;
-use infrasonic_core::local::{self, ArtistKind, LocalLibrary};
-use infrasonic_core::{Session, is_local_item};
+use infrasonic_core::local::{self, ArtistKind};
+use infrasonic_core::{Catalogue, Session};
 use infrasonic_subsonic::{Album, Artist, Child, Directory, IndexArtist, Playlist, StarTarget};
 
 use crate::list::Filterable;
@@ -154,83 +154,39 @@ impl Entry {
         d.child.into_iter().map(Self::from_child).collect()
     }
 
-    /// Children of this entry (open it). Items of the local library come from `local`.
-    pub async fn children(
-        &self,
-        s: &Session,
-        local: Option<&LocalLibrary>,
-    ) -> Result<Vec<Entry>, String> {
-        if let Some(l) = local.filter(|_| is_local_item(self.id())) {
-            return self.local_children(l).map_err(|e| e.to_string());
-        }
-        let c = s.client();
+    /// Children of this entry (open it), from wherever it is ([`Catalogue`]).
+    pub async fn children(&self, s: &Session, c: &Catalogue) -> Result<Vec<Entry>, String> {
         let r = match self {
             Self::Artist { id, id3: true, .. } => c
-                .get_artist(id)
+                .artist(id)
                 .await
                 .map(|a| a.album.into_iter().map(Self::from_album).collect()),
             Self::Artist { id, .. } | Self::Folder { id, .. } => {
-                c.get_music_directory(id).await.map(Self::from_directory)
+                c.folder(id).await.map(Self::from_directory)
             }
             Self::Album { id, .. } => c
-                .get_album(id)
+                .album(id)
                 .await
                 .map(|a| a.song.into_iter().map(Self::from_child).collect()),
-            Self::Genre { name, .. } => c
-                .get_albums_by_genre(name, GENRE_ALBUMS, 0)
-                .await
-                .map(|a| a.into_iter().map(Self::from_album).collect()),
+            Self::Genre { name, .. } => {
+                return s
+                    .client()
+                    .get_albums_by_genre(name, GENRE_ALBUMS, 0)
+                    .await
+                    .map(|a| a.into_iter().map(Self::from_album).collect())
+                    .map_err(|e| e.to_string());
+            }
             Self::Song(_) => Ok(Vec::new()),
         };
         r.map_err(|e| e.to_string())
     }
 
-    fn local_children(&self, l: &LocalLibrary) -> local::Result<Vec<Entry>> {
-        Ok(match self {
-            Self::Artist { id, .. } => l
-                .artist(id)?
-                .album
-                .into_iter()
-                .map(Self::from_album)
-                .collect(),
-            Self::Folder { id, .. } => Self::from_directory(l.folder(id)?),
-            Self::Album { id, .. } => l
-                .album(id)?
-                .song
-                .into_iter()
-                .map(Self::from_child)
-                .collect(),
-            Self::Genre { .. } | Self::Song(_) => Vec::new(),
-        })
-    }
-
-    /// All songs below this entry.
-    pub async fn songs(
-        &self,
-        s: &Session,
-        local: Option<&LocalLibrary>,
-    ) -> Result<Vec<Child>, String> {
-        if let Some(l) = local.filter(|_| is_local_item(self.id())) {
-            let r = match self {
-                Self::Artist { id, .. } => l.artist_songs(id),
-                Self::Folder { id, .. } => l.folder_songs(id),
-                Self::Album { id, .. } => l.album(id).map(|a| a.song),
-                Self::Song(c) => Ok(vec![(**c).clone()]),
-                Self::Genre { .. } => Ok(Vec::new()),
-            };
-            return r.map_err(|e| e.to_string());
-        }
+    /// All songs below this entry, from wherever it is ([`Catalogue`]).
+    pub async fn songs(&self, s: &Session, c: &Catalogue) -> Result<Vec<Child>, String> {
         let r = match self {
-            Self::Artist { id, id3: true, .. } => s.artist_songs(id).await,
-            Self::Artist { id, .. } | Self::Folder { id, .. } => s.directory_songs(id).await,
-            Self::Album { id, .. } => {
-                return s
-                    .client()
-                    .get_album(id)
-                    .await
-                    .map(|a| a.song)
-                    .map_err(|e| e.to_string());
-            }
+            Self::Artist { id, id3: true, .. } => c.artist_songs(id).await,
+            Self::Artist { id, .. } | Self::Folder { id, .. } => c.folder_songs(id).await,
+            Self::Album { id, .. } => c.album(id).await.map(|a| a.song),
             Self::Genre { name, .. } => {
                 return s
                     .client()

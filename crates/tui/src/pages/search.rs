@@ -159,10 +159,8 @@ impl App {
             Action::AddToPlaylist => {
                 if let Some(e) = sel {
                     let s = self.session.clone();
-                    let local = self.local.clone();
-                    self.spawn(
-                        async move { Msg::PickPlaylist(e.songs(&s, local.as_deref()).await) },
-                    );
+                    let catalogue = self.catalogue();
+                    self.spawn(async move { Msg::PickPlaylist(e.songs(&s, &catalogue).await) });
                 }
             }
             _ => {}
