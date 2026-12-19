@@ -61,7 +61,6 @@ use crate::ui::{
 };
 use infrasonic_core::local::musicbrainz::MusicBrainz;
 use lists::Listing;
-use server_folders::FolderThen;
 
 /// The lists of songs a favorite, a rating or a song kept offline is marked in wherever it is listed, by the
 /// list's songs and rows ([`Desktop::list`]); the offline page's songs show their own state.
@@ -116,20 +115,14 @@ pub enum Msg {
     Bookmarks(u64, Result<Vec<ss::Bookmark>, String>),
     /// For the tag editor and MusicBrainz.
     Tags(tags::TagsMsg),
-    /// A page of the server's folders.
-    ServerFolder(u64, Result<server_folders::ServerPage, String>),
-    Stations(u64, Result<Vec<ss::InternetRadioStation>, String>),
-    StationsChanged(Result<(), String>),
-    Shares(u64, Result<Vec<ss::Share>, String>),
-    Shared(Result<ss::Share, String>),
-    Podcasts(
-        u64,
-        Result<(Vec<ss::PodcastChannel>, Vec<ss::PodcastEpisode>), String>,
-    ),
-    Podcast(u64, Result<ss::PodcastChannel, String>),
-    PodcastDone(Result<(), String>, podcasts::Done),
-    /// The songs in a folder of the server and below, and what to do with them.
-    FolderSongs(Result<Vec<ss::Child>, String>, server_folders::FolderThen),
+    /// For the server's folders.
+    ServerFolders(server_folders::ServerFoldersMsg),
+    /// For the radio page.
+    Radio(radio::RadioMsg),
+    /// For the shares.
+    Shares(shares::SharesMsg),
+    /// For the podcast pages.
+    Podcasts(podcasts::PodcastsMsg),
     /// The visualizer's presets were read, or the full collection is on its way.
     Presets(presets::PresetsMsg),
     /// A song could not be played: its title, and whether its file is damaged.
@@ -350,15 +343,10 @@ impl Desktop {
             Msg::Battery(level) => self.battery(level),
             Msg::Bookmarks(n, r) if n == self.asked.list => self.bookmarks(r),
             Msg::Tags(m) => self.tags_msg(m),
-            Msg::ServerFolder(n, r) if n == self.asked.list => self.server_folder(r),
-            Msg::Stations(n, r) if n == self.asked.list => self.stations_came(r),
-            Msg::StationsChanged(r) => self.stations_changed(r),
-            Msg::Shares(n, r) if n == self.asked.list => self.shares_came(r),
-            Msg::Shared(r) => self.shared(r),
-            Msg::Podcasts(n, r) if n == self.asked.list => self.podcasts_came(r),
-            Msg::Podcast(n, r) if n == self.asked.list => self.podcast_came(r),
-            Msg::PodcastDone(r, done) => self.podcast_done(r, done),
-            Msg::FolderSongs(r, then) => self.folder_songs_came(r, then),
+            Msg::ServerFolders(m) => self.server_folders_msg(m),
+            Msg::Radio(m) => self.radio_msg(m),
+            Msg::Shares(m) => self.shares_msg(m),
+            Msg::Podcasts(m) => self.podcasts_msg(m),
             Msg::Media(MediaAction::Command(c)) => self.send(c),
             Msg::Media(MediaAction::Quit) => {
                 let _ = slint::quit_event_loop();
@@ -1283,96 +1271,16 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     lib.on_artists_back(move || with(&w, |d| d.artists_back()));
     let w = on();
     lib.on_show_folders(move || with(&w, |d| d.show_folders()));
-    let folders = app.global::<Folders>();
+    server_folders::wire(app, &on);
+    shares::wire(app, &on);
+    radio::wire(app, &on);
+    podcasts::wire(app, &on);
     let w = on();
-    folders.on_open(move |id| with(&w, move |d| d.folder_action(&id, None)));
+    app.global::<Folders>()
+        .on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
     let w = on();
-    folders.on_play(move |id| with(&w, move |d| d.folder_action(&id, Some(FolderThen::Play))));
-    let w = on();
-    folders
-        .on_shuffle(move |id| with(&w, move |d| d.folder_action(&id, Some(FolderThen::Shuffle))));
-    let w = on();
-    folders
-        .on_enqueue(move |id| with(&w, move |d| d.folder_action(&id, Some(FolderThen::Enqueue))));
-    let w = on();
-    folders.on_choose_root(move |id| with(&w, move |d| d.choose_root(&id)));
-    let w = on();
-    lib.on_show_server_folders(move || with(&w, |d| d.show_server_folders()));
-    let shares = app.global::<Shares>();
-    let w = on();
-    shares.on_show(move || with(&w, |d| d.show_shares()));
-    let w = on();
-    shares.on_copy(move |id| with(&w, move |d| d.copy_share(&id)));
-    let w = on();
-    shares.on_edit(move |id| with(&w, move |d| d.edit_share(&id)));
-    let w = on();
-    shares.on_delete(move |id| with(&w, move |d| d.delete_share(&id)));
-    let w = on();
-    shares.on_save(move |text, expiry| {
-        with(&w, move |d| d.save_share(&text, expiry.max(0) as usize))
-    });
-    let w = on();
-    shares.on_wants_cover(move |id| with(&w, move |d| d.share_wants_cover(&id)));
-    let songs_global = app.global::<Songs>();
-    let w = on();
-    songs_global.on_share(move || with(&w, |d| d.share_picked()));
-    let w = on();
-    songs_global.on_share_album(move || with(&w, |d| d.share_album()));
-    let w = on();
-    songs_global.on_share_playlist(move || with(&w, |d| d.share_playlist()));
-    let radio = app.global::<Radio>();
-    let w = on();
-    radio.on_show(move || with(&w, |d| d.show_radio()));
-    let w = on();
-    radio.on_play(move |id| with(&w, move |d| d.play_station(&id)));
-    let w = on();
-    radio.on_add(move || with(&w, |d| d.add_station()));
-    let w = on();
-    radio.on_edit(move |id| with(&w, move |d| d.edit_station(&id)));
-    let w = on();
-    radio.on_remove(move |id| with(&w, move |d| d.remove_station(&id)));
-    let w = on();
-    radio.on_open_home(move |id| with(&w, move |d| d.open_station_home(&id)));
-    let w = on();
-    radio.on_save(move |name, stream| with(&w, move |d| d.save_station(&name, &stream)));
-    let podcasts = app.global::<Podcasts>();
-    let w = on();
-    podcasts.on_show(move || with(&w, |d| d.show_podcasts()));
-    let w = on();
-    podcasts.on_open(move |id| with(&w, move |d| d.open_podcast(&id)));
-    let w = on();
-    podcasts.on_play_podcast(move |id| with(&w, move |d| d.continue_podcast(&id)));
-    let w = on();
-    podcasts.on_continue(move || with(&w, |d| d.continue_podcast("")));
-    let w = on();
-    podcasts.on_wants_cover(move |id| with(&w, move |d| d.podcast_wants_cover(&id)));
-    let w = on();
-    podcasts.on_play(move |id| with(&w, move |d| d.play_episode(&id, podcasts::Then::Play)));
-    let w = on();
-    podcasts.on_play_next(move |id| with(&w, move |d| d.play_episode(&id, podcasts::Then::Next)));
-    let w = on();
-    podcasts.on_enqueue(move |id| with(&w, move |d| d.play_episode(&id, podcasts::Then::Enqueue)));
-    let w = on();
-    podcasts.on_fetch(move |id| with(&w, move |d| d.fetch_episode(&id)));
-    let w = on();
-    podcasts.on_refresh(move || with(&w, |d| d.refresh_podcasts()));
-    let w = on();
-    podcasts.on_copy_feed(move || with(&w, |d| d.copy_feed()));
-    let w = on();
-    podcasts.on_delete(move || with(&w, |d| d.ask_delete_podcast()));
-    let w = on();
-    podcasts.on_add(move || {
-        with(&w, |d| {
-            if let Some(app) = d.ui() {
-                app.global::<Library>().set_ask_text("".into());
-                app.global::<Library>().set_ask(Ask::AddPodcast);
-            }
-        })
-    });
-    let w = on();
-    folders.on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
-    let w = on();
-    folders.on_edit_tags(move |id| with(&w, move |d| d.edit_folder_tags(&id)));
+    app.global::<Folders>()
+        .on_edit_tags(move |id| with(&w, move |d| d.edit_folder_tags(&id)));
     tags::wire(app, &on);
     artists::wire(app, &on);
     playlists::wire(app, &on);

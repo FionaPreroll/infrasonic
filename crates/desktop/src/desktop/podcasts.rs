@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The server's podcasts (LIB-podcasts): the newest episodes and the podcasts subscribed to, a podcast's page, and
 //! what the server does with them (add, delete, look for new episodes, fetch an episode from the provider). An
-//! episode plays as a song; where it was left the session keeps, as for every long track.
+//! episode plays as a song; where it was left the session keeps, as for every long track. Its state is its own:
+//! nothing outside this module reaches its fields.
 
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 
 use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, Image, Model as _, ModelRc, VecModel};
 
-use super::{Desktop, Msg, clock, comfort};
+use super::{Desktop, Msg, clock, comfort, with};
 use crate::ui::{
-    Ask, EpisodeLine, EpisodeState, Library, PodcastCard, PodcastHead, PodcastRow, Podcasts, View,
+    App, Ask, EpisodeLine, EpisodeState, Library, PodcastCard, PodcastHead, PodcastRow, Podcasts,
+    View,
 };
 
 /// The newest episodes over the podcasts.
@@ -31,6 +34,20 @@ pub struct Casts {
     lines: Rc<VecModel<EpisodeLine>>,
 }
 
+/// What comes back to the podcast pages.
+#[derive(Debug)]
+pub enum PodcastsMsg {
+    /// The podcasts subscribed to and the newest episodes.
+    Channels(
+        u64,
+        Result<(Vec<ss::PodcastChannel>, Vec<ss::PodcastEpisode>), String>,
+    ),
+    /// A podcast and its episodes.
+    Channel(u64, Result<ss::PodcastChannel, String>),
+    /// The server did what was asked of it.
+    Done(Result<(), String>, Done),
+}
+
 /// What was asked of the server about podcasts, to show anew when it is done.
 #[derive(Debug, Clone, Copy)]
 pub enum Done {
@@ -39,7 +56,55 @@ pub enum Done {
     Changed,
 }
 
+/// The podcast pages' callbacks.
+pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
+    let podcasts = app.global::<Podcasts>();
+    let w = on();
+    podcasts.on_show(move || with(&w, |d| d.show_podcasts()));
+    let w = on();
+    podcasts.on_open(move |id| with(&w, move |d| d.open_podcast(&id)));
+    let w = on();
+    podcasts.on_play_podcast(move |id| with(&w, move |d| d.continue_podcast(&id)));
+    let w = on();
+    podcasts.on_continue(move || with(&w, |d| d.continue_podcast("")));
+    let w = on();
+    podcasts.on_wants_cover(move |id| with(&w, move |d| d.podcast_wants_cover(&id)));
+    let w = on();
+    podcasts.on_play(move |id| with(&w, move |d| d.play_episode(&id, Then::Play)));
+    let w = on();
+    podcasts.on_play_next(move |id| with(&w, move |d| d.play_episode(&id, Then::Next)));
+    let w = on();
+    podcasts.on_enqueue(move |id| with(&w, move |d| d.play_episode(&id, Then::Enqueue)));
+    let w = on();
+    podcasts.on_fetch(move |id| with(&w, move |d| d.fetch_episode(&id)));
+    let w = on();
+    podcasts.on_refresh(move || with(&w, |d| d.refresh_podcasts()));
+    let w = on();
+    podcasts.on_copy_feed(move || with(&w, |d| d.copy_feed()));
+    let w = on();
+    podcasts.on_delete(move || with(&w, |d| d.ask_delete_podcast()));
+    let w = on();
+    podcasts.on_add(move || {
+        with(&w, |d| {
+            if let Some(app) = d.ui() {
+                app.global::<Library>().set_ask_text("".into());
+                app.global::<Library>().set_ask(Ask::AddPodcast);
+            }
+        })
+    });
+}
+
 impl Desktop {
+    pub(super) fn podcasts_msg(&mut self, msg: PodcastsMsg) {
+        match msg {
+            PodcastsMsg::Channels(n, r) if n == self.asked.list => self.podcasts_came(r),
+            PodcastsMsg::Channel(n, r) if n == self.asked.list => self.podcast_came(r),
+            PodcastsMsg::Done(r, done) => self.podcast_done(r, done),
+            // An answer to a question asked again since.
+            PodcastsMsg::Channels(..) | PodcastsMsg::Channel(..) => {}
+        }
+    }
+
     /// The podcasts subscribed to and the newest episodes, asked again; those known stay until the server answers.
     pub fn show_podcasts(&mut self) {
         let Some(c) = self.client() else { return };
@@ -54,11 +119,13 @@ impl Desktop {
                 let newest = c.get_newest_podcasts(NEWEST).await?;
                 Ok((channels, newest))
             },
-            |n, r: Result<_, ss::Error>| Msg::Podcasts(n, r.map_err(|e| e.to_string())),
+            |n, r: Result<_, ss::Error>| {
+                Msg::Podcasts(PodcastsMsg::Channels(n, r.map_err(|e| e.to_string())))
+            },
         );
     }
 
-    pub(super) fn podcasts_came(
+    fn podcasts_came(
         &mut self,
         r: Result<(Vec<ss::PodcastChannel>, Vec<ss::PodcastEpisode>), String>,
     ) {
@@ -128,11 +195,11 @@ impl Desktop {
                         .ok_or_else(|| "no such podcast".to_string())
                 })
             },
-            Msg::Podcast,
+            |n, r| Msg::Podcasts(PodcastsMsg::Channel(n, r)),
         );
     }
 
-    pub(super) fn podcast_came(&mut self, r: Result<ss::PodcastChannel, String>) {
+    fn podcast_came(&mut self, r: Result<ss::PodcastChannel, String>) {
         match r {
             Ok(channel) => self.show_podcast(channel),
             Err(e) => tracing::warn!("cannot open the podcast: {e}"),
@@ -380,12 +447,12 @@ impl Desktop {
     {
         let Some(c) = self.client() else { return };
         self.ask(change(c), move |_, r| {
-            Msg::PodcastDone(r.map_err(|e| e.to_string()), done)
+            Msg::Podcasts(PodcastsMsg::Done(r.map_err(|e| e.to_string()), done))
         });
     }
 
     /// The server did what was asked: show the page anew.
-    pub(super) fn podcast_done(&mut self, r: Result<(), String>, done: Done) {
+    fn podcast_done(&mut self, r: Result<(), String>, done: Done) {
         let Some(app) = self.ui() else { return };
         if let Err(e) = r {
             tracing::warn!("the server did not do it: {e}");
