@@ -54,7 +54,7 @@ pub struct Can {
     pub star: bool,
     /// Keep it for offline use.
     pub keep: bool,
-    /// Put it in a playlist, share it, or save it with the play queue on the server.
+    /// Put it in a playlist, share it, bookmark it, or save it with the play queue on the server.
     pub list: bool,
     /// Ask for similar songs, top songs or what is known about the artist.
     pub explore: bool,

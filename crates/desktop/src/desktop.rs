@@ -10,6 +10,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
+use infrasonic_core::catalogue::Source as Where;
 use infrasonic_core::comfort::{EQ_MAX_DB, EQ_PRESETS};
 use infrasonic_core::config::EqPreset;
 use infrasonic_core::diagnostics::{self, Journal, format_time, now_ms};
@@ -27,7 +28,7 @@ use infrasonic_core::settings::choices::{
     BIT_RATES, CROSSFADE_SECS, FORMATS, GAIN_STEP_DB, RESUME_MINUTES, SEEK_STEPS,
 };
 use infrasonic_core::settings::{GAIN_DB, Language, ReplayGainSetting};
-use infrasonic_core::{Config, Paths, Session, SessionEvent, is_local_item};
+use infrasonic_core::{Catalogue, Config, Paths, Session, SessionEvent};
 use infrasonic_subsonic as ss;
 use parking_lot::Mutex;
 use rand::seq::SliceRandom;
@@ -680,6 +681,16 @@ impl Desktop {
 
     fn client(&self) -> Option<ss::Client> {
         self.server.as_ref().map(|s| s.client.clone())
+    }
+
+    /// The server and the local library, by id ([`Catalogue`]).
+    pub(crate) fn catalogue(&self) -> Catalogue {
+        Catalogue::new(self.client(), Some(Arc::clone(&self.library)))
+    }
+
+    /// Whether the item `id` is the local library's, which answers at once.
+    pub(crate) fn in_library(&self, id: &str) -> bool {
+        self.catalogue().source(id) == Where::Library
     }
 
     /// Show the page or what went wrong, and where the list goes on from.
@@ -1670,15 +1681,15 @@ impl Desktop {
     }
 
     fn load_album(&mut self, id: &str) {
-        if is_local_item(id) {
+        if self.in_library(id) {
             match self.library.album(id) {
                 Ok(a) => self.show_album(a),
                 Err(e) => tracing::warn!("cannot open the album {id}: {e}"),
             }
-        } else if let Some(c) = self.client() {
-            let id = id.to_string();
+        } else {
+            let (c, id) = (self.catalogue(), id.to_string());
             self.asked.album = self.ask(
-                async move { c.get_album(&id).await.map_err(|e| e.to_string()) },
+                async move { c.album(&id).await.map_err(|e| e.to_string()) },
                 Msg::Album,
             );
         }
@@ -1701,7 +1712,7 @@ impl Desktop {
             songs: album.song.len() as i32,
             minutes: seconds.div_ceil(60) as i32,
             starred: album.starred.is_some(),
-            rating: if is_local_item(&album.id) || self.server.is_none() {
+            rating: if !self.catalogue().can(&album.id).rate {
                 -1
             } else {
                 i32::from(album.user_rating.unwrap_or(0))
@@ -1750,18 +1761,13 @@ impl Desktop {
         lib.set_copied(false);
         lib.set_zoom(true);
         self.zoomed = None;
-        let library = Arc::clone(&self.library);
-        let client = self.client();
+        let catalogue = self.catalogue();
         self.asked.zoom = self.ask(
             async move {
-                let bytes = if is_local_item(&cover) {
-                    library.cover(&cover).map_err(|e| e.to_string())?
-                } else {
-                    let c = client.ok_or("no server")?;
-                    c.get_cover_art(&cover, None)
-                        .await
-                        .map_err(|e| e.to_string())?
-                };
+                let bytes = catalogue
+                    .cover(&cover, None)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 tokio::task::spawn_blocking(move || -> Result<_, String> {
                     let pixels = covers::small(&bytes, ZOOM_SIDE).ok_or("no picture")?;
                     Ok((bytes, pixels))
@@ -1844,16 +1850,16 @@ impl Desktop {
     }
 
     pub fn play_album(&mut self, id: &str) {
-        if is_local_item(id) {
+        if self.in_library(id) {
             match self.library.album(id) {
                 Ok(a) => self.play(&a.song, 0),
                 Err(e) => tracing::warn!("cannot play the album {id}: {e}"),
             }
-        } else if let Some(c) = self.client() {
-            let id = id.to_string();
+        } else {
+            let (c, id) = (self.catalogue(), id.to_string());
             self.ask(
                 async move {
-                    c.get_album(&id)
+                    c.album(&id)
                         .await
                         .map(|a| a.song)
                         .map_err(|e| e.to_string())
@@ -1896,24 +1902,22 @@ impl Desktop {
         }
     }
 
-    /// Make an item a favorite, or no longer: in the local library, or on the server.
+    /// Make an item a favorite, or no longer: in the local library at once, or on the server.
     fn favor(&self, id: &str, target: ss::StarTarget, on: bool) -> bool {
-        if is_local_item(id) {
+        let catalogue = self.catalogue();
+        if !catalogue.can(id).star {
+            return false;
+        }
+        if self.in_library(id) {
             return self
                 .library
                 .set_favorite(id, on)
                 .inspect_err(|e| tracing::warn!("cannot keep the favorite: {e}"))
                 .is_ok();
         }
-        let Some(c) = self.client() else { return false };
         let to = self.to.clone();
         tokio::spawn(async move {
-            let r = if on {
-                c.star(&target).await
-            } else {
-                c.unstar(&target).await
-            };
-            match r {
+            match catalogue.set_favorite(&target, on).await {
                 Ok(()) => {
                     let _ = to.send(Msg::Starred);
                 }
@@ -1990,8 +1994,8 @@ impl Desktop {
     /// The rating the menu shows for the songs picked: theirs where they agree, none where they differ; -1 where
     /// some are the local library's, which has no ratings.
     fn picked_rating(&self, picked: &[ss::Child]) -> i32 {
-        if self.server.is_none() || picked.is_empty() || picked.iter().any(|s| is_local_item(&s.id))
-        {
+        let catalogue = self.catalogue();
+        if picked.is_empty() || picked.iter().any(|s| !catalogue.can(&s.id).rate) {
             return -1;
         }
         let first = picked[0].user_rating.unwrap_or(0);
@@ -2234,12 +2238,11 @@ impl Desktop {
     /// Open the artist `id`: of the local library now, of the server once it answers.
     pub fn open_artist(&mut self, id: &str) {
         self.asked.artist = 0;
-        if !is_local_item(id)
-            && let Some(app) = self.ui()
-        {
+        let local = self.in_library(id);
+        if !local && let Some(app) = self.ui() {
             app.global::<Library>().set_artists_local(false);
         }
-        if is_local_item(id) {
+        if local {
             match self.library.artist(id) {
                 Ok(artist) => {
                     let top = Vec::new();
@@ -2323,18 +2326,16 @@ impl Desktop {
             }
             songs
         };
-        if is_local_item(id) {
+        if self.in_library(id) {
             match self.library.artist_songs(id) {
                 Ok(songs) => self.play(&order(songs), 0),
                 Err(e) => tracing::warn!("cannot play the artist {id}: {e}"),
             }
         } else {
-            let session = Arc::clone(&self.session);
-            let id = id.to_string();
+            let (c, id) = (self.catalogue(), id.to_string());
             self.ask(
                 async move {
-                    session
-                        .artist_songs(&id)
+                    c.artist_songs(&id)
                         .await
                         .map(order)
                         .map_err(|e| e.to_string())
@@ -2810,22 +2811,24 @@ impl Desktop {
             Ask::AddPodcast => self.add_podcast(text),
             Ask::DeletePodcast => self.delete_podcast(),
             Ask::NameSongs => {
+                let catalogue = self.catalogue();
                 let ids = self
                     .picked_songs()
                     .into_iter()
                     .map(|s| s.id)
-                    .filter(|id| !is_local_item(id))
+                    .filter(|id| catalogue.can(id).list)
                     .collect();
                 self.create_playlist(&text, ids);
             }
             Ask::NameQueue => {
+                let catalogue = self.catalogue();
                 let ids = self
                     .session
                     .snapshot()
                     .queue
                     .iter()
                     .map(|e| e.track.id.clone())
-                    .filter(|id| !is_local_item(id))
+                    .filter(|id| catalogue.can(id).list)
                     .collect();
                 self.create_playlist(&text, ids);
             }
@@ -2938,7 +2941,12 @@ impl Desktop {
         let songs = app.global::<Songs>();
         let picked = self.picked_songs();
         songs.set_count(picked.len() as i32);
-        songs.set_local(picked.iter().all(|s| infrasonic_core::is_local(&s.id)));
+        let catalogue = self.catalogue();
+        songs.set_local(
+            picked
+                .iter()
+                .all(|s| catalogue.source(&s.id) == Where::Library),
+        );
         songs.set_rating(self.picked_rating(&picked));
         self.show_choices();
         self.show_picked_kept();
@@ -2997,11 +3005,12 @@ impl Desktop {
 
     /// Add the songs picked to the playlist `id`; the open one shows them once the server has them.
     pub fn add_to_playlist(&mut self, id: &str) {
+        let catalogue = self.catalogue();
         let ids: Vec<String> = self
             .picked_songs()
             .into_iter()
             .map(|s| s.id)
-            .filter(|id| !is_local_item(id))
+            .filter(|id| catalogue.can(id).list)
             .collect();
         if ids.is_empty() {
             return;
@@ -3421,29 +3430,16 @@ impl Desktop {
             q.set_line(-1);
             q.set_loading(true);
         }
-        let id = track.id.clone();
-        if is_local_item(&id) {
-            let library = Arc::clone(&self.library);
-            self.asked.lyrics = self.ask(
-                async move {
-                    tokio::task::spawn_blocking(move || library.lyrics(&id))
-                        .await
-                        .map_err(|e| e.to_string())?
-                        .map_err(|e| e.to_string())
-                },
-                Msg::Lyrics,
-            );
-        } else if let Some(c) = self.client() {
-            let (artist, title) = (track.artist.clone(), track.title.clone());
-            self.asked.lyrics = self.ask(
-                async move {
-                    infrasonic_core::lyrics::fetch(&c, &id, &artist, &title)
-                        .await
-                        .map_err(|e| e.to_string())
-                },
-                Msg::Lyrics,
-            );
-        }
+        let (id, artist, title) = (track.id.clone(), track.artist.clone(), track.title.clone());
+        let c = self.catalogue();
+        self.asked.lyrics = self.ask(
+            async move {
+                c.lyrics(&id, &artist, &title)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            Msg::Lyrics,
+        );
     }
 
     fn show_lyrics(&mut self, r: Result<Option<Lyrics>, String>) {

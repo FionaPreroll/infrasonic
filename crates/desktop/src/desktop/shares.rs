@@ -119,7 +119,7 @@ impl Desktop {
     pub fn share_picked(&mut self) {
         let ids = (self.picked_songs().into_iter())
             .map(|s| s.id)
-            .filter(|id| infrasonic_core::on_server(id))
+            .filter(|id| self.catalogue().can(id).list)
             .collect();
         self.share(ids);
     }

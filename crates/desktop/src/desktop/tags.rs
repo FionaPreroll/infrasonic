@@ -4,7 +4,6 @@
 
 use std::path::PathBuf;
 
-use infrasonic_core::is_local;
 use infrasonic_core::local::edit::{Song, WriteReport};
 use infrasonic_core::local::musicbrainz::{Release, Tags as MbTags};
 use infrasonic_library::Edit;
@@ -231,7 +230,11 @@ impl Desktop {
 
     /// Open the editor on the local songs `ids`: their tags are read from the files first.
     fn edit_tags(&mut self, ids: Vec<String>) {
-        let ids: Vec<String> = ids.into_iter().filter(|id| is_local(id)).collect();
+        let catalogue = self.catalogue();
+        let ids: Vec<String> = ids
+            .into_iter()
+            .filter(|id| catalogue.can(id).edit)
+            .collect();
         let Some(app) = self.ui() else { return };
         let tags = app.global::<Tags>();
         tags.set_open(true);
@@ -631,7 +634,7 @@ impl Desktop {
         let Some(app) = self.ui() else { return };
         let album = self.album.as_ref().map(|a| a.id.clone());
         if app.global::<Library>().get_view() == View::Album
-            && let Some(id) = album.filter(|id| infrasonic_core::is_local_item(id))
+            && let Some(id) = album.filter(|id| self.in_library(id))
         {
             let id = match self.library.album(&id) {
                 Ok(_) => id,
