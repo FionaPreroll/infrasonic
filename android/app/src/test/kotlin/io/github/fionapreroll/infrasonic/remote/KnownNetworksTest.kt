@@ -120,4 +120,15 @@ class KnownNetworksTest {
         assertNull(knownNetwork("ask_every_time", true))
         assertNull(knownNetwork("wifi:", "1 "))
     }
+
+    @Test
+    fun aWifisNameIsShownCleanedAndNeverEmpty() {
+        // The core's rule stands in here: it drops what hides itself or turns the text around.
+        val clean = { name: String -> name.filterNot { it == '\u202e' || it == '\u001b' } }
+        assertEquals("Home", shownWifi("Home", clean))
+        assertEquals("Homeevil", shownWifi("Home\u202eevil", clean))
+        // Nothing left to see: the bytes, so that two such networks still read differently.
+        assertEquals("e280ae", shownWifi("\u202e", clean))
+        assertEquals("e280ae1b", shownWifi("\u202e\u001b", clean))
+    }
 }
