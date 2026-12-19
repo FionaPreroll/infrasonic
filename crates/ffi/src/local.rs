@@ -4,12 +4,13 @@
 //! library reads them and shows them in the shapes of the server's songs, albums, artists and
 //! folders, so that the same screens show both.
 //!
-//! The calls of [`Infrasonic`] that take an id answer for local ids from here
-//! ([`is_local_item`]). On a TV, the items of a paired phone's library carry the phone's id
-//! ([`infrasonic_core::on_phone`]) and come from the phone's relay.
+//! The calls of [`Infrasonic`] that take an id find the item through the catalogue
+//! ([`infrasonic_core::Catalogue`]): the server's, this library's, or on a TV a paired phone's
+//! ([`infrasonic_core::on_phone`]), from the phone's relay.
 
 use std::sync::Arc;
 
+use infrasonic_core::catalogue;
 use infrasonic_core::local::{self, Order};
 use infrasonic_library::Entry;
 
@@ -27,6 +28,16 @@ pub(crate) use infrasonic_core::local::own;
 impl From<local::Error> for FfiError {
     fn from(e: local::Error) -> Self {
         other(e)
+    }
+}
+
+impl From<catalogue::Error> for FfiError {
+    fn from(e: catalogue::Error) -> Self {
+        match e {
+            catalogue::Error::Server(e) => e.into(),
+            catalogue::Error::NoServer => FfiError::NotConnected,
+            e => other(e),
+        }
     }
 }
 
@@ -265,63 +276,7 @@ impl Infrasonic {
     }
 }
 
-/// The calls of [`Infrasonic`] that take ids, for local ids.
 impl Infrasonic {
-    pub(crate) fn local_album(&self, id: &str) -> Result<Album> {
-        Ok(Album::from(&self.local.album(id)?))
-    }
-
-    pub(crate) fn local_artist(&self, id: &str) -> Result<Artist> {
-        Ok(Artist::from(&self.local.artist(id)?))
-    }
-
-    pub(crate) fn local_artist_songs(&self, id: &str) -> Result<Vec<Song>> {
-        Ok(songs(&self.local.artist_songs(id)?))
-    }
-
-    pub(crate) fn local_song(&self, id: &str) -> Result<Song> {
-        Ok(Song::from(&self.local.song(id)?))
-    }
-
-    pub(crate) fn local_folder(&self, id: &str) -> Result<Folder> {
-        Ok(Folder::from(&self.local.folder(id)?))
-    }
-
-    pub(crate) fn local_folder_songs(&self, id: &str) -> Result<Vec<Song>> {
-        Ok(songs(&self.local.folder_songs(id)?))
-    }
-
-    /// The cover of a local album (its id is the `cover_art` of its songs): the picture in its
-    /// folder, else the first picture in the tags of its songs.
-    pub(crate) async fn local_cover(&self, id: String, size: Option<u32>) -> Result<Vec<u8>> {
-        if let Some((relay, id)) = self.local.on_phone(&id) {
-            return self
-                .run(async move { Ok(relay.get_cover_art(&id, size).await?) })
-                .await;
-        }
-        let local = self.local.clone();
-        self.blocking(move || Ok(local.cover(own(&id))?)).await
-    }
-
-    /// Lyrics of a local song: its `.lrc` file, else its tags.
-    pub(crate) async fn local_lyrics(&self, id: String) -> Result<Option<Lyrics>> {
-        if let Some((relay, id)) = self.local.on_phone(&id) {
-            return self
-                .run(async move {
-                    let list = relay.get_lyrics_by_song_id(&id).await?;
-                    Ok(infrasonic_core::lyrics::Lyrics::best(&list).map(Lyrics::from))
-                })
-                .await;
-        }
-        let local = self.local.clone();
-        self.blocking(move || Ok(local.lyrics(own(&id))?.map(Lyrics::from)))
-            .await
-    }
-
-    pub(crate) fn local_set_starred(&self, id: &str, starred: bool) -> Result<()> {
-        Ok(self.local.set_favorite(id, starred)?)
-    }
-
     /// Run blocking work (files, the index) off the caller's thread.
     async fn blocking<T, F>(&self, f: F) -> Result<T>
     where
@@ -662,6 +617,23 @@ mod tests {
 
         block(app.local_forget("Collection".into())).unwrap();
         assert!(block(app.local_songs(LocalOrder::Name)).is_empty());
+    }
+
+    #[test]
+    fn a_tv_leaves_a_phones_items_to_the_phone() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(&dir);
+        block(app.local_scan(vec!["Collection".into()], entries("Collection"))).unwrap();
+        let song = block(app.local_songs(LocalOrder::Name)).remove(0);
+        let named = infrasonic_core::on_phone(&song.id, "a1b2");
+        // On the phone it names, handed back by a TV: its own.
+        assert_eq!(block(app.song(named.clone())).unwrap().id, song.id);
+
+        // A TV, also before the phone connected: not in the TV's own library.
+        app.is_tv.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(block(app.song(named.clone())).is_err());
+        assert!(block(app.set_starred(ItemKind::Song, named, true)).is_err());
+        assert!(!block(app.song(song.id)).unwrap().starred);
     }
 
     #[test]

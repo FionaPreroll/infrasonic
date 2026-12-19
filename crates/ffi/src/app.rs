@@ -7,11 +7,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use infrasonic_core::cache::AudioCache;
+use infrasonic_core::catalogue::Source;
 use infrasonic_core::offline::Downloads;
 use infrasonic_core::resume::ResumeStore;
 use infrasonic_core::scrobbles::ScrobbleStore;
 use infrasonic_core::settings::{Playback, Settings};
-use infrasonic_core::{Session, SessionEvent};
+use infrasonic_core::{Catalogue, Session, SessionEvent};
 use infrasonic_engine::output::{CpalOutputFactory, NullOutputFactory, OutputFactory, OutputSpec};
 use infrasonic_engine::scope::{Scope, ScopeReader, ScopedOutputFactory};
 use infrasonic_engine::spectrum::{Ballistics, Spectrum};
@@ -21,7 +22,6 @@ use infrasonic_visualizer::Visualizer;
 use parking_lot::{Mutex, RwLock};
 use tokio::sync::mpsc;
 
-use crate::local::{is_local_item, own};
 use crate::types::*;
 
 /// Receives playback events. Called on a background thread; keep it short.
@@ -143,6 +143,8 @@ pub struct Infrasonic {
     active: RwLock<Option<Active>>,
     listener: Listener,
     pub(crate) tv: TvReceiver,
+    /// The app is a TV: its receiver started once in this run ([`Self::catalogue`]).
+    pub(crate) is_tv: std::sync::atomic::AtomicBool,
     /// The relay for TVs while the app is a phone that passes its server on (crates/ffi/src/tv.rs).
     pub(crate) relay: RwLock<crate::tv::RelayState>,
     settings: Mutex<Settings>,
@@ -345,6 +347,7 @@ impl Infrasonic {
             active: RwLock::new(None),
             listener: Arc::new(RwLock::new(None)),
             tv: Arc::new(RwLock::new(None)),
+            is_tv: Default::default(),
             relay: RwLock::new(Default::default()),
             settings: Mutex::new(settings),
             metered: Mutex::new(false),
@@ -407,6 +410,17 @@ impl Infrasonic {
             return Err(FfiError::NotConnected);
         }
         Ok(self.session()?.client().clone())
+    }
+
+    /// The server and the local library by id ([`Catalogue`]); on a TV, where its receiver has
+    /// run, the items of phones are theirs also while a phone is away.
+    pub(crate) fn catalogue(&self) -> Catalogue {
+        let c = Catalogue::new(self.client().ok(), Some(self.local.clone()));
+        if self.is_tv.load(std::sync::atomic::Ordering::Relaxed) {
+            c.on_tv()
+        } else {
+            c
+        }
     }
 
     /// Run `f` with a client on the runtime.
@@ -821,15 +835,13 @@ impl Infrasonic {
 
     /// An artist with its albums.
     pub async fn artist(&self, id: String) -> Result<Artist> {
-        if is_local_item(&id) {
-            return self.local_artist(own(&id));
-        }
-        self.with_client(|c| async move { Ok(Artist::from(&c.get_artist(&id).await?)) })
+        let c = self.catalogue();
+        self.run(async move { Ok(Artist::from(&c.artist(&id).await?)) })
             .await
     }
 
     pub async fn artist_info(&self, id: String) -> Result<ArtistInfo> {
-        if is_local_item(&id) {
+        if self.catalogue().source(&id) != Source::Server {
             return Ok(ArtistInfo {
                 biography: None,
                 image_url: None,
@@ -854,11 +866,8 @@ impl Infrasonic {
 
     /// All songs of an artist, album by album.
     pub async fn artist_songs(&self, id: String) -> Result<Vec<Song>> {
-        if is_local_item(&id) {
-            return self.local_artist_songs(own(&id));
-        }
-        let s = self.session()?;
-        self.run(async move { Ok(songs(&s.artist_songs(&id).await?)) })
+        let c = self.catalogue();
+        self.run(async move { Ok(songs(&c.artist_songs(&id).await?)) })
             .await
     }
 
@@ -884,10 +893,8 @@ impl Infrasonic {
 
     /// An album with its songs.
     pub async fn album(&self, id: String) -> Result<Album> {
-        if is_local_item(&id) {
-            return self.local_album(own(&id));
-        }
-        self.with_client(|c| async move { Ok(Album::from(&c.get_album(&id).await?)) })
+        let c = self.catalogue();
+        self.run(async move { Ok(Album::from(&c.album(&id).await?)) })
             .await
     }
 
@@ -925,10 +932,8 @@ impl Infrasonic {
     }
 
     pub async fn song(&self, id: String) -> Result<Song> {
-        if is_local_item(&id) {
-            return self.local_song(own(&id));
-        }
-        self.with_client(|c| async move { Ok(Song::from(&c.get_song(&id).await?)) })
+        let c = self.catalogue();
+        self.run(async move { Ok(Song::from(&c.song(&id).await?)) })
             .await
     }
 
@@ -1025,31 +1030,29 @@ impl Infrasonic {
 
     /// A folder of the file view; `None` lists the top level.
     pub async fn folder(&self, id: Option<String>) -> Result<Folder> {
-        if let Some(id) = id.as_deref().filter(|id| is_local_item(id)) {
-            return self.local_folder(own(id));
+        if let Some(id) = id {
+            let c = self.catalogue();
+            return self
+                .run(async move { Ok(Folder::from(&c.folder(&id).await?)) })
+                .await;
         }
         self.with_client(|c| async move {
-            Ok(match id {
-                None => {
-                    let i = c.get_indexes(None).await?;
-                    Folder {
-                        id: String::new(),
-                        name: String::new(),
-                        parent: None,
-                        folders: i
-                            .index
-                            .iter()
-                            .flat_map(|x| &x.artist)
-                            .map(|a| FolderEntry {
-                                id: a.id.clone(),
-                                name: a.name.clone(),
-                                cover_art: a.cover_art.clone(),
-                            })
-                            .collect(),
-                        songs: songs(&i.child),
-                    }
-                }
-                Some(id) => Folder::from(&c.get_music_directory(&id).await?),
+            let i = c.get_indexes(None).await?;
+            Ok(Folder {
+                id: String::new(),
+                name: String::new(),
+                parent: None,
+                folders: i
+                    .index
+                    .iter()
+                    .flat_map(|x| &x.artist)
+                    .map(|a| FolderEntry {
+                        id: a.id.clone(),
+                        name: a.name.clone(),
+                        cover_art: a.cover_art.clone(),
+                    })
+                    .collect(),
+                songs: songs(&i.child),
             })
         })
         .await
@@ -1057,28 +1060,25 @@ impl Infrasonic {
 
     /// All songs below a folder.
     pub async fn folder_songs(&self, id: String) -> Result<Vec<Song>> {
-        if is_local_item(&id) {
-            return self.local_folder_songs(own(&id));
-        }
-        let s = self.session()?;
-        self.run(async move { Ok(songs(&s.directory_songs(&id).await?)) })
+        let c = self.catalogue();
+        self.run(async move { Ok(songs(&c.folder_songs(&id).await?)) })
             .await
     }
 
     pub async fn set_starred(&self, kind: ItemKind, id: String, starred: bool) -> Result<()> {
-        if is_local_item(&id) {
-            return self.local_set_starred(own(&id), starred);
-        }
-        let s = self.session()?;
         let target = match kind {
             ItemKind::Song => StarTarget::id(id.clone()),
             ItemKind::Album => StarTarget::album(id.clone()),
             ItemKind::Artist => StarTarget::artist(id.clone()),
         };
-        let s2 = s.clone();
-        self.run(async move { Ok(s2.set_starred(&target, starred).await?) })
+        let c = self.catalogue();
+        let on_server = c.source(&id) == Source::Server;
+        self.run(async move { Ok(c.set_favorite(&target, starred).await?) })
             .await?;
-        if kind == ItemKind::Song {
+        if kind == ItemKind::Song
+            && on_server
+            && let Ok(s) = self.session()
+        {
             s.mark_track_starred(&id, starred);
         }
         Ok(())
@@ -1093,11 +1093,9 @@ impl Infrasonic {
     /// Lyrics of a song: synchronised from OpenSubsonic servers where available, otherwise
     /// plain text looked up by artist and title (`infrasonic_core::lyrics`).
     pub async fn lyrics(&self, song: Song) -> Result<Option<Lyrics>> {
-        if is_local_item(&song.id) {
-            return self.local_lyrics(song.id).await;
-        }
-        self.with_client(|c| async move {
-            let l = infrasonic_core::lyrics::fetch(&c, &song.id, &song.artist, &song.title).await?;
+        let c = self.catalogue();
+        self.run(async move {
+            let l = c.lyrics(&song.id, &song.artist, &song.title).await?;
             Ok(l.map(Lyrics::from))
         })
         .await
@@ -1351,11 +1349,8 @@ impl Infrasonic {
 
     /// Cover art image bytes; `size` in pixels (the server scales).
     pub async fn cover_art(&self, id: String, size: Option<u32>) -> Result<Vec<u8>> {
-        if is_local_item(&id) {
-            return self.local_cover(id, size).await;
-        }
-        self.with_client(|c| async move { Ok(c.get_cover_art(&id, size).await?) })
-            .await
+        let c = self.catalogue();
+        self.run(async move { Ok(c.cover(&id, size).await?) }).await
     }
 
     /// URL of a song's file including login data, for "open with" or sharing outside the app.
