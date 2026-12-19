@@ -62,12 +62,12 @@ jobs:
           scripts/deb-package.sh infrasonic ${{ matrix.target }}
           scripts/deb-package.sh infrasonic-tui ${{ matrix.target }}
       # Installed on Debian stable, with the libraries it brings: the terminal player starts, the desktop player
-      # finds every library it links.
+      # finds every library it links. Debian's image by digest from Google's mirror, not from Docker Hub.
       - name: Debian packages on Debian 13
         if: matrix.deb
         run: |
           docker run --rm -v "$PWD/dist:/dist:ro" \
-            debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 sh -ec '
+            mirror.gcr.io/library/debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2 sh -ec '
               apt-get update -qq
               apt-get install -y -qq /dist/*.deb >/dev/null
               infrasonic-tui --version

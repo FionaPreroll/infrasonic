@@ -4,12 +4,65 @@
 # INFRASONIC_E2E_SERVERS pointing at them, then remove the containers.
 #
 #   scripts/e2e-servers.sh cargo test -p infrasonic-e2e
+#   scripts/e2e-servers.sh --pull     only fetch the images (CI does this in a step of its own)
+#   scripts/e2e-servers.sh --pins     print the pinned images of scripts/e2e-servers.Dockerfile
 #
-# Images can be pinned with NAVIDROME_IMAGE / GONIC_IMAGE.
+# NAVIDROME_IMAGE / GONIC_IMAGE run other images as they are, such as
+# mirror.gcr.io/deluan/navidrome:latest (the nightly run in scheduled.yml does).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-NAVIDROME_IMAGE=${NAVIDROME_IMAGE:-deluan/navidrome:latest}
-GONIC_IMAGE=${GONIC_IMAGE:-sentriz/gonic:latest}
+
+# The pinned images, repository:tag@digest, one per line.
+PINS=$(sed -n 's/^FROM //p' scripts/e2e-servers.Dockerfile)
+pin() { # name
+  grep "/$1:" <<<"$PINS"
+}
+
+# Where a pinned image comes from, in this order: the copy in this repository's packages
+# (e2e-images.yml), Google's mirror of Docker Hub, Docker Hub. A digest names the same image in
+# every registry. Docker Hub refuses GitHub's runners often (429, "unauthorized"), hence last.
+sources() { # pin
+  local repo=${1%%[:@]*} digest=${1#*@}
+  echo "ghcr.io/fionapreroll/infrasonic-e2e-${repo##*/}@$digest"
+  echo "mirror.gcr.io/$repo@$digest"
+  echo "docker.io/$repo@$digest"
+}
+
+pinned() { # pin; prints a local reference to the image, pulled from the first source that has it
+  local round src out
+  [ -n "$1" ] || { echo "a pin is missing in scripts/e2e-servers.Dockerfile" >&2; return 1; }
+  for src in $(sources "$1"); do
+    if docker image inspect "$src" >/dev/null 2>&1; then echo "$src"; return 0; fi
+  done
+  for round in 1 2 3; do
+    for src in $(sources "$1"); do
+      if out=$(docker pull -q "$src" 2>&1); then echo "$src"; return 0; fi
+      echo "Not from ${src%%/*} (${out##*$'\n'})." >&2
+    done
+    [ "$round" = 3 ] || { echo "Trying the registries again in $((round * 20)) s." >&2; sleep $((round * 20)); }
+  done
+  echo "no registry gave $1" >&2
+  return 1
+}
+
+image() { # override pin
+  if [ -n "$1" ]; then
+    if [ "$PULL" ]; then docker pull -q "$1" >&2 || return 1; fi
+    echo "$1"
+  else
+    pinned "$2"
+  fi
+}
+
+PULL=
+case "${1:-}" in
+  --pins) echo "$PINS"; exit 0 ;;
+  --pull) PULL=1 ;;
+esac
+NAVIDROME_IMAGE=$(image "${NAVIDROME_IMAGE:-}" "$(pin navidrome)")
+GONIC_IMAGE=$(image "${GONIC_IMAGE:-}" "$(pin gonic)")
+[ "$PULL" ] && exit 0
+
 MUSIC="$PWD/testdata/music"
 SUFFIX="$$"
 ND="infrasonic-e2e-navidrome-$SUFFIX"

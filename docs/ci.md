@@ -1,7 +1,7 @@
 # CI and releases
 
-Everything runs on GitHub Actions. Actions are pinned to a commit and Docker base images to a
-digest; Dependabot (`.github/dependabot.yml`) proposes updates once a week. Gradle dependencies
+Everything runs on GitHub Actions. Actions are pinned to a commit and Docker images to a digest,
+the test servers too (`scripts/e2e-servers.Dockerfile`, see [testing.md](testing.md)); Dependabot (`.github/dependabot.yml`) proposes updates once a week. Gradle dependencies
 are not updated by Dependabot: bump them in `android/gradle/libs.versions.toml` and run
 `scripts/gradle-verification.sh` (see [building.md](building.md#android-app)).
 
@@ -9,11 +9,12 @@ are not updated by Dependabot: bump them in `android/gradle/libs.versions.toml` 
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| `ci.yml` | every push to `main`, every pull request | Format and clippy; checks that generated tokens and texts are current and the changelog snippets well-formed; tests on Linux, macOS and Windows (with the desktop screenshots and the desktop and terminal packages); end-to-end tests against Navidrome and gonic with coverage for [Codecov](https://app.codecov.io/gh/FionaPreroll/infrasonic); the web player in Chromium, Firefox, WebKit and mobile Chromium; the Android app (build, lint, Kotlin tests, emulator test); `cargo deny`; the crates for crates.io packed and built from their packages (`cargo publish --dry-run`); the workflows themselves with actionlint and zizmor (job `workflows`). On `main` it also publishes the rolling builds (below). A new push cancels the run of the one before. |
+| `ci.yml` | every push to `main`, every pull request | Format and clippy; checks that generated tokens and texts are current and the changelog snippets well-formed; tests on Linux, macOS and Windows (with the desktop screenshots and the desktop and terminal packages); end-to-end tests against Navidrome and gonic with coverage for [Codecov](https://app.codecov.io/gh/FionaPreroll/infrasonic); the web player in Chromium, Firefox, WebKit and mobile Chromium; the Android app (build, lint, Kotlin tests, emulator test); `cargo deny`; the crates for crates.io packed and built from their packages (`cargo publish --dry-run`); the workflows themselves with actionlint and zizmor (job `workflows`). On `main` it also publishes the rolling builds (below). A new push to a pull request cancels the run of the one before; on `main` every run finishes, and of the pushes that wait behind it only the newest runs. |
 | `web.yml` | pushes to `main` that change the web player, tags `web-v*` | Deploys the web player to GitHub Pages and publishes the container image `ghcr.io/fionapreroll/infrasonic-web` (`:snapshot` from `main`, `:<version>` and `:latest` from a tag). |
 | `release.yml` | tags `v*`, by hand | Builds the desktop and terminal players for Linux (x86_64, arm64), macOS (arm64, Intel on `macos-15-intel`) and Windows, the Debian packages `infrasonic` and `infrasonic-tui` (installed on Debian 13 as a check) and the desktop player's Flatpak from the Flathub recipe, and publishes them with `SHA256SUMS` as a GitHub release, then the crates on crates.io ([distribution.md](distribution.md#cratesio)). Run by hand on a branch, it builds and checks the packages without releasing them. |
 | `android.yml` | tags `android-v*` | The app's store build as signed APK and AAB, with a reproducibility check, checksums and build provenance; uploads to Google Play's internal track where the secret for it is set. |
-| `scheduled.yml` | nightly, by hand | Fuzzing (every target in `fuzz/`) and the soak tests of the core, the app's Rust, the terminal, desktop and web players, 30 minutes per server each. |
+| `scheduled.yml` | nightly, by hand | Fuzzing (every target in `fuzz/`), the soak tests of the core, the app's Rust, the terminal, desktop and web players, 30 minutes per server each, and the Rust tests against the newest Navidrome and gonic, with a notice when the pinned images are behind. |
+| `e2e-images.yml` | pushes to `main` that change the pinned test servers, weekly, by hand | Copies the Navidrome and gonic images that `scripts/e2e-servers.Dockerfile` pins to `ghcr.io/fionapreroll/infrasonic-e2e-navidrome` and `-gonic`, with the same digest. |
 | `hostile.yml` | by hand | The Subsonic client, the terminal player and the web player (Chromium, Firefox, WebKit) against the hostile server ([testing.md](testing.md)). |
 | `profile.yml` | by hand | The benches and the preset bench on Linux (x86_64, ARM), macOS and Windows; see [profiling.md](profiling.md). |
 
@@ -76,6 +77,11 @@ to Google Play. The store texts are in `fastlane/metadata/android`, the F-Droid 
   `gh`. The findings accepted on purpose are in `.github/zizmor.yml`, each with its reason.
   A re-run of a release replaces its files (`gh release upload --clobber`) and attests the new
   ones; the attestations of the first run then describe files that are gone.
+- **Docker Hub** refuses GitHub's shared runners at times (429, or "unauthorized" although no
+  job logs in). The test servers in `ci.yml` and `scheduled.yml` therefore come from ghcr.io or
+  `mirror.gcr.io` by digest, Docker Hub only last; `cargo deny` runs as a program instead of
+  `cargo-deny-action`, which builds its image from Docker Hub; `release.yml` takes Debian from
+  `mirror.gcr.io`. The web player's container image (`web.yml`) still builds from Docker Hub.
 - **Maven Central** answers 429 at times. `android/settings.gradle.kts` asks Google's mirror
   first, and `GRADLE_OPTS` in the workflows retries a request five times with growing pauses.
   Retrying more only makes the block last longer.

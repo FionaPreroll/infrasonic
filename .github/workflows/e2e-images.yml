@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copies the Navidrome and gonic images that scripts/e2e-servers.Dockerfile pins into this repository's
+# packages (ghcr.io/fionapreroll/infrasonic-e2e-navidrome, -gonic), digest for digest, so that the
+# tests fetch them from GitHub instead of Docker Hub. When a pin changes on main, once a week (in
+# case a copy failed) and by hand. An image that is there already is left alone.
+name: Test server images
+
+on:
+  push:
+    branches: [main]
+    paths: [scripts/e2e-servers.Dockerfile, scripts/e2e-servers.sh, .github/workflows/e2e-images.yml]
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-images
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    name: Copy to ghcr.io
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Copy
+        shell: bash # with pipefail: a failing --pins must not leave the loop with nothing to do
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          command -v skopeo >/dev/null || { sudo apt-get update && sudo apt-get install -y skopeo; }
+          printf '%s' "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          scripts/e2e-servers.sh --pins | while read -r pin; do
+            repo=${pin%%[:@]*} tag=${pin%%@*} digest=${pin#*@}
+            tag=${tag#"$repo"} tag=${tag#:}
+            dest=ghcr.io/fionapreroll/infrasonic-e2e-${repo##*/}
+            if skopeo inspect --raw "docker://$dest@$digest" >/dev/null 2>&1; then
+              echo "$dest@$digest is there"
+              continue
+            fi
+            # --preserve-digests: the copy must keep the digest the script asks for.
+            for src in "mirror.gcr.io/$repo" "docker.io/$repo"; do
+              if skopeo copy --all --preserve-digests --retry-times 3 \
+                "docker://$src@$digest" "docker://$dest:${tag:-pinned}"; then
+                echo "copied $src@$digest to $dest:${tag:-pinned}"
+                continue 2
+              fi
+            done
+            echo "::error::could not copy $pin"
+            exit 1
+          done
+          skopeo logout ghcr.io
