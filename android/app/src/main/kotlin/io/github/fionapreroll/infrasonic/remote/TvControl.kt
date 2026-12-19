@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.InetAddress
 
 /** Where this phone plays. */
 sealed interface PlayingOn {
@@ -114,11 +115,13 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
     private val networkChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     init {
+        takeOverAllowed()
         watchNetwork()
         scope.launch {
             networks.allowed.collect { allowed ->
+                // The Rust library refuses pairing, connections and the relay itself where not allowed, and closes it.
+                core.remoteSetNetworkAllowed(allowed)
                 discovery.allow(allowed)
-                if (!allowed) core.relayClose()
             }
         }
         // Android tells the Wi-Fi's name only to an app in front: read it again there, and let the relay read it on
@@ -131,6 +134,32 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         })
     }
 
+    /**
+     * Once: what TVs were allowed moves from this app's preferences to the Rust library, which keeps it with them. What
+     * could not be moved stays in the preferences for the next start, and does not count until then.
+     */
+    private fun takeOverAllowed() {
+        val kept = mutableSetOf<String>()
+        var moved = false
+        for (tv in core.remoteTvs()) {
+            val relay = addresses.getBoolean(RELAYED + tv.id, false)
+            val library = addresses.getBoolean(LIBRARY + tv.id, false)
+            if (!relay && !library) continue
+            runCatching { core.remoteAllowTv(tv.id, relay.takeIf { it }, library.takeIf { it }) }
+                .onSuccess { moved = true }
+                .onFailure {
+                    kept += tv.id
+                    logMessage("warn", "what ${tv.name} may have stays in the preferences: $it")
+                }
+        }
+        // The keys of TVs moved, and of TVs no longer paired.
+        val done = addresses.all.keys.filter {
+            (it.startsWith(RELAYED) || it.startsWith(LIBRARY)) && it.substringAfter(':') !in kept
+        }
+        if (done.isNotEmpty()) addresses.edit { done.forEach(::remove) }
+        if (moved) _tvs.value = core.remoteTvs()
+    }
+
     /** Take [name] off the list of known Wi-Fi networks; a TV connected in it is let go, and plays on. */
     fun forgetNetwork(name: String) {
         if (networks.names().contains(name)) release()
@@ -139,24 +168,47 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
 
     /**
      * Pair with the TV at [address] and [port] with the [code] it shows; with [id] (from its link) only that TV. Pairing
-     * is the user's own doing, so the Wi-Fi it happens in goes on the list of known ones ([networks]).
+     * is the user's own doing, also from a TV's link in a Wi-Fi not allowed yet: the network the TV is reached through
+     * is allowed for it, and goes on the list of known ones once paired, if it has a password ([networks]).
      */
     suspend fun pair(address: String, port: Int, code: String, id: String?): PairedTv {
-        val tv = core.remotePair(address, port.toUShort(), code, deviceName(), id)
-        networks.remember(pairedWith = tv.name)
+        // The network the TV is reached through, also with two up.
+        val network = runCatching { networks.networkOf(InetAddress.getByName(address)) }.getOrNull()
+        val allowance = networks.allowForPairing(network)
+        // Set at once: the Rust library refuses until it hears, and the collector above runs later.
+        core.remoteSetNetworkAllowed(networks.allowed.value)
+        val tv = try {
+            if (!networks.allowed.value) throw TvException.Invalid(notAllowedHere())
+            try {
+                core.remotePair(address, port.toUShort(), code, deviceName(), id)
+            } catch (e: TvException.Invalid) {
+                // Left the network meanwhile: said in the user's words, not the library's.
+                throw if (networks.allowed.value) e else TvException.Invalid(notAllowedHere())
+            }
+        } catch (e: Exception) {
+            allowance?.takeIf { it.added }?.let { networks.withdraw(it.network) }
+            core.remoteSetNetworkAllowed(networks.allowed.value)
+            throw e
+        }
+        // The network allowed for the pairing, also where the TV's address is in no local prefix; on the list, if it has
+        // a password, it is allowed by the list alone.
+        networks.remember(pairedWith = tv.name, network = allowance?.network ?: network)
         remember(tv.id, address, port)
         _tvs.value = core.remoteTvs()
         return tv
     }
 
+    /** Why the phone does not talk to TVs where it is, as the user reads it. */
+    private fun notAllowedHere(): String = when (val name = networks.here.value?.name) {
+        null -> app.getString(if (networks.here.value == null) R.string.no_local_network else R.string.remote_network_not_allowed)
+        else -> app.getString(R.string.remote_unknown_network, name)
+    }
+
     fun forget(tv: PairedTv) {
         if (playingOn()?.id == tv.id) release()
         runCatching { core.remoteForgetTv(tv.id) }
-        addresses.edit {
-            remove(tv.id)
-            remove(RELAYED + tv.id)
-            remove(LIBRARY + tv.id)
-        }
+        // What the TV was allowed goes with it in the Rust library.
+        addresses.edit { remove(tv.id) }
         _tvs.value = core.remoteTvs()
     }
 
@@ -167,9 +219,18 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
     fun handServer(tv: PairedTv, profile: ServerProfile, viaRelay: Boolean) {
         val remote = remote ?: return
         runCatching { if (viaRelay) RelayService.handOver(remote) else remote.useServer(profile) }
-            .onSuccess { addresses.edit { putBoolean(RELAYED + tv.id, viaRelay) } }
+            .onSuccess { allow(tv, relay = viaRelay) }
             .onFailure { player.say((it as? TvException)?.reason() ?: it.toString()) }
     }
+
+    /** Note what the user let [tv] have: kept with the TV in the Rust library and forgotten with it. */
+    private fun allow(tv: PairedTv, relay: Boolean? = null, library: Boolean? = null) {
+        runCatching { core.remoteAllowTv(tv.id, relay, library) }.onFailure { logMessage("info", "what ${tv.name} may have: $it") }
+        _tvs.value = core.remoteTvs()
+    }
+
+    /** [tv] as the phone keeps it now, with what it was allowed since it was handed around. */
+    private fun current(tv: PairedTv): PairedTv = _tvs.value.find { it.id == tv.id } ?: tv
 
     /** Play on [tv] from now on: what plays here goes over, at the same song and second. */
     fun playOn(tv: PairedTv) {
@@ -261,12 +322,18 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
                     // Not in a network the user allowed: nothing goes out there, not even an attempt. A tap there ends
                     // at once ("Play on …" asks first); a connection lost on the way waits for an allowed network, e.g.
                     // until the app is in front again and reads the Wi-Fi's name.
-                    if (!networks.allowed.value) {
-                        if ((handOver && lost == null && networks.here.value != null) || System.currentTimeMillis() > end) {
-                            release()
-                            player.say(app.getString(R.string.remote_unknown_network, tv.name))
-                            return@launch
-                        }
+                    val step = connectStep(
+                        allowed = networks.allowed.value,
+                        tapped = handOver && lost == null,
+                        inLocalNetwork = networks.here.value != null,
+                        timeUp = System.currentTimeMillis() > end,
+                    )
+                    if (step == ConnectStep.GIVE_UP) {
+                        release()
+                        player.say(app.getString(R.string.remote_unknown_network, tv.name))
+                        return@launch
+                    }
+                    if (step == ConnectStep.WAIT) {
                         _on.value = PlayingOn.Connecting(tv, app.getString(R.string.remote_network_not_allowed))
                         withTimeoutOrNull((end - System.currentTimeMillis()).coerceAtLeast(1)) { networks.allowed.first { it } }
                         continue
@@ -323,24 +390,24 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         // The first time takes a tap in the offer ([offerServer]): a TV paired from a stranger's QR code gets no
         // token without one. The TV takes it without asking only from the phone that handed it first, or as its
         // very first server (ServerHandover.kt); else it asks.
-        val relay = RelayService.isRunning.value && addresses.getBoolean(RELAYED + tv.id, false)
-        if (addresses.getBoolean(LIBRARY + tv.id, false)) {
-            handLibrary(remote)
-        } else if (Graph.local.songs.value > 0 && libraryAsked.add(tv.id)) {
+        val allowed = current(tv)
+        val plan = onConnect(allowed.relay, allowed.library, RelayService.isRunning.value, Graph.local.songs.value, tv.id in libraryAsked)
+        if (plan.library) handLibrary(remote)
+        if (plan.offerLibrary) {
+            libraryAsked += tv.id
             offerLibrary.value = tv
         }
         if (gen != generation) return
-        val relayed = relay && runCatching { RelayService.handOver(remote) }
-            .onSuccess { addresses.edit { putBoolean(RELAYED + tv.id, true) } }
+        val relayed = plan.relay && runCatching { RelayService.handOver(remote) }
             .onFailure { logMessage("info", "relay for ${tv.name}: $it") }
             .isSuccess
         if (!relayed) offerServerTo(tv, remote)
         // A TV without a server cannot look the songs up yet, and one that takes the relay connects anew first: then
         // they go over with its next state.
-        when {
-            handing == null -> {}
-            remote.server() == null || relayed -> pending = handing
-            else -> handOver(remote, handing)
+        when (handOverWhen(handing != null, remote.server() != null, relayed)) {
+            HandOverWhen.NOTHING -> {}
+            HandOverWhen.WITH_NEXT_STATE -> pending = handing
+            HandOverWhen.NOW -> handing?.let { handOver(remote, it) }
         }
     }
 
@@ -349,7 +416,7 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         offerLibrary.value = null
         val on = _on.value as? PlayingOn.Tv ?: return
         if (!allow || on.tv.id != tv.id) return
-        addresses.edit { putBoolean(LIBRARY + tv.id, true) }
+        allow(tv, library = true)
         val gen = generation
         scope.launch { if (gen == generation) handLibrary(on.remote) }
     }
@@ -484,10 +551,10 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         const val FIND_MS = 3_000L
         const val RELAY_MS = 5_000L
 
-        /** Before a TV's id: the TV plays through this phone's relay. */
+        /** Before a TV's id, until the Rust library kept it ([takeOverAllowed]): the TV plays through the relay. */
         const val RELAYED = "relay:"
 
-        /** Before a TV's id: the user let it play the music on this phone ([offerLibrary]). */
+        /** Before a TV's id, until the Rust library kept it: the user let it play the music on this phone. */
         const val LIBRARY = "library:"
 
         /** The TV played on last ([lastTv]). */

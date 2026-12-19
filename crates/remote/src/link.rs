@@ -2,7 +2,7 @@
 //! The pairing link a TV shows as a QR code: `infrasonic://tv?a=…&p=…&id=…&c=…`, its address,
 //! port, the id of its key and the code. A phone's camera opens it in the app, which then
 //! pairs without anyone typing, and accepts only the TV with that key. A link holds only an
-//! address of a home network ([`in_home_network`](crate::relay::in_home_network)): a QR code
+//! address of a home network ([`in_home_network`](crate::net::in_home_network)): a QR code
 //! elsewhere (a poster, a stranger's screen) cannot send the phone to a TV on the internet.
 
 use std::net::{IpAddr, SocketAddr};
@@ -48,7 +48,7 @@ impl Link {
                         value
                             .parse::<IpAddr>()
                             .ok()
-                            .filter(|ip| crate::relay::in_home_network(*ip))?,
+                            .filter(|ip| crate::net::in_home_network(*ip))?,
                     )
                 }
                 "p" => port = Some(value.parse::<u16>().ok().filter(|p| *p != 0)?),

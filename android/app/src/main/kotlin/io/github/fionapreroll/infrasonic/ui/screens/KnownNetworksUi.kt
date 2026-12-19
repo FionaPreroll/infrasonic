@@ -184,8 +184,16 @@ internal fun UnknownNetwork(here: LocalNetwork, onDeny: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )
-        if (name != null) {
+        if (here.rememberable) {
             Button(onClick = { networks.remember() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.unknown_network_remember)) }
+        } else if (name != null) {
+            // Anyone can open a Wi-Fi of the same name: an open one is allowed only until the phone leaves it. Where
+            // Android has not told yet whether it has a password, the button comes once it does.
+            Text(
+                stringResource(if (here.secured == false) R.string.unknown_network_open else R.string.unknown_network_unsure),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         OutlinedButton(onClick = { networks.allowForNow() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.unknown_network_for_now)) }
         TextButton(onClick = onDeny, Modifier.fillMaxWidth()) { Text(stringResource(R.string.unknown_network_deny)) }

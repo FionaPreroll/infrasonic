@@ -182,12 +182,40 @@ pub struct PairedPhone {
     pub connected: bool,
 }
 
-/// A TV this phone paired with. The token it connects with stays in the Rust library.
+/// A TV this phone paired with, and what the user let it have. The token it connects with
+/// stays in the Rust library.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PairedTv {
     /// The id of the TV's key (in its mDNS announcement only while pairing is open).
     pub id: String,
     pub name: String,
+    /// It plays through this phone's relay: it gets it again on each connection.
+    pub relay: bool,
+    /// The user let it play the music on this phone.
+    pub library: bool,
+}
+
+/// A paired TV as the phone keeps it: the connection's part from crates/remote, and what the
+/// user allowed it, in one place, so that forgetting the TV forgets all of it.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct StoredTv {
+    #[serde(flatten)]
+    tv: remote::PairedTv,
+    #[serde(default)]
+    relay: bool,
+    #[serde(default)]
+    library: bool,
+}
+
+impl From<&StoredTv> for PairedTv {
+    fn from(t: &StoredTv) -> Self {
+        Self {
+            id: t.tv.id.clone(),
+            name: t.tv.name.clone(),
+            relay: t.relay,
+            library: t.library,
+        }
+    }
 }
 
 /// What a TV announces in place of its name and id while pairing is closed: only a phone
@@ -622,7 +650,7 @@ impl Infrasonic {
         let tv = tv.ok_or_else(|| invalid("the TV is not receiving"))?;
         let addr = socket_address(&address, tv.port())?;
         // A phone takes only links into a home network.
-        if !remote::relay::in_home_network(addr.ip()) {
+        if !remote::net::in_home_network(addr.ip()) {
             return Err(invalid("the address is not in a home network"));
         }
         let link = remote::Link {
@@ -647,6 +675,7 @@ impl Infrasonic {
         phone_name: String,
         expected_id: Option<String>,
     ) -> TvResult<PairedTv> {
+        self.network_allowed()?;
         let addr = socket_address(&address, port)?;
         let code = remote::Code::parse(&code).ok_or_else(|| invalid("the code has six digits"))?;
         let tv = self
@@ -656,25 +685,59 @@ impl Infrasonic {
                     .map_err(TvError::from)
             })
             .await?;
+        // Kept also if the phone left the network meanwhile: the TV has recorded this pairing, and
+        // storing it sends nothing.
+        // Paired anew, a TV starts without what the user allowed it before.
+        let tv = StoredTv {
+            tv,
+            relay: false,
+            library: false,
+        };
         let mut tvs = self.stored_tvs();
-        tvs.retain(|t| t.id != tv.id);
+        tvs.retain(|t| t.tv.id != tv.tv.id);
         tvs.push(tv.clone());
         self.store_tvs(&tvs)?;
-        Ok(PairedTv {
-            id: tv.id,
-            name: tv.name,
-        })
+        Ok((&tv).into())
     }
 
     /// The TVs this phone paired with.
     pub fn remote_tvs(&self) -> Vec<PairedTv> {
-        self.stored_tvs()
-            .into_iter()
-            .map(|t| PairedTv {
-                id: t.id,
-                name: t.name,
-            })
-            .collect()
+        self.stored_tvs().iter().map(Into::into).collect()
+    }
+
+    /// Note what the user let the paired TV `id` have: the relay and the music on this phone.
+    /// `None` leaves that part as it is.
+    pub fn remote_allow_tv(
+        &self,
+        id: String,
+        relay: Option<bool>,
+        library: Option<bool>,
+    ) -> TvResult<()> {
+        let mut tvs = self.stored_tvs();
+        let tv = tvs
+            .iter_mut()
+            .find(|t| t.tv.id == id)
+            .ok_or_else(|| invalid("this phone is not paired with that TV"))?;
+        if let Some(relay) = relay {
+            tv.relay = relay;
+        }
+        if let Some(library) = library {
+            tv.library = library;
+        }
+        self.store_tvs(&tvs)
+    }
+
+    /// Whether the phone may talk to TVs where it is now: the app's list of known Wi-Fi networks
+    /// decides, and sets it on every change. Until it is set, and while it is false, pairing,
+    /// connecting and the relay are refused, and an open relay closes.
+    pub fn remote_set_network_allowed(&self, allowed: bool) {
+        // Under the relay's lock, which the relay opens under: it opens only while allowed.
+        let mut state = self.relay.write();
+        self.network_allowed
+            .store(allowed, std::sync::atomic::Ordering::SeqCst);
+        if !allowed {
+            state.open.take();
+        }
     }
 
     /// The paired TV that announced itself with `tag`, if it is one of this phone's.
@@ -683,10 +746,10 @@ impl Infrasonic {
             nonce: tag.nonce,
             hash: tag.hash,
         };
-        tag.find(&self.stored_tvs()).map(|t| PairedTv {
-            id: t.id.clone(),
-            name: t.name.clone(),
-        })
+        let tvs = self.stored_tvs();
+        let plain: Vec<_> = tvs.iter().map(|t| t.tv.clone()).collect();
+        let found = tag.find(&plain)?;
+        tvs.iter().find(|t| t.tv.id == found.id).map(Into::into)
     }
 
     /// Forget a TV; pairing with it again needs a new code. It reaches nothing through the
@@ -697,7 +760,7 @@ impl Infrasonic {
             None => remote::relay::revoke(&self.data_dir.join(RELAY_DIR), &id)?,
         }
         let mut tvs = self.stored_tvs();
-        tvs.retain(|t| t.id != id);
+        tvs.retain(|t| t.tv.id != id);
         self.store_tvs(&tvs)
     }
 
@@ -710,15 +773,19 @@ impl Infrasonic {
         port: u16,
         listener: Arc<dyn RemoteListener>,
     ) -> TvResult<Arc<TvRemote>> {
+        self.network_allowed()?;
         let addr = socket_address(&address, port)?;
         let tv = self
             .stored_tvs()
             .into_iter()
-            .find(|t| t.id == id)
-            .ok_or_else(|| invalid("this phone is not paired with that TV"))?;
+            .find(|t| t.tv.id == id)
+            .ok_or_else(|| invalid("this phone is not paired with that TV"))?
+            .tv;
         let (connection, updates) = self
             .run_with(async move { remote::connect(addr, &tv).await.map_err(TvError::from) })
             .await?;
+        // The phone may have left the network while it connected: the connection closes unused.
+        self.network_allowed()?;
         forward_updates(updates, listener);
         Ok(Arc::new(TvRemote {
             tv: id,
@@ -801,6 +868,7 @@ impl Infrasonic {
         self: &Arc<Self>,
         remote: &TvRemote,
     ) -> TvResult<(Arc<remote::Relay>, SocketAddr)> {
+        self.network_allowed()?;
         let (local, tv) = {
             let c = remote.connection.lock();
             let c = c
@@ -808,21 +876,23 @@ impl Infrasonic {
                 .ok_or_else(|| invalid("the connection to the TV is closed"))?;
             (c.local_addr(), c.peer_addr())
         };
-        let relay = self.open_relay(local.ip())?;
-        relay.admit(tv.ip());
+        let relay = self.open_relay(local.ip(), tv.ip())?;
         Ok((relay.clone(), SocketAddr::new(local.ip(), relay.port())))
     }
 
-    /// The relay, listening on `here` only, the phone's address in the TV's network: on its
-    /// port, or any free one if something else holds it. A relay open on another address (the
-    /// phone is in another network now, also behind a VPN that stays the default network) is
-    /// closed with the TVs it answered.
-    fn open_relay(self: &Arc<Self>, here: IpAddr) -> TvResult<Arc<remote::Relay>> {
+    /// The relay, listening on `here` only, the phone's address in the TV's network, and
+    /// answering `tv`: on its port, or any free one if something else holds it. A relay open on
+    /// another address (the phone is in another network now, also behind a VPN that stays the
+    /// default network) is closed with the TVs it answered. Refused unless the network is
+    /// allowed, checked under the lock that closes the relay when it no longer is.
+    fn open_relay(self: &Arc<Self>, here: IpAddr, tv: IpAddr) -> TvResult<Arc<remote::Relay>> {
         let mut state = self.relay.write();
+        self.network_allowed()?;
         let port = state
             .on
             .ok_or_else(|| invalid("the relay is not running"))?;
         if let Some(relay) = state.open.as_ref().filter(|r| r.address() == here) {
+            relay.admit(tv);
             return Ok(relay.clone());
         }
         state.open = None;
@@ -837,21 +907,33 @@ impl Infrasonic {
                 .or_else(|e| if port == 0 { Err(e) } else { open(0) })
                 .map_err(TvError::from)?,
         );
+        relay.admit(tv);
         state.open = Some(relay.clone());
         Ok(relay)
     }
 
-    fn stored_tvs(&self) -> Vec<remote::PairedTv> {
-        let mut tvs: Vec<remote::PairedTv> =
-            read_json(&self.data_dir.join(TVS_FILE)).unwrap_or_default();
+    /// Refused unless the app said the phone may talk to TVs in this network.
+    fn network_allowed(&self) -> TvResult<()> {
+        if self
+            .network_allowed
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            Ok(())
+        } else {
+            Err(invalid("not in a network allowed for TVs"))
+        }
+    }
+
+    fn stored_tvs(&self) -> Vec<StoredTv> {
+        let mut tvs: Vec<StoredTv> = read_json(&self.data_dir.join(TVS_FILE)).unwrap_or_default();
         // Older builds kept names that were only stripped of control characters.
         for tv in &mut tvs {
-            tv.name = infrasonic_text::line(&tv.name, remote::limits::NAME);
+            tv.tv.name = infrasonic_text::line(&tv.tv.name, remote::limits::NAME);
         }
         tvs
     }
 
-    fn store_tvs(&self, tvs: &[remote::PairedTv]) -> TvResult<()> {
+    fn store_tvs(&self, tvs: &[StoredTv]) -> TvResult<()> {
         remote::save_json(&self.data_dir.join(TVS_FILE), &tvs).map_err(|e| TvError::Invalid {
             reason: format!("cannot keep the TVs: {e}"),
         })
@@ -1127,5 +1209,179 @@ mod shown_name_tests {
     fn a_name_of_hidden_characters_only_is_empty() {
         // The apps then send the device's model instead (TvControl.kt, TvReceiver.kt).
         assert_eq!(shown_name("\u{202e}\u{1b}\u{2066}".into()), "");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    fn app(dir: &tempfile::TempDir) -> Arc<Infrasonic> {
+        let path = |p: &str| dir.path().join(p).to_string_lossy().into_owned();
+        Infrasonic::with_null_output(path("data"), path("cache"), 50.0).expect("app")
+    }
+
+    /// A port that counts the connections it gets, and closes them.
+    fn counting_port() -> (u16, Arc<AtomicUsize>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let count = Arc::new(AtomicUsize::new(0));
+        let counted = count.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                counted.fetch_add(1, Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+        (port, count)
+    }
+
+    #[test]
+    fn nothing_goes_to_tvs_in_a_network_that_is_not_allowed() {
+        let dir = tempfile::tempdir().expect("dir");
+        let app = app(&dir);
+        // Off until the app says otherwise.
+        assert!(app.network_allowed().is_err());
+        let (port, connections) = counting_port();
+        write_tvs(&app, &[("tv", false, false)]);
+        let listener: Arc<dyn RemoteListener> = Arc::new(Ignore);
+
+        // Until the app said where it is, nothing goes out: not a pairing, not a connection.
+        let paired = app.rt.block_on(app.remote_pair(
+            "127.0.0.1".into(),
+            port,
+            "123456".into(),
+            "Phone".into(),
+            None,
+        ));
+        assert!(matches!(paired, Err(TvError::Invalid { .. })), "{paired:?}");
+        let connected = app.rt.block_on(app.remote_connect(
+            "tv".into(),
+            "127.0.0.1".into(),
+            port,
+            listener.clone(),
+        ));
+        assert!(matches!(connected, Err(TvError::Invalid { .. })));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(connections.load(Ordering::SeqCst), 0);
+
+        // Allowed, the phone tries (and fails here, as nothing answers like a TV).
+        app.remote_set_network_allowed(true);
+        let connected =
+            app.rt
+                .block_on(app.remote_connect("tv".into(), "127.0.0.1".into(), port, listener));
+        assert!(connected.is_err());
+        wait_for(|| connections.load(Ordering::SeqCst) == 1);
+
+        // Nor does the relay open for a TV before then; allowed, only the closed connection stops it here.
+        let closed = Arc::new(TvRemote {
+            tv: "tv".into(),
+            connection: Mutex::new(None),
+        });
+        app.remote_set_network_allowed(false);
+        let refused = app.clone().remote_use_relay(closed.clone());
+        assert!(
+            matches!(&refused, Err(TvError::Invalid { reason }) if reason.contains("network")),
+            "{refused:?}"
+        );
+        let refused = app.clone().remote_use_library(closed.clone());
+        assert!(matches!(&refused, Err(TvError::Invalid { reason }) if reason.contains("network")));
+        app.remote_set_network_allowed(true);
+        let refused = app.clone().remote_use_relay(closed);
+        assert!(
+            matches!(&refused, Err(TvError::Invalid { reason }) if reason.contains("closed")),
+            "{refused:?}"
+        );
+
+        // Leaving the network closes the relay, which stays switched on for the next one.
+        app.rt
+            .block_on(app.clone().relay_start(0))
+            .expect("relay on");
+        app.remote_set_network_allowed(false);
+        assert!(app.relay_running());
+        assert_eq!(app.relay_port(), None);
+    }
+
+    #[test]
+    fn what_a_tv_may_have_is_kept_with_it_and_goes_with_it() {
+        let dir = tempfile::tempdir().expect("dir");
+        let app = app(&dir);
+        // A file from before: TVs without what they were allowed.
+        let file = app.data_dir.join(TVS_FILE);
+        std::fs::create_dir_all(file.parent().expect("dir")).expect("mkdir");
+        std::fs::write(
+            &file,
+            r#"[{"id":"a","name":"Living room","phone":"p1","token":"t1"},{"id":"b","name":"Kitchen","phone":"p2","token":"t2"}]"#,
+        )
+        .expect("write");
+        let tvs = app.remote_tvs();
+        assert_eq!(tvs.len(), 2);
+        assert!(tvs.iter().all(|t| !t.relay && !t.library));
+
+        app.remote_allow_tv("a".into(), Some(true), None)
+            .expect("relay");
+        app.remote_allow_tv("a".into(), None, Some(true))
+            .expect("library");
+        app.remote_allow_tv("b".into(), None, Some(true))
+            .expect("library");
+        app.remote_allow_tv("b".into(), None, Some(false))
+            .expect("not");
+        let tvs = app.remote_tvs();
+        assert_eq!(
+            tvs,
+            vec![
+                PairedTv {
+                    id: "a".into(),
+                    name: "Living room".into(),
+                    relay: true,
+                    library: true
+                },
+                PairedTv {
+                    id: "b".into(),
+                    name: "Kitchen".into(),
+                    relay: false,
+                    library: false
+                },
+            ]
+        );
+        // The connection's part is still there.
+        assert_eq!(app.stored_tvs()[0].tv.phone, "p1");
+        assert!(app.remote_allow_tv("c".into(), Some(true), None).is_err());
+
+        app.remote_forget_tv("a".into()).expect("forget");
+        assert_eq!(app.remote_tvs().len(), 1);
+    }
+
+    fn write_tvs(app: &Infrasonic, tvs: &[(&str, bool, bool)]) {
+        let tvs: Vec<StoredTv> = tvs
+            .iter()
+            .map(|&(id, relay, library)| StoredTv {
+                tv: remote::PairedTv {
+                    id: id.into(),
+                    name: id.into(),
+                    phone: "phone".into(),
+                    token: remote::wire::Secret("token".into()),
+                },
+                relay,
+                library,
+            })
+            .collect();
+        app.store_tvs(&tvs).expect("store");
+    }
+
+    fn wait_for(condition: impl Fn() -> bool) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !condition() {
+            assert!(std::time::Instant::now() < end, "waited in vain");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    struct Ignore;
+
+    impl RemoteListener for Ignore {
+        fn on_remote_event(&self, _: RemoteEvent) {}
     }
 }

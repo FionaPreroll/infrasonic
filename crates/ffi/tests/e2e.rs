@@ -562,6 +562,16 @@ fn tv_and_phone(
     let port = block(tv.clone().tv_start("Living room".into(), 0, events.clone())).expect("start");
     let phone = app(dir, 1.0);
     let code = tv.tv_open_pairing().expect("code");
+    // Until the app says the phone may talk to TVs where it is, nothing reaches the TV: its
+    // pairing stays open for the same code.
+    let refused =
+        block(phone.remote_pair("127.0.0.1".into(), port, code.clone(), "Pixel".into(), None));
+    assert!(
+        matches!(&refused, Err(TvError::Invalid { reason }) if reason.contains("network")),
+        "{refused:?}"
+    );
+    assert!(tv.tv_phones().is_empty());
+    phone.remote_set_network_allowed(true);
     let paired = block(phone.remote_pair("127.0.0.1".into(), port, code, "Pixel".into(), None))
         .expect("pair");
     assert_eq!(paired.name, "Living room");
@@ -706,6 +716,7 @@ fn the_tv_shows_a_pairing_link() {
 
     // The phone pairs from the link and with that TV only.
     let phone = app(&dir, 1.0);
+    phone.remote_set_network_allowed(true);
     let paired = block(phone.remote_pair(
         read.address,
         read.port,

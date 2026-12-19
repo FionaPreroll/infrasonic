@@ -37,9 +37,15 @@ player on GitHub Pages and `:snapshot`) as soon as they are on `main`.
   address in that network, takes TLS only from that TV (for IPv6 from its network; a token is
   needed all the same) and closes when the phone leaves the network. The phone looks for TVs,
   connects to them and opens the relay only in Wi-Fi networks the user knows (pairing adds the
-  one it happens in) or allowed after a question; in any other network, and on mobile data, it
-  sends nothing to TVs and listens for nothing. A Wi-Fi is known by its name, which Android gives
-  only with the location permission; without it every Wi-Fi asks. A TV gets the relay or the
+  one it happens in) or allowed after a question. A pairing the user starts, also from a TV's QR
+  code, is that question answered: it allows the network the TV is reached through, and takes
+  that back if it fails. In any other network, and on mobile data, it
+  sends nothing to TVs and listens for nothing. The Rust library refuses pairing, connections
+  and the relay itself there, whoever asks. A Wi-Fi is known by its name, which Android gives
+  only with the location permission; without it every Wi-Fi asks. Only a Wi-Fi with a password
+  (not one with OWE, "enhanced open", which lets anyone in) is known for good: anyone can open one of the same name, so an open one is allowed only until
+  the phone leaves it, also after pairing there. What a TV was allowed (the relay, the music on
+  the phone) is kept with the TV and forgotten with it. A TV gets the relay or the
   music on the phone only after a tap on the phone, the first time for each TV. A pairing link
   from a QR code is taken only with an address of a home network. The TV answers only devices
   of the home network, gives one device only two of its places for connections that have not
