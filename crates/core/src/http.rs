@@ -757,9 +757,17 @@ mod tests {
         assert!(cache.lookup("pinned", "pinned").is_some());
     }
 
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_song_streamed_with_a_cache_plays_from_the_growing_file() {
-        // A server that sends the first half of the song, and the rest once `go` says so.
+    /// A provider with a cache in `dir` for a server that sends the first 100 000 bytes of
+    /// [`body`] for the song "played", and the rest once the returned sender says so; the song
+    /// opened, and its first 100 000 bytes read.
+    async fn half_played(
+        dir: &std::path::Path,
+    ) -> (
+        Arc<AudioCache>,
+        tokio::sync::oneshot::Sender<()>,
+        Vec<u8>,
+        Box<dyn MediaSource>,
+    ) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}/", listener.local_addr().unwrap());
         let (go, wait) = tokio::sync::oneshot::channel::<()>();
@@ -785,15 +793,14 @@ mod tests {
             tokio::runtime::Handle::current(),
             StreamOptions::default(),
         );
-        let dir = tempfile::tempdir().unwrap();
-        let cache = Arc::new(AudioCache::new(dir.path(), dir.path(), "server", 1 << 30));
+        let cache = Arc::new(AudioCache::new(dir, dir, "server", 1 << 30));
         provider.set_cache(Some(cache.clone()));
         let track = Track {
             id: "played".into(),
             ..Track::default()
         };
         let mut reader = provider.open(&track).unwrap();
-        let (first, mut reader) = tokio::task::spawn_blocking(move || {
+        let (first, reader) = tokio::task::spawn_blocking(move || {
             let mut first = vec![0u8; 100_000];
             std::io::Read::read_exact(&mut reader, &mut first).map(|()| (first, reader))
         })
@@ -801,6 +808,23 @@ mod tests {
         .unwrap()
         .unwrap();
         assert!(first == body()[..100_000]);
+        (cache, go, first, reader)
+    }
+
+    async fn read_rest(mut reader: Box<dyn MediaSource>) -> Vec<u8> {
+        tokio::task::spawn_blocking(move || {
+            let mut rest = Vec::new();
+            std::io::Read::read_to_end(&mut reader, &mut rest).map(|_| rest)
+        })
+        .await
+        .unwrap()
+        .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_song_streamed_with_a_cache_plays_from_the_growing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, go, first, reader) = half_played(dir.path()).await;
         // What was heard is in the file the download writes, not only in memory.
         let part = std::fs::read_dir(dir.path().join("audio/server"))
             .unwrap()
@@ -809,13 +833,7 @@ mod tests {
             .expect("the file being written");
         assert!(std::fs::read(part.path()).unwrap() == first);
         go.send(()).unwrap();
-        let rest = tokio::task::spawn_blocking(move || {
-            let mut rest = Vec::new();
-            std::io::Read::read_to_end(&mut reader, &mut rest).map(|_| rest)
-        })
-        .await
-        .unwrap()
-        .unwrap();
+        let rest = read_rest(reader).await;
         assert!([first, rest].concat() == body());
         let mut cached = None;
         for _ in 0..500 {
@@ -826,6 +844,25 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert!(std::fs::read(cached.expect("cached")).unwrap() == body());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_song_plays_on_when_the_cache_is_turned_off_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, go, first, reader) = half_played(dir.path()).await;
+        cache.set_max_bytes(0);
+        go.send(()).unwrap();
+        let rest = read_rest(reader).await;
+        assert!([first, rest].concat() == body());
+        // Committed and evicted at once, or not kept: no song and no partial file stays.
+        for _ in 0..500 {
+            if cache.usage().files == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(cache.usage().files, 0);
+        assert!(cache.lookup("played", "raw").is_none());
     }
 
     #[tokio::test]
