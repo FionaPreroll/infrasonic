@@ -50,11 +50,7 @@ impl Desktop {
 
     /// The stations' lines, the one playing marked.
     pub(super) fn show_stations(&self) {
-        let playing = self
-            .now
-            .as_ref()
-            .map(|(id, _)| id.as_str())
-            .unwrap_or_default();
+        let playing = self.bar.now_id().unwrap_or_default();
         let lines: Vec<StationLine> = (self.stations.list.iter())
             .map(|s| StationLine {
                 id: s.id.as_str().into(),
@@ -183,7 +179,9 @@ impl Desktop {
 
     /// Whether a station plays: the player then has no previous, next or seeking.
     pub(super) fn live(&self) -> bool {
-        (self.now.as_ref()).is_some_and(|(id, _)| infrasonic_core::radio_url(id).is_some())
+        self.bar
+            .now_id()
+            .is_some_and(|id| infrasonic_core::radio_url(id).is_some())
     }
 
     /// Previous or next, unless a station plays: it has neither.
