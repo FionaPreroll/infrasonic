@@ -459,7 +459,7 @@ impl Desktop {
 
     /// The offline state of the album open: whether it can be kept, is downloading, or is kept.
     fn show_album_offline(&self, marks: &Marks, waiting: &[ss::Child]) {
-        let (Some(app), Some(album)) = (self.ui(), &self.album) else {
+        let (Some(app), Some(album)) = (self.ui(), self.album.open()) else {
             return;
         };
         let lib = app.global::<Library>();
@@ -533,7 +533,7 @@ impl Desktop {
 
     /// The album page's button: keep the album, stop its downloads, or ask whether it goes.
     pub fn album_keep(&mut self) {
-        let (Some(album), Some(app)) = (self.album.clone(), self.ui()) else {
+        let (Some(album), Some(app)) = (self.album.open().cloned(), self.ui()) else {
             return;
         };
         let catalogue = self.catalogue();

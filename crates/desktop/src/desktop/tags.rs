@@ -210,7 +210,7 @@ impl Desktop {
     pub fn edit_album_tags(&mut self) {
         let ids = self
             .album
-            .as_ref()
+            .open()
             .map(|a| a.song.iter().map(|s| s.id.clone()).collect())
             .unwrap_or_default();
         self.edit_tags(ids);
@@ -632,7 +632,7 @@ impl Desktop {
     /// (then the album of `song`), or the list.
     fn show_local_anew(&mut self, song: Option<&str>) {
         let Some(app) = self.ui() else { return };
-        let album = self.album.as_ref().map(|a| a.id.clone());
+        let album = self.album.open().map(|a| a.id.clone());
         if app.global::<Library>().get_view() == View::Album
             && let Some(id) = album.filter(|id| self.in_library(id))
         {
