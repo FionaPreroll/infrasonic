@@ -14,7 +14,7 @@ use infrasonic_core::settings::choices::{BIT_RATES, CACHE_MB, PRELOAD_SONGS};
 use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 
-use super::{Desktop, Msg, lines, song_row};
+use super::{Desktop, Msg, SONG_LISTS, lines, song_row};
 use crate::ui::{
     AlbumCard, AlbumRow, Ask, Group, KeptPlaylist, Library, Offline, OfflineLoad, Settings,
     SongRow, Songs, View,
@@ -424,7 +424,7 @@ impl Desktop {
 
     /// The offline state of the playlist open: whether it can be kept, is downloading, or is kept.
     fn show_playlist_offline(&self, marks: &Marks, waiting: &[ss::Child]) {
-        let (Some(app), Some(playlist)) = (self.ui(), &self.playlist) else {
+        let (Some(app), Some(playlist)) = (self.ui(), self.playlists.open()) else {
             return;
         };
         let lib = app.global::<Library>();
@@ -490,13 +490,8 @@ impl Desktop {
 
     /// Mark the songs kept and the one downloading in every list.
     fn mark_lists(&self, marks: &Marks) {
-        for rows in [
-            &self.album_songs,
-            &self.songs_model,
-            &self.found_songs,
-            &self.artist_songs,
-            &self.playlist_songs,
-        ] {
+        for source in SONG_LISTS {
+            let rows = self.list(source).1;
             for i in 0..rows.row_count() {
                 if let Some(mut row) = rows.row_data(i) {
                     let now = marks.of(&row.id);
@@ -565,7 +560,7 @@ impl Desktop {
     /// ask whether it goes.
     pub fn playlist_keep(&mut self) {
         let (Some(playlist), Some(app), Some(d), Some(cache)) = (
-            self.playlist.clone(),
+            self.playlists.open().cloned(),
             self.ui(),
             self.kept.downloads.clone(),
             self.session.cache(),
