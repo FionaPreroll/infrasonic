@@ -10,9 +10,10 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels the run of the one before. On main every run finishes, so
-# that each merge is checked and can move the rolling builds; GitHub keeps only the newest
-# waiting run behind the one in progress.
+# A new push to a pull request cancels the run of the one before. On main a run that started
+# finishes, so that it can move the rolling builds; of the merges that wait behind it GitHub keeps
+# only the newest, which then checks them all together. A merge followed quickly by another is
+# therefore not checked on its own.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -28,8 +29,40 @@ env:
   GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=5 -Dorg.gradle.internal.repository.initial.backoff=4000
 
 jobs:
+  # Which jobs a pull request needs, from the files it changes (scripts/ci-changes.sh). Pushes to
+  # main and runs by hand run everything. The job ci at the end is the one check to require.
+  changes:
+    name: What changed
+    runs-on: ubuntu-24.04
+    outputs:
+      lint: ${{ steps.areas.outputs.lint }}
+      test: ${{ steps.areas.outputs.test }}
+      e2e: ${{ steps.areas.outputs.e2e }}
+      web: ${{ steps.areas.outputs.web }}
+      android: ${{ steps.areas.outputs.android }}
+      app: ${{ steps.areas.outputs.app }}
+      crates: ${{ steps.areas.outputs.crates }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the merge commit of a pull request and main before it
+          persist-credentials: false
+      - id: areas
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD | sed 's/^/changed: /'
+            scripts/ci-changes.sh HEAD^1 HEAD | tee -a "$GITHUB_OUTPUT"
+          else
+            printf '%s=true\n' lint test e2e web android app crates | tee -a "$GITHUB_OUTPUT"
+          fi
+
   lint:
     name: Format and clippy
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,6 +89,8 @@ jobs:
 
   test:
     name: Test (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -77,17 +112,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # End-to-end tests skip themselves here; they run in the e2e job.
-      - run: cargo test --workspace
-        env:
-          # the desktop window at three widths, dark and light (crates/desktop)
-          INFRASONIC_SCREENSHOTS: ${{ runner.os == 'Linux' && format('{0}/target/desktop-screenshots', github.workspace) || '' }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && runner.os == 'Linux'
-        with:
-          name: desktop-screenshots
-          path: target/desktop-screenshots
-          retention-days: 14
+      # End-to-end tests skip themselves here. On Linux the e2e job runs every test, with the
+      # servers and coverage, so this job only builds there.
+      - if: runner.os != 'Linux'
+        run: cargo test --workspace
       # The build, commit and date the desktop player shows in About and compares with desktop-latest's version.json.
       - name: Release build
         shell: bash
@@ -115,6 +143,8 @@ jobs:
   # Every Rust test, the end-to-end ones included, measured for coverage and sent to Codecov.
   e2e:
     name: End-to-end (Navidrome, gonic)
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -136,6 +166,15 @@ jobs:
       - name: Server images
         run: scripts/e2e-servers.sh --pull
       - run: scripts/e2e-servers.sh cargo llvm-cov --workspace --lcov --output-path lcov.info
+        env:
+          # the desktop window at three widths, dark and light (crates/desktop)
+          INFRASONIC_SCREENSHOTS: ${{ github.workspace }}/target/desktop-screenshots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: desktop-screenshots
+          path: target/desktop-screenshots
+          retention-days: 14
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: lcov.info
@@ -146,6 +185,8 @@ jobs:
 
   web:
     name: Web player (${{ matrix.browser }})
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -218,6 +259,8 @@ jobs:
 
   android:
     name: Android build
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -247,6 +290,8 @@ jobs:
   # build through lint. The Rust library only for the emulator's ABI; android-release builds all.
   android-app:
     name: Android app (build, lint, tests, emulator)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -321,6 +366,8 @@ jobs:
   # release android-latest, for android-latest to sign and publish.
   android-release-apk:
     name: Android release APK (unsigned)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
@@ -392,7 +439,7 @@ jobs:
   android-latest:
     name: Android release android-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.android-release-apk.outputs.changed == 'true'
-    needs: [lint, test, web, android, android-app, android-release-apk, deny]
+    needs: [lint, test, e2e, web, android, android-app, android-release-apk, deny]
     runs-on: ubuntu-24.04
     environment: android-release
     permissions:
@@ -469,7 +516,7 @@ jobs:
   latest:
     name: Release ${{ matrix.tag }}
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [lint, test, deny]
+    needs: [lint, test, e2e, deny]
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -580,6 +627,8 @@ jobs:
   # as crates.io would get it (release.yml publishes them on a tag v*).
   crates:
     name: crates.io packages
+    needs: changes
+    if: needs.changes.outputs.crates == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -592,3 +641,16 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo publish --workspace --dry-run --locked
+
+  # The one check a pull request needs to be green: every job above passed or was not needed.
+  ci:
+    name: CI
+    if: always()
+    needs: [changes, lint, test, e2e, web, android, android-app, android-release-apk, workflows, deny, crates]
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          if grep -Eq '"(failure|cancelled)"' <<<"$RESULTS"; then exit 1; fi
