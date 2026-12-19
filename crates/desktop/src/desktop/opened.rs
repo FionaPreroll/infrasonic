@@ -16,7 +16,39 @@ use super::{Desktop, Msg};
 /// chosen, and each start hands its file over on its own.
 const GATHER: Duration = Duration::from_millis(400);
 
+/// Files handed to the player, to play once no more come; and whether some were, since it started. Nothing
+/// outside this module reaches its fields.
+#[derive(Debug, Default)]
+pub struct Opening {
+    files: Vec<PathBuf>,
+    opened: bool,
+    /// The number of the latest wait for more files.
+    asked: u64,
+}
+
+impl Opening {
+    /// Whether files were handed to the player since it started.
+    pub(super) fn opened(&self) -> bool {
+        self.opened
+    }
+}
+
+/// What comes back to the files handed to the player.
+#[derive(Debug)]
+pub enum OpenedMsg {
+    /// No more files came: play those handed over.
+    Now(u64),
+}
+
 impl Desktop {
+    pub(super) fn opened_msg(&mut self, msg: OpenedMsg) {
+        match msg {
+            OpenedMsg::Now(n) if n == self.opening.asked => self.open_now(),
+            // Another file came since.
+            OpenedMsg::Now(_) => {}
+        }
+    }
+
     /// Files and folders handed to the player: folders join the library; files play together once no more came
     /// for a moment.
     pub fn open_paths(&mut self, paths: Vec<PathBuf>) {
@@ -30,21 +62,21 @@ impl Desktop {
             return;
         }
         // The queue kept on the server does not come back over them.
-        self.opened = true;
-        self.opening.extend(files);
+        self.opening.opened = true;
+        self.opening.files.extend(files);
         self.asked.count += 1;
         let n = self.asked.count;
-        self.asked.open = n;
+        self.opening.asked = n;
         let to = self.to.clone();
         tokio::spawn(async move {
             tokio::time::sleep(GATHER).await;
-            let _ = to.send(Msg::OpenNow(n));
+            let _ = to.send(Msg::Opened(OpenedMsg::Now(n)));
         });
     }
 
     /// Play the files gathered, in the order of their names; their tags are read on a thread of their own.
-    pub(super) fn open_now(&mut self) {
-        let mut files = std::mem::take(&mut self.opening);
+    fn open_now(&mut self) {
+        let mut files = std::mem::take(&mut self.opening.files);
         files.sort();
         files.dedup();
         let library = Arc::clone(&self.library);

@@ -129,10 +129,10 @@ through MPRIS, Now Playing or SMTC (`media.rs`). Its tests drive the UI headless
 `crates/desktop`: a Slint window drawn with wgpu 30 on components of its own (`ui/`) and the
 design tokens. `desktop.rs` holds what the areas of the window share and the steps that run
 through several of them; an area with state of its own keeps it in a module under `desktop/`,
-its fields private to it, with its own messages and callbacks (`desktop/queue.rs`; the areas
-move there one by one, and those not moved yet still keep their state in `desktop.rs`); work
-that waits (the server, the library, covers) runs on a Tokio runtime and comes back as messages
-to the event loop, each with the number of the question it answers, so a late answer to an old
+its fields private to it, with its own messages and callbacks (`desktop/queue.rs`,
+`desktop/playlists.rs` and their siblings; `desktop/settings.rs` and `desktop/songs.rs` have
+code but no state); work that waits (the server, the library, covers) runs on a Tokio runtime
+and comes back as messages to the event loop, each with the number of the question it answers, so a late answer to an old
 question is dropped. The visualizer renders with Lactea into a ring of textures on the window's own GPU
 device (`visualizer.rs`), which Slint shows as images. Settings and servers are those of
 `config.toml`. Files the system opens with the player come as arguments, or on macOS as an
@@ -208,8 +208,13 @@ under a tag its paired phones recognize and a device that only listens does not)
 song and second; from then on the phone's player, notification, widget and volume keys control
 the TV. The phone can also relay its server to the TV, for a server only the phone reaches. The
 phone does any of this only in Wi-Fi networks the user knows or allowed (`remote/KnownNetworks.kt`):
-pairing adds the one it happens in, "Play on …" asks in another, and until then the discovery,
-the connections and the relay stay shut there.
+pairing (also from a TV's link) allows the network the TV is reached through (`forPairing`) and adds
+it if it has a password, "Play on …" asks in another, and until
+then the discovery, the connections and the relay stay shut there. The rule is one function
+(`isAllowed`); its answer goes to the Rust library (`remote_set_network_allowed`), which refuses
+pairing, connections and the relay while it is false. What each TV may have (the relay, the
+music on the phone) is kept with the TV in `remote/tvs.json`. The address rules (home network,
+same device) are in `crates/remote/src/net.rs`.
 
 **Visualizer.** The button in the player renders MilkDrop presets from what the engine plays, so
 it needs no microphone permission; also on a second screen (`Presentation`), as screensaver

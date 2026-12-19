@@ -2,14 +2,16 @@
 //! The keyboard shortcuts (UI-keys): each action's keys by default, those changed in Settings › Keyboard, kept in
 //! `[keys]` as `"desktop.<action>"` next to the terminal player's, and the key the window gets found as an action.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Weak;
 
 use infrasonic_core::config::KeyList;
 use slint::platform::Key;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::Desktop;
-use crate::ui::{KeyAction, KeyRow, Keys};
+use super::{Desktop, with};
+use crate::ui::{App, KeyAction, KeyRow, Keys};
 
 /// The context of the desktop player's entries in `[keys]`.
 pub const CONTEXT: &str = "desktop";
@@ -218,6 +220,31 @@ fn written(keys: &BTreeMap<String, KeyList>, map: &[Vec<Combo>]) -> BTreeMap<Str
 
 fn index(action: KeyAction) -> Option<usize> {
     ACTIONS.iter().position(|(a, _, _)| *a == action)
+}
+
+/// The window's keys found as actions, and Settings › Keyboard's callbacks.
+pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
+    let keys = app.global::<Keys>();
+    let w = on();
+    keys.on_find(move |text, shift| {
+        w.upgrade()
+            .and_then(|d| d.try_borrow().ok().map(|d| d.key_action(&text, shift)))
+            .unwrap_or(KeyAction::None)
+    });
+    let w = on();
+    keys.on_bind(move |action, text, shift| {
+        w.upgrade()
+            .and_then(|d| {
+                d.try_borrow_mut()
+                    .ok()
+                    .map(|mut d| d.bind_key(action, &text, shift))
+            })
+            .unwrap_or(false)
+    });
+    let w = on();
+    keys.on_reset(move |action| with(&w, move |d| d.reset_key(action)));
+    let w = on();
+    keys.on_reset_all(move || with(&w, |d| d.reset_keys()));
 }
 
 impl Desktop {

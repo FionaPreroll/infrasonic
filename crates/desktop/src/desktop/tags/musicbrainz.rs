@@ -6,9 +6,9 @@ use infrasonic_core::local::musicbrainz::{Release, Tags as MbTags};
 use infrasonic_library::Edit;
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
 
-use super::tags::COVER_SIDE;
-use super::{Desktop, Msg, join};
+use super::{COVER_SIDE, TagsMsg};
 use crate::covers::small;
+use crate::desktop::{Desktop, Msg, join};
 use crate::ui::{MbLine, MbRelease, MbState, Tags};
 
 impl Desktop {
@@ -34,7 +34,7 @@ impl Desktop {
         let mbz = self.musicbrainz.clone();
         let n = self.ask(
             async move { (mbz.search(&artist, &album).await).map_err(|e| e.to_string()) },
-            Msg::MbFound,
+            |n, r| Msg::Tags(TagsMsg::MbFound(n, r)),
         );
         let Some(e) = self.tags.as_mut() else { return };
         e.mb_asked = n;
@@ -100,7 +100,7 @@ impl Desktop {
                 let cover = mbz.cover(&release.id).await.ok().flatten();
                 Ok((tags, cover))
             },
-            Msg::MbRelease,
+            |n, r| Msg::Tags(TagsMsg::MbRelease(n, r)),
         );
         let Some(app) = self.ui() else { return };
         let Some(e) = self.tags.as_mut() else { return };

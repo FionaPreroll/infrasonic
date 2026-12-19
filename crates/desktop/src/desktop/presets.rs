@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Where the visualizer's presets come from (VIS-collection, VIS-zip): the starter presets built in, the full
 //! collection loaded from the Lactea fork's releases on request and kept in `visualizer/` in the data directory, and
-//! folders and ZIP archives of one's own, read where they are.
+//! folders and ZIP archives of one's own, read where they are. Its state is its own: nothing outside this module
+//! reaches its fields but the folders given on the command line.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Weak;
 use std::sync::Arc;
 
 use infrasonic_visualizer::bundle::{self, BundleIndex};
@@ -11,9 +14,9 @@ use infrasonic_visualizer::{Archive, Collections};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::vis::Vis;
-use super::{Desktop, Msg};
+use super::{Desktop, Msg, with};
 use crate::collection;
-use crate::ui::{CollectionRow, Vis as VisUi};
+use crate::ui::{App, CollectionRow, Vis as VisUi};
 
 /// The most collections of one's own.
 const MAX_OWN: usize = 64;
@@ -55,6 +58,23 @@ pub struct Presets {
     job: Option<tokio::task::AbortHandle>,
     /// The reads of the presets so far: only the latest one gives the visualizer its presets, one at a time.
     reads: Arc<parking_lot::Mutex<u64>>,
+}
+
+/// The callbacks of the collections: load or remove the full one, add or remove one's own.
+pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
+    let vis = app.global::<VisUi>();
+    let w = on();
+    vis.on_load_collection(move || with(&w, |d| d.load_newest_collection()));
+    let w = on();
+    vis.on_remove_collection(move || with(&w, |d| d.remove_collection()));
+    let w = on();
+    vis.on_pick_collection(move |zip| with(&w, move |d| d.pick_collection(zip)));
+    let w = on();
+    vis.on_remove_own_collection(move |i| {
+        with(&w, move |d| {
+            d.remove_own_collection(usize::try_from(i).unwrap_or(usize::MAX))
+        })
+    });
 }
 
 impl Desktop {
@@ -128,7 +148,7 @@ impl Desktop {
         }
     }
 
-    pub fn handle_presets(&mut self, msg: PresetsMsg) {
+    pub(super) fn presets_msg(&mut self, msg: PresetsMsg) {
         match msg {
             PresetsMsg::Read(starter, full, counts) => {
                 self.refresh_presets();

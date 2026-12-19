@@ -580,8 +580,8 @@
     <string name="known_network_allowed">Allowed by you on %1$s</string>
     <string name="known_network_connected">connected</string>
     <string name="known_network_remove">Remove %1$s</string>
-    <string name="known_networks_none">None yet: pairing with a TV adds the Wi-Fi you are in. In any other Wi-Fi the phone does not listen and does not look for TVs until you allow it there.</string>
-    <string name="known_networks_hint">Pairing adds the Wi-Fi you are in. In any other Wi-Fi the phone does not listen and does not look for TVs until you allow it there.</string>
+    <string name="known_networks_none">None yet: pairing with a TV adds the Wi-Fi you are in, if it has a password. In any other Wi-Fi the phone does not listen and does not look for TVs until you allow it there.</string>
+    <string name="known_networks_hint">Pairing adds the Wi-Fi you are in, if it has a password. In any other Wi-Fi the phone does not listen and does not look for TVs until you allow it there.</string>
     <string name="wifi_names">Recognize Wi-Fi names</string>
     <string name="wifi_names_granted">Location access allowed. infrasonic only reads the Wi-Fi\'s name with it.</string>
     <string name="wifi_names_location_off">Location is switched off, so Android does not tell the Wi-Fi\'s name: the phone asks in every Wi-Fi.</string>
@@ -597,6 +597,8 @@
     <string name="unknown_network_unnamed">Android does not tell this Wi-Fi\'s name. Should your phone look for your TVs here and pass music on to them?</string>
     <string name="unknown_network_hint">The phone then answers only paired TVs. Other devices in this Wi-Fi see no open way in.</string>
     <string name="unknown_network_remember">Remember this Wi-Fi</string>
+    <string name="unknown_network_open">This Wi-Fi has no password: anyone can open one of the same name, so the phone allows it only until you leave it.</string>
+    <string name="unknown_network_unsure">Android has not told yet whether this Wi-Fi has a password. Until it does, the phone can allow it only until you leave it.</string>
     <string name="unknown_network_for_now">Only until I leave this Wi-Fi</string>
     <string name="unknown_network_deny">Don\'t allow</string>
     <string name="no_local_network">Not in a Wi-Fi: TVs are reached only in the same Wi-Fi.</string>

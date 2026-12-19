@@ -842,12 +842,12 @@ known_network_allowed = ["Allowed by you on %1$s", "Von dir erlaubt am %1$s"]
 known_network_connected = ["connected", "verbunden"]
 known_network_remove = ["Remove %1$s", "%1$s entfernen"]
 known_networks_none = [
-    "None yet: pairing with a TV adds the Wi-Fi you are in. In any other Wi-Fi the phone does not listen and does not look for TVs until you allow it there.",
-    "Noch keins: Koppeln mit einem TV trägt das WLAN ein, in dem du gerade bist. In jedem anderen WLAN lauscht das Handy nicht und sucht keine TVs, bis du es dort erlaubst.",
+    "None yet: pairing with a TV adds the Wi-Fi you are in, if it has a password. In any other Wi-Fi the phone does not listen and does not look for TVs until you allow it there.",
+    "Noch keins: Koppeln mit einem TV trägt das WLAN ein, in dem du gerade bist, wenn es ein Passwort hat. In jedem anderen WLAN lauscht das Handy nicht und sucht keine TVs, bis du es dort erlaubst.",
 ]
 known_networks_hint = [
-    "Pairing adds the Wi-Fi you are in. In any other Wi-Fi the phone does not listen and does not look for TVs until you allow it there.",
-    "Koppeln trägt das WLAN ein, in dem du gerade bist. In jedem anderen WLAN lauscht das Handy nicht und sucht keine TVs, bis du es dort erlaubst.",
+    "Pairing adds the Wi-Fi you are in, if it has a password. In any other Wi-Fi the phone does not listen and does not look for TVs until you allow it there.",
+    "Koppeln trägt das WLAN ein, in dem du gerade bist, wenn es ein Passwort hat. In jedem anderen WLAN lauscht das Handy nicht und sucht keine TVs, bis du es dort erlaubst.",
 ]
 wifi_names = ["Recognize Wi-Fi names", "WLAN-Namen erkennen"]
 wifi_names_granted = [
@@ -888,6 +888,14 @@ unknown_network_hint = [
     "Das Handy antwortet dann nur gekoppelten TVs. Andere Geräte in diesem WLAN sehen keinen offenen Zugang.",
 ]
 unknown_network_remember = ["Remember this Wi-Fi", "Dieses WLAN merken"]
+unknown_network_open = [
+    "This Wi-Fi has no password: anyone can open one of the same name, so the phone allows it only until you leave it.",
+    "Dieses WLAN hat kein Passwort: Jeder kann eines mit demselben Namen aufmachen, daher erlaubt das Handy es nur, bis du es verlässt.",
+]
+unknown_network_unsure = [
+    "Android has not told yet whether this Wi-Fi has a password. Until it does, the phone can allow it only until you leave it.",
+    "Android hat noch nicht gesagt, ob dieses WLAN ein Passwort hat. Bis dahin kann das Handy es nur erlauben, bis du es verlässt.",
+]
 unknown_network_for_now = ["Only until I leave this Wi-Fi", "Nur bis ich das WLAN verlasse"]
 unknown_network_deny = ["Don't allow", "Nicht erlauben"]
 no_local_network = [
