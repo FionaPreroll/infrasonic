@@ -307,7 +307,7 @@ private fun MutableList<Setting>.clearing(@StringRes title: Int, @StringRes conf
     }
 }
 
-/** Devices: on a phone the relay for TVs and the TVs it knows; on a TV the phones that work it. */
+/** Devices: on a phone the relay for TVs, the Wi-Fi networks it talks to TVs in and the TVs it knows; on a TV the phones that work it. */
 @Composable
 internal fun deviceSettings(): List<Setting> {
     val context = LocalContext.current
@@ -319,6 +319,7 @@ internal fun deviceSettings(): List<Setting> {
                 val on by RelayService.isRunning.collectAsState()
                 Toggle(relay, hint, on) { if (it) RelayService.start(context) else RelayService.stop(context) }
             }
+            knownNetworks()
             val tvs by Graph.tv.tvs.collectAsState()
             tvs.forEach { tv ->
                 row(tv.name) {

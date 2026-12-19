@@ -203,7 +203,10 @@ local network (mDNS, `_infrasonic._tcp`; with its name only while pairing is ope
 under a tag its paired phones recognize and a device that only listens does not) and pairs a phone with a code, a QR code
 (`infrasonic://tv?…`) or the address typed in. "Play on …" hands the TV the queue at the same
 song and second; from then on the phone's player, notification, widget and volume keys control
-the TV. The phone can also relay its server to the TV, for a server only the phone reaches.
+the TV. The phone can also relay its server to the TV, for a server only the phone reaches. The
+phone does any of this only in Wi-Fi networks the user knows or allowed (`remote/KnownNetworks.kt`):
+pairing adds the one it happens in, "Play on …" asks in another, and until then the discovery,
+the connections and the relay stay shut there.
 
 **Visualizer.** The button in the player renders MilkDrop presets from what the engine plays, so
 it needs no microphone permission; also on a second screen (`Presentation`), as screensaver
