@@ -117,9 +117,10 @@ impl Desktop {
 
     /// Share the songs picked.
     pub fn share_picked(&mut self) {
+        let catalogue = self.catalogue();
         let ids = (self.picked_songs().into_iter())
             .map(|s| s.id)
-            .filter(|id| self.catalogue().can(id).list)
+            .filter(|id| catalogue.can(id).list)
             .collect();
         self.share(ids);
     }
