@@ -5,13 +5,13 @@
 //! since are left alone.
 
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
 use infrasonic_core::catalogue::Source as Where;
-use infrasonic_core::diagnostics::{self, Journal, format_time, now_ms};
+use infrasonic_core::diagnostics::Journal;
 use infrasonic_core::engine::output::OutputFactory;
 use infrasonic_core::engine::scope::Scope;
 use infrasonic_core::engine::{Command, Event, Snapshot};
@@ -48,6 +48,7 @@ mod queue;
 mod radio;
 mod search;
 mod server_folders;
+mod servers;
 mod shares;
 mod tags;
 mod vis;
@@ -55,11 +56,10 @@ mod vis;
 use crate::about;
 use crate::covers::{Covers, Pixels};
 use crate::media::{Media, MediaAction};
-use crate::server::{Checked, Field, Form};
 use crate::ui::{
-    AlbumCard, AlbumRow, App, Ask, Comfort, Folders, Group, KeyAction, Keys, Library, LogLine,
-    Offline, Panel, Pick, Player, Podcasts, Queue, Radio, ServerRow, SettingHit, SettingIndex,
-    Settings, Shares, SongRow, Songs, Source, Tags, Theme, Update, View,
+    AlbumCard, AlbumRow, App, Ask, Comfort, Folders, Group, KeyAction, Keys, Library, Offline,
+    Panel, Pick, Player, Podcasts, Queue, Radio, SettingHit, SettingIndex, Settings, Shares,
+    SongRow, Songs, Source, Tags, Theme, View,
 };
 use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
 use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
@@ -81,9 +81,6 @@ type SongListMut<'a> = (Option<&'a mut Vec<ss::Child>>, &'a Rc<VecModel<SongRow>
 
 /// The output device that opens: the one chosen in the settings, `None` for the system's.
 pub type Device = Arc<Mutex<Option<String>>>;
-/// How often a scan on the server is asked about while it runs.
-const SCAN_POLL: Duration = Duration::from_secs(2);
-
 /// What the player's threads and the server's answers send to the UI thread. `asked` is the number of the
 /// question.
 #[derive(Debug)]
@@ -96,8 +93,8 @@ pub enum Msg {
     Folder(Option<PathBuf>),
     /// The folder picked to leave out of the library.
     Exclude(Option<PathBuf>),
-    /// The server answered on connecting.
-    Connected(u64, Result<ss::ServerInfo, String>),
+    /// For the servers, the server form and About.
+    Servers(servers::ServersMsg),
     /// For the album lists and the songs.
     Lists(lists::ListsMsg),
     /// For the album page.
@@ -112,18 +109,12 @@ pub enum Msg {
     Open(Vec<PathBuf>),
     /// No more files came: play those handed over.
     OpenNow(u64),
-    /// How far the server's scan is.
-    ServerScan(u64, Result<ss::ScanStatus, String>),
     /// For the queue and the lyrics.
     Queue(queue::QueueMsg),
     /// A media key, or the system's player widget.
     Media(MediaAction),
-    /// The server of the form answered; keep it where `true`.
-    Checked(u64, bool, Box<Result<Checked, (Field, String)>>),
     /// The system's output devices, by name.
     Devices(Vec<String>),
-    /// The build of desktop-latest.
-    Release(u64, Result<about::Release, String>),
     /// For the playlists.
     Playlists(playlists::PlaylistsMsg),
     /// The downloads moved on.
@@ -150,7 +141,6 @@ pub enum Msg {
     MbRelease(u64, Result<(MbTags, Option<Vec<u8>>), String>),
     /// A page of the server's folders.
     ServerFolder(u64, Result<server_folders::ServerPage, String>),
-    Can(String, Can),
     Stations(u64, Result<Vec<ss::InternetRadioStation>, String>),
     StationsChanged(Result<(), String>),
     Shares(u64, Result<Vec<ss::Share>, String>),
@@ -181,22 +171,10 @@ struct Server {
 }
 
 /// The numbers of the latest questions; answers to older ones are left alone.
-/// What the server has besides music.
-#[derive(Debug, Clone, Copy)]
-pub struct Can {
-    podcasts: bool,
-    radio: bool,
-    shares: bool,
-}
-
 #[derive(Debug, Default)]
 struct Asked {
     count: u64,
-    connect: u64,
     list: u64,
-    scan: u64,
-    form: u64,
-    release: u64,
     choices: u64,
     open: u64,
 }
@@ -238,7 +216,6 @@ pub struct Desktop {
     scanning: bool,
     /// A folder was added while the library was read: read it again afterwards.
     scan_again: bool,
-    server_scanning: bool,
     /// Files handed to the player, to play once no more come; and whether some were, since it started.
     opening: Vec<PathBuf>,
     opened: bool,
@@ -250,9 +227,8 @@ pub struct Desktop {
     pub media: Option<Media>,
     /// Passwords go to the system's keyring; else, as in tests, into the configuration file.
     pub keyring: bool,
-    /// The address the server form checked last and the certificate it saw there: saving trusts
-    /// that one.
-    form_seen: Option<(String, String)>,
+    /// The server form, the server's scan, and the questions to the server and for updates.
+    servers: servers::Servers,
     /// The output device the player's output opens, where it can change; and the system's devices.
     pub device: Option<Device>,
     devices: Vec<String>,
@@ -333,14 +309,13 @@ impl Desktop {
             found: search::Found::default(),
             scanning: false,
             scan_again: false,
-            server_scanning: false,
             opening: Vec::new(),
             opened: false,
             queue: queue::QueueView::default(),
             bar: player::PlayerBar::default(),
             media: None,
             keyring: true,
-            form_seen: None,
+            servers: servers::Servers::default(),
             device: None,
             devices: Vec::new(),
             journal: Arc::default(),
@@ -389,7 +364,7 @@ impl Desktop {
             Msg::Folder(Some(path)) => self.add_folder(path),
             Msg::Exclude(Some(path)) => self.exclude_folder(path),
             Msg::Folder(None) | Msg::Exclude(None) => {}
-            Msg::Connected(n, r) if n == self.asked.connect => self.connected(r),
+            Msg::Servers(m) => self.servers_msg(m),
             Msg::Lists(m) => self.lists_msg(m),
             Msg::Album(m) => self.album_msg(m),
             Msg::Artists(m) => self.artists_msg(m),
@@ -398,10 +373,7 @@ impl Desktop {
             Msg::Open(paths) => self.open_paths(paths),
             Msg::OpenNow(n) if n == self.asked.open => self.open_now(),
             Msg::Play(Err(e)) => tracing::warn!("cannot play: {e}"),
-            Msg::ServerScan(n, r) if n == self.asked.scan => self.server_scanned(r),
-            Msg::Checked(n, keep, r) if n == self.asked.form => self.checked(keep, *r),
             Msg::Queue(m) => self.queue_msg(m),
-            Msg::Release(n, r) if n == self.asked.release => self.show_release(r),
             Msg::Presets(m) => self.handle_presets(m),
             Msg::Unplayable(title, damaged) => self.unplayable(title, damaged),
             Msg::Playlists(m) => self.playlists_msg(m),
@@ -421,7 +393,6 @@ impl Desktop {
             Msg::MbFound(n, r) => self.mb_found(n, r),
             Msg::MbRelease(n, r) => self.mb_release(n, r),
             Msg::ServerFolder(n, r) if n == self.asked.list => self.server_folder(r),
-            Msg::Can(server, can) => self.can(&server, can),
             Msg::Stations(n, r) if n == self.asked.list => self.stations_came(r),
             Msg::StationsChanged(r) => self.stations_changed(r),
             Msg::Shares(n, r) if n == self.asked.list => self.shares_came(r),
@@ -543,13 +514,10 @@ impl Desktop {
         self.send_eq();
         self.open_offline();
         self.show_comfort();
-        self.server_scanning = false;
+        self.servers.forget_scan();
         self.playlists.forget();
         if let Some(c) = client {
-            self.asked.connect = self.ask(
-                async move { c.connect().await.map_err(|e| e.to_string()) },
-                Msg::Connected,
-            );
+            self.ask_connect(c);
         }
         let Some(app) = self.ui() else { return };
         let lib = app.global::<Library>();
@@ -614,166 +582,6 @@ impl Desktop {
             .then(|| Arc::clone(&self.session))
     }
 
-    /// Ask what the server has besides music, as some servers have no podcasts or stations: their sections show
-    /// only where it has them.
-    fn probe(&mut self) {
-        let (Some(c), Some(server)) = (self.client(), self.server.as_ref()) else {
-            return;
-        };
-        let name = server.name.clone();
-        self.ask(
-            async move {
-                Can {
-                    podcasts: c.get_podcasts(false, None).await.is_ok(),
-                    radio: c.get_internet_radio_stations().await.is_ok(),
-                    shares: c.get_shares().await.is_ok(),
-                }
-            },
-            move |_, can| Msg::Can(name, can),
-        );
-    }
-
-    fn can(&mut self, server: &str, can: Can) {
-        if self.server.as_ref().is_some_and(|s| s.name == server)
-            && let Some(app) = self.ui()
-        {
-            app.global::<Podcasts>().set_can(can.podcasts);
-            app.global::<Radio>().set_can(can.radio);
-            app.global::<Shares>().set_can(can.shares);
-            app.global::<Songs>().set_can_share(can.shares);
-            self.show_nav();
-        }
-    }
-
-    fn connected(&mut self, r: Result<ss::ServerInfo, String>) {
-        let (Some(server), Some(app)) = (self.server.as_mut(), self.app.upgrade()) else {
-            return;
-        };
-        match r {
-            Ok(info) => {
-                server.kind = [info.server_type, info.server_version]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let client = server.client.clone();
-                if self.config.playback.sync_queue
-                    && !self.opened
-                    && self.session.snapshot().queue.is_empty()
-                {
-                    let session = Arc::clone(&self.session);
-                    tokio::spawn(async move {
-                        if let Err(e) = session.load_play_queue().await {
-                            tracing::warn!("cannot load the queue from the server: {e}");
-                        }
-                    });
-                }
-                self.asked.scan = self.ask(
-                    async move { client.get_scan_status().await.map_err(|e| e.to_string()) },
-                    Msg::ServerScan,
-                );
-                self.probe();
-            }
-            Err(e) => {
-                tracing::warn!("the server does not answer: {e}");
-                app.global::<Library>().set_problem(true);
-            }
-        }
-        self.show_servers(&app);
-    }
-
-    fn show_servers(&self, app: &App) {
-        let s = app.global::<Settings>();
-        let current = self.server.as_ref().map(|s| s.name.as_str());
-        s.set_servers(ModelRc::new(VecModel::from(
-            self.config
-                .profiles
-                .iter()
-                .map(|(name, p)| ServerRow {
-                    name: name.as_str().into(),
-                    address: crate::server::address(p).into(),
-                    current: current == Some(name.as_str()),
-                })
-                .collect::<Vec<_>>(),
-        )));
-        s.set_server_kind(
-            self.server
-                .as_ref()
-                .map(|s| s.kind.as_str())
-                .unwrap_or_default()
-                .into(),
-        );
-        s.set_server_scanning(self.server_scanning);
-        s.set_sync_queue(self.config.playback.sync_queue);
-        s.set_scrobble(self.config.playback.scrobble);
-        s.set_anonymize(self.config.troubleshooting.anonymize_file_names);
-        let lib = app.global::<Library>();
-        lib.set_empty(
-            self.server.is_none()
-                && self.config.local.folders.is_empty()
-                && self.library.is_empty(),
-        );
-        lib.set_server(self.server.is_some());
-        app.global::<Queue>().set_can_save(self.server.is_some());
-        app.global::<Songs>().set_server(self.server.is_some());
-        s.set_with_server(self.server.is_some());
-        lib.set_server_name(current.unwrap_or_default().into());
-    }
-
-    /// The `i`th profile, or none.
-    fn profile_name(&self, i: i32) -> Option<String> {
-        usize::try_from(i)
-            .ok()
-            .and_then(|i| self.config.profiles.keys().nth(i).cloned())
-    }
-
-    pub fn choose_server(&mut self, i: i32) {
-        let name = self.profile_name(i);
-        self.choose(name);
-    }
-
-    /// Ask the server to read its music folders again.
-    pub fn rescan_server(&mut self) {
-        let Some(c) = self.client() else { return };
-        self.asked.scan = self.ask(
-            async move { c.start_scan().await.map_err(|e| e.to_string()) },
-            Msg::ServerScan,
-        );
-    }
-
-    fn server_scanned(&mut self, r: Result<ss::ScanStatus, String>) {
-        let was = self.server_scanning;
-        let status = match r {
-            Ok(s) => s,
-            Err(e) => {
-                tracing::warn!("no scan status: {e}");
-                ss::ScanStatus::default()
-            }
-        };
-        self.server_scanning = status.scanning;
-        if let Some(app) = self.ui() {
-            let s = app.global::<Settings>();
-            s.set_server_scanning(status.scanning);
-            s.set_server_songs(status.count.map_or(-1, |n| n.min(i32::MAX as u64) as i32));
-        }
-        if status.scanning {
-            if let Some(c) = self.client() {
-                self.asked.scan = self.ask(
-                    async move {
-                        tokio::time::sleep(SCAN_POLL).await;
-                        c.get_scan_status().await.map_err(|e| e.to_string())
-                    },
-                    Msg::ServerScan,
-                );
-            }
-        } else if was {
-            // The library changed: show it anew.
-            if let Listing::Albums(list) = *self.lists.listing() {
-                self.show_list(list);
-            }
-        }
-    }
-
     pub fn set_sync_queue(&mut self, on: bool) {
         self.config.playback.sync_queue = on;
         self.save();
@@ -788,246 +596,6 @@ impl Desktop {
     pub fn set_anonymize(&mut self, on: bool) {
         self.config.troubleshooting.anonymize_file_names = on;
         self.save();
-    }
-
-    /// The recent lines of the log, newest first.
-    pub fn show_log(&self) {
-        let Some(app) = self.ui() else { return };
-        let lines = self.journal.lines().into_iter().rev().map(|l| LogLine {
-            time: format_time(l.time)[11..19].into(),
-            level: match l.level {
-                tracing::Level::ERROR => 3,
-                tracing::Level::WARN => 2,
-                tracing::Level::INFO => 1,
-                _ => 0,
-            },
-            text: l.message.into(),
-        });
-        app.global::<Settings>()
-            .set_log(ModelRc::new(VecModel::from(lines.collect::<Vec<_>>())));
-    }
-
-    /// Write the error report for the developer beside the log file: the build, the system, the server, the
-    /// playback settings and the log, of earlier runs too; without paths if the settings say so.
-    pub fn save_report(&mut self) {
-        let dir = self
-            .journal
-            .file()
-            .and_then(|f| f.parent().map(Path::to_path_buf))
-            .unwrap_or_else(|| self.data_dir.clone());
-        let stamp = format_time(now_ms()).replace([' ', ':'], "-");
-        let path = dir.join(format!("infrasonic-report-{}.txt", &stamp[..19]));
-        let text = diagnostics::report(
-            &self.about(),
-            &[("Log", &self.journal.text())],
-            self.config.troubleshooting.anonymize_file_names,
-        );
-        let saved = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, text));
-        let Some(app) = self.ui() else { return };
-        let s = app.global::<Settings>();
-        match saved {
-            Ok(()) => {
-                s.set_report(path.to_string_lossy().as_ref().into());
-                s.set_report_problem("".into());
-            }
-            Err(e) => {
-                s.set_report("".into());
-                s.set_report_problem(e.to_string().into());
-            }
-        }
-    }
-
-    /// What the error report is about.
-    fn about(&self) -> String {
-        let p = &self.config.playback;
-        let streaming = match p.max_bit_rate {
-            0 => "original files".into(),
-            k => format!("{k} kbit/s {}", p.format),
-        };
-        let server = self
-            .server
-            .as_ref()
-            .map_or("none (the music on the computer)", |s| {
-                if s.kind.is_empty() {
-                    "not answered"
-                } else {
-                    &s.kind
-                }
-            });
-        format!(
-            "App: infrasonic {} (desktop player), build {}, commit {}, {}\nSystem: {} {}\nServer: {server}\n\
-             Local music: {} songs in {} folders\nStreaming: {streaming}\nOutput: {}\n",
-            about::VERSION,
-            about::BUILD.unwrap_or("–"),
-            about::COMMIT.unwrap_or("–"),
-            about::DATE.unwrap_or("–"),
-            std::env::consts::OS,
-            std::env::consts::ARCH,
-            self.library.len(),
-            self.config.local.folders.len(),
-            p.device.as_deref().unwrap_or("default"),
-        )
-    }
-
-    /// Ask desktop-latest for its build.
-    pub fn check_updates(&mut self) {
-        if let Some(app) = self.ui() {
-            app.global::<Settings>().set_update(Update::Checking);
-        }
-        self.asked.release = self.ask(about::latest(), Msg::Release);
-    }
-
-    fn show_release(&mut self, r: Result<about::Release, String>) {
-        let Some(app) = self.ui() else { return };
-        let s = app.global::<Settings>();
-        match r {
-            Ok(r) if about::build().is_some_and(|b| r.build > b) => {
-                s.set_update_build(r.build.to_string().into());
-                s.set_update(Update::Newer);
-            }
-            Ok(_) => s.set_update(Update::Current),
-            Err(e) => {
-                tracing::warn!("cannot look for an update: {e}");
-                s.set_update_problem(e.into());
-                s.set_update(Update::Failed);
-            }
-        }
-    }
-
-    /// Open the form for a new server, or for the `i`th.
-    pub fn open_form(&mut self, i: Option<i32>) {
-        let form = i
-            .and_then(|i| self.profile_name(i))
-            .and_then(|n| self.config.profiles.get(&n).map(|p| Form::of(&n, p)))
-            .unwrap_or_default();
-        let Some(app) = self.ui() else { return };
-        let s = app.global::<Settings>();
-        s.set_form_new(form.editing.is_none());
-        s.set_form_editing(form.editing.unwrap_or_default().into());
-        s.set_form_name(form.name.into());
-        s.set_form_url(form.url.into());
-        s.set_form_api_key(form.api_key);
-        s.set_form_user(form.user.into());
-        s.set_form_password(SharedString::new());
-        s.set_form_key(form.key.into());
-        s.set_form_self_signed(form.self_signed);
-        s.set_form_plain(form.plain);
-        s.set_form_problem(0);
-        s.set_form_server(SharedString::new());
-        s.set_form_certificate(SharedString::new());
-        s.set_form_busy(false);
-        s.set_form_open(true);
-        self.asked.form = 0;
-        self.form_seen = None;
-    }
-
-    /// Check the form's server; keep it if it answers, where `keep`.
-    pub fn check_form(&mut self, keep: bool) {
-        let Some(app) = self.ui() else { return };
-        let s = app.global::<Settings>();
-        let editing = s.get_form_editing().to_string();
-        let form = Form {
-            editing: (!s.get_form_new()).then_some(editing),
-            name: s.get_form_name().into(),
-            url: s.get_form_url().into(),
-            api_key: s.get_form_api_key(),
-            user: s.get_form_user().into(),
-            password: s.get_form_password().into(),
-            key: s.get_form_key().into(),
-            self_signed: s.get_form_self_signed(),
-            plain: s.get_form_plain(),
-            seen: (self.form_seen.as_ref())
-                .filter(|(url, _)| url == s.get_form_url().trim().trim_end_matches('/'))
-                .map(|(_, certificate)| certificate.clone()),
-        };
-        let kept = form
-            .editing
-            .as_ref()
-            .and_then(|n| self.config.profiles.get(n).cloned());
-        s.set_form_busy(true);
-        self.asked.form = self.ask(form.check(kept), move |n, r| {
-            Msg::Checked(n, keep, Box::new(r))
-        });
-    }
-
-    fn checked(&mut self, keep: bool, r: Result<Checked, (Field, String)>) {
-        let Some(app) = self.ui() else { return };
-        let s = app.global::<Settings>();
-        s.set_form_busy(false);
-        let c = match r {
-            Ok(c) => c,
-            Err((field, e)) => {
-                tracing::info!("the server does not take the form: {e}");
-                s.set_form_server(SharedString::new());
-                s.set_form_certificate(SharedString::new());
-                s.set_form_problem(match field {
-                    Field::Address => 1,
-                    Field::Login => 2,
-                    Field::Certificate => 3,
-                    Field::Other => 4,
-                });
-                return;
-            }
-        };
-        s.set_form_problem(0);
-        s.set_form_server(c.server.as_str().into());
-        // On first use the certificate seen is the one trusted from then on: shown, so that it can be
-        // compared with the server's before saving (someone in the middle would show their own).
-        let grouped = (c.profile.certificate.as_deref())
-            .map(crate::server::grouped_fingerprint)
-            .unwrap_or_default();
-        s.set_form_certificate(grouped.into());
-        if let Some(certificate) = &c.profile.certificate {
-            self.form_seen = Some((c.profile.url.clone(), certificate.clone()));
-        }
-        // A certificate trusted on first use is shown before it is saved; saving again pins it.
-        if !keep || c.first_use {
-            return;
-        }
-        let Checked {
-            name,
-            mut profile,
-            password,
-            ..
-        } = c;
-        if let Some(pw) = password.filter(|_| profile.password_command.is_none()) {
-            let stored = if self.keyring {
-                infrasonic_core::config::store_password(&profile, &pw)
-                    .inspect_err(|e| {
-                        tracing::warn!("no keyring, the password goes into the file: {e}")
-                    })
-                    .is_ok()
-            } else {
-                false
-            };
-            if !stored {
-                profile.password = Some(pw);
-            }
-        }
-        if !s.get_form_new() {
-            let old = s.get_form_editing().to_string();
-            self.config.profiles.remove(&old);
-        }
-        self.config.profiles.insert(name.clone(), profile);
-        s.set_form_open(false);
-        self.choose(Some(name));
-    }
-
-    /// Forget the `i`th server; the library comes from the folders alone if it was the one chosen.
-    pub fn remove_server(&mut self, i: i32) {
-        let Some(name) = self.profile_name(i) else {
-            return;
-        };
-        self.config.profiles.remove(&name);
-        if self.config.default_profile.as_ref() == Some(&name) {
-            self.config.default_profile = None;
-        }
-        self.save();
-        if self.server.as_ref().is_some_and(|s| s.name == name) {
-            self.choose(None);
-        } else if let Some(app) = self.ui() {
-            self.show_servers(&app);
-        }
     }
 
     // ------------------------------------------------------------------ library
@@ -2122,38 +1690,13 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     settings.on_remove_folder(move |i| with(&w, move |d| d.remove_folder(i as usize)));
     let w = on();
     settings.on_rescan(move || with(&w, |d| d.scan()));
-    let w = on();
-    settings.on_choose_server(move |i| with(&w, move |d| d.choose_server(i)));
-    let w = on();
-    settings.on_add_server(move || with(&w, |d| d.open_form(None)));
-    let w = on();
-    settings.on_edit_server(move |i| with(&w, move |d| d.open_form(Some(i))));
-    let w = on();
-    settings.on_remove_server(move |i| with(&w, move |d| d.remove_server(i)));
-    let w = on();
-    settings.on_check_server(move || with(&w, |d| d.check_form(false)));
-    let w = on();
-    settings.on_save_server(move || with(&w, |d| d.check_form(true)));
-    let w = on();
-    settings.on_rescan_server(move || with(&w, |d| d.rescan_server()));
+    servers::wire(app, &on);
     let w = on();
     settings.on_set_sync_queue(move |on| with(&w, move |d| d.set_sync_queue(on)));
     let w = on();
     settings.on_set_scrobble(move |on| with(&w, move |d| d.set_scrobble(on)));
     let w = on();
     settings.on_set_anonymize(move |on| with(&w, move |d| d.set_anonymize(on)));
-    let w = on();
-    settings.on_show_log(move || with(&w, |d| d.show_log()));
-    let w = on();
-    settings.on_save_report(move || with(&w, |d| d.save_report()));
-    let w = on();
-    settings.on_check_updates(move || with(&w, |d| d.check_updates()));
-    settings.on_open_report_folder(|path| {
-        if let Some(dir) = Path::new(path.as_str()).parent() {
-            about::open(dir);
-        }
-    });
-    settings.on_download_update(|| about::open(about::RELEASE_PAGE));
     // Settings open on the group the player has most to say about while there is no music.
     let d = this.borrow();
     if d.config.local.folders.is_empty() {
