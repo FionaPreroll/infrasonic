@@ -18,9 +18,8 @@ use infrasonic_core::engine::output::OutputFactory;
 use infrasonic_core::engine::output::OutputSpec;
 use infrasonic_core::engine::scope::{Scope, ScopeReader};
 use infrasonic_core::engine::spectrum::{Ballistics, Spectrum};
-use infrasonic_core::engine::{Command, Event, PlayState, QueueEntry, RepeatMode, Snapshot, Track};
+use infrasonic_core::engine::{Command, Event, PlayState, RepeatMode, Snapshot, Track};
 use infrasonic_core::local::{ArtistKind, LocalLibrary, Order, artist_kind};
-use infrasonic_core::lyrics::Lyrics;
 use infrasonic_core::offline::Run;
 use infrasonic_core::resume::ResumeStore;
 use infrasonic_core::scrobbles::ScrobbleStore;
@@ -44,6 +43,7 @@ mod offline;
 mod opened;
 mod podcasts;
 mod presets;
+mod queue;
 mod radio;
 mod server_folders;
 mod shares;
@@ -58,9 +58,8 @@ use crate::ui::{
     AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
     ArtistSizes, Ask, Comfort, EqChoice, EqPanel, Folders, GenreLine, GenreRow, Group, Jump,
     KeyAction, Keys, Library, LogLine, NowPlaying, Offline, Panel, Pick, Player, PlaylistCard,
-    PlaylistChoice, PlaylistInfo, PlaylistLine, Podcasts, Queue, QueueRow, Radio, Repeat,
-    ServerRow, SettingHit, SettingIndex, Settings, Shares, SongRow, Songs, Source, Tags, Theme,
-    Update, View,
+    PlaylistChoice, PlaylistInfo, PlaylistLine, Podcasts, Queue, Radio, Repeat, ServerRow,
+    SettingHit, SettingIndex, Settings, Shares, SongRow, Songs, Source, Tags, Theme, Update, View,
 };
 use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
 use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
@@ -126,8 +125,8 @@ pub enum Msg {
     OpenNow(u64),
     /// How far the server's scan is.
     ServerScan(u64, Result<ss::ScanStatus, String>),
-    /// The lyrics of the song playing, if there are any.
-    Lyrics(u64, Result<Option<Lyrics>, String>),
+    /// For the queue and the lyrics.
+    Queue(queue::QueueMsg),
     /// A media key, or the system's player widget.
     Media(MediaAction),
     /// The server of the form answered; keep it where `true`.
@@ -235,7 +234,6 @@ struct Asked {
     search: u64,
     scan: u64,
     form: u64,
-    lyrics: u64,
     release: u64,
     playlist: u64,
     choices: u64,
@@ -345,13 +343,8 @@ pub struct Desktop {
     /// Files handed to the player, to play once no more come; and whether some were, since it started.
     opening: Vec<PathBuf>,
     opened: bool,
-    /// The queue as last shown, the songs after the one playing, and their covers.
-    queue: Option<(Arc<Vec<QueueEntry>>, Option<usize>)>,
-    queue_rows: Rc<VecModel<QueueRow>>,
-    queue_covers: Vec<Option<String>>,
-    /// The lyrics shown and the song they are of.
-    lyrics: Option<Lyrics>,
-    lyrics_of: String,
+    /// The queue beside the page and the lyrics.
+    queue: queue::QueueView,
     /// The length of the song playing, and where it was moved to and when, until the engine is there.
     duration: Option<f64>,
     seeking: Option<(f64, std::time::Instant)>,
@@ -478,11 +471,7 @@ impl Desktop {
             server_scanning: false,
             opening: Vec::new(),
             opened: false,
-            queue: None,
-            queue_rows: Rc::default(),
-            queue_covers: Vec::new(),
-            lyrics: None,
-            lyrics_of: String::new(),
+            queue: queue::QueueView::default(),
             duration: None,
             seeking: None,
             now: None,
@@ -518,8 +507,7 @@ impl Desktop {
         lib.set_similar(ModelRc::from(Rc::clone(&d.similar)));
         lib.set_playlist_rows(ModelRc::from(Rc::clone(&d.playlist_lines)));
         lib.set_playlist_songs(ModelRc::from(Rc::clone(&d.playlist_songs)));
-        app.global::<Queue>()
-            .set_next(ModelRc::from(Rc::clone(&d.queue_rows)));
+        app.global::<Queue>().set_next(d.queue.rows());
         d.show_settings(app);
         d.show_nav();
         d.send_eq();
@@ -600,7 +588,7 @@ impl Desktop {
             Msg::Play(Err(e)) => tracing::warn!("cannot play: {e}"),
             Msg::ServerScan(n, r) if n == self.asked.scan => self.server_scanned(r),
             Msg::Checked(n, keep, r) if n == self.asked.form => self.checked(keep, *r),
-            Msg::Lyrics(n, r) if n == self.asked.lyrics => self.show_lyrics(r),
+            Msg::Queue(m) => self.queue_msg(m),
             Msg::Release(n, r) if n == self.asked.release => self.show_release(r),
             Msg::Presets(m) => self.handle_presets(m),
             Msg::Unplayable(title, damaged) => self.unplayable(title, damaged),
@@ -1632,15 +1620,7 @@ impl Desktop {
                 }
             }
         }
-        for (i, cover) in self.queue_covers.iter().enumerate() {
-            if let (Some(mut row), Some(_)) = (
-                self.queue_rows.row_data(i),
-                cover.as_deref().filter(|c| *c == id),
-            ) {
-                row.cover = image.clone();
-                self.queue_rows.set_row_data(i, row);
-            }
-        }
+        self.queue.card_cover(id, image);
         for line in self.artist_rows.iter().chain([&self.similar]) {
             for i in 0..line.row_count() {
                 if let Some(mut card) = line
@@ -3219,7 +3199,7 @@ impl Desktop {
 
     /// The engine's queue, for the tests.
     #[cfg(test)]
-    pub fn queued(&self) -> Arc<Vec<QueueEntry>> {
+    pub fn queued(&self) -> Arc<Vec<infrasonic_core::engine::QueueEntry>> {
         self.session.snapshot().queue
     }
 
@@ -3285,16 +3265,7 @@ impl Desktop {
             }
         }
         self.follow_queue(s);
-        let line = self
-            .lyrics
-            .as_ref()
-            .filter(|_| self.lyrics_of == id)
-            .and_then(|l| l.line_at((s.position * 1000.0) as i64))
-            .map_or(-1, |i| i as i32);
-        let queue = app.global::<Queue>();
-        if queue.get_line() != line {
-            queue.set_line(line);
-        }
+        self.follow_line(&app, &id, s);
         player.set_playing(matches!(s.state, PlayState::Playing | PlayState::Buffering));
         self.duration = s.duration;
         let duration = s.duration.unwrap_or(0.0);
@@ -3334,143 +3305,6 @@ impl Desktop {
             let settings = app.global::<Settings>();
             settings.set_scan_done(p.done as i32);
             settings.set_scan_total(p.total as i32);
-        }
-    }
-
-    /// Show the songs after the one playing, where the queue changed.
-    fn follow_queue(&mut self, s: &Snapshot) {
-        if self
-            .queue
-            .as_ref()
-            .is_some_and(|(q, i)| Arc::ptr_eq(q, &s.queue) && *i == s.current_index)
-        {
-            return;
-        }
-        self.queue = Some((Arc::clone(&s.queue), s.current_index));
-        let next = &s.queue[s.current_index.map_or(0, |i| i + 1).min(s.queue.len())..];
-        self.queue_covers = next.iter().map(|e| e.track.cover_art.clone()).collect();
-        self.queue_rows.set_vec(
-            next.iter()
-                .map(|e| QueueRow {
-                    title: e.track.title.as_str().into(),
-                    artist: e.track.artist.as_str().into(),
-                    time: e.track.duration.map(clock).unwrap_or_default().into(),
-                    cover: e
-                        .track
-                        .cover_art
-                        .as_deref()
-                        .and_then(|c| self.covers.kept(c))
-                        .unwrap_or_default(),
-                })
-                .collect::<Vec<_>>(),
-        );
-        let seconds: f64 = next.iter().filter_map(|e| e.track.duration).sum();
-        if let Some(app) = self.ui() {
-            app.global::<Queue>()
-                .set_minutes((seconds / 60.0).ceil() as i32);
-        }
-    }
-
-    /// Where the songs after the one playing begin in the queue, and where it ends.
-    fn next_range(&self) -> (usize, usize) {
-        let s = self.session.snapshot();
-        (s.current_index.map_or(0, |i| i + 1), s.queue.len())
-    }
-
-    /// The `i`th song after the one playing: play it, remove it, or move it to the `to`th place.
-    pub fn queue_play(&self, i: usize) {
-        self.send(Command::PlayIndex(self.next_range().0 + i));
-    }
-
-    pub fn queue_remove(&self, i: usize) {
-        self.send(Command::Remove(self.next_range().0 + i));
-    }
-
-    pub fn queue_move(&self, i: usize, to: usize) {
-        let first = self.next_range().0;
-        self.send(Command::Move {
-            from: first + i,
-            to: first + to,
-        });
-    }
-
-    /// Remove the songs after the one playing.
-    pub fn queue_clear(&self) {
-        let (first, end) = self.next_range();
-        for i in (first..end).rev() {
-            self.send(Command::Remove(i));
-        }
-    }
-
-    pub fn queue_wants_cover(&mut self, i: usize) {
-        if let Some(Some(cover)) = self.queue_covers.get(i).cloned()
-            && let Some(image) = self.covers.get(&cover)
-        {
-            self.set_cover(&cover, &image);
-        }
-    }
-
-    /// The lyrics are shown: ask for those of the song playing.
-    pub fn lyrics_shown(&mut self) {
-        if let Some(e) = self.session.snapshot().current {
-            self.ask_lyrics(&e.track);
-        }
-    }
-
-    /// Ask for the lyrics of `track`: of the local library, or of the server.
-    fn ask_lyrics(&mut self, track: &Track) {
-        if self.lyrics_of == track.id {
-            return;
-        }
-        self.lyrics_of = track.id.clone();
-        self.lyrics = None;
-        if let Some(app) = self.ui() {
-            let q = app.global::<Queue>();
-            q.set_lines(ModelRc::default());
-            q.set_line(-1);
-            q.set_loading(true);
-        }
-        let (id, artist, title) = (track.id.clone(), track.artist.clone(), track.title.clone());
-        let c = self.catalogue();
-        self.asked.lyrics = self.ask(
-            async move {
-                c.lyrics(&id, &artist, &title)
-                    .await
-                    .map_err(|e| e.to_string())
-            },
-            Msg::Lyrics,
-        );
-    }
-
-    fn show_lyrics(&mut self, r: Result<Option<Lyrics>, String>) {
-        let lyrics = r
-            .inspect_err(|e| tracing::warn!("no lyrics: {e}"))
-            .ok()
-            .flatten();
-        if let Some(app) = self.ui() {
-            let q = app.global::<Queue>();
-            q.set_loading(false);
-            q.set_synced(lyrics.as_ref().is_some_and(|l| l.synced));
-            q.set_lines(ModelRc::new(VecModel::from(
-                lyrics
-                    .iter()
-                    .flat_map(|l| &l.lines)
-                    .map(|l| SharedString::from(l.text.as_str()))
-                    .collect::<Vec<_>>(),
-            )));
-        }
-        self.lyrics = lyrics;
-    }
-
-    /// Go to where the `i`th line of the lyrics is sung.
-    pub fn seek_line(&mut self, i: usize) {
-        if let Some(ms) = self
-            .lyrics
-            .as_ref()
-            .and_then(|l| l.lines.get(i))
-            .and_then(|l| l.start_ms)
-        {
-            self.seek_to(ms.max(0) as f64 / 1000.0);
         }
     }
 
@@ -4151,17 +3985,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     lib.on_save_cover(move || with(&w, |d| d.save_cover()));
 
-    let queue = app.global::<Queue>();
-    let w = on();
-    queue.on_play(move |i| with(&w, move |d| d.queue_play(i as usize)));
-    let w = on();
-    queue.on_remove(move |i| with(&w, move |d| d.queue_remove(i as usize)));
-    let w = on();
-    queue.on_move(move |i, to| with(&w, move |d| d.queue_move(i as usize, to as usize)));
-    let w = on();
-    queue.on_clear(move || with(&w, |d| d.queue_clear()));
-    let w = on();
-    queue.on_save(move || with(&w, |d| d.save_queue()));
+    queue::wire(app, &on);
     let eq = app.global::<EqPanel>();
     let w = on();
     eq.on_set_on(move |on| with(&w, move |d| d.set_eq_on(on)));
@@ -4263,12 +4087,6 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     kept.on_play_next(move |i| with(&w, move |d| d.play_next(d.single(i as usize))));
     let w = on();
     kept.on_settings(move || with(&w, |d| d.open_offline_settings()));
-    let w = on();
-    queue.on_wants_cover(move |i| with(&w, move |d| d.queue_wants_cover(i as usize)));
-    let w = on();
-    queue.on_seek_line(move |i| with(&w, move |d| d.seek_line(i as usize)));
-    let w = on();
-    queue.on_lyrics_shown(move || with(&w, |d| d.lyrics_shown()));
 
     let settings = app.global::<Settings>();
     let w = on();
