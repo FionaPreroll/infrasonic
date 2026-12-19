@@ -87,12 +87,8 @@ pub type Device = Arc<Mutex<Option<String>>>;
 pub enum Msg {
     /// A cover made small, or none.
     Cover(String, Option<Pixels>),
-    /// The scan of the library folders ended: the number of songs, or what went wrong.
-    Scanned(Result<usize, String>),
-    /// The folder picked to add to the library.
-    Folder(Option<PathBuf>),
-    /// The folder picked to leave out of the library.
-    Exclude(Option<PathBuf>),
+    /// For the library folders and their scan.
+    Folders(folders::FoldersMsg),
     /// For the servers, the server form and About.
     Servers(servers::ServersMsg),
     /// For the album lists and the songs.
@@ -107,8 +103,8 @@ pub enum Msg {
     Play(Result<Vec<ss::Child>, String>),
     /// Files to play and folders to add to the library, handed to the player by the system.
     Open(Vec<PathBuf>),
-    /// No more files came: play those handed over.
-    OpenNow(u64),
+    /// For the files handed to the player.
+    Opened(opened::OpenedMsg),
     /// For the queue and the lyrics.
     Queue(queue::QueueMsg),
     /// A media key, or the system's player widget.
@@ -176,7 +172,6 @@ struct Asked {
     count: u64,
     list: u64,
     choices: u64,
-    open: u64,
 }
 
 /// Makes the audio output of a new session.
@@ -213,12 +208,10 @@ pub struct Desktop {
     picked: Option<(Source, usize)>,
     /// The search: what is looked for and what was found.
     found: search::Found,
-    scanning: bool,
-    /// A folder was added while the library was read: read it again afterwards.
-    scan_again: bool,
-    /// Files handed to the player, to play once no more come; and whether some were, since it started.
-    opening: Vec<PathBuf>,
-    opened: bool,
+    /// The scan of the library folders.
+    library_scan: folders::LibraryScan,
+    /// Files handed to the player.
+    opening: opened::Opening,
     /// The queue beside the page and the lyrics.
     queue: queue::QueueView,
     /// The player bar: the song it shows, its length, where it was moved to.
@@ -262,7 +255,7 @@ impl std::fmt::Debug for Desktop {
             .field("server", &self.server)
             .field("albums", &self.lists.albums().len())
             .field("columns", &self.columns)
-            .field("scanning", &self.scanning)
+            .field("scanning", &self.library_scan.scanning())
             .finish_non_exhaustive()
     }
 }
@@ -307,10 +300,8 @@ impl Desktop {
             clipboard: None,
             picked: None,
             found: search::Found::default(),
-            scanning: false,
-            scan_again: false,
-            opening: Vec::new(),
-            opened: false,
+            library_scan: folders::LibraryScan::default(),
+            opening: opened::Opening::default(),
             queue: queue::QueueView::default(),
             bar: player::PlayerBar::default(),
             media: None,
@@ -360,10 +351,7 @@ impl Desktop {
                     self.set_cover(&id, &image);
                 }
             }
-            Msg::Scanned(r) => self.scanned(r),
-            Msg::Folder(Some(path)) => self.add_folder(path),
-            Msg::Exclude(Some(path)) => self.exclude_folder(path),
-            Msg::Folder(None) | Msg::Exclude(None) => {}
+            Msg::Folders(m) => self.folders_msg(m),
             Msg::Servers(m) => self.servers_msg(m),
             Msg::Lists(m) => self.lists_msg(m),
             Msg::Album(m) => self.album_msg(m),
@@ -371,7 +359,7 @@ impl Desktop {
             Msg::Search(m) => self.search_msg(m),
             Msg::Play(Ok(songs)) => self.play(&songs, 0),
             Msg::Open(paths) => self.open_paths(paths),
-            Msg::OpenNow(n) if n == self.asked.open => self.open_now(),
+            Msg::Opened(m) => self.opened_msg(m),
             Msg::Play(Err(e)) => tracing::warn!("cannot play: {e}"),
             Msg::Queue(m) => self.queue_msg(m),
             Msg::Presets(m) => self.handle_presets(m),
@@ -1041,12 +1029,7 @@ impl Desktop {
         if let Some(media) = &mut self.media {
             media.follow(s, Some(&player.get_now().cover));
         }
-        if self.scanning {
-            let p = self.library.progress();
-            let settings = app.global::<Settings>();
-            settings.set_scan_done(p.done as i32);
-            settings.set_scan_total(p.total as i32);
-        }
+        self.follow_scan(&app);
     }
 
     pub fn send(&self, command: Command) {
@@ -1285,77 +1268,6 @@ impl Desktop {
         self.show_eq();
         if let Some(app) = self.ui() {
             self.show_devices(&app);
-        }
-    }
-
-    pub fn add_folder(&mut self, path: PathBuf) {
-        if self.config.local.folders.contains(&path) {
-            return;
-        }
-        self.config.local.folders.push(path);
-        self.save();
-        if let Some(app) = self.ui() {
-            self.show_settings(&app);
-        }
-        self.scan();
-    }
-
-    pub fn remove_folder(&mut self, i: usize) {
-        if i >= self.config.local.folders.len() {
-            return;
-        }
-        let path = self.config.local.folders.remove(i);
-        self.save();
-        if let Err(e) = self.library.forget(&path.to_string_lossy()) {
-            tracing::warn!("cannot forget {}: {e}", path.display());
-        }
-        self.scanned(Ok(self.library.len()));
-    }
-
-    /// Bring the library up to date with its folders, in the background.
-    pub fn scan(&mut self) {
-        if self.scanning {
-            self.scan_again = true;
-            return;
-        }
-        self.scanning = true;
-        if let Some(app) = self.ui() {
-            app.global::<Settings>().set_scanning(true);
-        }
-        let library = Arc::clone(&self.library);
-        let folders = self.config.local.clone();
-        let to = self.to.clone();
-        let spawned = std::thread::Builder::new()
-            .name("scan".into())
-            .spawn(move || {
-                let r = library
-                    .load()
-                    .and_then(|_| library.scan_folders(&folders.folders, &folders.excluded))
-                    .map(|_| library.len())
-                    .map_err(|e| e.to_string());
-                let _ = to.send(Msg::Scanned(r));
-            });
-        if let Err(e) = spawned {
-            self.scanned(Err(e.to_string()));
-        }
-    }
-
-    fn scanned(&mut self, r: Result<usize, String>) {
-        self.scanning = false;
-        match r {
-            Ok(n) => tracing::info!("local library: {n} songs"),
-            Err(e) => tracing::warn!("cannot read the library folders: {e}"),
-        }
-        if std::mem::take(&mut self.scan_again) {
-            self.scan();
-            return;
-        }
-        let Some(app) = self.ui() else { return };
-        app.global::<Settings>().set_scanning(false);
-        self.show_settings(&app);
-        // The pages of the local library show it anew.
-        if self.server.is_none() || self.lists.listing().local() {
-            self.open_listing(self.lists.listing().clone());
         }
     }
 }
@@ -1680,16 +1592,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     settings.on_clear_cache(move || with(&w, |d| d.clear_cache()));
     let w = on();
     settings.on_unkeep_all(move || with(&w, |d| d.ask_unkeep_all()));
-    let w = on();
-    settings.on_add_folder(move || with(&w, |d| d.pick_folder(false)));
-    let w = on();
-    settings.on_exclude_folder(move || with(&w, |d| d.pick_folder(true)));
-    let w = on();
-    settings.on_include_folder(move |i| with(&w, move |d| d.include_folder(i as usize)));
-    let w = on();
-    settings.on_remove_folder(move |i| with(&w, move |d| d.remove_folder(i as usize)));
-    let w = on();
-    settings.on_rescan(move || with(&w, |d| d.scan()));
+    folders::wire(app, &on);
     servers::wire(app, &on);
     let w = on();
     settings.on_set_sync_queue(move |on| with(&w, move |d| d.set_sync_queue(on)));
