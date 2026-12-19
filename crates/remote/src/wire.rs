@@ -882,6 +882,11 @@ mod tests {
             ("https:\\\\music.home\\rest", "https://music.home/rest"),
             ("https://music.example", "https://music.example"),
             ("https://music.example/?a#b", "https://music.example/?a#b"),
+            ("https://music.example/?", "https://music.example/?"),
+            (
+                "https://music.home:4533/navidrome/",
+                "https://music.home:4533/navidrome/",
+            ),
             (
                 "https://music.home:4533/navidrome",
                 "https://music.home:4533/navidrome",
