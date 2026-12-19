@@ -1,7 +1,9 @@
 [package]
 name = "infrasonic-web"
 description = "Web player for Subsonic and OpenSubsonic servers (Leptos, engine in a Web Worker)"
-version.workspace = true
+# Its own version: the web player is released on its own (tags web-v*, docs/ci.md#releases), and
+# its release must not move the version of the crates on crates.io.
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

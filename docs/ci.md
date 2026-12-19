@@ -45,11 +45,18 @@ their own, and only when a release is asked for. A release:
    moves the lines of its part from `Unreleased` under a heading with its tag and date, such as
    `## android-v0.1.0 - 2026-12-01`;
 2. raises the version in the same commit: `version` in the workspace `Cargo.toml` for the
-   desktop, terminal and web players, together with the `version` of the `infrasonic-*` entries in its
-   `[workspace.dependencies]`, `appVersion` in `android/app/build.gradle.kts` for the app
-   (versionCode is `X*10000 + Y*100 + Z`);
+   desktop and terminal players, together with the `version` of the `infrasonic-*` entries in its
+   `[workspace.dependencies]` (these are also the crates on crates.io); `version` in
+   `crates/web/Cargo.toml` for the web player, which has its own; `appVersion` in
+   `android/app/build.gradle.kts` for the app (versionCode is `X*10000 + Y*100 + Z`);
 3. pushes the tag: `vX.Y.Z` for the desktop and terminal players, `web-vX.Y.Z` for the web player,
-   `android-vX.Y.Z` for the app.
+   `android-vX.Y.Z` for the app. `web.yml` checks that a `web-v*` tag and the web player's
+   version agree before it publishes the image, `android.yml` that an `android-v*` tag and
+   `appVersion` agree, and `release.yml` that a `v*` tag and the workspace's version agree before
+   it publishes the crates (job `crates-check`).
+
+A web release thus leaves the crates' version alone, and a release of the desktop and terminal
+players leaves the web player's; "About infrasonic" in the web player shows its own version.
 
 The rolling builds get no heading in the changelog.
 
@@ -81,7 +88,8 @@ to Google Play. The store texts are in `fastlane/metadata/android`, the F-Droid 
   job logs in). The test servers in `ci.yml` and `scheduled.yml` therefore come from ghcr.io or
   `mirror.gcr.io` by digest, Docker Hub only last; `cargo deny` runs as a program instead of
   `cargo-deny-action`, which builds its image from Docker Hub; `release.yml` takes Debian from
-  `mirror.gcr.io`. The web player's container image (`web.yml`) still builds from Docker Hub.
+  `mirror.gcr.io`, and buildx in `web.yml` pulls the base images of the web player's container
+  image through it, with Docker Hub as the fallback.
 - **Maven Central** answers 429 at times. `android/settings.gradle.kts` asks Google's mirror
   first, and `GRADLE_OPTS` in the workflows retries a request five times with growing pauses.
   Retrying more only makes the block last longer.

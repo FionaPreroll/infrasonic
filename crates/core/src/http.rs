@@ -11,6 +11,7 @@ use infrasonic_subsonic::{Client, StreamOptions};
 use parking_lot::RwLock;
 
 use crate::cache::{AudioCache, CacheWriter};
+use crate::retry::Backoff;
 
 /// Opens tracks via the Subsonic `stream` endpoint. Downloads run on a Tokio runtime and feed
 /// a [`stream_pair`], so the engine can start decoding while the file is still arriving.
@@ -308,11 +309,6 @@ impl Drop for Playing {
     }
 }
 
-/// How long a download keeps trying while no data arrives (mobile links drop and come back).
-const GIVE_UP_AFTER: Duration = Duration::from_secs(120);
-const FIRST_RETRY: Duration = Duration::from_millis(500);
-const MAX_RETRY: Duration = Duration::from_secs(10);
-
 /// Why a request or a download did not deliver audio.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Failure {
@@ -393,8 +389,8 @@ enum Fetched {
 /// Download `url`, going on with a range request where the connection broke. `on_len` hears
 /// the total length once it is known, `on_data` gets every byte once and in order and returns
 /// false to stop. While `hold` says so, nothing is asked or read (a connection that times out
-/// meanwhile goes on with a range). Gives up after [`GIVE_UP_AFTER`] without progress
-/// ([`Failure::Again`]) or on a refusal.
+/// meanwhile goes on with a range). Gives up after [`GIVE_UP_AFTER`](crate::retry::GIVE_UP_AFTER)
+/// without progress ([`Failure::Again`]) or on a refusal.
 async fn fetch(
     http: &reqwest::Client,
     url: &url::Url,
@@ -405,11 +401,12 @@ async fn fetch(
 ) -> Result<Fetched, Failure> {
     let mut received = 0u64;
     let mut total = None;
-    let mut delay = FIRST_RETRY;
-    let mut progress = tokio::time::Instant::now();
+    let start = tokio::time::Instant::now();
+    let now = || start.elapsed();
+    let mut backoff = Backoff::new(now());
     loop {
         if wait_while(&hold).await {
-            progress = tokio::time::Instant::now();
+            backoff.held(now());
         }
         let error = match request(http, url, received).await {
             Ok(None) => return Ok(Fetched::Complete(total)),
@@ -425,7 +422,7 @@ async fn fetch(
                 }
                 loop {
                     if wait_while(&hold).await {
-                        progress = tokio::time::Instant::now();
+                        backoff.held(now());
                     }
                     match resp.chunk().await {
                         Ok(Some(bytes)) => {
@@ -436,8 +433,7 @@ async fn fetch(
                                 continue;
                             }
                             received += bytes.len() as u64;
-                            progress = tokio::time::Instant::now();
-                            delay = FIRST_RETRY;
+                            backoff.progress(now());
                             if !on_data(bytes) {
                                 return Ok(Fetched::Stopped);
                             }
@@ -448,15 +444,14 @@ async fn fetch(
                 }
             }
         };
-        if progress.elapsed() > GIVE_UP_AFTER {
+        let Some(delay) = backoff.failed(now()) else {
             return Err(Failure::Again(error));
-        }
+        };
         tracing::debug!("{error}; trying again in {delay:?} from byte {received}");
         tokio::time::sleep(delay).await;
         if cancelled() {
             return Ok(Fetched::Stopped);
         }
-        delay = (delay * 2).min(MAX_RETRY);
     }
 }
 

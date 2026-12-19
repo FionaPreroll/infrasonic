@@ -58,6 +58,7 @@
  "common.loading": "Lädt …",
  "common.more": "Mehr anzeigen",
  "error.connect": "Verbindung fehlgeschlagen: {e}",
+ "error.stale_page": "infrasonic wurde aktualisiert. Lade die Seite neu.",
  "favorites.empty": "Noch keine Favoriten. Das Herz bei Titeln, Alben und Künstlern merkt sie vor.",
  "help.close": "Dialoge schließen, Textfeld verlassen",
  "help.full": "Visualizer im Vollbild",

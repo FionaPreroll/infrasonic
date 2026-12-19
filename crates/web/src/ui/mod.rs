@@ -9,6 +9,7 @@ mod pages;
 pub mod player;
 mod report;
 mod settings;
+mod stale;
 mod vis;
 mod widgets;
 

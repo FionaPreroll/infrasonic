@@ -152,6 +152,17 @@ instead. The site is static: `scripts/web.sh` builds it into `target/web`; a ser
 (`www/sw.js`) caches it, so the player starts offline and installs as an app. The page sends
 COEP `credentialless`, so covers from the music server load without CORP headers.
 
+The file names carry no hash, and the workers load only when first needed, so a page opened
+before a deployment can meet the workers of the next one. The page therefore names its build
+(`protocol::BUILD`, the tag or commit `scripts/web.sh` builds) in its first message to each
+worker. A worker of another build answers `Stale` and does nothing more, and the page reloads
+while nothing plays, once per worker build and tab; while music plays it says so instead
+(`ui/stale.rs`). Offline this cannot help: should the service
+worker's cache hold a page of one deployment and a worker of the next (the worker is cached only
+when it first loads), the page says that infrasonic was updated and plays only once it is online
+again. The audio worker retries downloads by the same
+rules as the other players (`core::retry`).
+
 ## Android app
 
 ```mermaid
