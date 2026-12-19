@@ -66,11 +66,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: rustup show
-      # The cache only main writes (ci.yml's web job, save-if), from the same code this job deploys.
+      # The cache ci.yml's web job writes on main, from the same code this job deploys; read only,
+      # so that the 10 GB hold one run of ci.yml.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: web
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: web
+          save-if: false
       - name: wasm-bindgen CLI
         run: |
           v=$(cargo metadata --format-version 1 --locked | jq -r '.packages[] | select(.name=="wasm-bindgen") | .version')

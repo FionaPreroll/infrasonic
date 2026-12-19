@@ -9,7 +9,7 @@ are not updated by Dependabot: bump them in `android/gradle/libs.versions.toml` 
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| `ci.yml` | every push to `main`, every pull request | Format and clippy; checks that generated tokens and texts are current and the changelog snippets well-formed; tests on macOS and Windows, and the desktop and terminal packages for all three systems; every test on Linux, the end-to-end tests against Navidrome and gonic included, with coverage for [Codecov](https://app.codecov.io/gh/FionaPreroll/infrasonic) and the desktop screenshots; the web player in Chromium, Firefox, WebKit and mobile Chromium; the Android app (build, lint, Kotlin tests, emulator test); `cargo deny`; the crates for crates.io packed and built from their packages (`cargo publish --dry-run`); the workflows themselves with actionlint and zizmor (job `workflows`). A pull request runs only the jobs its files need (below). On `main` it also publishes the rolling builds (below). A new push to a pull request cancels the run of the one before; on `main` every run finishes, and of the pushes that wait behind it only the newest runs. |
+| `ci.yml` | every push to `main`, every pull request | Format and clippy; checks that generated tokens and texts are current and the changelog snippets well-formed; tests on macOS and Windows, and the desktop and terminal packages for all three systems; every test on Linux, the end-to-end tests against Navidrome and gonic included, with coverage for [Codecov](https://app.codecov.io/gh/FionaPreroll/infrasonic) and the desktop screenshots; the web player in Chromium, Firefox, WebKit and mobile Chromium; the Android app (build, lint, Kotlin tests, emulator test); `cargo deny`; the crates for crates.io packed and built from their packages (`cargo publish --dry-run`); the workflows themselves with actionlint and zizmor (job `workflows`). A pull request runs only the jobs its files need (below). On `main` it also publishes the rolling builds (below). A new push to a pull request cancels the run of the one before; on `main` a run that has started finishes, but of the pushes that wait behind it only the newest runs, so merges in quick succession are checked together. |
 | `web.yml` | pushes to `main` that change the web player, tags `web-v*` | Deploys the web player to GitHub Pages and publishes the container image `ghcr.io/fionapreroll/infrasonic-web` (`:snapshot` from `main`, `:<version>` and `:latest` from a tag). |
 | `release.yml` | tags `v*`, by hand | Builds the desktop and terminal players for Linux (x86_64, arm64), macOS (arm64, Intel on `macos-15-intel`) and Windows, the Debian packages `infrasonic` and `infrasonic-tui` (installed on Debian 13 as a check) and the desktop player's Flatpak from the Flathub recipe, and publishes them with `SHA256SUMS` as a GitHub release once the tag matches the workspace version and the crates pass a dry run, then the crates on crates.io ([distribution.md](distribution.md#cratesio)). Run by hand on a branch, it builds and checks the packages without releasing them. |
 | `android.yml` | tags `android-v*` | The app's store build as signed APK and AAB, with a reproducibility check, checksums and build provenance; uploads to Google Play's internal track where the secret for it is set. |
@@ -90,9 +90,17 @@ to Google Play. The store texts are in `fastlane/metadata/android`, the F-Droid 
 
 ## Good to know
 
-- **Caches.** Rust caches are only saved on `main` (`save-if`), since a pull request's or a
-  tag's cache serves nothing later and GitHub keeps 10 GB per repository. `release.yml` builds
-  without a cache, so that what users download comes from the tagged commit alone.
+- **Caches.** GitHub keeps 10 GB per repository and pushes out the least recently used cache
+  beyond that, so the caches of one run of `ci.yml` on `main` must fit, about 9 GB: the Rust
+  caches of `lint`, `test` (three systems), `e2e`, `web`, `android` and `android-app`, Gradle's,
+  and the fuzz build's of `scheduled.yml`. Rust caches are only saved on `main` (`save-if`),
+  since a pull request's or a tag's cache serves nothing later. Debug and test builds in
+  `ci.yml` keep line tables only (`CARGO_PROFILE_DEV_DEBUG`), which makes their caches about
+  40 % smaller and still names file and line in a backtrace. Not cached: the crates.io dry run
+  (1.6 GB for three minutes) and the release APK (a release build for three ABIs), the soak tests and the newest
+  servers in `scheduled.yml` (one run a night), and `web.yml` and `hostile.yml`, which read
+  the web job's cache (`shared-key: web`). `release.yml` builds without a cache, so that what
+  users download comes from the tagged commit alone.
 - **Workflow rules.** Checkouts keep no token (`persist-credentials: false`), releases are made
   with `gh` rather than a third-party action, and the tools the workflows install are pinned
   with their hashes (`crates/web/tests/package-lock.json`, `.github/requirements*.txt`, made with
