@@ -121,12 +121,8 @@ pub enum Msg {
     Radio(radio::RadioMsg),
     /// For the shares.
     Shares(shares::SharesMsg),
-    Podcasts(
-        u64,
-        Result<(Vec<ss::PodcastChannel>, Vec<ss::PodcastEpisode>), String>,
-    ),
-    Podcast(u64, Result<ss::PodcastChannel, String>),
-    PodcastDone(Result<(), String>, podcasts::Done),
+    /// For the podcast pages.
+    Podcasts(podcasts::PodcastsMsg),
     /// The visualizer's presets were read, or the full collection is on its way.
     Presets(presets::PresetsMsg),
     /// A song could not be played: its title, and whether its file is damaged.
@@ -350,9 +346,7 @@ impl Desktop {
             Msg::ServerFolders(m) => self.server_folders_msg(m),
             Msg::Radio(m) => self.radio_msg(m),
             Msg::Shares(m) => self.shares_msg(m),
-            Msg::Podcasts(n, r) if n == self.asked.list => self.podcasts_came(r),
-            Msg::Podcast(n, r) if n == self.asked.list => self.podcast_came(r),
-            Msg::PodcastDone(r, done) => self.podcast_done(r, done),
+            Msg::Podcasts(m) => self.podcasts_msg(m),
             Msg::Media(MediaAction::Command(c)) => self.send(c),
             Msg::Media(MediaAction::Quit) => {
                 let _ = slint::quit_event_loop();
@@ -1280,40 +1274,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     server_folders::wire(app, &on);
     shares::wire(app, &on);
     radio::wire(app, &on);
-    let podcasts = app.global::<Podcasts>();
-    let w = on();
-    podcasts.on_show(move || with(&w, |d| d.show_podcasts()));
-    let w = on();
-    podcasts.on_open(move |id| with(&w, move |d| d.open_podcast(&id)));
-    let w = on();
-    podcasts.on_play_podcast(move |id| with(&w, move |d| d.continue_podcast(&id)));
-    let w = on();
-    podcasts.on_continue(move || with(&w, |d| d.continue_podcast("")));
-    let w = on();
-    podcasts.on_wants_cover(move |id| with(&w, move |d| d.podcast_wants_cover(&id)));
-    let w = on();
-    podcasts.on_play(move |id| with(&w, move |d| d.play_episode(&id, podcasts::Then::Play)));
-    let w = on();
-    podcasts.on_play_next(move |id| with(&w, move |d| d.play_episode(&id, podcasts::Then::Next)));
-    let w = on();
-    podcasts.on_enqueue(move |id| with(&w, move |d| d.play_episode(&id, podcasts::Then::Enqueue)));
-    let w = on();
-    podcasts.on_fetch(move |id| with(&w, move |d| d.fetch_episode(&id)));
-    let w = on();
-    podcasts.on_refresh(move || with(&w, |d| d.refresh_podcasts()));
-    let w = on();
-    podcasts.on_copy_feed(move || with(&w, |d| d.copy_feed()));
-    let w = on();
-    podcasts.on_delete(move || with(&w, |d| d.ask_delete_podcast()));
-    let w = on();
-    podcasts.on_add(move || {
-        with(&w, |d| {
-            if let Some(app) = d.ui() {
-                app.global::<Library>().set_ask_text("".into());
-                app.global::<Library>().set_ask(Ask::AddPodcast);
-            }
-        })
-    });
+    podcasts::wire(app, &on);
     let w = on();
     app.global::<Folders>()
         .on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
