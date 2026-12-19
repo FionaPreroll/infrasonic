@@ -167,7 +167,7 @@ impl Desktop {
                     .join(" ");
                 let client = server.client.clone();
                 if self.config.playback.sync_queue
-                    && !self.opened
+                    && !self.opening.opened()
                     && self.session.snapshot().queue.is_empty()
                 {
                     let session = Arc::clone(&self.session);
