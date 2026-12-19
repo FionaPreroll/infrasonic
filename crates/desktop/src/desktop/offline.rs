@@ -70,7 +70,7 @@ pub enum OfflineMsg {
     Starred,
 }
 
-/// The Offline page's callbacks, and Keep offline on an album's and a playlist's page.
+/// The Offline page's callbacks, Keep offline on an album's and a playlist's page, and Settings › Offline.
 pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     let kept = app.global::<Offline>();
     let w = on();
@@ -108,6 +108,19 @@ pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     lib.on_album_keep(move || with(&w, |d| d.album_keep()));
     let w = on();
     lib.on_playlist_keep(move || with(&w, |d| d.playlist_keep()));
+    let settings = app.global::<Settings>();
+    let w = on();
+    settings.on_set_auto_favorites(move |on| with(&w, move |d| d.set_auto_favorites(on)));
+    let w = on();
+    settings.on_set_keep_quality(move |i| with(&w, move |d| d.set_keep_quality(i as usize)));
+    let w = on();
+    settings.on_set_preload(move |i| with(&w, move |d| d.set_preload(i as usize)));
+    let w = on();
+    settings.on_set_cache(move |i| with(&w, move |d| d.set_cache_size(i as usize)));
+    let w = on();
+    settings.on_clear_cache(move || with(&w, |d| d.clear_cache()));
+    let w = on();
+    settings.on_unkeep_all(move || with(&w, |d| d.ask_unkeep_all()));
 }
 
 /// The songs kept, and the one downloading now, to mark songs in lists by.

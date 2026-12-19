@@ -18,22 +18,13 @@ use super::{Desktop, with};
 use crate::about;
 use crate::ui::{App, Group, Player, SettingHit, SettingIndex, Settings, Theme};
 
-/// The Settings page's callbacks, those of the sidebar's and offline's groups among them; the groups of servers and
-/// local music wire their own.
+/// The Settings page's callbacks; the groups of the sidebar, offline, servers, local music and keys wire their own.
 pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     let settings = app.global::<Settings>();
     let w = on();
     settings.on_set_theme(move |t| with(&w, move |d| d.set_theme(t)));
     let w = on();
     settings.on_search(move |q| with(&w, move |d| d.search_settings(&q)));
-    let w = on();
-    settings.on_nav_shown(move |i, on| with(&w, move |d| d.nav_shown(i as usize, on)));
-    let w = on();
-    settings.on_nav_move(move |i, by| with(&w, move |d| d.nav_move(i as usize, by)));
-    let w = on();
-    settings.on_list_shown(move |i, on| with(&w, move |d| d.list_shown(i as usize, on)));
-    let w = on();
-    settings.on_list_move(move |i, by| with(&w, move |d| d.list_move(i as usize, by)));
     let w = on();
     settings.on_set_language(move |i| with(&w, move |d| d.set_language(i)));
     let w = on();
@@ -56,18 +47,6 @@ pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     settings.on_set_resume(move |i| with(&w, move |d| d.set_resume(i as usize)));
     let w = on();
     settings.on_set_device(move |i| with(&w, move |d| d.set_device(i as usize)));
-    let w = on();
-    settings.on_set_auto_favorites(move |on| with(&w, move |d| d.set_auto_favorites(on)));
-    let w = on();
-    settings.on_set_keep_quality(move |i| with(&w, move |d| d.set_keep_quality(i as usize)));
-    let w = on();
-    settings.on_set_preload(move |i| with(&w, move |d| d.set_preload(i as usize)));
-    let w = on();
-    settings.on_set_cache(move |i| with(&w, move |d| d.set_cache_size(i as usize)));
-    let w = on();
-    settings.on_clear_cache(move || with(&w, |d| d.clear_cache()));
-    let w = on();
-    settings.on_unkeep_all(move || with(&w, |d| d.ask_unkeep_all()));
     let w = on();
     settings.on_set_sync_queue(move |on| with(&w, move |d| d.set_sync_queue(on)));
     let w = on();
