@@ -1776,4 +1776,38 @@ mod tests {
             "Tones & noise."
         );
     }
+
+    /// [`SONG_LISTS`] and [`Desktop::lists_mut`] are two lists of five kept by hand: they name the same lists, each its
+    /// own, in the same order, so that stars, ratings and offline marks reach the list they are meant for.
+    #[test]
+    fn song_lists_name_the_lists_changed() {
+        crate::ui_tests::start(
+            1.0,
+            false,
+            |_, _| Config::default(),
+            |fx| {
+                let mut d = fx.screen.desktop.borrow_mut();
+                let rows: Vec<_> = (SONG_LISTS.iter())
+                    .map(|&source| Rc::clone(d.list(source).1))
+                    .collect();
+                let changed: Vec<_> = (d.lists_mut().into_iter())
+                    .map(|(_, rows)| Rc::clone(rows))
+                    .collect();
+                assert_eq!(rows.len(), changed.len());
+                for (i, (a, b)) in rows.iter().zip(&changed).enumerate() {
+                    assert!(
+                        Rc::ptr_eq(a, b),
+                        "{:?} is not the list changed",
+                        SONG_LISTS[i]
+                    );
+                    let others = rows.iter().enumerate().filter(|&(j, _)| j != i);
+                    assert!(
+                        others.clone().all(|(_, c)| !Rc::ptr_eq(a, c)),
+                        "{:?} shares its rows",
+                        SONG_LISTS[i]
+                    );
+                }
+            },
+        );
+    }
 }
