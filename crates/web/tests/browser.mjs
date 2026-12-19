@@ -324,7 +324,9 @@ for (const [name, server] of servers) {
         return n && n !== s && n !== "Visualizer";
       }, shown, { timeout: 60000 });
       await waitLit(page);
-      const why = await page.evaluate(() => document.querySelector(".vis-message")?.textContent);
+      // An error after the reopen fails the step; the note that Auto measures the new device
+      // anew may stand beside a lit picture and is no error.
+      const why = await page.evaluate(() => document.querySelector(".vis-error")?.textContent);
       if (why) throw new Error(why);
     });
 
@@ -837,8 +839,8 @@ for (const [name, server] of servers) {
           let reloaded = false;
           page.once("load", () => { reloaded = true; });
           await page.keyboard.press("v");
-          await page.waitForSelector(".vis-message:has-text('infrasonic')", { timeout: 20000 });
-          const text = await page.textContent(".vis-message");
+          await page.waitForSelector(".vis-error", { timeout: 20000 });
+          const text = await page.textContent(".vis-error");
           if (!/was updated|wurde aktualisiert/.test(text)) throw new Error(`the visualizer says "${text}"`);
           await waitPlaying(page, 1);
           if (reloaded) throw new Error("the page reloaded while music played");
