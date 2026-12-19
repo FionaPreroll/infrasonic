@@ -871,11 +871,3 @@ release folds them in here. How versions are made is in "Releases" in
   Wi-Fi, also behind a VPN. Switched on in a hotel's or a train's Wi-Fi, nothing listens until
   a TV of the phone's is reached there. A TV that plays through the relay while the phone is not
   connected to it gets it again once the phone connects to it.
-- Android app: the phone looks for TVs, connects to them and opens the relay only in known Wi-Fi
-  networks (Settings › Devices › Known Wi-Fi networks). Pairing adds the Wi-Fi it happens in; in
-  any other one "Play on …" asks first: remember it, allow it until the phone leaves it, or not.
-  Until then the phone sends nothing there, not even a search for TVs, and nothing on mobile
-  data. A Wi-Fi is known by its name, for which Android needs the location permission; the app
-  explains this before Android asks, and without it the phone asks in every Wi-Fi. The relay
-  reads the name in the background while it runs, so that it finds a known Wi-Fi again after it
-  dropped.
