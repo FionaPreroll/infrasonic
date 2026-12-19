@@ -33,8 +33,19 @@ pub enum Source {
     Radio,
 }
 
-/// What a player may do with an item ([`Catalogue::can`]). An action not here (playing, the
-/// cover, the lyrics) is there for every item that is not a station.
+impl std::fmt::Display for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Server => "the server",
+            Self::Library => "the local library",
+            Self::Phone => "a phone's library",
+            Self::Radio => "a station",
+        })
+    }
+}
+
+/// What a player may do with an item ([`Catalogue::can`]), besides playing it. Every item but a
+/// station also has a cover and lyrics, where there are some.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Can {
     /// Rate it, 1 to 5.
@@ -61,8 +72,11 @@ pub enum Error {
     NoServer,
     #[error("no local library")]
     NoLibrary,
-    #[error("{id} has no {what} here")]
-    Unsupported { id: String, what: &'static str },
+    #[error("the phone is not connected")]
+    NoPhone,
+    /// Not the item: a station's id is its address, which may hold a password.
+    #[error("{from} has no {what}")]
+    Unsupported { from: Source, what: &'static str },
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -73,6 +87,7 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 pub struct Catalogue {
     server: Option<Client>,
     library: Option<Arc<LocalLibrary>>,
+    tv: bool,
 }
 
 /// Where the item of an id is, with what reaches it.
@@ -88,17 +103,28 @@ enum Place<'a> {
 
 impl Catalogue {
     pub fn new(server: Option<Client>, library: Option<Arc<LocalLibrary>>) -> Self {
-        Self { server, library }
+        Self {
+            server,
+            library,
+            tv: false,
+        }
     }
 
-    /// Where the item `id` is. An item of a phone's library is the phone's on a TV paired with
-    /// it, and this device's own on the phone it names.
+    /// The catalogue of a TV: an id that names a phone ([`crate::on_phone`]) is that phone's
+    /// item, also while the phone is not connected.
+    pub fn on_tv(self) -> Self {
+        Self { tv: true, ..self }
+    }
+
+    /// Where the item `id` is. An id that names a phone is the phone's item on a TV
+    /// ([`Self::on_tv`]), and this device's own elsewhere: the phone it names was handed it back
+    /// by a TV.
     pub fn source(&self, id: &str) -> Source {
         if crate::radio_url(id).is_some() {
             Source::Radio
         } else if !crate::is_local_item(id) {
             Source::Server
-        } else if self.relay(id).is_some() {
+        } else if self.tv && crate::phone_item(id).is_some() {
             Source::Phone
         } else {
             Source::Library
@@ -131,7 +157,7 @@ impl Catalogue {
         match self.place(id)? {
             Place::Server(c) => Ok(c.get_album(id).await?),
             Place::Library(l, id) => Ok(l.album(id)?),
-            _ => Err(unsupported(id, "album")),
+            _ => Err(self.unsupported(id, "album")),
         }
     }
 
@@ -140,7 +166,7 @@ impl Catalogue {
         match self.place(id)? {
             Place::Server(c) => Ok(c.get_artist(id).await?),
             Place::Library(l, id) => Ok(l.artist(id)?),
-            _ => Err(unsupported(id, "artist")),
+            _ => Err(self.unsupported(id, "artist")),
         }
     }
 
@@ -150,7 +176,7 @@ impl Catalogue {
         match self.place(id)? {
             Place::Server(c) => Ok(server_artist_songs(c, id).await?),
             Place::Library(l, id) => Ok(l.artist_songs(id)?),
-            _ => Err(unsupported(id, "artist")),
+            _ => Err(self.unsupported(id, "artist")),
         }
     }
 
@@ -165,7 +191,7 @@ impl Catalogue {
                 from_phone(&mut song, phone);
                 Ok(song)
             }
-            Place::Radio => Err(unsupported(id, "song")),
+            Place::Radio => Err(self.unsupported(id, "song")),
         }
     }
 
@@ -174,16 +200,16 @@ impl Catalogue {
         match self.place(id)? {
             Place::Server(c) => Ok(c.get_music_directory(id).await?),
             Place::Library(l, id) => Ok(l.folder(id)?),
-            _ => Err(unsupported(id, "folder")),
+            _ => Err(self.unsupported(id, "folder")),
         }
     }
 
-    /// All songs below the folder `id`, depth first, at most [`MAX_SONGS`].
+    /// All songs below the folder `id`, depth first; of a server's, at most [`MAX_SONGS`].
     pub async fn folder_songs(&self, id: &str) -> Result<Vec<Child>> {
         match self.place(id)? {
             Place::Server(c) => Ok(server_folder_songs(c, id).await?),
             Place::Library(l, id) => Ok(l.folder_songs(id)?),
-            _ => Err(unsupported(id, "folder")),
+            _ => Err(self.unsupported(id, "folder")),
         }
     }
 
@@ -197,7 +223,7 @@ impl Catalogue {
                 blocking(move || l.cover(&id)).await
             }
             Place::Phone(relay, item, _) => Ok(relay.get_cover_art(item, size).await?),
-            Place::Radio => Err(unsupported(id, "cover")),
+            Place::Radio => Err(self.unsupported(id, "cover")),
         }
     }
 
@@ -219,7 +245,7 @@ impl Catalogue {
 
     /// Make the songs, albums and artists of `target` favorites, or no longer: those of the
     /// library in the library, the others on the server. If any of them cannot be a favorite
-    /// ([`Can::star`]), none changes.
+    /// ([`Can::star`]) or the server refuses, none changes.
     pub async fn set_favorite(&self, target: &StarTarget, on: bool) -> Result<()> {
         let all = || {
             target
@@ -232,7 +258,7 @@ impl Catalogue {
             return match self.source(id) {
                 Source::Server => Err(Error::NoServer),
                 Source::Library => Err(Error::NoLibrary),
-                Source::Phone | Source::Radio => Err(unsupported(id, "favorite")),
+                Source::Phone | Source::Radio => Err(self.unsupported(id, "favorites")),
             };
         }
         let on_server = |ids: &[String]| -> Vec<String> {
@@ -246,11 +272,7 @@ impl Catalogue {
             album_ids: on_server(&target.album_ids),
             artist_ids: on_server(&target.artist_ids),
         };
-        if let Some(l) = &self.library {
-            for id in all().filter(|id| self.source(id) == Source::Library) {
-                l.set_favorite(local::own(id), on)?;
-            }
-        }
+        // The server first: if it refuses, the library has not changed either.
         if let Some(c) = self.server.as_ref().filter(|_| names_any(&server)) {
             if on {
                 c.star(&server).await?;
@@ -258,13 +280,19 @@ impl Catalogue {
                 c.unstar(&server).await?;
             }
         }
+        if let Some(l) = &self.library {
+            for id in all().filter(|id| self.source(id) == Source::Library) {
+                l.set_favorite(local::own(id), on)?;
+            }
+        }
         Ok(())
     }
 
-    /// The relay and the item for an item of a phone this TV is paired with.
-    fn relay<'a>(&self, id: &'a str) -> Option<(Client, &'a str, &'a str)> {
-        let (item, phone) = crate::phone_item(id)?;
-        Some((self.library.as_ref()?.phone(phone)?, item, phone))
+    fn unsupported(&self, id: &str, what: &'static str) -> Error {
+        Error::Unsupported {
+            from: self.source(id),
+            what,
+        }
     }
 
     fn place<'a>(&'a self, id: &'a str) -> Result<Place<'a>> {
@@ -280,7 +308,9 @@ impl Catalogue {
                 .map(|l| Place::Library(l, local::own(id)))
                 .ok_or(Error::NoLibrary),
             Source::Phone => {
-                let (relay, item, phone) = self.relay(id).ok_or(Error::NoLibrary)?;
+                let (item, phone) = crate::phone_item(id).ok_or(Error::NoPhone)?;
+                let library = self.library.as_ref().ok_or(Error::NoPhone)?;
+                let relay = library.phone(phone).ok_or(Error::NoPhone)?;
                 Ok(Place::Phone(relay, item, phone))
             }
             Source::Radio => Ok(Place::Radio),
@@ -307,13 +337,6 @@ pub fn from_phone(song: &mut Child, phone: &str) {
         if crate::is_local_item(id) {
             *id = crate::on_phone(id, phone);
         }
-    }
-}
-
-fn unsupported(id: &str, what: &'static str) -> Error {
-    Error::Unsupported {
-        id: id.to_string(),
-        what,
     }
 }
 
@@ -422,22 +445,25 @@ mod tests {
         let phone = MockServer::start().await;
         library.set_phone("a1b2", client(&phone));
         let both = Catalogue::new(Some(client(&server)), Some(Arc::clone(&library)));
+        let tv = both.clone().on_tv();
         let song = &library.songs(Order::Name)[0].id;
+        use Source::{Library, Phone, Radio, Server};
         let ids = [
-            ("al-1", Source::Server),
-            (song.as_str(), Source::Library),
-            ("local-album:3f", Source::Library),
-            ("local-folder:3f", Source::Library),
-            ("local:3f@a1b2", Source::Phone),
-            ("local-album:3f@a1b2", Source::Phone),
-            // On the phone that is named, its own.
-            ("local:3f@c3d4", Source::Library),
+            ("al-1", Server, Server),
+            (song.as_str(), Library, Library),
+            ("local-album:3f", Library, Library),
+            ("local-folder:3f", Library, Library),
+            // On a TV a phone's, whether connected or not; on the phone named, its own.
+            ("local:3f@a1b2", Library, Phone),
+            ("local-album:3f@a1b2", Library, Phone),
+            ("local:3f@c3d4", Library, Phone),
             // A server's id may hold an @ of its own.
-            ("song@server", Source::Server),
-            ("radio:https://radio.example/live", Source::Radio),
+            ("song@server", Server, Server),
+            ("radio:https://radio.example/live", Radio, Radio),
         ];
-        for (id, source) in ids {
-            assert_eq!(both.source(id), source, "{id}");
+        for (id, elsewhere, on_tv) in ids {
+            assert_eq!(both.source(id), elsewhere, "{id}");
+            assert_eq!(tv.source(id), on_tv, "{id} on a TV");
         }
         let server_can = Can {
             rate: true,
@@ -456,7 +482,8 @@ mod tests {
                 ..Can::default()
             }
         );
-        assert_eq!(both.can("local:3f@a1b2"), Can::default());
+        assert_eq!(tv.can("local:3f@a1b2"), Can::default());
+        assert_eq!(tv.can("local:3f@c3d4"), Can::default());
         assert_eq!(both.can("radio:https://radio.example/live"), Can::default());
 
         let alone = Catalogue::new(None, Some(Arc::clone(&library)));
@@ -569,7 +596,7 @@ mod tests {
             json!({ "structuredLyrics": [{ "lang": "en", "synced": false, "line": [{ "value": "La" }] }] }),
         )
         .await;
-        let catalogue = Catalogue::new(None, Some(library));
+        let catalogue = Catalogue::new(None, Some(library)).on_tv();
 
         let song = catalogue.song("local:3f@a1b2").await.unwrap();
         assert_eq!(song.title, "From the phone");
@@ -614,7 +641,7 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        let catalogue = Catalogue::new(Some(client(&server)), Some(Arc::clone(&library)));
+        let catalogue = Catalogue::new(Some(client(&server)), Some(Arc::clone(&library))).on_tv();
         let song = library.songs(Order::Name)[0].id.clone();
         let target = StarTarget {
             ids: vec!["s1".into(), song.clone()],
@@ -626,7 +653,6 @@ mod tests {
 
         // A station or a phone's song cannot be a favorite, and then nothing changes.
         for refused in ["radio:https://radio.example/live", "local:3f@a1b2"] {
-            library.set_phone("a1b2", client(&server));
             let target = StarTarget {
                 ids: vec![song.clone(), refused.into()],
                 ..StarTarget::default()
@@ -642,6 +668,72 @@ mod tests {
             .unwrap();
         assert!(library.song(&song).unwrap().starred.is_none());
         assert_eq!(server.received_requests().await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_refusing_server_leaves_the_library_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = library(&dir);
+        let server = MockServer::start().await;
+        Mock::given(path("/rest/star"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&server)
+            .await;
+        let catalogue = Catalogue::new(Some(client(&server)), Some(Arc::clone(&library)));
+        let song = library.songs(Order::Name)[0].id.clone();
+        let target = StarTarget {
+            ids: vec![song.clone(), "s1".into()],
+            ..StarTarget::default()
+        };
+        assert!(matches!(
+            catalogue.set_favorite(&target, true).await,
+            Err(Error::Server(_))
+        ));
+        assert!(library.song(&song).unwrap().starred.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_tv_keeps_a_phones_items_apart_while_the_phone_is_away() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = library(&dir);
+        let song = library.songs(Order::Name)[0].id.clone();
+        let named = crate::on_phone(&song, "a1b2");
+        let tv = Catalogue::new(None, Some(Arc::clone(&library))).on_tv();
+        assert_eq!(tv.source(&named), Source::Phone);
+        assert_eq!(tv.can(&named), Can::default());
+        assert!(matches!(tv.song(&named).await, Err(Error::NoPhone)));
+        assert!(matches!(tv.cover(&named, None).await, Err(Error::NoPhone)));
+        let r = tv.set_favorite(&StarTarget::id(named.clone()), true).await;
+        assert!(matches!(r, Err(Error::Unsupported { .. })), "{r:?}");
+        assert!(library.song(&song).unwrap().starred.is_none());
+        assert!(!dir.path().join("library/favorites.json").exists());
+
+        // On the phone it names, handed back by a TV, the item is its own.
+        let phone = Catalogue::new(None, Some(Arc::clone(&library)));
+        assert_eq!(phone.song(&named).await.unwrap().id, song);
+        phone
+            .set_favorite(&StarTarget::id(named), true)
+            .await
+            .unwrap();
+        assert!(library.song(&song).unwrap().starred.is_some());
+    }
+
+    #[tokio::test]
+    async fn an_error_does_not_show_a_stations_address() {
+        let catalogue = Catalogue::default();
+        let station = "radio:https://user:secret@radio.example/live?token=abc";
+        for e in [
+            catalogue.song(station).await.unwrap_err(),
+            catalogue.cover(station, None).await.unwrap_err(),
+            catalogue
+                .set_favorite(&StarTarget::id(station), true)
+                .await
+                .unwrap_err(),
+        ] {
+            let text = e.to_string();
+            assert!(text.starts_with("a station has no "), "{text}");
+            assert!(!text.contains("secret") && !text.contains("radio.example"));
+        }
     }
 
     #[tokio::test]
