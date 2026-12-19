@@ -119,8 +119,8 @@ pub enum Msg {
     ServerFolders(server_folders::ServerFoldersMsg),
     /// For the radio page.
     Radio(radio::RadioMsg),
-    Shares(u64, Result<Vec<ss::Share>, String>),
-    Shared(Result<ss::Share, String>),
+    /// For the shares.
+    Shares(shares::SharesMsg),
     Podcasts(
         u64,
         Result<(Vec<ss::PodcastChannel>, Vec<ss::PodcastEpisode>), String>,
@@ -349,8 +349,7 @@ impl Desktop {
             Msg::Tags(m) => self.tags_msg(m),
             Msg::ServerFolders(m) => self.server_folders_msg(m),
             Msg::Radio(m) => self.radio_msg(m),
-            Msg::Shares(n, r) if n == self.asked.list => self.shares_came(r),
-            Msg::Shared(r) => self.shared(r),
+            Msg::Shares(m) => self.shares_msg(m),
             Msg::Podcasts(n, r) if n == self.asked.list => self.podcasts_came(r),
             Msg::Podcast(n, r) if n == self.asked.list => self.podcast_came(r),
             Msg::PodcastDone(r, done) => self.podcast_done(r, done),
@@ -1279,28 +1278,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     lib.on_show_folders(move || with(&w, |d| d.show_folders()));
     server_folders::wire(app, &on);
-    let shares = app.global::<Shares>();
-    let w = on();
-    shares.on_show(move || with(&w, |d| d.show_shares()));
-    let w = on();
-    shares.on_copy(move |id| with(&w, move |d| d.copy_share(&id)));
-    let w = on();
-    shares.on_edit(move |id| with(&w, move |d| d.edit_share(&id)));
-    let w = on();
-    shares.on_delete(move |id| with(&w, move |d| d.delete_share(&id)));
-    let w = on();
-    shares.on_save(move |text, expiry| {
-        with(&w, move |d| d.save_share(&text, expiry.max(0) as usize))
-    });
-    let w = on();
-    shares.on_wants_cover(move |id| with(&w, move |d| d.share_wants_cover(&id)));
-    let songs_global = app.global::<Songs>();
-    let w = on();
-    songs_global.on_share(move || with(&w, |d| d.share_picked()));
-    let w = on();
-    songs_global.on_share_album(move || with(&w, |d| d.share_album()));
-    let w = on();
-    songs_global.on_share_playlist(move || with(&w, |d| d.share_playlist()));
+    shares::wire(app, &on);
     radio::wire(app, &on);
     let podcasts = app.global::<Podcasts>();
     let w = on();
