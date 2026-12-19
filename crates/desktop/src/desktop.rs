@@ -55,9 +55,9 @@ use crate::about;
 use crate::covers::{Covers, Pixels};
 use crate::media::{Media, MediaAction};
 use crate::ui::{
-    AlbumCard, AlbumRow, App, Ask, Comfort, Folders, Group, KeyAction, Keys, Library, Panel, Pick,
-    Player, Podcasts, Queue, Radio, SettingHit, SettingIndex, Settings, Shares, SongRow, Songs,
-    Source, Theme, View,
+    AlbumCard, AlbumRow, App, Ask, Folders, Group, KeyAction, Keys, Library, Panel, Pick, Player,
+    Podcasts, Queue, Radio, SettingHit, SettingIndex, Settings, Shares, SongRow, Songs, Source,
+    Theme, View,
 };
 use infrasonic_core::local::musicbrainz::MusicBrainz;
 use lists::Listing;
@@ -111,8 +111,8 @@ pub enum Msg {
     Playlists(playlists::PlaylistsMsg),
     /// For what is kept offline.
     Offline(offline::OfflineMsg),
-    /// The bookmarks on the server.
-    Bookmarks(u64, Result<Vec<ss::Bookmark>, String>),
+    /// For speed, sleep timer and bookmarks.
+    Comfort(comfort::ComfortMsg),
     /// For the tag editor and MusicBrainz.
     Tags(tags::TagsMsg),
     /// For the server's folders.
@@ -336,12 +336,12 @@ impl Desktop {
             Msg::Opened(m) => self.opened_msg(m),
             Msg::Play(Err(e)) => tracing::warn!("cannot play: {e}"),
             Msg::Queue(m) => self.queue_msg(m),
-            Msg::Presets(m) => self.handle_presets(m),
+            Msg::Presets(m) => self.presets_msg(m),
             Msg::Unplayable(title, damaged) => self.unplayable(title, damaged),
             Msg::Playlists(m) => self.playlists_msg(m),
             Msg::Offline(m) => self.offline_msg(m),
             Msg::Battery(level) => self.battery(level),
-            Msg::Bookmarks(n, r) if n == self.asked.list => self.bookmarks(r),
+            Msg::Comfort(m) => self.comfort_msg(m),
             Msg::Tags(m) => self.tags_msg(m),
             Msg::ServerFolders(m) => self.server_folders_msg(m),
             Msg::Radio(m) => self.radio_msg(m),
@@ -357,8 +357,6 @@ impl Desktop {
                     self.show_devices(&app);
                 }
             }
-            // An answer to a question asked again since.
-            _ => {}
         }
     }
 
@@ -1293,7 +1291,8 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
 
     queue::wire(app, &on);
     equalizer::wire(app, &on);
-    vis::connect(&on(), app);
+    vis::wire(app, &on);
+    presets::wire(app, &on);
     let songs = app.global::<Songs>();
     let w = on();
     songs.on_pick(move |source, i, how| with(&w, move |d| d.pick(source, i as usize, how)));
@@ -1319,27 +1318,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     songs.on_unkeep(move || with(&w, |d| d.unkeep_picked()));
     let w = on();
     songs.on_edit_tags(move || with(&w, |d| d.edit_picked_tags()));
-    let comfort = app.global::<Comfort>();
-    let w = on();
-    comfort.on_set_speed(move |i| with(&w, move |d| d.set_speed(i as usize)));
-    let w = on();
-    comfort.on_set_sleep(move |m| with(&w, move |d| d.set_sleep(m)));
-    let w = on();
-    comfort.on_bookmark(move || with(&w, |d| d.bookmark_now()));
-    let w = on();
-    comfort.on_open_album(move || with(&w, |d| d.open_playing(false)));
-    let w = on();
-    comfort.on_open_artist(move || with(&w, |d| d.open_playing(true)));
-    let w = on();
-    comfort.on_play_bookmark(move |i| with(&w, move |d| d.play_bookmark(i as usize)));
-    let w = on();
-    comfort.on_edit_bookmark(move |i| with(&w, move |d| d.edit_bookmark(i as usize)));
-    let w = on();
-    comfort.on_remove_bookmark(move |i| with(&w, move |d| d.remove_bookmark(i as usize)));
-    let w = on();
-    comfort.on_wants_cover(move |i| with(&w, move |d| d.bookmark_wants_cover(i as usize)));
-    let w = on();
-    lib.on_show_bookmarks(move || with(&w, |d| d.show_bookmarks()));
+    comfort::wire(app, &on);
     offline::wire(app, &on);
 
     let settings = app.global::<Settings>();
@@ -1795,6 +1774,40 @@ mod tests {
         assert_eq!(
             plain("Tones &amp; <b>noise</b>. <a href=\"https://last.fm\">Read more</a>"),
             "Tones & noise."
+        );
+    }
+
+    /// [`SONG_LISTS`] and [`Desktop::lists_mut`] are two lists of five kept by hand: they name the same lists, each its
+    /// own, in the same order, so that stars, ratings and offline marks reach the list they are meant for.
+    #[test]
+    fn song_lists_name_the_lists_changed() {
+        crate::ui_tests::start(
+            1.0,
+            false,
+            |_, _| Config::default(),
+            |fx| {
+                let mut d = fx.screen.desktop.borrow_mut();
+                let rows: Vec<_> = (SONG_LISTS.iter())
+                    .map(|&source| Rc::clone(d.list(source).1))
+                    .collect();
+                let changed: Vec<_> = (d.lists_mut().into_iter())
+                    .map(|(_, rows)| Rc::clone(rows))
+                    .collect();
+                assert_eq!(rows.len(), changed.len());
+                for (i, (a, b)) in rows.iter().zip(&changed).enumerate() {
+                    assert!(
+                        Rc::ptr_eq(a, b),
+                        "{:?} is not the list changed",
+                        SONG_LISTS[i]
+                    );
+                    let others = rows.iter().enumerate().filter(|&(j, _)| j != i);
+                    assert!(
+                        others.clone().all(|(_, c)| !Rc::ptr_eq(a, c)),
+                        "{:?} shares its rows",
+                        SONG_LISTS[i]
+                    );
+                }
+            },
         );
     }
 }

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The visualizer's presets: the one on screen in the bar over the picture, and the Presets tab with the list that
 //! plays, favorites, skipped presets, one's own lists, the song's preset and the scenes' settings. The library of
-//! presets is kept in `visualizer/presets.json` in the data directory, as the Android app keeps it.
+//! presets is kept in `visualizer/presets.json` in the data directory, as the Android app keeps it. Its state is its
+//! own: nothing outside this module reaches its fields.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -940,10 +941,12 @@ pub fn afterglow_at(i: i32) -> Afterglow {
 }
 
 /// Let the presets' controls ask the player.
-pub(super) fn connect(weak: &std::rc::Weak<std::cell::RefCell<Desktop>>, app: &crate::ui::App) {
+pub(super) fn wire(
+    app: &crate::ui::App,
+    on: &dyn Fn() -> std::rc::Weak<std::cell::RefCell<Desktop>>,
+) {
     use super::with;
     let vis = app.global::<VisUi>();
-    let on = || weak.clone();
     let w = on();
     vis.on_previous(move || with(&w, |d| d.previous_preset()));
     let w = on();
@@ -1010,18 +1013,6 @@ pub(super) fn connect(weak: &std::rc::Weak<std::cell::RefCell<Desktop>>, app: &c
     vis.on_remeasure(move || with(&w, |d| d.remeasure()));
     let w = on();
     vis.on_find_screens(move || with(&w, |d| d.find_screens()));
-    let w = on();
-    vis.on_load_collection(move || with(&w, |d| d.load_newest_collection()));
-    let w = on();
-    vis.on_remove_collection(move || with(&w, |d| d.remove_collection()));
-    let w = on();
-    vis.on_pick_collection(move |zip| with(&w, move |d| d.pick_collection(zip)));
-    let w = on();
-    vis.on_remove_own_collection(move |i| {
-        with(&w, move |d| {
-            d.remove_own_collection(usize::try_from(i).unwrap_or(usize::MAX))
-        })
-    });
     let w = on();
     vis.on_set_full(move |on| with(&w, move |d| d.set_full(on)));
     let w = on();
