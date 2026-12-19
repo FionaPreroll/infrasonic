@@ -16,7 +16,12 @@ pub(crate) const MAX_VALUE_CHARS: usize = 1024;
 /// cleaning drops (`Ã\u{84}` is "Ä"), and the repair can bring back one it keeps out (a byte
 /// order mark).
 pub(crate) fn clean(raw: &str) -> Option<String> {
-    let text = infrasonic_text::line(&fix_mojibake(raw), MAX_VALUE_CHARS);
+    // Hidden characters above U+00FF are never part of mojibake, but would stop its repair.
+    let raw: String = raw
+        .chars()
+        .filter(|&c| u32::from(c) <= 0xFF || !infrasonic_text::is_hidden(c))
+        .collect();
+    let text = infrasonic_text::line(&fix_mojibake(&raw), MAX_VALUE_CHARS);
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_string())
 }
@@ -251,6 +256,9 @@ mod tests {
             // A byte order mark read as Latin-1: repaired, then kept out.
             ("\u{ef}\u{bb}\u{bf}Song", Some("Song")),
             ("\u{ef}\u{bb}\u{bf}", None),
+            // A hidden character beside mojibake does not stop the repair.
+            ("\u{feff}MotÃ¶rhead", Some("Motörhead")),
+            ("\u{202e}Ã\u{84}rzte", Some("Ärzte")),
         ];
         for (raw, shown) in table {
             assert_eq!(clean(raw).as_deref(), shown, "{raw:?}");

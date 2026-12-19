@@ -37,22 +37,31 @@ pub fn line(text: &str, max_chars: usize) -> String {
     clean(text, max_chars, false)
 }
 
-/// `text` as lines, at most `max_chars` characters long: like [`line`], but line breaks stay,
-/// `\r\n` as `\n`.
+/// `text` as lines, at most `max_chars` characters long: like [`line`], but line breaks stay as
+/// `\n`, also `\r\n` and a `\r` alone (older Macs).
 pub fn lines(text: &str, max_chars: usize) -> String {
     clean(text, max_chars, true)
 }
 
 fn clean(text: &str, max_chars: usize, breaks: bool) -> String {
-    text.chars()
-        .filter_map(|c| match c {
-            '\n' if breaks => Some(c),
-            '\r' if breaks => None,
-            c if is_hidden(c) => c.is_whitespace().then_some(' '),
-            c => Some(c),
-        })
-        .take(max_chars)
-        .collect()
+    let mut chars = text.chars().peekable();
+    std::iter::from_fn(|| {
+        loop {
+            match chars.next()? {
+                '\n' if breaks => return Some('\n'),
+                '\r' if breaks && chars.peek() != Some(&'\n') => return Some('\n'),
+                '\r' if breaks => {}
+                c if is_hidden(c) => {
+                    if c.is_whitespace() {
+                        return Some(' ');
+                    }
+                }
+                c => return Some(c),
+            }
+        }
+    })
+    .take(max_chars)
+    .collect()
 }
 
 #[cfg(test)]
@@ -103,6 +112,11 @@ mod tests {
             ),
             // Breaks and tabs.
             ("one\r\ntwo\tthree", "one  two three", "one\ntwo three"),
+            (
+                "one\rtwo\r\r\nthree",
+                "one two   three",
+                "one\ntwo\n\nthree",
+            ),
             ("one\u{2028}two", "one two", "one two"),
             ("\u{feff}[00:01]la", "[00:01]la", "[00:01]la"),
             // What stays: scripts written from right to left, emoji with joiners.

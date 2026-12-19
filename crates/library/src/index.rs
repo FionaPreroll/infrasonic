@@ -120,19 +120,35 @@ impl Index {
     }
 
     fn load(&mut self) -> Result<()> {
-        let reread;
         let txn = self.db.begin_write().map_err(db)?;
         {
             let mut meta = txn.open_table(META).map_err(db)?;
             let version = meta.get("version").map_err(db)?.map(|v| v.value());
-            reread = matches!(version, Some(1 | 2));
+            let reread = matches!(version, Some(1 | 2));
             if version != Some(VERSION) && !reread {
                 txn.delete_table(SONGS).map_err(db)?;
                 txn.delete_table(SIDECARS).map_err(db)?;
             }
             meta.insert("version", VERSION).map_err(db)?;
-            txn.open_table(SONGS).map_err(db)?;
+            let mut songs = txn.open_table(SONGS).map_err(db)?;
             txn.open_table(SIDECARS).map_err(db)?;
+            if reread {
+                // Marked as changed in the file, with the new version: what a scan cut short
+                // or never run leaves stays marked. The next scan keeps when each was added.
+                let mut marked = Vec::new();
+                for row in songs.iter().map_err(db)? {
+                    let (id, value) = row.map_err(db)?;
+                    if let Ok(mut song) = serde_json::from_slice::<Song>(value.value()) {
+                        song.entry.modified = i64::MIN;
+                        marked.push((id.value().to_string(), song));
+                    }
+                }
+                for (id, song) in marked {
+                    let value =
+                        serde_json::to_vec(&song).map_err(|e| Error::Index(e.to_string()))?;
+                    songs.insert(id.as_str(), value.as_slice()).map_err(db)?;
+                }
+            }
         }
         txn.commit().map_err(db)?;
 
@@ -141,11 +157,7 @@ impl Index {
         for row in table.iter().map_err(db)? {
             let (id, value) = row.map_err(db)?;
             match serde_json::from_slice::<Song>(value.value()) {
-                Ok(mut song) => {
-                    if reread {
-                        // Changed to the next scan, which keeps when it was added.
-                        song.entry.modified = i64::MIN;
-                    }
+                Ok(song) => {
                     self.songs.insert(id.value().to_string(), song);
                 }
                 Err(e) => tracing::warn!("index: dropping {}: {e}", id.value()),
@@ -599,9 +611,13 @@ mod tests {
             txn.commit().unwrap();
             drop(index);
 
+            // Opened and closed again before a scan: still to be read.
+            for _ in 0..2 {
+                let index = Index::open(&path).unwrap();
+                assert_eq!(index.len(), 1, "version {old}");
+                assert_eq!(index.to_read(&[entry("r", "a.mp3", 1)]), 1, "version {old}");
+            }
             let mut index = Index::open(&path).unwrap();
-            assert_eq!(index.len(), 1, "version {old}");
-            assert_eq!(index.to_read(&[entry("r", "a.mp3", 1)]), 1, "version {old}");
             index
                 .scan(&roots, vec![entry("r", "a.mp3", 1)], 20, no_audio)
                 .unwrap();
