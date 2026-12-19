@@ -210,11 +210,13 @@ pub fn page() -> impl IntoView {
             {move || supported().then(|| view! { <VisHost class="vis-host"/> })}
             <Gestures awake=awake wake=Callback::new(move |_| wake())/>
             <div class="vis-shade"></div>
+            // One place on screen for what keeps the picture away, and for the note that Auto
+            // measures; each with a class of its own, so that the browser test tells them apart.
             {move || vis.error.get().map(|e| view! {
-                <p class="vis-message">{e}</p>
+                <p class="vis-message vis-error">{e}</p>
             })}
             {move || (vis.error.with(Option::is_none) && vis.measuring.get())
-                .then(|| view! { <p class="vis-message">{t("vis.measuring")}</p> })}
+                .then(|| view! { <p class="vis-message vis-measuring">{t("vis.measuring")}</p> })}
             {move || needs_engine().then(|| view! { <p class="vis-message">{t("vis.needs_engine")}</p> })}
             <Labels/>
             <Flash/>
