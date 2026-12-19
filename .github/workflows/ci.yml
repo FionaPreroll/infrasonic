@@ -74,11 +74,9 @@ jobs:
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: rustup show
-      # Rust caches are saved on main only, here and below: pull requests read main's, and their
-      # own would count against the repository's 10 GB and push main's out.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # No Rust cache here, in web and in android: they take 2 to 10 minutes without one and are
+      # never the slowest job, and the caches of one run on main must fit GitHub's 10 GB
+      # (docs/ci.md, Caches).
       - name: Design tokens written from design/tokens.toml
         run: python3 design/tokens.py --check
       - name: Texts written from texts/
@@ -112,6 +110,8 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: rustup show
+      # Rust caches are saved on main only, here and below: pull requests read main's, and their
+      # own would count against the repository's 10 GB and push main's out.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -201,11 +201,6 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          # Shared with web.yml and hostile.yml, which only read it.
-          shared-key: web
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo check -p infrasonic-engine --features cpal/wasm-bindgen --target wasm32-unknown-unknown
       - name: wasm-bindgen CLI
         run: |
@@ -271,9 +266,6 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build for aarch64-linux-android
         run: |
           TC="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -399,8 +391,12 @@ jobs:
           echo "Released from $(git rev-parse --short android-latest 2>/dev/null || echo nothing), app changed: $changed"
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - run: rustup show
-      # No Rust cache: a release build for three ABIs is too big for the 10 GB that one run on
-      # main shares, and main saved it only when the app changed, so pull requests rarely found it.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          # A run that builds nothing would save a cache without the build, and a key once saved
+          # is never written again.
+          save-if: ${{ github.ref == 'refs/heads/main' && steps.changed.outputs.changed != 'false' }}
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin

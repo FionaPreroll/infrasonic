@@ -91,15 +91,18 @@ to Google Play. The store texts are in `fastlane/metadata/android`, the F-Droid 
 ## Good to know
 
 - **Caches.** GitHub keeps 10 GB per repository and pushes out the least recently used cache
-  beyond that, so the caches of one run of `ci.yml` on `main` must fit, about 9 GB: the Rust
-  caches of `lint`, `test` (three systems), `e2e`, `web`, `android` and `android-app`, Gradle's,
-  and the fuzz build's of `scheduled.yml`. Rust caches are only saved on `main` (`save-if`),
-  since a pull request's or a tag's cache serves nothing later. Debug and test builds in
-  `ci.yml` keep line tables only (`CARGO_PROFILE_DEV_DEBUG`), which makes their caches about
-  40 % smaller and still names file and line in a backtrace. Not cached: the crates.io dry run
-  (1.6 GB for three minutes) and the release APK (a release build for three ABIs), the soak tests and the newest
-  servers in `scheduled.yml` (one run a night), and `web.yml` and `hostile.yml`, which read
-  the web job's cache (`shared-key: web`). `release.yml` builds without a cache, so that what
+  beyond that, so the caches one run of `ci.yml` on `main` saves must fit, together with the
+  nightly ones of `scheduled.yml`: the Rust caches of `test` (three systems), `e2e`,
+  `android-app` and `android-release-apk` (only when the app changed), Gradle's, the web
+  player's presets, and the fuzz build's and fuzz corpora of `scheduled.yml`, about 9 GB in all.
+  Rust caches are only saved on `main` (`save-if`), since a pull request's or a tag's cache
+  serves nothing later. Debug and test builds in `ci.yml` keep line tables only
+  (`CARGO_PROFILE_DEV_DEBUG`), which makes their caches about 40 % smaller and still names file
+  and line in a backtrace. Jobs that take at most about 10 minutes without a cache and are never
+  the slowest have none: `lint`, `web`, `android` and `crates`, and in other workflows
+  `web.yml`, `hostile.yml` and the soak tests and newest servers of `scheduled.yml`. With the
+  caches found, a run that needs every job takes about 20 to 25 minutes, most of it the Windows
+  and macOS tests; without them up to 55. `release.yml` builds without a cache, so that what
   users download comes from the tagged commit alone.
 - **Workflow rules.** Checkouts keep no token (`persist-credentials: false`), releases are made
   with `gh` rather than a third-party action, and the tools the workflows install are pinned
