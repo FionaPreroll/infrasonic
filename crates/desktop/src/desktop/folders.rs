@@ -25,8 +25,7 @@ impl Desktop {
             lib.set_artists_local(true);
             lib.set_view(View::Artists);
         }
-        self.artists = self.library.artists();
-        self.lay_out_artists();
+        self.show_artist_index(self.library.artists());
     }
 
     /// Back from an artist's page: to the artists it was opened from.
