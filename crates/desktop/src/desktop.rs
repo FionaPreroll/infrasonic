@@ -16,7 +16,6 @@ use infrasonic_core::engine::output::OutputFactory;
 use infrasonic_core::engine::scope::Scope;
 use infrasonic_core::engine::{Command, Event, Snapshot};
 use infrasonic_core::local::{ArtistKind, LocalLibrary, artist_kind};
-use infrasonic_core::offline::Run;
 use infrasonic_core::resume::ResumeStore;
 use infrasonic_core::scrobbles::ScrobbleStore;
 use infrasonic_core::settings::choices::{
@@ -57,9 +56,9 @@ use crate::about;
 use crate::covers::{Covers, Pixels};
 use crate::media::{Media, MediaAction};
 use crate::ui::{
-    AlbumCard, AlbumRow, App, Ask, Comfort, Folders, Group, KeyAction, Keys, Library, Offline,
-    Panel, Pick, Player, Podcasts, Queue, Radio, SettingHit, SettingIndex, Settings, Shares,
-    SongRow, Songs, Source, Tags, Theme, View,
+    AlbumCard, AlbumRow, App, Ask, Comfort, Folders, Group, KeyAction, Keys, Library, Panel, Pick,
+    Player, Podcasts, Queue, Radio, SettingHit, SettingIndex, Settings, Shares, SongRow, Songs,
+    Source, Tags, Theme, View,
 };
 use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
 use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
@@ -113,16 +112,8 @@ pub enum Msg {
     Devices(Vec<String>),
     /// For the playlists.
     Playlists(playlists::PlaylistsMsg),
-    /// The downloads moved on.
-    Downloads,
-    /// The downloads stopped: all done, or the server is away.
-    Downloaded(Run),
-    /// The server's favorite songs, to keep offline.
-    Favorites(Vec<ss::Child>),
-    /// A playlist kept offline as the server has it now.
-    KeptPlaylist(ss::Playlist),
-    /// The server keeps a favorite more or less.
-    Starred,
+    /// For what is kept offline.
+    Offline(offline::OfflineMsg),
     /// The bookmarks on the server.
     Bookmarks(u64, Result<Vec<ss::Bookmark>, String>),
     /// The tags of the songs to edit, and the cover of the first that has one.
@@ -365,15 +356,8 @@ impl Desktop {
             Msg::Presets(m) => self.handle_presets(m),
             Msg::Unplayable(title, damaged) => self.unplayable(title, damaged),
             Msg::Playlists(m) => self.playlists_msg(m),
-            Msg::Downloads => {
-                self.download();
-                self.show_offline();
-            }
-            Msg::Downloaded(run) => self.downloaded(run),
-            Msg::Favorites(songs) => self.favorites(songs),
-            Msg::KeptPlaylist(p) => self.playlist_seen(&p),
+            Msg::Offline(m) => self.offline_msg(m),
             Msg::Battery(level) => self.battery(level),
-            Msg::Starred => self.keep_favorites(),
             Msg::Bookmarks(n, r) if n == self.asked.list => self.bookmarks(r),
             Msg::Tags(n, r) => self.tags_read(n, r),
             Msg::TagCover(file) => self.cover_chosen(file),
@@ -732,7 +716,7 @@ impl Desktop {
         tokio::spawn(async move {
             match catalogue.set_favorite(&target, on).await {
                 Ok(()) => {
-                    let _ = to.send(Msg::Starred);
+                    let _ = to.send(Msg::Offline(offline::OfflineMsg::Starred));
                 }
                 Err(e) => tracing::warn!("the server keeps no favorite: {e}"),
             }
@@ -1492,37 +1476,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     comfort.on_wants_cover(move |i| with(&w, move |d| d.bookmark_wants_cover(i as usize)));
     let w = on();
     lib.on_show_bookmarks(move || with(&w, |d| d.show_bookmarks()));
-    let kept = app.global::<Offline>();
-    let w = on();
-    kept.on_set_mode(move |on| with(&w, move |d| d.set_offline_mode(on)));
-    let w = on();
-    kept.on_pause(move |on| with(&w, move |d| d.pause_downloads(on)));
-    let w = on();
-    kept.on_cancel(move || with(&w, |d| d.cancel_downloads()));
-    let w = on();
-    kept.on_retry(move || with(&w, |d| d.retry_downloads()));
-    let w = on();
-    kept.on_open(move |id| with(&w, move |d| d.open(&id)));
-    let w = on();
-    kept.on_play_album(move |id| with(&w, move |d| d.play_kept_album(&id)));
-    let w = on();
-    kept.on_remove_album(move |id| with(&w, move |d| d.unkeep_album(&id)));
-    let w = on();
-    kept.on_open_playlist(move |id| with(&w, move |d| d.open_playlist(&id)));
-    let w = on();
-    kept.on_play_playlist(move |id| with(&w, move |d| d.play_kept_playlist(&id)));
-    let w = on();
-    kept.on_remove_playlist(move |id| with(&w, move |d| d.unkeep_playlist(&id)));
-    let w = on();
-    kept.on_wants_cover(move |id| with(&w, move |d| d.wants_cover(&id)));
-    let w = on();
-    kept.on_play(move |i| with(&w, move |d| d.play_single(i as usize)));
-    let w = on();
-    kept.on_star(move |i| with(&w, move |d| toggle_star(d, d.single(i as usize))));
-    let w = on();
-    kept.on_play_next(move |i| with(&w, move |d| d.play_next(d.single(i as usize))));
-    let w = on();
-    kept.on_settings(move || with(&w, |d| d.open_offline_settings()));
+    offline::wire(app, &on);
 
     let settings = app.global::<Settings>();
     let w = on();
