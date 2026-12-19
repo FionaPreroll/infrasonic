@@ -21,6 +21,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # Debug and test builds keep line tables only: backtraces still name file and line, and the
+  # Rust caches stay small enough that one run on main fits GitHub's 10 GB (docs/ci.md, Caches).
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
   # Gradle retries a download that failed on 429 Too Many Requests, 5xx or a timeout 3 times
   # within 3 s, then gives up on the repository for the whole build. Here 5 times, waiting 4, 8,
   # 16 and 32 s in between. Not more: Maven Central blocks longer the more a blocked address asks
@@ -71,11 +74,9 @@ jobs:
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: rustup show
-      # Rust caches are saved on main only, here and below: pull requests read main's, and their
-      # own would count against the repository's 10 GB and push main's out.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # No Rust cache here, in web and in android: they take 2 to 10 minutes without one and are
+      # never the slowest job, and the caches of one run on main must fit GitHub's 10 GB
+      # (docs/ci.md, Caches).
       - name: Design tokens written from design/tokens.toml
         run: python3 design/tokens.py --check
       - name: Texts written from texts/
@@ -109,6 +110,8 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: rustup show
+      # Rust caches are saved on main only, here and below: pull requests read main's, and their
+      # own would count against the repository's 10 GB and push main's out.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -198,10 +201,6 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: web
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo check -p infrasonic-engine --features cpal/wasm-bindgen --target wasm32-unknown-unknown
       - name: wasm-bindgen CLI
         run: |
@@ -267,9 +266,6 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build for aarch64-linux-android
         run: |
           TC="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -637,9 +633,8 @@ jobs:
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: rustup show
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # No Rust cache: it would take 1.6 GB of the 10 GB for a few minutes off a job that is not
+      # the slowest.
       - run: cargo publish --workspace --dry-run --locked
 
   # The one check a pull request needs to be green: every job above passed or was not needed.
