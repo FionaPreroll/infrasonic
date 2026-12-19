@@ -134,7 +134,7 @@ impl Desktop {
 
     /// Share the playlist open.
     pub fn share_playlist(&mut self) {
-        if let Some(p) = &self.playlist {
+        if let Some(p) = self.playlists.open() {
             self.share(vec![p.id.to_string()]);
         }
     }

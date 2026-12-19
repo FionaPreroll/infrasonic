@@ -39,6 +39,7 @@ mod nav;
 mod offline;
 mod opened;
 mod player;
+mod playlists;
 mod podcasts;
 mod presets;
 mod queue;
@@ -55,13 +56,25 @@ use crate::server::{Checked, Field, Form};
 use crate::ui::{
     AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
     ArtistSizes, Ask, Comfort, Folders, GenreLine, GenreRow, Group, Jump, KeyAction, Keys, Library,
-    LogLine, Offline, Panel, Pick, Player, PlaylistCard, PlaylistChoice, PlaylistInfo,
-    PlaylistLine, Podcasts, Queue, Radio, ServerRow, SettingHit, SettingIndex, Settings, Shares,
-    SongRow, Songs, Source, Tags, Theme, Update, View,
+    LogLine, Offline, Panel, Pick, Player, Podcasts, Queue, Radio, ServerRow, SettingHit,
+    SettingIndex, Settings, Shares, SongRow, Songs, Source, Tags, Theme, Update, View,
 };
 use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
 use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
 use server_folders::FolderThen;
+
+/// The lists of songs a favorite, a rating or a song kept offline is marked in wherever it is listed, by the
+/// list's songs and rows ([`Desktop::list`]); the offline page's songs show their own state.
+const SONG_LISTS: [Source; 5] = [
+    Source::Album,
+    Source::Songs,
+    Source::Found,
+    Source::Artist,
+    Source::Playlist,
+];
+
+/// A list's songs to change, if it has some, and its rows.
+type SongListMut<'a> = (Option<&'a mut Vec<ss::Child>>, &'a Rc<VecModel<SongRow>>);
 
 /// Where the search looks (LOC-search).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,12 +142,8 @@ pub enum Msg {
     Devices(Vec<String>),
     /// The build of desktop-latest.
     Release(u64, Result<about::Release, String>),
-    /// The server's playlists.
-    Playlists(u64, Result<Vec<ss::Playlist>, String>),
-    /// The playlist to open.
-    Playlist(u64, Result<ss::Playlist, String>),
-    /// A playlist changed on the server, and what to show then.
-    Changed(Result<Then, String>),
+    /// For the playlists.
+    Playlists(playlists::PlaylistsMsg),
     /// The open album's cover as it came, and made as large as the screen shows it.
     Zoom(u64, Result<(Vec<u8>, Pixels), String>),
     /// The downloads moved on.
@@ -182,14 +191,6 @@ pub enum Msg {
     Battery(Option<crate::battery::Level>),
 }
 
-/// What to show once a playlist changed on the server.
-#[derive(Debug)]
-pub enum Then {
-    Stay,
-    Playlists,
-    Open(String),
-}
-
 /// An artist's page: the artist with its albums, what the server says of it, its songs played most and similar
 /// artists.
 #[derive(Debug, Default)]
@@ -229,7 +230,6 @@ struct Asked {
     scan: u64,
     form: u64,
     release: u64,
-    playlist: u64,
     choices: u64,
     zoom: u64,
     open: u64,
@@ -311,16 +311,10 @@ pub struct Desktop {
     artist_albums: Rc<VecModel<AlbumRow>>,
     similar: Rc<VecModel<ArtistCard>>,
     genres: Vec<ss::Genre>,
-    /// The server's playlists, the grid's lines of them, and the open one.
-    playlists: Vec<ss::Playlist>,
-    playlist_rows: Vec<Rc<VecModel<PlaylistCard>>>,
-    playlist_lines: Rc<VecModel<PlaylistLine>>,
+    /// The server's playlists and the open one.
+    playlists: playlists::Playlists,
     /// Each action's keys, in the order of `KeyAction`.
     keymap: Vec<Vec<keys::Combo>>,
-    playlist: Option<ss::Playlist>,
-    playlist_songs: Rc<VecModel<SongRow>>,
-    /// The latest change of a playlist on its way to the server.
-    changing: Option<tokio::task::JoinHandle<()>>,
     /// The list songs are picked in, and the song a range of them starts at.
     picked: Option<(Source, usize)>,
     query: String,
@@ -436,16 +430,11 @@ impl Desktop {
             artist_albums: Rc::default(),
             similar: Rc::default(),
             genres: Vec::new(),
-            playlists: Vec::new(),
-            playlist_rows: Vec::new(),
-            playlist_lines: Rc::default(),
+            playlists: playlists::Playlists::default(),
             keymap,
-            playlist: None,
-            playlist_songs: Rc::default(),
             reveal: None,
             zoomed: None,
             clipboard: None,
-            changing: None,
             picked: None,
             query: String::new(),
             found: ss::SearchResult3::default(),
@@ -487,8 +476,7 @@ impl Desktop {
         lib.set_artist_songs(ModelRc::from(Rc::clone(&d.artist_songs)));
         lib.set_artist_albums(ModelRc::from(Rc::clone(&d.artist_albums)));
         lib.set_similar(ModelRc::from(Rc::clone(&d.similar)));
-        lib.set_playlist_rows(ModelRc::from(Rc::clone(&d.playlist_lines)));
-        lib.set_playlist_songs(ModelRc::from(Rc::clone(&d.playlist_songs)));
+        d.playlists.attach(&lib);
         app.global::<Queue>().set_next(d.queue.rows());
         d.show_settings(app);
         d.show_nav();
@@ -555,22 +543,7 @@ impl Desktop {
             Msg::Release(n, r) if n == self.asked.release => self.show_release(r),
             Msg::Presets(m) => self.handle_presets(m),
             Msg::Unplayable(title, damaged) => self.unplayable(title, damaged),
-            Msg::Playlists(n, Ok(playlists)) if n == self.asked.choices => {
-                self.playlists = playlists;
-                self.show_choices();
-            }
-            Msg::Playlists(n, r) if n == self.asked.list => {
-                self.playlists = self.answer(r);
-                self.lay_out_playlists();
-                if let Some(app) = self.ui() {
-                    app.global::<Library>().set_playlists_loaded(true);
-                }
-            }
-            Msg::Playlist(n, r) if n == self.asked.playlist => match r {
-                Ok(p) => self.show_playlist(p),
-                Err(e) => tracing::warn!("cannot open the playlist: {e}"),
-            },
-            Msg::Changed(r) => self.changed(r),
+            Msg::Playlists(m) => self.playlists_msg(m),
             Msg::Downloads => {
                 self.download();
                 self.show_offline();
@@ -720,8 +693,7 @@ impl Desktop {
         self.open_offline();
         self.show_comfort();
         self.server_scanning = false;
-        self.playlists.clear();
-        self.playlist = None;
+        self.playlists.forget();
         if let Some(c) = client {
             self.asked.connect = self.ask(
                 async move { c.connect().await.map_err(|e| e.to_string()) },
@@ -1523,18 +1495,7 @@ impl Desktop {
                 lib.set_album(info);
             }
         }
-        if let Some(p) = self
-            .playlist
-            .as_ref()
-            .filter(|p| p.cover_art.as_deref() == Some(id))
-        {
-            let lib = app.global::<Library>();
-            let mut info = lib.get_playlist();
-            if info.id == p.id.as_str() {
-                info.cover = image.clone();
-                lib.set_playlist(info);
-            }
-        }
+        self.playlists.head_cover(&app, id, image);
         if artist_cover(&self.artist.artist) == id {
             let lib = app.global::<Library>();
             let mut head = lib.get_artist();
@@ -1561,23 +1522,7 @@ impl Desktop {
             .filter(|a| artist_cover(a) == id)
             .map(|a| a.id.as_str())
             .collect();
-        let playlists: Vec<&str> = self
-            .playlists
-            .iter()
-            .filter(|p| p.cover_art.as_deref() == Some(id))
-            .map(|p| p.id.as_str())
-            .collect();
-        for line in &self.playlist_rows {
-            for i in 0..line.row_count() {
-                if let Some(mut card) = line
-                    .row_data(i)
-                    .filter(|c| playlists.contains(&c.id.as_str()))
-                {
-                    card.cover = image.clone();
-                    line.set_row_data(i, card);
-                }
-            }
-        }
+        self.playlists.card_cover(id, image);
         self.queue.card_cover(id, image);
         for line in self.artist_rows.iter().chain([&self.similar]) {
             for i in 0..line.row_count() {
@@ -1899,17 +1844,8 @@ impl Desktop {
     /// Rate the songs picked, which are all the server's.
     pub fn rate_picked(&mut self, rating: u8) {
         let ids: Vec<String> = self.picked_songs().into_iter().map(|s| s.id).collect();
-        for songs in [
-            self.album.as_mut().map(|a| &mut a.song),
-            Some(&mut self.songs),
-            Some(&mut self.found.song),
-            Some(&mut self.artist.top),
-            self.playlist.as_mut().map(|p| &mut p.entry),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            for s in songs.iter_mut().filter(|s| ids.contains(&s.id)) {
+        for (songs, _) in self.lists_mut() {
+            for s in songs.into_iter().flatten().filter(|s| ids.contains(&s.id)) {
                 s.user_rating = Some(rating);
             }
         }
@@ -1977,17 +1913,7 @@ impl Desktop {
         }
         self.session.mark_track_starred(id, on);
         let starred = on.then(|| "now".to_string());
-        let lists = [
-            (self.album.as_mut().map(|a| &mut a.song), &self.album_songs),
-            (Some(&mut self.songs), &self.songs_model),
-            (Some(&mut self.found.song), &self.found_songs),
-            (Some(&mut self.artist.top), &self.artist_songs),
-            (
-                self.playlist.as_mut().map(|p| &mut p.entry),
-                &self.playlist_songs,
-            ),
-        ];
-        for (songs, model) in lists {
+        for (songs, model) in self.lists_mut() {
             for (i, s) in songs.into_iter().flatten().enumerate() {
                 if s.id == id {
                     s.starred = starred.clone();
@@ -2440,298 +2366,11 @@ impl Desktop {
         }
     }
 
-    // ------------------------------------------------------------------ playlists
-
-    /// The server's playlists, asked again; those known stay until it answers.
-    pub fn show_playlists(&mut self) {
-        let Some(c) = self.client() else { return };
-        if let Some(app) = self.ui() {
-            let lib = app.global::<Library>();
-            lib.set_problem(false);
-            lib.set_view(View::Playlists);
-        }
-        self.lay_out_playlists();
-        self.asked.list = self.ask(
-            async move { c.get_playlists().await.map_err(|e| e.to_string()) },
-            Msg::Playlists,
-        );
-    }
-
-    /// Cut the playlists into lines as wide as the grid; while a new one is named, its tile comes first.
-    fn lay_out_playlists(&mut self) {
-        let Some(app) = self.ui() else { return };
-        let lib = app.global::<Library>();
-        let first = if lib.get_naming() {
-            self.columns.saturating_sub(1).max(1)
-        } else {
-            self.columns
-        };
-        let cards: Vec<PlaylistCard> = self
-            .playlists
-            .iter()
-            .map(|p| PlaylistCard {
-                id: p.id.as_str().into(),
-                name: p.name.as_str().into(),
-                songs: p.song_count.unwrap_or(0) as i32,
-                minutes: minutes(p.duration),
-                cover: p
-                    .cover_art
-                    .as_deref()
-                    .and_then(|c| self.covers.kept(c))
-                    .unwrap_or_default(),
-            })
-            .collect();
-        let (head, rest) = cards.split_at(first.min(cards.len()));
-        self.playlist_rows = std::iter::once(head)
-            .filter(|h| !h.is_empty())
-            .chain(rest.chunks(self.columns))
-            .map(|line| Rc::new(VecModel::from(line.to_vec())))
-            .collect();
-        self.playlist_lines.set_vec(
-            self.playlist_rows
-                .iter()
-                .map(|r| PlaylistLine {
-                    cards: ModelRc::from(Rc::clone(r)),
-                })
-                .collect::<Vec<_>>(),
-        );
-        lib.set_playlist_count(self.playlists.len() as i32);
-    }
-
-    pub fn wants_playlist_cover(&mut self, id: &str) {
-        let Some(cover) = self
-            .playlists
-            .iter()
-            .find(|p| p.id == id)
-            .and_then(|p| p.cover_art.clone())
-        else {
-            return;
-        };
-        if let Some(image) = self.covers.get(&cover) {
-            self.set_cover(&cover, &image);
-        }
-    }
-
-    /// Change a playlist on the server in the background, after the change before it (the server writes a
-    /// playlist whole, so two at once lose one); then show what `then` says.
-    fn change<F>(&mut self, change: impl FnOnce(ss::Client) -> F + Send + 'static)
-    where
-        F: Future<Output = Result<Then, ss::Error>> + Send + 'static,
-    {
-        let Some(c) = self.client() else { return };
-        let before = self.changing.take();
-        let to = self.to.clone();
-        self.changing = Some(tokio::spawn(async move {
-            if let Some(before) = before {
-                let _ = before.await;
-            }
-            let _ = to.send(Msg::Changed(change(c).await.map_err(|e| e.to_string())));
-        }));
-    }
-
-    fn changed(&mut self, r: Result<Then, String>) {
-        match r {
-            Ok(Then::Stay) => {}
-            Ok(Then::Playlists) => self.show_playlists(),
-            Ok(Then::Open(id)) => self.open_playlist(&id),
-            Err(e) => {
-                tracing::warn!("the server keeps no change of the playlist: {e}");
-                match &self.playlist {
-                    Some(p) if self.view() == Some(View::Playlist) => {
-                        let id = p.id.clone();
-                        self.open_playlist(&id);
-                    }
-                    _ => self.show_playlists(),
-                }
-            }
-        }
-    }
-
     fn view(&self) -> Option<View> {
         self.ui().map(|app| app.global::<Library>().get_view())
     }
 
-    /// Make a playlist named `name`, of the songs `ids`.
-    fn create_playlist(&mut self, name: &str, ids: Vec<String>) {
-        let name = name.trim().to_string();
-        if name.is_empty() {
-            return;
-        }
-        let open = !ids.is_empty();
-        self.change(move |c| async move {
-            let made = c.create_playlist(&name, &ids).await?;
-            Ok(match made {
-                Some(p) if open => Then::Open(p.id),
-                _ => Then::Playlists,
-            })
-        });
-    }
-
-    /// The new playlist's tile was named, or given up.
-    pub fn name_playlist(&mut self, name: &str) {
-        if let Some(app) = self.ui() {
-            app.global::<Library>().set_naming(false);
-        }
-        self.lay_out_playlists();
-        self.create_playlist(name, Vec::new());
-    }
-
-    /// Ask for a name to save the queue under.
-    pub fn save_queue(&self) {
-        let Some(app) = self.ui() else { return };
-        let lib = app.global::<Library>();
-        lib.set_ask_text(SharedString::new());
-        lib.set_ask(Ask::NameQueue);
-    }
-
-    pub fn open_playlist(&mut self, id: &str) {
-        let Some(c) = self.client() else { return };
-        let id = id.to_string();
-        self.asked.playlist = self.ask(
-            async move { c.get_playlist(&id).await.map_err(|e| e.to_string()) },
-            Msg::Playlist,
-        );
-    }
-
-    fn show_playlist(&mut self, playlist: ss::Playlist) {
-        let Some(app) = self.ui() else { return };
-        let lib = app.global::<Library>();
-        let marks = self.marks();
-        self.playlist_songs.set_vec(
-            playlist
-                .entry
-                .iter()
-                .enumerate()
-                .map(|(i, s)| song_row(s, (i + 1).to_string(), marks.of(&s.id)))
-                .collect::<Vec<_>>(),
-        );
-        let user = self
-            .server
-            .as_ref()
-            .and_then(|s| s.client.auth().username());
-        let own = match (playlist.owner.as_deref(), user) {
-            (Some(owner), Some(user)) => owner == user,
-            _ => true,
-        };
-        lib.set_playlist(PlaylistInfo {
-            id: playlist.id.as_str().into(),
-            name: playlist.name.as_str().into(),
-            comment: playlist.comment.as_deref().unwrap_or_default().into(),
-            songs: playlist.entry.len() as i32,
-            minutes: minutes(Some(playlist.entry.iter().filter_map(|s| s.duration).sum())),
-            owner: if own {
-                SharedString::new()
-            } else {
-                playlist.owner.as_deref().unwrap_or_default().into()
-            },
-            public: playlist.public,
-            own,
-            cover: playlist
-                .cover_art
-                .as_deref()
-                .and_then(|c| self.covers.get(c))
-                .unwrap_or_default(),
-            offline: -1,
-            kept: 0,
-        });
-        lib.set_ask_subject(playlist.name.as_str().into());
-        lib.set_view(View::Playlist);
-        self.playlist_seen(&playlist);
-        self.playlist = Some(playlist);
-        self.show_offline();
-    }
-
-    /// Play the playlist `id` from its first song.
-    pub fn play_playlist(&mut self, id: &str) {
-        let Some(c) = self.client() else { return };
-        let id = id.to_string();
-        self.ask(
-            async move {
-                c.get_playlist(&id)
-                    .await
-                    .map(|p| p.entry)
-                    .map_err(|e| e.to_string())
-            },
-            |_, r| Msg::Play(r),
-        );
-    }
-
-    pub fn playlist_play(&mut self, i: usize) {
-        if let Some(p) = &self.playlist {
-            self.play(&p.entry, i);
-        }
-    }
-
-    pub fn playlist_shuffle(&mut self) {
-        if let Some(p) = &self.playlist {
-            let mut songs = p.entry.clone();
-            songs.shuffle(&mut rand::rng());
-            self.play(&songs, 0);
-        }
-    }
-
-    pub fn playlist_song(&self, i: usize) -> Option<ss::Child> {
-        self.playlist.as_ref().and_then(|p| p.entry.get(i)).cloned()
-    }
-
-    /// Change the open playlist here, show it, and keep the change on the server.
-    fn edit(&mut self, edit: impl FnOnce(&mut ss::Playlist), update: ss::PlaylistUpdate) {
-        let Some(p) = &mut self.playlist else { return };
-        edit(p);
-        let id = p.id.clone();
-        let p = p.clone();
-        if let Some(known) = self.playlists.iter_mut().find(|k| k.id == id) {
-            known.name.clone_from(&p.name);
-        }
-        self.show_playlist(p);
-        self.change(move |c| async move {
-            c.update_playlist(&id, &update).await?;
-            Ok(Then::Stay)
-        });
-    }
-
-    pub fn playlist_public(&mut self, on: bool) {
-        self.edit(
-            |p| p.public = on,
-            ss::PlaylistUpdate {
-                public: Some(on),
-                ..Default::default()
-            },
-        );
-    }
-
-    pub fn playlist_remove(&mut self, i: usize) {
-        if self.playlist.as_ref().is_none_or(|p| i >= p.entry.len()) {
-            return;
-        }
-        self.edit(
-            |p| {
-                p.entry.remove(i);
-            },
-            ss::PlaylistUpdate {
-                remove_indexes: vec![i],
-                ..Default::default()
-            },
-        );
-    }
-
-    /// Move the `i`th song of the open playlist to the `to`th place.
-    pub fn playlist_move(&mut self, i: usize, to: usize) {
-        let Some(p) = &mut self.playlist else { return };
-        if i == to || i >= p.entry.len() || to >= p.entry.len() {
-            return;
-        }
-        let song = p.entry.remove(i);
-        p.entry.insert(to, song);
-        let id = p.id.clone();
-        let ids: Vec<String> = p.entry.iter().map(|s| s.id.clone()).collect();
-        let p = p.clone();
-        self.show_playlist(p);
-        self.change(move |c| async move {
-            c.replace_playlist(&id, &ids).await?;
-            Ok(Then::Stay)
-        });
-    }
+    // ------------------------------------------------------------------ the dialog
 
     /// What the dialog over the window was answered with.
     pub fn answer_ask(&mut self, ask: Ask, text: &str) {
@@ -2770,31 +2409,7 @@ impl Desktop {
                     .collect();
                 self.create_playlist(&text, ids);
             }
-            Ask::Rename if !text.is_empty() => self.edit(
-                |p| p.name.clone_from(&text),
-                ss::PlaylistUpdate {
-                    name: Some(text.clone()),
-                    ..Default::default()
-                },
-            ),
-            Ask::Describe => self.edit(
-                |p| p.comment = Some(text.clone()),
-                ss::PlaylistUpdate {
-                    comment: Some(text.clone()),
-                    ..Default::default()
-                },
-            ),
-            Ask::Delete => {
-                let Some(id) = self.playlist.take().map(|p| p.id) else {
-                    return;
-                };
-                self.playlists.retain(|p| p.id != id);
-                self.show_playlists();
-                self.change(move |c| async move {
-                    c.delete_playlist(&id).await?;
-                    Ok(Then::Playlists)
-                });
-            }
+            Ask::Rename | Ask::Describe | Ask::Delete => self.answer_playlist(ask, text),
             _ => {}
         }
     }
@@ -2811,12 +2426,20 @@ impl Desktop {
             Source::Songs => (&self.songs, &self.songs_model),
             Source::Found => (&self.found.song, &self.found_songs),
             Source::Artist => (&self.artist.top, &self.artist_songs),
-            Source::Playlist => (
-                self.playlist.as_ref().map_or(&[][..], |p| &p.entry),
-                &self.playlist_songs,
-            ),
+            Source::Playlist => self.playlists.list(),
             Source::Offline => self.singles(),
         }
+    }
+
+    /// The songs of the lists in [`SONG_LISTS`], to change, and their rows, in that order.
+    fn lists_mut(&mut self) -> [SongListMut<'_>; 5] {
+        [
+            (self.album.as_mut().map(|a| &mut a.song), &self.album_songs),
+            (Some(&mut self.songs), &self.songs_model),
+            (Some(&mut self.found.song), &self.found_songs),
+            (Some(&mut self.artist.top), &self.artist_songs),
+            self.playlists.list_mut(),
+        ]
     }
 
     /// Pick the `i`th song of a list: alone, besides those picked (or no longer), or all from the last one picked.
@@ -2892,32 +2515,9 @@ impl Desktop {
         if let Some(c) = self.client() {
             self.asked.choices = self.ask(
                 async move { c.get_playlists().await.map_err(|e| e.to_string()) },
-                Msg::Playlists,
+                |n, r| Msg::Playlists(playlists::PlaylistsMsg::Playlists(n, r)),
             );
         }
-    }
-
-    /// The user's own playlists, for the menu.
-    fn show_choices(&self) {
-        let Some(app) = self.ui() else { return };
-        let user = self
-            .server
-            .as_ref()
-            .and_then(|s| s.client.auth().username());
-        let choices: Vec<PlaylistChoice> = self
-            .playlists
-            .iter()
-            .filter(|p| match (p.owner.as_deref(), user) {
-                (Some(owner), Some(user)) => owner == user,
-                _ => true,
-            })
-            .map(|p| PlaylistChoice {
-                id: p.id.as_str().into(),
-                name: p.name.as_str().into(),
-            })
-            .collect();
-        app.global::<Songs>()
-            .set_playlists(ModelRc::new(VecModel::from(choices)));
     }
 
     pub fn play_picked(&mut self) {
@@ -2939,31 +2539,6 @@ impl Desktop {
         for s in songs.iter().filter(|s| s.is_starred() != on) {
             self.star(&s.id, on);
         }
-    }
-
-    /// Add the songs picked to the playlist `id`; the open one shows them once the server has them.
-    pub fn add_to_playlist(&mut self, id: &str) {
-        let catalogue = self.catalogue();
-        let ids: Vec<String> = self
-            .picked_songs()
-            .into_iter()
-            .map(|s| s.id)
-            .filter(|id| catalogue.can(id).list)
-            .collect();
-        if ids.is_empty() {
-            return;
-        }
-        let open = self.playlist.as_ref().is_some_and(|p| p.id == id)
-            && self.view() == Some(View::Playlist);
-        let id = id.to_string();
-        self.change(move |c| async move {
-            let update = ss::PlaylistUpdate {
-                add_song_ids: ids,
-                ..Default::default()
-            };
-            c.update_playlist(&id, &update).await?;
-            Ok(if open { Then::Open(id) } else { Then::Stay })
-        });
     }
 
     /// Ask for the name of a new playlist of the songs picked.
@@ -3578,32 +3153,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     lib.on_genre_tab(move |songs| with(&w, move |d| d.genre_tab(songs)));
     let w = on();
     lib.on_genre_shuffle(move || with(&w, |d| d.genre_shuffle()));
-    let w = on();
-    lib.on_show_playlists(move || with(&w, |d| d.show_playlists()));
-    let w = on();
-    lib.on_create_playlist(move |name| with(&w, move |d| d.name_playlist(&name)));
-    let w = on();
-    lib.on_open_playlist(move |id| with(&w, move |d| d.open_playlist(&id)));
-    let w = on();
-    lib.on_play_playlist(move |id| with(&w, move |d| d.play_playlist(&id)));
-    let w = on();
-    lib.on_wants_playlist_cover(move |id| with(&w, move |d| d.wants_playlist_cover(&id)));
-    let w = on();
-    lib.on_playlist_play(move |i| with(&w, move |d| d.playlist_play(i as usize)));
-    let w = on();
-    lib.on_playlist_shuffle(move || with(&w, |d| d.playlist_shuffle()));
-    let w = on();
-    lib.on_playlist_public(move |on| with(&w, move |d| d.playlist_public(on)));
-    let w = on();
-    lib.on_playlist_song_star(move |i| {
-        with(&w, move |d| toggle_star(d, d.playlist_song(i as usize)))
-    });
-    let w = on();
-    lib.on_playlist_song_next(move |i| with(&w, move |d| d.play_next(d.playlist_song(i as usize))));
-    let w = on();
-    lib.on_playlist_remove(move |i| with(&w, move |d| d.playlist_remove(i as usize)));
-    let w = on();
-    lib.on_playlist_move(move |i, to| with(&w, move |d| d.playlist_move(i as usize, to as usize)));
+    playlists::wire(app, &on);
     let w = on();
     lib.on_answer(move |ask, text| with(&w, move |d| d.answer_ask(ask, &text)));
 
