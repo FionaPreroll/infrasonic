@@ -129,10 +129,10 @@ through MPRIS, Now Playing or SMTC (`media.rs`). Its tests drive the UI headless
 `crates/desktop`: a Slint window drawn with wgpu 30 on components of its own (`ui/`) and the
 design tokens. `desktop.rs` holds what the areas of the window share and the steps that run
 through several of them; an area with state of its own keeps it in a module under `desktop/`,
-its fields private to it, with its own messages and callbacks (`desktop/queue.rs`; the areas
-move there one by one, and those not moved yet still keep their state in `desktop.rs`); work
-that waits (the server, the library, covers) runs on a Tokio runtime and comes back as messages
-to the event loop, each with the number of the question it answers, so a late answer to an old
+its fields private to it, with its own messages and callbacks (`desktop/queue.rs`,
+`desktop/playlists.rs` and their siblings; `desktop/settings.rs` and `desktop/songs.rs` have
+code but no state); work that waits (the server, the library, covers) runs on a Tokio runtime
+and comes back as messages to the event loop, each with the number of the question it answers, so a late answer to an old
 question is dropped. The visualizer renders with Lactea into a ring of textures on the window's own GPU
 device (`visualizer.rs`), which Slint shows as images. Settings and servers are those of
 `config.toml`. Files the system opens with the player come as arguments, or on macOS as an

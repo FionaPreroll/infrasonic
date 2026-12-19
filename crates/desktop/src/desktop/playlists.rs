@@ -162,7 +162,7 @@ pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
 impl Desktop {
     pub(super) fn playlists_msg(&mut self, msg: PlaylistsMsg) {
         match msg {
-            PlaylistsMsg::Playlists(n, Ok(playlists)) if n == self.asked.choices => {
+            PlaylistsMsg::Playlists(n, Ok(playlists)) if n == self.picking.choices() => {
                 self.playlists.known = playlists;
                 self.show_choices();
             }

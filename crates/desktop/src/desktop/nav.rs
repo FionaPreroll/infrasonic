@@ -3,13 +3,15 @@
 //! Settings › Appearance › Navigation; and the local library's songs by title, with the letters that jump through
 //! them (LOC-browse).
 
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Weak;
 
 use infrasonic_core::settings::{AlbumList as SharedList, Section as Shared, Shown};
 use infrasonic_library::text::sort_key;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
-use super::{Desktop, Listing};
+use super::{Desktop, Listing, with};
 use crate::ui::{
     AlbumList, App, Jump, Library, ListRow, NavRow, Podcasts, Radio, Section, Settings, Shares,
     SongSizes, View,
@@ -71,6 +73,25 @@ pub(super) fn jumps<'a>(titles: impl Iterator<Item = &'a str>, line: f32) -> Vec
             })
         })
         .collect()
+}
+
+/// The sidebar's callbacks: the album lists folded, the local library's songs, and its sections and album lists
+/// shown or moved in the settings.
+pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
+    let lib = app.global::<Library>();
+    let w = on();
+    lib.on_show_local_songs(move || with(&w, |d| d.show_local_songs()));
+    let w = on();
+    lib.on_fold(move |folded| with(&w, move |d| d.fold_lists(folded)));
+    let settings = app.global::<Settings>();
+    let w = on();
+    settings.on_nav_shown(move |i, on| with(&w, move |d| d.nav_shown(i as usize, on)));
+    let w = on();
+    settings.on_nav_move(move |i, by| with(&w, move |d| d.nav_move(i as usize, by)));
+    let w = on();
+    settings.on_list_shown(move |i, on| with(&w, move |d| d.list_shown(i as usize, on)));
+    let w = on();
+    settings.on_list_move(move |i, by| with(&w, move |d| d.list_move(i as usize, by)));
 }
 
 impl Desktop {

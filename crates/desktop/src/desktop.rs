@@ -21,7 +21,7 @@ use infrasonic_core::scrobbles::ScrobbleStore;
 use infrasonic_core::{Catalogue, Config, Paths, Session, SessionEvent};
 use infrasonic_subsonic as ss;
 use parking_lot::Mutex;
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use tokio::sync::mpsc::UnboundedSender;
 
 mod album;
@@ -34,6 +34,7 @@ mod lists;
 mod nav;
 mod offline;
 mod opened;
+mod picked;
 mod player;
 mod playlists;
 mod podcasts;
@@ -45,31 +46,20 @@ mod server_folders;
 mod servers;
 mod settings;
 mod shares;
+mod songs;
 mod tags;
 mod vis;
 
 use crate::covers::{Covers, Pixels};
 use crate::media::{Media, MediaAction};
 use crate::ui::{
-    AlbumCard, AlbumRow, App, Ask, Folders, Group, Library, Panel, Pick, Player, Podcasts, Queue,
-    Radio, Settings, Shares, SongRow, Songs, Source, View,
+    AlbumCard, AlbumRow, App, Ask, Folders, Group, Library, Panel, Player, Podcasts, Queue, Radio,
+    Settings, Shares, SongRow, Songs, View,
 };
 use infrasonic_core::local::musicbrainz::MusicBrainz;
 use lists::Listing;
 pub use settings::select_language;
-
-/// The lists of songs a favorite, a rating or a song kept offline is marked in wherever it is listed, by the
-/// list's songs and rows ([`Desktop::list`]); the offline page's songs show their own state.
-const SONG_LISTS: [Source; 5] = [
-    Source::Album,
-    Source::Songs,
-    Source::Found,
-    Source::Artist,
-    Source::Playlist,
-];
-
-/// A list's songs to change, if it has some, and its rows.
-type SongListMut<'a> = (Option<&'a mut Vec<ss::Child>>, &'a Rc<VecModel<SongRow>>);
+use songs::{SONG_LISTS, SongListMut, toggle_star};
 
 /// The output device that opens: the one chosen in the settings, `None` for the system's.
 pub type Device = Arc<Mutex<Option<String>>>;
@@ -141,7 +131,6 @@ struct Server {
 struct Asked {
     count: u64,
     list: u64,
-    choices: u64,
 }
 
 /// Makes the audio output of a new session.
@@ -174,8 +163,8 @@ pub struct Desktop {
     playlists: playlists::Playlists,
     /// Each action's keys, in the order of `KeyAction`.
     keymap: Vec<Vec<keys::Combo>>,
-    /// The list songs are picked in, and the song a range of them starts at.
-    picked: Option<(Source, usize)>,
+    /// The songs picked and the menu on them.
+    picking: picked::Picking,
     /// The search: what is looked for and what was found.
     found: search::Found,
     /// The scan of the library folders.
@@ -268,7 +257,7 @@ impl Desktop {
             playlists: playlists::Playlists::default(),
             keymap,
             clipboard: None,
-            picked: None,
+            picking: picked::Picking::default(),
             found: search::Found::default(),
             library_scan: folders::LibraryScan::default(),
             opening: opened::Opening::default(),
@@ -651,93 +640,9 @@ impl Desktop {
         }
     }
 
-    /// Make an item a favorite, or no longer: in the local library at once, or on the server.
-    fn favor(&self, id: &str, target: ss::StarTarget, on: bool) -> bool {
-        let catalogue = self.catalogue();
-        if !catalogue.can(id).star {
-            return false;
-        }
-        if self.in_library(id) {
-            return self
-                .library
-                .set_favorite(id, on)
-                .inspect_err(|e| tracing::warn!("cannot keep the favorite: {e}"))
-                .is_ok();
-        }
-        let to = self.to.clone();
-        tokio::spawn(async move {
-            match catalogue.set_favorite(&target, on).await {
-                Ok(()) => {
-                    let _ = to.send(Msg::Offline(offline::OfflineMsg::Starred));
-                }
-                Err(e) => tracing::warn!("the server keeps no favorite: {e}"),
-            }
-        });
-        true
-    }
-
-    /// Rate the songs picked, which are all the server's.
-    pub fn rate_picked(&mut self, rating: u8) {
-        let ids: Vec<String> = self.picked_songs().into_iter().map(|s| s.id).collect();
-        for (songs, _) in self.lists_mut() {
-            for s in songs.into_iter().flatten().filter(|s| ids.contains(&s.id)) {
-                s.user_rating = Some(rating);
-            }
-        }
-        self.rate(ids, rating);
-    }
-
-    /// Ask the server to rate `ids`, one after another.
-    fn rate(&self, ids: Vec<String>, rating: u8) {
-        let Some(c) = self.client() else { return };
-        tokio::spawn(async move {
-            for id in ids {
-                if let Err(e) = c.set_rating(&id, rating).await {
-                    tracing::warn!("the server keeps no rating: {e}");
-                    return;
-                }
-            }
-        });
-    }
-
-    /// The rating the menu shows for the songs picked: theirs where they agree, none where they differ; -1 where
-    /// some are the local library's, which has no ratings.
-    fn picked_rating(&self, picked: &[ss::Child]) -> i32 {
-        let catalogue = self.catalogue();
-        if picked.is_empty() || picked.iter().any(|s| !catalogue.can(&s.id).rate) {
-            return -1;
-        }
-        let first = picked[0].user_rating.unwrap_or(0);
-        if picked.iter().all(|s| s.user_rating.unwrap_or(0) == first) {
-            i32::from(first)
-        } else {
-            0
-        }
-    }
-
     pub fn play_next(&mut self, song: Option<ss::Child>) {
         if let Some(song) = song {
             self.enqueue(&[song], true);
-        }
-    }
-
-    /// Make the song `id` a favorite, or no longer, wherever it is listed.
-    pub fn star(&mut self, id: &str, on: bool) {
-        if !self.favor(id, ss::StarTarget::id(id), on) {
-            return;
-        }
-        self.session.mark_track_starred(id, on);
-        let starred = on.then(|| "now".to_string());
-        for (songs, model) in self.lists_mut() {
-            for (i, s) in songs.into_iter().flatten().enumerate() {
-                if s.id == id {
-                    s.starred = starred.clone();
-                    if let Some(mut row) = model.row_data(i) {
-                        row.starred = on;
-                        model.set_row_data(i, row);
-                    }
-                }
-            }
         }
     }
 
@@ -787,138 +692,6 @@ impl Desktop {
             Ask::Rename | Ask::Describe | Ask::Delete => self.answer_playlist(ask, text),
             _ => {}
         }
-    }
-
-    // ------------------------------------------------------------------ picked songs
-
-    /// The songs of a list, and its rows.
-    fn list(&self, source: Source) -> (&[ss::Child], &Rc<VecModel<SongRow>>) {
-        match source {
-            Source::Album => self.album.list(),
-            Source::Songs => self.lists.list(),
-            Source::Found => self.found.list(),
-            Source::Artist => self.artists.list(),
-            Source::Playlist => self.playlists.list(),
-            Source::Offline => self.singles(),
-        }
-    }
-
-    /// The songs of the lists in [`SONG_LISTS`], to change, and their rows, in that order.
-    fn lists_mut(&mut self) -> [SongListMut<'_>; 5] {
-        [
-            self.album.list_mut(),
-            self.lists.list_mut(),
-            self.found.list_mut(),
-            self.artists.list_mut(),
-            self.playlists.list_mut(),
-        ]
-    }
-
-    /// Pick the `i`th song of a list: alone, besides those picked (or no longer), or all from the last one picked.
-    pub fn pick(&mut self, source: Source, i: usize, how: Pick) {
-        if let Some((before, _)) = self.picked.filter(|(s, _)| *s != source) {
-            self.mark(before, |_, _| false);
-        }
-        let anchor = match self.picked {
-            Some((s, a)) if s == source && how == Pick::Range => a,
-            _ => i,
-        };
-        let (from, to) = (anchor.min(i), anchor.max(i));
-        self.mark(source, |j, was| match how {
-            Pick::One => j == i,
-            Pick::Toggle => was != (j == i),
-            Pick::Range => (from..=to).contains(&j),
-        });
-        self.picked = Some((source, anchor));
-    }
-
-    /// Mark the rows of a list picked or not, by their place and whether they were.
-    fn mark(&self, source: Source, picked: impl Fn(usize, bool) -> bool) {
-        let rows = self.list(source).1;
-        for j in 0..rows.row_count() {
-            if let Some(mut row) = rows.row_data(j) {
-                let now = picked(j, row.selected);
-                if now != row.selected {
-                    row.selected = now;
-                    rows.set_row_data(j, row);
-                }
-            }
-        }
-    }
-
-    /// The songs picked, in the order of their list.
-    fn picked_songs(&self) -> Vec<ss::Child> {
-        let Some((source, _)) = self.picked else {
-            return Vec::new();
-        };
-        let (songs, rows) = self.list(source);
-        rows.iter()
-            .zip(songs)
-            .filter(|(row, _)| row.selected)
-            .map(|(_, s)| s.clone())
-            .collect()
-    }
-
-    /// Open the menu on the `i`th song of a list, and on those picked with it.
-    pub fn context(&mut self, source: Source, i: usize) {
-        let picked = self.picked.is_some_and(|(s, _)| s == source)
-            && self
-                .list(source)
-                .1
-                .row_data(i)
-                .is_some_and(|row| row.selected);
-        if !picked {
-            self.pick(source, i, Pick::One);
-        }
-        let Some(app) = self.ui() else { return };
-        let songs = app.global::<Songs>();
-        let picked = self.picked_songs();
-        songs.set_count(picked.len() as i32);
-        let catalogue = self.catalogue();
-        songs.set_local(
-            picked
-                .iter()
-                .all(|s| catalogue.source(&s.id) == Where::Library),
-        );
-        songs.set_rating(self.picked_rating(&picked));
-        self.show_choices();
-        self.show_picked_kept();
-        songs.set_menu(true);
-        if let Some(c) = self.client() {
-            self.asked.choices = self.ask(
-                async move { c.get_playlists().await.map_err(|e| e.to_string()) },
-                |n, r| Msg::Playlists(playlists::PlaylistsMsg::Playlists(n, r)),
-            );
-        }
-    }
-
-    pub fn play_picked(&mut self) {
-        self.play(&self.picked_songs(), 0);
-    }
-
-    pub fn picked_next(&mut self) {
-        self.enqueue(&self.picked_songs(), true);
-    }
-
-    pub fn enqueue_picked(&mut self) {
-        self.enqueue(&self.picked_songs(), false);
-    }
-
-    /// Make the songs picked favorites; if they are all, no longer.
-    pub fn favor_picked(&mut self) {
-        let songs = self.picked_songs();
-        let on = !songs.iter().all(|s| s.is_starred());
-        for s in songs.iter().filter(|s| s.is_starred() != on) {
-            self.star(&s.id, on);
-        }
-    }
-
-    /// Ask for the name of a new playlist of the songs picked.
-    pub fn new_playlist_of_picked(&self) {
-        let Some(app) = self.ui() else { return };
-        let lib = app.global::<Library>();
-        lib.set_ask_text(SharedString::new());
-        lib.set_ask(Ask::NameSongs);
     }
 
     // ------------------------------------------------------------------ player
@@ -988,10 +761,6 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     let w = on();
     lib.on_columns(move |n| with(&w, move |d| d.set_columns(n.max(1) as usize)));
     album::wire(app, &on);
-    let w = on();
-    lib.on_album_keep(move || with(&w, |d| d.album_keep()));
-    let w = on();
-    lib.on_playlist_keep(move || with(&w, |d| d.playlist_keep()));
     search::wire(app, &on);
     let w = on();
     lib.on_retry(move || {
@@ -1004,26 +773,10 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
             }
         })
     });
-    let w = on();
-    lib.on_show_local_artists(move || with(&w, |d| d.show_local_artists()));
-    let w = on();
-    lib.on_show_local_songs(move || with(&w, |d| d.show_local_songs()));
-    let w = on();
-    lib.on_fold(move |folded| with(&w, move |d| d.fold_lists(folded)));
-    let w = on();
-    lib.on_artists_back(move || with(&w, |d| d.artists_back()));
-    let w = on();
-    lib.on_show_folders(move || with(&w, |d| d.show_folders()));
     server_folders::wire(app, &on);
     shares::wire(app, &on);
     radio::wire(app, &on);
     podcasts::wire(app, &on);
-    let w = on();
-    app.global::<Folders>()
-        .on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
-    let w = on();
-    app.global::<Folders>()
-        .on_edit_tags(move |id| with(&w, move |d| d.edit_folder_tags(&id)));
     tags::wire(app, &on);
     artists::wire(app, &on);
     playlists::wire(app, &on);
@@ -1031,42 +784,17 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     lib.on_answer(move |ask, text| with(&w, move |d| d.answer_ask(ask, &text)));
 
     player::wire(app, &on);
-    let w = on();
-    lib.on_edit_album_tags(move || with(&w, |d| d.edit_album_tags()));
 
     queue::wire(app, &on);
     equalizer::wire(app, &on);
     vis::wire(app, &on);
     presets::wire(app, &on);
-    let songs = app.global::<Songs>();
-    let w = on();
-    songs.on_pick(move |source, i, how| with(&w, move |d| d.pick(source, i as usize, how)));
-    let w = on();
-    songs.on_context(move |source, i| with(&w, move |d| d.context(source, i as usize)));
-    let w = on();
-    songs.on_play(move || with(&w, |d| d.play_picked()));
-    let w = on();
-    songs.on_play_next(move || with(&w, |d| d.picked_next()));
-    let w = on();
-    songs.on_enqueue(move || with(&w, |d| d.enqueue_picked()));
-    let w = on();
-    songs.on_favor(move || with(&w, |d| d.favor_picked()));
-    let w = on();
-    songs.on_rate(move |n| with(&w, move |d| d.rate_picked(n.clamp(0, 5) as u8)));
-    let w = on();
-    songs.on_add_to(move |id| with(&w, move |d| d.add_to_playlist(&id)));
-    let w = on();
-    songs.on_new_playlist(move || with(&w, |d| d.new_playlist_of_picked()));
-    let w = on();
-    songs.on_keep(move || with(&w, |d| d.keep_picked()));
-    let w = on();
-    songs.on_unkeep(move || with(&w, |d| d.unkeep_picked()));
-    let w = on();
-    songs.on_edit_tags(move || with(&w, |d| d.edit_picked_tags()));
+    picked::wire(app, &on);
     comfort::wire(app, &on);
     offline::wire(app, &on);
 
     settings::wire(app, &on);
+    nav::wire(app, &on);
     keys::wire(app, &on);
     folders::wire(app, &on);
     servers::wire(app, &on);
@@ -1079,12 +807,6 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
             } else {
                 Group::Servers
             });
-    }
-}
-
-fn toggle_star(d: &mut Desktop, song: Option<ss::Child>) {
-    if let Some(s) = song {
-        d.star(&s.id, s.starred.is_none());
     }
 }
 
@@ -1284,40 +1006,6 @@ mod tests {
         assert_eq!(
             plain("Tones &amp; <b>noise</b>. <a href=\"https://last.fm\">Read more</a>"),
             "Tones & noise."
-        );
-    }
-
-    /// [`SONG_LISTS`] and [`Desktop::lists_mut`] are two lists of five kept by hand: they name the same lists, each its
-    /// own, in the same order, so that stars, ratings and offline marks reach the list they are meant for.
-    #[test]
-    fn song_lists_name_the_lists_changed() {
-        crate::ui_tests::start(
-            1.0,
-            false,
-            |_, _| Config::default(),
-            |fx| {
-                let mut d = fx.screen.desktop.borrow_mut();
-                let rows: Vec<_> = (SONG_LISTS.iter())
-                    .map(|&source| Rc::clone(d.list(source).1))
-                    .collect();
-                let changed: Vec<_> = (d.lists_mut().into_iter())
-                    .map(|(_, rows)| Rc::clone(rows))
-                    .collect();
-                assert_eq!(rows.len(), changed.len());
-                for (i, (a, b)) in rows.iter().zip(&changed).enumerate() {
-                    assert!(
-                        Rc::ptr_eq(a, b),
-                        "{:?} is not the list changed",
-                        SONG_LISTS[i]
-                    );
-                    let others = rows.iter().enumerate().filter(|&(j, _)| j != i);
-                    assert!(
-                        others.clone().all(|(_, c)| !Rc::ptr_eq(a, c)),
-                        "{:?} shares its rows",
-                        SONG_LISTS[i]
-                    );
-                }
-            },
         );
     }
 }
