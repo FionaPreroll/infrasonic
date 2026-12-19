@@ -383,7 +383,7 @@ export component PlayerBar inherits Rectangle {
                     Comfort.menu = true;
                 }
             }
-            if Comfort.speed-label() != "1×" || Comfort.sleep >= 0 || Comfort.sleep-end: Rectangle { width: 8px; }
+            if (Comfort.speed-label() != "1×" && Comfort.speed-label() != "") || Comfort.sleep >= 0 || Comfort.sleep-end: Rectangle { width: 8px; }
             IconButton {
                 icon: Icons.visualizer;
                 name: @tr("Visualizer");

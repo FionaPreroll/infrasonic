@@ -206,6 +206,9 @@ pub(super) fn start(
         to,
     );
     desktop.borrow_mut().keyring = false;
+    // As the app starts it: the session, the player's lists (speeds, sleep times) and the sidebar; the local library
+    // alone, as no server is chosen.
+    desktop.borrow_mut().start(None);
     let ui = app.clone_strong();
     let mut fixture = Fixture {
         screen: Screen {
