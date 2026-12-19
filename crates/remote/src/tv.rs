@@ -22,7 +22,7 @@ use crate::identity::Identity;
 use crate::pairing::{self, Code};
 use crate::wire::{self, Answer, Hello, Message, Request, Secret, State, Wire as _};
 use crate::{
-    EqualizerCommand, EqualizerState, Error, PROTOCOL_VERSION, Result, ServerHandover,
+    EqualizerCommand, EqualizerState, Error, Result, ServerHandover, VERSIONS, Versions,
     VisualizerCommand, VisualizerState, limits, tls,
 };
 
@@ -97,7 +97,7 @@ struct Shared {
     /// Ids of the phones connected now, once per connection.
     connected: Mutex<Vec<String>>,
     /// Frames for every connected phone.
-    updates: broadcast::Sender<Arc<Vec<u8>>>,
+    updates: broadcast::Sender<Arc<Frame>>,
     visualizer: Mutex<VisualizerState>,
     equalizer: Mutex<Option<EqualizerState>>,
     handshakes: Arc<Semaphore>,
@@ -270,19 +270,19 @@ impl Receiver {
         if s.updates.receiver_count() == 0 {
             return;
         }
-        let message = match event {
-            Event::ResumePoint { .. } => return,
-            Event::QueueChanged => Message::State { state: s.state() },
-            event => {
-                let mut status = s.host.session().map(|s| s.snapshot()).unwrap_or_default();
-                status.queue = Arc::default();
-                Message::Event {
-                    event: event.clone(),
-                    status,
-                }
-            }
+        let Some(event) = wire::Event::from_engine(event) else {
+            return;
         };
-        s.broadcast(&message);
+        if event == wire::Event::QueueChanged {
+            return s.broadcast(&Message::State { state: s.state() });
+        }
+        let since = event.since();
+        let status = s.host.session().map(|s| s.snapshot()).unwrap_or_default();
+        let message = Message::Event {
+            event,
+            status: wire::Snapshot::from_engine(&status, false),
+        };
+        s.broadcast_since(since, &message);
     }
 
     /// The equalizer as the TV's app has it now; the phones get it at once.
@@ -355,6 +355,13 @@ async fn accept(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared
     }
 }
 
+/// An encoded message for the phones that speak at least protocol version `since`.
+#[derive(Debug)]
+struct Frame {
+    bytes: Vec<u8>,
+    since: u32,
+}
+
 /// One connection, from TLS to its end.
 async fn connection(
     tcp: TcpStream,
@@ -372,7 +379,7 @@ async fn connection(
     drop(stranger);
     drop(handshake);
     let result = match known {
-        Ok(Ok(Some((stream, phone, slot)))) => shared.serve(stream, &phone, slot).await,
+        Ok(Ok(Some(known))) => shared.serve(known).await,
         Ok(Ok(None)) => Ok(()),
         Ok(Err(e)) => Err(e),
         Err(_) => Err(Error::Timeout),
@@ -388,6 +395,15 @@ async fn refuse(stream: &mut Stream, reason: wire::Refusal) -> Result<()> {
     wire::write_message(stream, &Answer::Refused { reason }).await
 }
 
+/// A known phone that said hello: its connection, its id, the version both speak and its place
+/// among the connected phones.
+struct Known {
+    stream: Stream,
+    phone: String,
+    version: u32,
+    _slot: OwnedSemaphorePermit,
+}
+
 impl Shared {
     /// TLS and the first message: a known phone, or a pairing (`None` afterwards).
     async fn handshake(
@@ -395,17 +411,28 @@ impl Shared {
         tcp: TcpStream,
         peer: IpAddr,
         acceptor: TlsAcceptor,
-    ) -> Result<Option<(Stream, String, OwnedSemaphorePermit)>> {
+    ) -> Result<Option<Known>> {
         let mut stream = acceptor.accept(tcp).await?;
         let hello: Hello = wire::read_message(&mut stream, limits::FRAME_BEFORE_AUTH).await?;
+        // The newest version both speak; a hello of version 1 has no `newest`.
+        let agree = |version: u32, newest: Option<u32>| {
+            VERSIONS.agree(Versions {
+                oldest: version,
+                newest: newest.unwrap_or(version),
+            })
+        };
         match hello {
-            Hello::Hello { version, .. } | Hello::Pair { version, .. }
-                if version != PROTOCOL_VERSION =>
-            {
-                refuse(&mut stream, wire::Refusal::Version).await?;
-                Ok(None)
-            }
-            Hello::Hello { phone, token, .. } => {
+            Hello::Hello {
+                version,
+                newest,
+                phone,
+                token,
+            } => {
+                let Some(version) = agree(version, newest) else {
+                    return refuse(&mut stream, wire::Refusal::Version)
+                        .await
+                        .map(|()| None);
+                };
                 if !self.knows(&phone, &token) {
                     refuse(&mut stream, wire::Refusal::UnknownPhone).await?;
                     return Ok(None);
@@ -414,9 +441,24 @@ impl Shared {
                     refuse(&mut stream, wire::Refusal::Busy).await?;
                     return Ok(None);
                 };
-                Ok(Some((stream, phone, slot)))
+                Ok(Some(Known {
+                    stream,
+                    phone,
+                    version,
+                    _slot: slot,
+                }))
             }
-            Hello::Pair { name, spake, .. } => {
+            Hello::Pair {
+                version,
+                newest,
+                name,
+                spake,
+            } => {
+                if agree(version, newest).is_none() {
+                    return refuse(&mut stream, wire::Refusal::Version)
+                        .await
+                        .map(|()| None);
+                }
                 self.pair(&mut stream, peer, name, &spake).await?;
                 Ok(None)
             }
@@ -564,7 +606,9 @@ impl Shared {
     fn state(&self) -> State {
         let session = self.host.session();
         State {
-            snapshot: session.as_ref().map(|s| s.snapshot()).unwrap_or_default(),
+            snapshot: session.as_ref().map_or_else(wire::Snapshot::default, |s| {
+                wire::Snapshot::from_engine(&s.snapshot(), true)
+            }),
             visualizer: self.host.visualizer(),
             server: session.map(|s| s.profile_name().to_string()),
             equalizer: self.equalizer.lock().clone(),
@@ -572,9 +616,14 @@ impl Shared {
     }
 
     fn broadcast(&self, message: &Message) {
+        self.broadcast_since(VERSIONS.oldest, message);
+    }
+
+    /// Send to the phones that speak at least version `since`.
+    fn broadcast_since(&self, since: u32, message: &Message) {
         match message.encode() {
-            Ok(frame) => {
-                let _ = self.updates.send(Arc::new(frame));
+            Ok(bytes) => {
+                let _ = self.updates.send(Arc::new(Frame { bytes, since }));
             }
             Err(e) => tracing::warn!("TV receiver: {e}"),
         }
@@ -594,13 +643,20 @@ impl Shared {
     }
 
     /// A known phone, until it goes, is forgotten or breaks a rule.
-    async fn serve(&self, stream: Stream, phone: &str, _slot: OwnedSemaphorePermit) -> Result<()> {
+    async fn serve(&self, known: Known) -> Result<()> {
+        let Known {
+            stream,
+            phone,
+            version,
+            _slot,
+        } = known;
+        let phone = phone.as_str();
         let _connected = Connected::new(self, phone);
         let mut updates = self.updates.subscribe();
         let mut phones = self.phones_changed.subscribe();
         let (mut rd, mut wr) = tokio::io::split(stream);
         let welcome = Answer::Welcome {
-            version: PROTOCOL_VERSION,
+            version,
             tv: self.name.clone(),
             state: self.state(),
         };
@@ -608,21 +664,23 @@ impl Shared {
         let (replies, mut to_write) = mpsc::channel::<Message>(16);
         let writer = async {
             loop {
-                let frame = tokio::select! {
+                tokio::select! {
                     m = to_write.recv() => match m {
-                        Some(m) => Arc::new(m.encode()?),
+                        Some(m) => wire::write_message(&mut wr, &m).await?,
                         None => return Ok(()),
                     },
                     u = updates.recv() => match u {
-                        Ok(frame) => frame,
+                        // Not for the version this phone speaks.
+                        Ok(frame) if frame.since > version => {}
+                        Ok(frame) => wire::write(&mut wr, &frame.bytes).await?,
                         // Behind: start over from the whole state.
                         Err(broadcast::error::RecvError::Lagged(_)) => {
-                            Arc::new(Message::State { state: self.state() }.encode()?)
+                            let state = Message::State { state: self.state() };
+                            wire::write_message(&mut wr, &state).await?;
                         }
                         Err(broadcast::error::RecvError::Closed) => return Ok(()),
                     },
-                };
-                wire::write(&mut wr, &frame).await?;
+                }
             }
         };
         let reader = async {
@@ -661,10 +719,14 @@ impl Shared {
         match request {
             Request::Ping => Some(Message::Pong),
             Request::Command { command } => match self.host.session() {
-                Some(s) => {
-                    s.send(command.into());
-                    None
-                }
+                Some(s) => match command.into_engine() {
+                    Some(command) => {
+                        s.send(command);
+                        None
+                    }
+                    // A repeat mode of a newer app.
+                    None => problem(OLDER),
+                },
                 None => problem(NO_SERVER),
             },
             Request::Play { ids, start } => {
@@ -729,7 +791,7 @@ impl Shared {
                     Err(e) => problem(&format!("the phone's library: {e}")),
                 }
             }
-            Request::Unsupported => problem("the TV's app is older than the phone's; update it"),
+            Request::Unsupported => problem(OLDER),
         }
     }
 
@@ -799,6 +861,8 @@ impl Shared {
 }
 
 const NO_SERVER: &str = "the TV is not connected to a server";
+/// A request of a newer phone this TV cannot do.
+const OLDER: &str = "the TV's app is older than the phone's; update it";
 
 /// The ids of a song of the phone `phone`'s local library as the TV knows them, which name the
 /// phone ([`infrasonic_core::on_phone`]): its file, cover and lyrics come from that phone.

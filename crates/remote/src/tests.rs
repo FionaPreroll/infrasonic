@@ -459,25 +459,105 @@ async fn raw(tv: &Tv) -> tokio_rustls::client::TlsStream<TcpStream> {
 }
 
 #[tokio::test]
-async fn another_protocol_version_is_refused() {
+async fn a_phone_without_a_version_in_common_is_refused() {
     let tv = Tv::start().await;
     let paired = tv.paired_phone().await;
-    let mut s = raw(&tv).await;
-    let hello = Hello::Hello {
-        version: PROTOCOL_VERSION + 1,
-        phone: paired.phone,
-        token: paired.token,
-    };
-    wire::write_message(&mut s, &hello).await.expect("write");
-    let answer: wire::Answer = wire::read_message(&mut s, limits::FRAME_TO_PHONE)
+    // Only newer versions; and a range that is none.
+    for (version, newest) in [
+        (VERSIONS.newest + 1, None),
+        (VERSIONS.newest + 1, Some(VERSIONS.newest + 5)),
+        (VERSIONS.newest, Some(VERSIONS.oldest)),
+    ] {
+        let mut s = raw(&tv).await;
+        let hello = Hello::Hello {
+            version,
+            newest,
+            phone: paired.phone.clone(),
+            token: paired.token.clone(),
+        };
+        wire::write_message(&mut s, &hello).await.expect("write");
+        let answer: wire::Answer = wire::read_message(&mut s, limits::FRAME_TO_PHONE)
+            .await
+            .expect("answer");
+        assert_eq!(
+            answer,
+            wire::Answer::Refused {
+                reason: Refusal::Version
+            },
+            "{version}..{newest:?}"
+        );
+    }
+}
+
+/// A phone of `version`..`newest` says hello as it would; the welcome as JSON.
+async fn hello_as(
+    tv: &Tv,
+    paired: &PairedTv,
+    hello: &str,
+) -> (
+    tokio_rustls::client::TlsStream<TcpStream>,
+    serde_json::Value,
+) {
+    let mut s = raw(tv).await;
+    let hello = hello
+        .replace("PHONE", &paired.phone)
+        .replace("TOKEN", &paired.token.0);
+    let mut frame = (hello.len() as u32).to_be_bytes().to_vec();
+    frame.extend(hello.as_bytes());
+    wire::write(&mut s, &frame).await.expect("hello");
+    let welcome = wire::read(&mut s, limits::FRAME_TO_PHONE)
         .await
-        .expect("answer");
-    assert_eq!(
-        answer,
-        wire::Answer::Refused {
-            reason: Refusal::Version
-        }
+        .expect("welcome");
+    (s, serde_json::from_slice(&welcome).expect("json"))
+}
+
+#[tokio::test]
+async fn each_phone_gets_what_its_version_reads() {
+    let tv = Tv::start().await;
+    let paired = tv.paired_phone().await;
+    // A phone of version 1, with its hello as it writes it, reads its welcome.
+    let (mut old, welcome) = hello_as(
+        &tv,
+        &paired,
+        r#"{"type":"hello","version":1,"phone":"PHONE","token":"TOKEN"}"#,
+    )
+    .await;
+    match serde_json::from_value(welcome).expect("v1 reads it") {
+        compat_tests::v1::Answer::Welcome { version, .. } => assert_eq!(version, 1),
+        other => panic!("{other:?}"),
+    }
+    // A phone of this build.
+    let (mut new, welcome) = hello_as(
+        &tv,
+        &paired,
+        r#"{"type":"hello","version":1,"newest":2,"phone":"PHONE","token":"TOKEN"}"#,
+    )
+    .await;
+    assert_eq!(welcome["version"], 2);
+
+    // An event phones of version 1 do not know goes only to the newer phone.
+    tv.receiver.engine_event(&Event::Unplayable {
+        track: infrasonic_engine::Track::new("s", "Song"),
+        damaged: false,
+    });
+    tv.receiver.engine_event(&Event::VolumeChanged(40));
+    let next =
+        |frame: Vec<u8>| -> serde_json::Value { serde_json::from_slice(&frame).expect("json") };
+    let first = next(
+        wire::read(&mut new, limits::FRAME_TO_PHONE)
+            .await
+            .expect("read"),
     );
+    assert!(first["event"]["Unplayable"].is_object(), "{first}");
+    let frame = wire::read(&mut old, limits::FRAME_TO_PHONE)
+        .await
+        .expect("read");
+    match serde_json::from_slice(&frame).expect("v1 reads it") {
+        compat_tests::v1::Message::Event { event, .. } => {
+            assert_eq!(event, compat_tests::v1::Event::VolumeChanged(40))
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 #[tokio::test]
@@ -597,7 +677,8 @@ async fn a_stranger_cannot_lock_phones_out() {
         .expect("tls");
     let (_, message) = pairing::PhoneSide::start(&code);
     let hello = Hello::Pair {
-        version: PROTOCOL_VERSION,
+        version: VERSIONS.oldest,
+        newest: Some(VERSIONS.newest),
         name: "Stranger".into(),
         spake: hex::encode(message),
     };
@@ -624,31 +705,6 @@ async fn a_stranger_cannot_lock_phones_out() {
     assert!(paired.is_ok(), "{paired:?}");
     assert!(started.elapsed() < limits::HANDSHAKE_TIME);
     drop((idle, stalled));
-}
-
-/// The engine's events and snapshot are part of the protocol: a change here needs a new
-/// [`PROTOCOL_VERSION`].
-#[test]
-fn the_engine_types_keep_their_json() {
-    let event = Message::Event {
-        event: Event::Position {
-            position: 1.5,
-            duration: Some(3.0),
-        },
-        status: infrasonic_engine::Snapshot::default(),
-    };
-    assert_eq!(
-        serde_json::to_string(&event).expect("json"),
-        r#"{"type":"event","event":{"Position":{"position":1.5,"duration":3.0}},"status":{"state":"Stopped","current":null,"current_index":null,"position":0.0,"duration":null,"volume":0,"repeat":"Off","queue":[],"underruns":0,"replay_gain_db":null}}"#
-    );
-    let entry = infrasonic_engine::QueueEntry {
-        uid: 7,
-        track: infrasonic_engine::Track::new("id", "Title"),
-    };
-    assert_eq!(
-        serde_json::to_string(&entry).expect("json"),
-        r#"{"uid":7,"track":{"id":"id","title":"Title","artist":"","album":"","duration":null,"suffix":null,"content_type":null,"cover_art":null,"track_number":null,"disc_number":null,"year":null,"genre":null,"bit_rate":null,"album_id":null,"artist_id":null,"starred":false,"rating":null,"replay_gain":null}}"#
-    );
 }
 
 #[tokio::test]

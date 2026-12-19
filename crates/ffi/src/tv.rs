@@ -569,6 +569,12 @@ pub struct TvLink {
     pub code: String,
 }
 
+/// The protocol versions this app speaks as a TV, as it announces them (`1-2`).
+#[uniffi::export]
+pub fn tv_protocol_versions() -> String {
+    remote::VERSIONS.to_string()
+}
+
 /// The pairing link in `link` (from a QR code), if it is one.
 #[uniffi::export]
 pub fn remote_parse_link(link: String) -> Option<TvLink> {
@@ -892,7 +898,7 @@ impl TvRemote {
         Ok(self.connection()?.send(request)?)
     }
 
-    fn snapshot(&self) -> remote::wire::State {
+    fn snapshot(&self) -> remote::TvState {
         self.connection
             .lock()
             .as_ref()
@@ -1079,7 +1085,7 @@ impl From<PlayerCommand> for remote::Command {
             PlayerCommand::Clear => Self::Clear,
             PlayerCommand::Shuffle => Self::Shuffle,
             PlayerCommand::SetRepeat { repeat } => Self::SetRepeat {
-                repeat: repeat.into(),
+                repeat: infrasonic_engine::RepeatMode::from(repeat).into(),
             },
             PlayerCommand::SetVolume { volume } => Self::SetVolume { volume },
         }

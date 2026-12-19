@@ -27,6 +27,12 @@ const val ID_ATTRIBUTE = "id"
 const val NONCE_ATTRIBUTE = "n"
 const val TAG_ATTRIBUTE = "t"
 
+/**
+ * The TXT record with the protocol versions the TV speaks, such as "1-2" (tvProtocolVersions); TVs before version 2
+ * have none. Not authenticated, like the rest: only to tell the user something, the hello inside TLS decides.
+ */
+const val VERSIONS_ATTRIBUTE = "v"
+
 /** The name a TV announces itself by while pairing is closed. */
 const val HIDDEN_NAME = "infrasonic"
 

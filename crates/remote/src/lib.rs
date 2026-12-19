@@ -23,7 +23,13 @@
 //!
 //! **Connecting**: the phone checks the TV's key, says `hello` with its id and token, and gets
 //! a `welcome` with the snapshot. From then on it sends [`Request`]s and receives
-//! [`Message`]s. Song ids are all the phone sends of the library: the TV asks its server for
+//! [`Message`]s.
+//!
+//! **Versions**: phone and TV each speak a range of protocol versions ([`VERSIONS`]) and use
+//! the newest both speak, so that a phone and a TV with apps of different days keep talking.
+//! What the TV's engine reports travels in types of the protocol's own ([`wire::Event`],
+//! [`wire::Snapshot`]); what one side does not know yet, the other skips. How versions are
+//! agreed on and when a new one is needed: [`wire`](wire#versions). Song ids are all the phone sends of the library: the TV asks its server for
 //! the songs. Credentials leave the phone only when the user hands the TV a server
 //! ([`ServerHandover`]): an API key or a salted token, never a password.
 //!
@@ -40,9 +46,11 @@
 //! ([`limits::WRONG_CODES`]), which guards the code against guessing; the TV then opens it anew.
 //!
 //! **Discovery**: the TV announces its name and id only while pairing is open; otherwise a
-//! [`Tag`] without either ([`discovery`]). It keeps a device that only listens from telling
+//! [`Tag`] without either ([`discovery`]). Both carry the versions it speaks. It keeps a device that only listens from telling
 //! which TV it is; one that connects learns the TV's key, and with it its id, from TLS.
 
+#[cfg(test)]
+mod compat_tests;
 pub mod discovery;
 mod identity;
 pub mod limits;
@@ -64,7 +72,7 @@ pub mod wire;
 pub use discovery::Tag;
 pub use link::Link;
 pub use pairing::Code;
-pub use phone::{Connection, PairedTv, Update, connect, pair};
+pub use phone::{Connection, PairedTv, TvState, Update, connect, pair};
 pub use relay::{Relay, Upstream};
 pub use store::{load_json, save_json};
 pub use tv::{Host, PairedPhone, Receiver};
@@ -73,10 +81,42 @@ pub use wire::{
     Message, Refusal, Request, ServerHandover, VisualizerCommand, VisualizerState,
 };
 
-/// Raised when the version changes in a way older apps cannot read. The engine's
-/// [`Event`](infrasonic_engine::Event) and [`Snapshot`](infrasonic_engine::Snapshot) are part
-/// of the protocol (`tests/wire.rs` pins their JSON).
-pub const PROTOCOL_VERSION: u32 = 1;
+/// The protocol versions this build speaks; how a phone and a TV agree on one and when a new
+/// one is needed is in [`wire`](wire#versions).
+///
+/// 1. The first, which sent the engine's types unchanged.
+/// 2. The protocol's own types for the engine's events and state ([`wire::Event`],
+///    [`wire::Snapshot`]), which skip what they do not know; `Unplayable` events.
+pub const VERSIONS: Versions = Versions {
+    oldest: 1,
+    newest: 2,
+};
+
+/// A range of protocol versions, both ends included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Versions {
+    pub oldest: u32,
+    pub newest: u32,
+}
+
+impl Versions {
+    /// The newest version this range and `other` share.
+    pub fn agree(self, other: Versions) -> Option<u32> {
+        let v = self.newest.min(other.newest);
+        (v >= self.oldest.max(other.oldest)).then_some(v)
+    }
+
+    pub fn contains(self, version: u32) -> bool {
+        (self.oldest..=self.newest).contains(&version)
+    }
+}
+
+impl std::fmt::Display for Versions {
+    /// `1-2`, as the TV announces it ([`discovery`]).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}-{}", self.oldest, self.newest)
+    }
+}
 
 /// What can go wrong between phone and TV.
 #[derive(Debug, thiserror::Error)]

@@ -44,7 +44,9 @@ player on GitHub Pages and `:snapshot`) as soon as they are on `main`.
   (with addresses of its own, or wrong codes, which close pairing to guard the code). The TV
   announces its name and key id only while pairing is open, otherwise a tag that changes every
   hour: a device that only listens cannot tell which TV it is, but one that opens TLS to it
-  learns its key and can recognize the tag. Details in `crates/remote/src/lib.rs`.
+  learns its key and can recognize the tag. Every announcement also carries the protocol
+  versions the TV speaks (`v=1-2`), which tells a listener which app runs, not which TV.
+  Details in `crates/remote/src/lib.rs`.
 - **Updates.** The Android app installs an update only if its size and SHA-256 match the
   release's `version.json`, and Android only if it is signed with the same key. Release builds
   carry build provenance (`gh attestation verify FILE --repo FionaPreroll/infrasonic`).

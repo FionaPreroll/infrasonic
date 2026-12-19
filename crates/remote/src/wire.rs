@@ -5,9 +5,41 @@
 //! Before the TV knows the phone, the phone sends a [`Hello`] and the TV answers with an
 //! [`Answer`]. Afterwards the phone sends [`Request`]s and the TV [`Message`]s. Kinds a side
 //! does not know yet arrive as `Unsupported` / `Unknown` instead of breaking the connection,
-//! so that a newer phone can talk to an older TV.
+//! so that a newer phone can talk to an older TV, and so do events and values of the TV's
+//! engine ([`Event`], [`Snapshot`]).
+//!
+//! # Versions
+//!
+//! Each side speaks a range of protocol versions ([`crate::VERSIONS`]). The phone's hello says
+//! the oldest it speaks as `version` and the newest as `newest`; a hello without `newest`, that
+//! of a phone of version 1, speaks only `version`. The TV answers with the newest version both
+//! speak in its welcome, or refuses with [`Refusal::Version`] if there is none, and from then on
+//! sends that phone only what its version reads ([`Event::since`]). A TV of version 1 checks
+//! only `version`, which stays 1 as long as phones speak version 1.
+//!
+//! What needs a new version: a change that a side of an older version would misread, such as
+//! a field that changes its meaning or a request that an older TV must not ignore. What does
+//! not: a new message, request, event or value (from version 2 on a side skips it), or a new
+//! field with a default. A new version raises [`crate::VERSIONS`]`.newest` and says in its list
+//! what it brings; what older phones must not get carries the version in [`Event::since`] or a
+//! check like it.
+//!
+//! Phones of version 1 skip new messages but no new event and no new value of [`PlayState`] or
+//! [`RepeatMode`]. New events reach them only through [`Event::since`]. A new value of the
+//! engine is mapped to one version 1 knows as long as version 1 is spoken, because the TV
+//! writes a state once for all its phones; the wire gets the new value once version 1 is no
+//! longer spoken (`compat_tests.rs` checks that every value the engine can have reads in
+//! version 1). `crates/remote/src/compat_tests.rs` keeps the types of the oldest version spoken,
+//! frozen, and checks that they read what the TV sends them.
+//!
+//! Phones and TVs of version 1 sent the engine's types unchanged and fail on anything they do
+//! not know. A TV of version 2 sends them what they read: the same JSON, without `Unplayable`
+//! events (a phone of version 1 shows the `Error` before one all the same). A phone of version
+//! 2 reads a TV of version 1 as it is.
 
-use infrasonic_engine::{Event, RepeatMode, Snapshot};
+mod playback;
+
+pub use playback::{Event, PlayState, QueueEntry, RepeatMode, Skipped, Snapshot, Track};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
@@ -85,15 +117,20 @@ fn closed(e: std::io::Error) -> Error {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Hello {
-    /// A paired phone: the id and token it got when pairing.
+    /// A paired phone: the id and token it got when pairing. `version` and `newest`: the oldest
+    /// and the newest protocol version the phone speaks (see [Versions](self#versions)).
     Hello {
         version: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        newest: Option<u32>,
         phone: String,
         token: Secret,
     },
     /// A phone that wants to pair: its name and the first SPAKE2 message (hex).
     Pair {
         version: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        newest: Option<u32>,
         name: String,
         spake: String,
     },
@@ -121,7 +158,7 @@ impl Wire for Hello {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Answer {
-    /// The phone is in; what the TV plays now.
+    /// The phone is in, speaking protocol `version`; what the TV plays now.
     Welcome {
         version: u32,
         /// The TV's name.
@@ -172,7 +209,7 @@ impl Wire for Answer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Refusal {
-    /// The phone and the TV speak different versions of the protocol: update both apps.
+    /// The phone and the TV speak no version of the protocol in common: update both apps.
     Version,
     /// The TV does not know this phone (any more): pair again.
     UnknownPhone,
@@ -190,7 +227,7 @@ pub enum Refusal {
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
-            Self::Version => "the apps on the phone and the TV need the same version",
+            Self::Version => "the apps on the phone and the TV are too far apart; update both",
             Self::UnknownPhone => "the TV does not know this phone; pair again",
             Self::PairingClosed => "the TV is not pairing",
             Self::WrongCode => "wrong code",
@@ -312,10 +349,11 @@ pub enum Command {
     },
 }
 
-impl From<Command> for infrasonic_engine::Command {
-    fn from(c: Command) -> Self {
+impl Command {
+    /// The engine's command; `None` for a repeat mode of a newer app.
+    pub fn into_engine(self) -> Option<infrasonic_engine::Command> {
         use infrasonic_engine::Command as E;
-        match c {
+        Some(match self {
             Command::Play => E::Play,
             Command::Pause => E::Pause,
             Command::TogglePause => E::TogglePause,
@@ -332,9 +370,9 @@ impl From<Command> for infrasonic_engine::Command {
             },
             Command::Clear => E::Clear,
             Command::Shuffle => E::Shuffle,
-            Command::SetRepeat { repeat } => E::SetRepeat(repeat),
+            Command::SetRepeat { repeat } => E::SetRepeat(repeat.known()?),
             Command::SetVolume { volume } => E::SetVolume(volume.min(100)),
-        }
+        })
     }
 }
 
@@ -410,7 +448,7 @@ impl EqualizerCommand {
     fn check(&self) -> Result<(), String> {
         match self {
             Self::Preset { id } | Self::Delete { id } => check_len("preset", id, limits::ID_LEN),
-            Self::Levels { gains, .. } => check_bands(gains),
+            Self::Levels { preamp, gains } => check_bands(*preamp, gains),
             Self::Save { name } => check_name(name),
             Self::Enable { .. } => Ok(()),
         }
@@ -470,7 +508,7 @@ impl EqualizerState {
     }
 
     fn check(&self) -> Result<(), String> {
-        check_bands(&self.gains)?;
+        check_bands(self.preamp, &self.gains)?;
         if self.presets.len() > limits::EQ_PRESETS {
             return Err(format!("more than {} presets", limits::EQ_PRESETS));
         }
@@ -656,9 +694,14 @@ fn check_hex(s: &str, bytes: usize) -> Result<(), String> {
     Ok(())
 }
 
-fn check_bands(gains: &[f32]) -> Result<(), String> {
+/// The preamp and one gain per band, each a number: JSON reads one beyond `f32` as infinity,
+/// which it cannot write again.
+fn check_bands(preamp: f32, gains: &[f32]) -> Result<(), String> {
     if gains.len() != limits::EQ_BANDS {
         return Err(format!("{} bands, not {}", gains.len(), limits::EQ_BANDS));
+    }
+    if !preamp.is_finite() || !gains.iter().all(|g| g.is_finite()) {
+        return Err("a level that is no finite number".into());
     }
     Ok(())
 }
@@ -751,9 +794,30 @@ mod tests {
     }
 
     #[test]
+    fn levels_beyond_f32_are_refused() {
+        let gains = ["0"; limits::EQ_BANDS].join(",");
+        for (preamp, first) in [("1e39", "0"), ("0", "-1e39")] {
+            let gains = gains.replacen('0', first, 1);
+            let request = format!(
+                r#"{{"type":"equalizer","command":{{"type":"levels","preamp":{preamp},"gains":[{gains}]}}}}"#
+            );
+            assert!(Request::decode(request.as_bytes()).is_err(), "{request}");
+        }
+        let fine = format!(
+            r#"{{"type":"equalizer","command":{{"type":"levels","preamp":-3.5,"gains":[{gains}]}}}}"#
+        );
+        let read = Request::decode(fine.as_bytes()).expect("read");
+        assert_eq!(
+            Request::decode(&read.encode().expect("write")[4..]).expect("again"),
+            read
+        );
+    }
+
+    #[test]
     fn secrets_stay_out_of_debug_output() {
         let h = Hello::Hello {
             version: 1,
+            newest: None,
             phone: "00".repeat(16),
             token: Secret("cafe".repeat(16)),
         };

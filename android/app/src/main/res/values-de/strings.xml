@@ -608,7 +608,7 @@
     <string name="remote_link_hint">Mit dem TV unter %1$s koppeln?</string>
     <string name="remote_wrong_code">Falscher Code. Nach drei falschen zeigt der TV einen neuen.</string>
     <string name="remote_pairing_closed">Der TV koppelt gerade nicht. Wähle auf dem TV Einstellungen › „Handy koppeln“.</string>
-    <string name="remote_version">Die Apps auf Handy und TV brauchen dieselbe Version.</string>
+    <string name="remote_version">Die App auf dem Handy oder dem TV ist zu alt für die andere. Aktualisiere beide.</string>
     <string name="remote_busy">Zu viele Handys sind mit dem TV verbunden.</string>
     <string name="remote_too_many">Der TV merkt sich keine weiteren Handys. Vergiss eines auf dem TV.</string>
     <string name="remote_unreachable">Der TV ist nicht erreichbar. Ist er an, im selben Netz und infrasonic offen?</string>

@@ -897,8 +897,8 @@ remote_pairing_closed = [
     "Der TV koppelt gerade nicht. Wähle auf dem TV Einstellungen › „Handy koppeln“.",
 ]
 remote_version = [
-    "The apps on the phone and the TV need the same version.",
-    "Die Apps auf Handy und TV brauchen dieselbe Version.",
+    "The app on the phone or on the TV is too old for the other. Update both.",
+    "Die App auf dem Handy oder dem TV ist zu alt für die andere. Aktualisiere beide.",
 ]
 remote_busy = ["Too many phones are connected to the TV.", "Zu viele Handys sind mit dem TV verbunden."]
 remote_too_many = [
