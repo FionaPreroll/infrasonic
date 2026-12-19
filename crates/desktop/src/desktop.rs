@@ -35,7 +35,6 @@ mod equalizer;
 mod folders;
 mod keys;
 mod lists;
-mod musicbrainz;
 mod nav;
 mod offline;
 mod opened;
@@ -58,10 +57,9 @@ use crate::media::{Media, MediaAction};
 use crate::ui::{
     AlbumCard, AlbumRow, App, Ask, Comfort, Folders, Group, KeyAction, Keys, Library, Panel, Pick,
     Player, Podcasts, Queue, Radio, SettingHit, SettingIndex, Settings, Shares, SongRow, Songs,
-    Source, Tags, Theme, View,
+    Source, Theme, View,
 };
-use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
-use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
+use infrasonic_core::local::musicbrainz::MusicBrainz;
 use lists::Listing;
 use server_folders::FolderThen;
 
@@ -116,16 +114,8 @@ pub enum Msg {
     Offline(offline::OfflineMsg),
     /// The bookmarks on the server.
     Bookmarks(u64, Result<Vec<ss::Bookmark>, String>),
-    /// The tags of the songs to edit, and the cover of the first that has one.
-    Tags(u64, Result<(Vec<TagSong>, Option<Pixels>), String>),
-    /// The picture chosen as their cover.
-    TagCover(Option<PathBuf>),
-    /// The tags were written, or put back where `true`.
-    TagsSaved(Result<WriteReport, String>, bool),
-    /// The releases MusicBrainz found.
-    MbFound(u64, Result<Vec<MbReleaseFound>, String>),
-    /// What the release chosen gives the songs, and its cover.
-    MbRelease(u64, Result<(MbTags, Option<Vec<u8>>), String>),
+    /// For the tag editor and MusicBrainz.
+    Tags(tags::TagsMsg),
     /// A page of the server's folders.
     ServerFolder(u64, Result<server_folders::ServerPage, String>),
     Stations(u64, Result<Vec<ss::InternetRadioStation>, String>),
@@ -359,11 +349,7 @@ impl Desktop {
             Msg::Offline(m) => self.offline_msg(m),
             Msg::Battery(level) => self.battery(level),
             Msg::Bookmarks(n, r) if n == self.asked.list => self.bookmarks(r),
-            Msg::Tags(n, r) => self.tags_read(n, r),
-            Msg::TagCover(file) => self.cover_chosen(file),
-            Msg::TagsSaved(r, undo) => self.tags_saved(r, undo),
-            Msg::MbFound(n, r) => self.mb_found(n, r),
-            Msg::MbRelease(n, r) => self.mb_release(n, r),
+            Msg::Tags(m) => self.tags_msg(m),
             Msg::ServerFolder(n, r) if n == self.asked.list => self.server_folder(r),
             Msg::Stations(n, r) if n == self.asked.list => self.stations_came(r),
             Msg::StationsChanged(r) => self.stations_changed(r),
@@ -1387,37 +1373,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     folders.on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
     let w = on();
     folders.on_edit_tags(move |id| with(&w, move |d| d.edit_folder_tags(&id)));
-    let tags = app.global::<Tags>();
-    let w = on();
-    tags.on_set(move |i, t| with(&w, move |d| d.set_shared_tag(i as usize, &t)));
-    let w = on();
-    tags.on_set_line(move |j, k, t| with(&w, move |d| d.set_song_tag(j as usize, k as usize, &t)));
-    let w = on();
-    tags.on_set_compilation(move |on| with(&w, move |d| d.set_compilation(on)));
-    let w = on();
-    tags.on_choose_cover(move || with(&w, |d| d.choose_cover()));
-    let w = on();
-    tags.on_remove_cover(move || with(&w, |d| d.remove_cover()));
-    let w = on();
-    tags.on_name(move || with(&w, |d| d.name_songs()));
-    let w = on();
-    tags.on_set_pattern(move |p| with(&w, move |d| d.set_pattern(&p)));
-    let w = on();
-    tags.on_fill_in(move || with(&w, |d| d.fill_in()));
-    let w = on();
-    tags.on_save(move || with(&w, |d| d.save_tags()));
-    let w = on();
-    tags.on_cancel(move || with(&w, |d| d.close_tags()));
-    let w = on();
-    tags.on_undo(move || with(&w, |d| d.undo_tags()));
-    let w = on();
-    tags.on_mb_open(move || with(&w, |d| d.mb_open()));
-    let w = on();
-    tags.on_mb_search(move |artist, album| with(&w, move |d| d.mb_search(&artist, &album)));
-    let w = on();
-    tags.on_mb_choose(move |i| with(&w, move |d| d.mb_choose(i as usize)));
-    let w = on();
-    tags.on_mb_apply(move || with(&w, |d| d.mb_apply()));
+    tags::wire(app, &on);
     artists::wire(app, &on);
     playlists::wire(app, &on);
     let w = on();

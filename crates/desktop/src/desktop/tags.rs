@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The tag editor of the local library (LOC-tags): the songs of an album, a folder or those picked, what they share
-//! and each one's number, title and artist, tags read from the file names, saving into the files and undoing it.
+//! and each one's number, title and artist, tags read from the file names, saving into the files and undoing it;
+//! and looking them up on MusicBrainz ([`musicbrainz`]). The editor's state is its own: nothing outside this module
+//! reaches its fields.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Weak;
 
 use infrasonic_core::local::edit::{Song, WriteReport};
 use infrasonic_core::local::musicbrainz::{Release, Tags as MbTags};
@@ -10,9 +14,11 @@ use infrasonic_library::Edit;
 use infrasonic_library::edit::MAX_COVER_BYTES;
 use slint::{ComponentHandle, Image, Model as _, ModelRc, VecModel};
 
-use super::{Desktop, Msg};
-use crate::covers::small;
-use crate::ui::{Library, TagLine, TagProblem, TagValue, Tags, View};
+use super::{Desktop, Msg, with};
+use crate::covers::{Pixels, small};
+use crate::ui::{App, Library, TagLine, TagProblem, TagValue, Tags, View};
+
+mod musicbrainz;
 
 /// The most songs edited at once: their tags are read from the files before the editor shows them.
 const MAX_SONGS: usize = 1000;
@@ -20,30 +26,80 @@ const MAX_SONGS: usize = 1000;
 const SHARED: usize = 7;
 const ARTIST: usize = 2;
 /// The side of the cover shown, in pixels.
-pub(super) const COVER_SIDE: u32 = 336;
+const COVER_SIDE: u32 = 336;
+
+/// What comes back to the tag editor.
+#[derive(Debug)]
+pub enum TagsMsg {
+    /// The tags of the songs to edit, and the cover of the first that has one.
+    Read(u64, Result<(Vec<Song>, Option<Pixels>), String>),
+    /// The picture chosen as their cover.
+    Cover(Option<PathBuf>),
+    /// The tags were written, or put back where `true`.
+    Saved(Result<WriteReport, String>, bool),
+    /// The releases MusicBrainz found.
+    MbFound(u64, Result<Vec<Release>, String>),
+    /// What the release chosen gives the songs, and its cover.
+    MbRelease(u64, Result<(MbTags, Option<Vec<u8>>), String>),
+}
+
+/// The tag editor's callbacks, MusicBrainz's among them.
+pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
+    let tags = app.global::<Tags>();
+    let w = on();
+    tags.on_set(move |i, t| with(&w, move |d| d.set_shared_tag(i as usize, &t)));
+    let w = on();
+    tags.on_set_line(move |j, k, t| with(&w, move |d| d.set_song_tag(j as usize, k as usize, &t)));
+    let w = on();
+    tags.on_set_compilation(move |on| with(&w, move |d| d.set_compilation(on)));
+    let w = on();
+    tags.on_choose_cover(move || with(&w, |d| d.choose_cover()));
+    let w = on();
+    tags.on_remove_cover(move || with(&w, |d| d.remove_cover()));
+    let w = on();
+    tags.on_name(move || with(&w, |d| d.name_songs()));
+    let w = on();
+    tags.on_set_pattern(move |p| with(&w, move |d| d.set_pattern(&p)));
+    let w = on();
+    tags.on_fill_in(move || with(&w, |d| d.fill_in()));
+    let w = on();
+    tags.on_save(move || with(&w, |d| d.save_tags()));
+    let w = on();
+    tags.on_cancel(move || with(&w, |d| d.close_tags()));
+    let w = on();
+    tags.on_undo(move || with(&w, |d| d.undo_tags()));
+    let w = on();
+    tags.on_mb_open(move || with(&w, |d| d.mb_open()));
+    let w = on();
+    tags.on_mb_search(move |artist, album| with(&w, move |d| d.mb_search(&artist, &album)));
+    let w = on();
+    tags.on_mb_choose(move |i| with(&w, move |d| d.mb_choose(i as usize)));
+    let w = on();
+    tags.on_mb_apply(move || with(&w, |d| d.mb_apply()));
+}
 
 /// The songs in the editor: their tags as read, and as edited.
 #[derive(Debug, Default)]
 pub struct Editor {
     /// The question the tags answer, so that a late answer for an editor closed since goes.
     asked: u64,
-    pub(super) songs: Vec<Song>,
+    songs: Vec<Song>,
     /// What the songs share as read, `None` where they differ; and as edited.
     shared: [Option<String>; SHARED],
-    pub(super) values: [String; SHARED],
+    values: [String; SHARED],
     /// Number, title and artist of each song, as edited.
-    pub(super) lines: Vec<[String; 3]>,
+    lines: Vec<[String; 3]>,
     compilation: bool,
     compilation_now: bool,
     /// The new cover; empty removes it.
-    pub(super) cover: Option<Vec<u8>>,
+    cover: Option<Vec<u8>>,
     pattern: String,
     /// What MusicBrainz gave each song that the editor does not show: disc, discs, tracks, compilation.
-    pub(super) pending: Vec<Edit>,
+    pending: Vec<Edit>,
     /// The question MusicBrainz answers now, the releases it found, and what the one chosen gives.
-    pub(super) mb_asked: u64,
-    pub(super) releases: Vec<Release>,
-    pub(super) release: Option<(MbTags, Option<Vec<u8>>)>,
+    mb_asked: u64,
+    releases: Vec<Release>,
+    release: Option<(MbTags, Option<Vec<u8>>)>,
 }
 
 fn shared_text(song: &Song, i: usize) -> String {
@@ -206,6 +262,16 @@ impl Editor {
 }
 
 impl Desktop {
+    pub(super) fn tags_msg(&mut self, msg: TagsMsg) {
+        match msg {
+            TagsMsg::Read(n, r) => self.tags_read(n, r),
+            TagsMsg::Cover(file) => self.cover_chosen(file),
+            TagsMsg::Saved(r, undo) => self.tags_saved(r, undo),
+            TagsMsg::MbFound(n, r) => self.mb_found(n, r),
+            TagsMsg::MbRelease(n, r) => self.mb_release(n, r),
+        }
+    }
+
     /// Edit the tags of the open album's songs.
     pub fn edit_album_tags(&mut self) {
         let ids = self
@@ -268,7 +334,7 @@ impl Desktop {
                 .await
                 .map_err(|e| e.to_string())?
             },
-            Msg::Tags,
+            |n, r| Msg::Tags(TagsMsg::Read(n, r)),
         );
         self.tags = Some(Editor {
             asked,
@@ -424,7 +490,7 @@ impl Desktop {
                 let file = rfd::FileDialog::new()
                     .add_filter("JPEG, PNG", &["jpg", "jpeg", "png"])
                     .pick_file();
-                let _ = to.send(Msg::TagCover(file));
+                let _ = to.send(Msg::Tags(TagsMsg::Cover(file)));
             });
         if let Err(e) = picked {
             tracing::warn!("no file dialog: {e}");
@@ -579,7 +645,7 @@ impl Desktop {
                     .await
                     .map_err(|e| e.to_string())?
             },
-            move |_, r| Msg::TagsSaved(r, undo),
+            move |_, r| Msg::Tags(TagsMsg::Saved(r, undo)),
         );
     }
 
