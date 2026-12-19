@@ -4,7 +4,7 @@
 # AREA=true|false for each area below (the job `changes` writes them to its outputs).
 #
 #   scripts/ci-changes.sh origin/main HEAD
-#   git diff --name-only A B | scripts/ci-changes.sh -
+#   git diff --name-only --no-renames A B | scripts/ci-changes.sh -
 #
 # A file this script does not know turns everything on; a new kind of file only makes CI slower,
 # never skips a check. The jobs workflows and deny always run.

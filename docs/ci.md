@@ -22,7 +22,7 @@ are not updated by Dependabot: bump them in `android/gradle/libs.versions.toml` 
 
 The job `changes` of `ci.yml` asks `scripts/ci-changes.sh` which jobs the files of a pull request
 need, and the others are skipped: only documentation runs none but `workflows`, `deny` and `ci`;
-the app only the Android app jobs; the web player lint, the end-to-end tests and the browsers;
+the app only the Android app jobs (with lint for its font, texts and `Tokens.kt`; its visualizer presets run everything); the web player lint, the end-to-end tests and the browsers;
 the desktop or terminal player lint, the tests, the end-to-end tests and the crates; the shared
 crates, `Cargo.lock`, `ci.yml` and every file the script does not know run everything. Pushes to
 `main` and runs by hand always run everything. To see what a branch would run:

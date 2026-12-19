@@ -10,9 +10,10 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels the run of the one before. On main every run finishes, so
-# that each merge is checked and can move the rolling builds; GitHub keeps only the newest
-# waiting run behind the one in progress.
+# A new push to a pull request cancels the run of the one before. On main a run that started
+# finishes, so that it can move the rolling builds; of the merges that wait behind it GitHub keeps
+# only the newest, which then checks them all together. A merge followed quickly by another is
+# therefore not checked on its own.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
