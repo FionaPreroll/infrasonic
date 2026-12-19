@@ -9,7 +9,6 @@
 
 use std::path::PathBuf;
 
-use infrasonic_core::engine::Command;
 use infrasonic_core::settings::{AlbumList, Group, Section};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -417,36 +416,32 @@ impl App {
         self.folders_changed();
     }
 
-    /// Step a setting on (1) or back (-1), and hand the new value to the session.
+    /// Step a setting on (1) or back (-1), and hand the settings to the session.
+    /// The song cache asks before it goes off, which deletes what it holds.
     fn setting_changed(&mut self, key: Key, by: isize) {
-        key.step(&mut self.config, by);
-        let p = &self.config.playback;
+        let mut stepped = self.config.clone();
+        key.step(&mut stepped, by);
+        if key == Key::SongCache
+            && stepped.offline.cache_mb == 0
+            && self.config.offline.cache_mb > 0
+        {
+            self.overlay = Some(Overlay::Confirm {
+                text: t!("confirm.cache_off").into(),
+                action: ConfirmAction::CacheOff,
+            });
+            return;
+        }
+        self.config = stepped;
+        self.session
+            .apply(&self.config.playback, &self.config.offline);
         match key {
-            Key::BitRate | Key::Format => {
-                self.session
-                    .set_max_bit_rate(p.max_bit_rate, Some(p.format.clone()));
-                self.session
-                    .set_pin_bit_rate(setting::pin_quality(&self.config));
-            }
-            Key::DownloadBitRate => self
-                .session
-                .set_pin_bit_rate(setting::pin_quality(&self.config)),
-            Key::ReplayGain | Key::Preamp | Key::Fallback | Key::PreventClipping => {
-                self.send(Command::SetReplayGain(p.replay_gain_config()));
-            }
-            Key::Crossfade => self.send(Command::SetCrossfade(p.crossfade_secs)),
-            Key::Resume => self.session.set_resume_after(p.resume_after_minutes),
             Key::AutoFavorites if self.config.offline.auto_favorites => self.keep_favorites(),
             Key::AutoFavorites => {
                 if let (Some(d), Some(cache)) = (&self.downloads, self.session.cache()) {
                     d.stop_favorites(&cache);
                 }
             }
-            // Read when they are used, or at the next start.
             _ => {}
-        }
-        if key.at_start() {
-            self.info(t!("status.next_start"));
         }
         self.save_config();
         self.settings_refresh();

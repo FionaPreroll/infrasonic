@@ -343,10 +343,13 @@ fn playback() -> Vec<Entry> {
         Some(BackendKind::Element) => t("settings.backend_element"),
         None => "–".into(),
     };
-    let bitrates: Vec<(String, String)> =
-        std::iter::once(("0".to_string(), t("settings.original")))
-            .chain([96, 128, 160, 192, 256, 320].map(|b| (b.to_string(), format!("{b} kbit/s"))))
-            .collect();
+    let bitrates: Vec<(String, String)> = shared::choices::BIT_RATES
+        .iter()
+        .map(|&b| match b {
+            0 => (b.to_string(), t("settings.original")),
+            b => (b.to_string(), format!("{b} kbit/s")),
+        })
+        .collect();
     vec![
         entry(
             t("settings.backend"),
@@ -385,12 +388,14 @@ fn playback() -> Vec<Entry> {
             select(
                 l,
                 "format",
-                vec![
-                    (String::new(), t("settings.original")),
-                    ("opus".into(), "Opus".into()),
-                    ("mp3".into(), "MP3".into()),
-                    ("aac".into(), "AAC".into()),
-                ],
+                shared::choices::FORMATS
+                    .iter()
+                    .map(|&f| match f {
+                        "" => (String::new(), t("settings.original")),
+                        "opus" => (f.into(), "Opus".into()),
+                        f => (f.into(), f.to_uppercase()),
+                    })
+                    .collect(),
                 read(|s| s.shared.playback.format.clone()),
                 |v| update(|s| s.shared.playback.format = v),
             )
@@ -432,7 +437,7 @@ fn playback() -> Vec<Entry> {
                     (
                         *shared::GAIN_DB.start() as f64,
                         *shared::GAIN_DB.end() as f64,
-                        0.5,
+                        f64::from(shared::choices::GAIN_STEP_DB),
                     ),
                     read(|s| f64::from(s.shared.playback.replay_gain_preamp)),
                     |v| update(|s| s.shared.playback.replay_gain_preamp = v as f32),

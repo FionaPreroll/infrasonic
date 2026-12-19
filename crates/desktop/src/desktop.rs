@@ -23,6 +23,9 @@ use infrasonic_core::lyrics::Lyrics;
 use infrasonic_core::offline::Run;
 use infrasonic_core::resume::ResumeStore;
 use infrasonic_core::scrobbles::ScrobbleStore;
+use infrasonic_core::settings::choices::{
+    BIT_RATES, CROSSFADE_SECS, FORMATS, GAIN_STEP_DB, RESUME_MINUTES, SEEK_STEPS,
+};
 use infrasonic_core::settings::{GAIN_DB, Language, ReplayGainSetting};
 use infrasonic_core::{Config, Paths, Session, SessionEvent, is_local_item};
 use infrasonic_subsonic as ss;
@@ -70,16 +73,6 @@ enum SearchIn {
     Local,
 }
 
-/// The crossfades to choose from, in seconds, as the settings page lists them.
-pub const CROSSFADES: [f32; 6] = [0.0, 2.0, 4.0, 6.0, 8.0, 12.0];
-/// The seek steps Settings offers, in seconds, as the terminal player's.
-pub const SEEK_STEPS: [u32; 5] = [5, 10, 15, 30, 60];
-/// The bit rates songs from a server stream in, in kbit/s, as the settings page lists them; 0 plays the files.
-pub const BIT_RATES: [u32; 8] = [0, 320, 256, 192, 160, 128, 96, 64];
-/// The formats the server converts to, as the settings page lists them; "" lets it choose.
-pub const FORMATS: [&str; 4] = ["opus", "mp3", "aac", ""];
-/// From how many minutes long tracks start where they were left, as the settings page lists them; 0 never.
-pub const RESUME: [u32; 6] = [0, 5, 10, 15, 30, 60];
 /// The output device that opens: the one chosen in the settings, `None` for the system's.
 pub type Device = Arc<Mutex<Option<String>>>;
 /// Albums or songs asked of the server at a time.
@@ -1000,7 +993,6 @@ impl Desktop {
         self.save();
     }
 
-    /// Applies from the next connection on.
     pub fn set_scrobble(&mut self, on: bool) {
         self.config.playback.scrobble = on;
         self.save();
@@ -3595,14 +3587,17 @@ impl Desktop {
                 .position(|f| *f == p.format)
                 .unwrap_or(FORMATS.len() - 1) as i32,
         );
-        s.set_resume(nearest(&RESUME, p.resume_after_minutes) as i32);
+        s.set_resume(nearest(&RESUME_MINUTES, p.resume_after_minutes) as i32);
         self.show_offline_settings(s);
     }
 
+    /// Save the settings and apply them to the session, at once.
     fn save(&self) {
         if let Err(e) = self.config.save(&self.config_path) {
             tracing::warn!("cannot save the settings: {e}");
         }
+        self.session
+            .apply(&self.config.playback, &self.config.offline);
     }
 
     /// Save a choice made in a menu and show it as chosen.
@@ -3665,9 +3660,6 @@ impl Desktop {
             _ => ReplayGainSetting::Off,
         };
         self.chosen();
-        self.session.send(Command::SetReplayGain(
-            self.config.playback.replay_gain_config(),
-        ));
     }
 
     pub fn set_seek_step(&mut self, i: usize) {
@@ -3680,28 +3672,18 @@ impl Desktop {
     }
 
     pub fn set_crossfade(&mut self, i: usize) {
-        let secs = CROSSFADES.get(i).copied().unwrap_or(0.0);
-        self.config.playback.crossfade_secs = secs;
+        self.config.playback.crossfade_secs = CROSSFADE_SECS.get(i).copied().unwrap_or(0.0);
         self.chosen();
-        self.session.send(Command::SetCrossfade(secs));
     }
 
     pub fn set_bit_rate(&mut self, i: usize) {
         self.config.playback.max_bit_rate = BIT_RATES.get(i).copied().unwrap_or(0);
-        self.streaming_changed();
+        self.chosen();
     }
 
     pub fn set_format(&mut self, i: usize) {
         self.config.playback.format = FORMATS.get(i).copied().unwrap_or_default().into();
-        self.streaming_changed();
-    }
-
-    /// Songs opened from now on stream as set.
-    fn streaming_changed(&mut self) {
         self.chosen();
-        let p = &self.config.playback;
-        self.session
-            .set_max_bit_rate(p.max_bit_rate, Some(p.format.clone()));
     }
 
     /// Raise (`by` > 0) or lower the ReplayGain preamp by half a dB a step.
@@ -3725,19 +3707,14 @@ impl Desktop {
 
     fn replay_gain_changed(&mut self) {
         self.save();
-        self.session.send(Command::SetReplayGain(
-            self.config.playback.replay_gain_config(),
-        ));
         if let Some(app) = self.ui() {
             self.show_settings(&app);
         }
     }
 
     pub fn set_resume(&mut self, i: usize) {
-        let minutes = RESUME.get(i).copied().unwrap_or(0);
-        self.config.playback.resume_after_minutes = minutes;
+        self.config.playback.resume_after_minutes = RESUME_MINUTES.get(i).copied().unwrap_or(0);
         self.chosen();
-        self.session.set_resume_after(minutes);
     }
 
     /// The devices to choose from: the system's, those it has, and the one chosen though it is away.
@@ -4568,10 +4545,7 @@ pub fn session(
         output,
     );
     session.set_local_files(Some(Arc::clone(library) as _));
-    session.set_resume_store(
-        ResumeStore::open(data_dir, &key),
-        config.playback.resume_after_minutes,
-    );
+    session.set_resume_store(ResumeStore::open(data_dir, &key));
     if name == "server" {
         match ScrobbleStore::open(data_dir, &key) {
             Ok(store) => session.set_scrobble_store(Some(store)),
@@ -4702,9 +4676,10 @@ fn gain(db: f32) -> String {
     }
 }
 
-/// A gain `by` half dB steps on, within what the settings allow.
+/// A gain `by` steps on, within what the settings allow.
 fn step_gain(db: f32, by: i32) -> f32 {
-    ((db * 2.0).round() / 2.0 + by as f32 * 0.5).clamp(*GAIN_DB.start(), *GAIN_DB.end())
+    let steps = (db / GAIN_STEP_DB).round() + by as f32;
+    (steps * GAIN_STEP_DB).clamp(*GAIN_DB.start(), *GAIN_DB.end())
 }
 
 /// The year it is, near enough for its decade.
@@ -4715,9 +4690,9 @@ fn this_year() -> i32 {
     1970 + (secs / 31_556_952) as i32
 }
 
-/// The crossfade in [`CROSSFADES`] nearest to `secs`.
+/// The crossfade in [`CROSSFADE_SECS`] nearest to `secs`.
 pub fn crossfade_index(secs: f32) -> usize {
-    CROSSFADES
+    CROSSFADE_SECS
         .iter()
         .enumerate()
         .min_by(|a, b| (a.1 - secs).abs().total_cmp(&(b.1 - secs).abs()))
@@ -4767,6 +4742,69 @@ mod tests {
         out
     }
 
+    /// The options of the menu whose choice is `selected: Settings.<property>;`, at the top level of their list.
+    fn options(text: &str, property: &str) -> Vec<String> {
+        let at = text
+            .find(&format!("selected: Settings.{property};"))
+            .expect("the menu");
+        let list = &text[text[..at].rfind("options: [").expect("its options") + 10..at];
+        let list = &list[..list.rfind("];").expect("their end")];
+        let (mut out, mut depth, mut item) = (Vec::new(), 0, String::new());
+        for c in list.chars() {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                ',' if depth == 0 => {
+                    out.push(std::mem::take(&mut item).trim().to_string());
+                    continue;
+                }
+                _ => {}
+            }
+            item.push(c);
+        }
+        out.push(item.trim().to_string());
+        out
+    }
+
+    /// The number an option shows, 0 for one without (off, the original file); in MiB for sizes in GB.
+    fn shown(option: &str) -> f64 {
+        let plain: String = option
+            .split('{')
+            .map(|part| part.split_once('}').map_or(part, |(_, rest)| rest))
+            .collect();
+        let numbers: Vec<f64> = plain
+            .split(|c: char| !c.is_ascii_digit())
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        let n = numbers.last().copied().unwrap_or(0.0);
+        if option.contains("GB") { n * 1024.0 } else { n }
+    }
+
+    /// The menus of Settings offer the values every player offers (`core::settings::choices`), in their order.
+    #[test]
+    fn the_menus_offer_the_shared_choices() {
+        use infrasonic_core::settings::choices::{CACHE_MB, PRELOAD_SONGS};
+        let settings = include_str!("../ui/settings.slint").replace("\r\n", "\n");
+        let numbers = |property: &str| -> Vec<f64> {
+            options(&settings, property)
+                .iter()
+                .map(|o| shown(o))
+                .collect()
+        };
+        let f = |v: &[u32]| v.iter().map(|&v| f64::from(v)).collect::<Vec<_>>();
+        assert_eq!(numbers("bit-rate"), f(&BIT_RATES));
+        assert_eq!(options(&settings, "format").len(), FORMATS.len());
+        let crossfades: Vec<f64> = CROSSFADE_SECS.iter().map(|&s| f64::from(s)).collect();
+        assert_eq!(numbers("crossfade"), crossfades);
+        assert_eq!(numbers("seek-step"), f(&SEEK_STEPS));
+        assert_eq!(numbers("resume"), f(&RESUME_MINUTES));
+        // As when streaming, then the bit rates.
+        assert_eq!(numbers("keep-quality")[1..], f(&BIT_RATES));
+        assert_eq!(numbers("preload"), f(&PRELOAD_SONGS));
+        let sizes: Vec<f64> = CACHE_MB.iter().map(|&mb| mb as f64).collect();
+        assert_eq!(numbers("cache"), sizes);
+    }
+
     /// Every setting row and heading of the settings' groups is in the index the search looks in, and nothing else.
     #[test]
     fn the_settings_search_finds_every_setting() {
@@ -4800,10 +4838,10 @@ mod tests {
         );
         assert_eq!(crossfade_index(0.0), 0);
         assert_eq!(crossfade_index(5.1), 3);
-        assert_eq!(crossfade_index(30.0), CROSSFADES.len() - 1);
+        assert_eq!(crossfade_index(30.0), CROSSFADE_SECS.len() - 1);
         assert_eq!(nearest(&BIT_RATES, 300), 1);
-        assert_eq!(nearest(&RESUME, 0), 0);
-        assert_eq!(nearest(&RESUME, 20), 3);
+        assert_eq!(nearest(&RESUME_MINUTES, 0), 0);
+        assert_eq!(nearest(&RESUME_MINUTES, 20), 3);
         assert_eq!(step_gain(1.2, 1), 1.5);
         assert_eq!(step_gain(14.5, 3), 15.0);
         assert_eq!(gain(-1.5), "-1.5 dB");

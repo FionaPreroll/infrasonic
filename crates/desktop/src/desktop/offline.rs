@@ -9,20 +9,17 @@ use std::time::Duration;
 
 use infrasonic_core::cache::{AudioCache, server_key};
 use infrasonic_core::offline::{Downloads, Run};
+use infrasonic_core::settings::choices::{BIT_RATES, CACHE_MB, PRELOAD_SONGS};
 use infrasonic_core::{is_local, is_local_item};
 use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 
-use super::{BIT_RATES, Desktop, Msg, lines, song_row};
+use super::{Desktop, Msg, lines, song_row};
 use crate::ui::{
     AlbumCard, AlbumRow, Ask, Group, KeptPlaylist, Library, Offline, OfflineLoad, Settings,
     SongRow, Songs, View,
 };
 
-/// The songs loaded ahead to choose from, as the settings page lists them.
-pub const PRELOAD: [u32; 5] = [0, 1, 2, 3, 5];
-/// The sizes of the song cache to choose from, in MiB, as the settings page lists them; 0 turns it off.
-pub const CACHE_MB: [u64; 7] = [0, 512, 1024, 2048, 4096, 8192, 16384];
 /// How long downloads wait when the server could not be reached.
 const RETRY: Duration = Duration::from_secs(30);
 
@@ -95,20 +92,14 @@ impl Desktop {
                 self.config.offline.cache_mb << 20,
             );
             self.session.set_cache(Some(Arc::new(cache)));
-            self.session.set_pin_bit_rate(self.keep_quality());
+            self.session
+                .apply(&self.config.playback, &self.config.offline);
             self.kept.downloads = Some(Arc::new(Downloads::open(&self.data_dir, &key)));
             self.keep_favorites();
             self.follow_playlists();
             self.download();
         }
         self.show_offline();
-    }
-
-    fn keep_quality(&self) -> Option<(u32, Option<String>)> {
-        self.config
-            .offline
-            .download_bit_rate
-            .map(|kbps| (kbps, Some(self.config.playback.format.clone())))
     }
 
     /// The songs kept and the one downloading, to mark rows by.
@@ -761,7 +752,7 @@ impl Desktop {
             None => 0,
             Some(kbps) => 1 + super::nearest(&BIT_RATES, kbps) as i32,
         });
-        s.set_preload(super::nearest(&PRELOAD, self.config.playback.preload_songs) as i32);
+        s.set_preload(super::nearest(&PRELOAD_SONGS, self.config.playback.preload_songs) as i32);
         let cache = (0..CACHE_MB.len()).min_by_key(|&i| CACHE_MB[i].abs_diff(o.cache_mb));
         s.set_cache(cache.unwrap_or(0) as i32);
     }
@@ -787,32 +778,17 @@ impl Desktop {
         self.config.offline.download_bit_rate =
             i.checked_sub(1).and_then(|i| BIT_RATES.get(i)).copied();
         self.chosen();
-        self.session.set_pin_bit_rate(self.keep_quality());
     }
 
     pub fn set_preload(&mut self, i: usize) {
-        self.config.playback.preload_songs = PRELOAD.get(i).copied().unwrap_or(0);
+        self.config.playback.preload_songs = PRELOAD_SONGS.get(i).copied().unwrap_or(0);
         self.chosen();
-        self.session.set_preload(self.config.playback.preload_songs);
     }
 
+    /// The session makes the cache smaller or larger at once.
     pub fn set_cache_size(&mut self, i: usize) {
         self.config.offline.cache_mb = CACHE_MB.get(i).copied().unwrap_or(0);
         self.chosen();
-        if let Some(c) = self.client() {
-            let key = server_key(
-                c.base_url().as_str(),
-                c.auth().username().unwrap_or_default(),
-            );
-            let cache = AudioCache::new(
-                &self.cache_dir,
-                &self.data_dir,
-                &key,
-                self.config.offline.cache_mb << 20,
-            );
-            cache.evict();
-            self.session.set_cache(Some(Arc::new(cache)));
-        }
         self.show_offline();
     }
 

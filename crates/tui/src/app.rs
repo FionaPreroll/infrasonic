@@ -175,10 +175,16 @@ pub enum PromptAction {
 /// Questions that need a yes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConfirmAction {
-    DeletePlaylist { id: String },
-    OverwritePlaylist { id: String },
+    DeletePlaylist {
+        id: String,
+    },
+    OverwritePlaylist {
+        id: String,
+    },
     LoadServerQueue,
     ClearCache,
+    /// The song cache set to "off", which deletes what it holds.
+    CacheOff,
 }
 
 /// An entry of the playlist picker.
@@ -1146,7 +1152,11 @@ impl App {
                 KeyCode::Char(c) => input.push(c),
                 _ => {}
             },
-            Overlay::Confirm { .. } => match k.code {
+            // The song cache is asked about while J and Enter step its row: only y is a yes there.
+            Overlay::Confirm { action, .. } => match k.code {
+                KeyCode::Char('j' | 'J') | KeyCode::Enter if *action == ConfirmAction::CacheOff => {
+                    self.overlay = None;
+                }
                 KeyCode::Char('y' | 'Y' | 'j' | 'J') | KeyCode::Enter => {
                     if let Some(Overlay::Confirm { action, .. }) = self.overlay.take() {
                         self.confirmed(action);
@@ -1297,6 +1307,13 @@ impl App {
                     }
                 }
                 // What the cache takes up, in Settings › Offline and storage.
+                self.settings_refresh();
+            }
+            ConfirmAction::CacheOff => {
+                self.config.offline.cache_mb = 0;
+                self.session
+                    .apply(&self.config.playback, &self.config.offline);
+                self.save_config();
                 self.settings_refresh();
             }
         }

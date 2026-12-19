@@ -168,6 +168,12 @@ impl HttpSourceProvider {
         *self.options.write() = options;
     }
 
+    /// The options of songs opened and pinned from now on.
+    #[cfg(test)]
+    pub(crate) fn options(&self) -> (StreamOptions, Option<StreamOptions>) {
+        (self.options.read().clone(), self.pin_options.read().clone())
+    }
+
     /// The file the song `id` would play from without the server: pinned, or cached as
     /// streamed now.
     pub fn local_file(&self, id: &str) -> Option<std::path::PathBuf> {

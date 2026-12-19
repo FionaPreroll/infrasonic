@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 use infrasonic_engine::source::MAX_STREAM_BYTES;
@@ -66,7 +67,7 @@ pub struct Usage {
 pub struct AudioCache {
     dir: PathBuf,
     pinned_dir: PathBuf,
-    max_bytes: u64,
+    max_bytes: AtomicU64,
     inflight: Mutex<HashSet<String>>,
     pins: Mutex<Vec<Child>>,
 }
@@ -82,7 +83,7 @@ impl AudioCache {
         Self {
             dir: cache_root.join("audio").join(server),
             pinned_dir,
-            max_bytes,
+            max_bytes: AtomicU64::new(max_bytes),
             inflight: Mutex::new(HashSet::new()),
             pins: Mutex::new(pins),
         }
@@ -90,7 +91,19 @@ impl AudioCache {
 
     /// Whether streamed songs are cached.
     pub fn enabled(&self) -> bool {
-        self.max_bytes > 0
+        self.max_bytes() > 0
+    }
+
+    /// The size streamed songs may take, in bytes.
+    pub fn max_bytes(&self) -> u64 {
+        self.max_bytes.load(Ordering::Relaxed)
+    }
+
+    /// Change the size streamed songs may take; a smaller one deletes what no longer fits.
+    pub fn set_max_bytes(&self, max_bytes: u64) {
+        if self.max_bytes.swap(max_bytes, Ordering::Relaxed) > max_bytes {
+            self.evict();
+        }
     }
 
     fn cache_path(&self, id: &str, variant: &str) -> PathBuf {
@@ -192,13 +205,14 @@ impl AudioCache {
                 })
             })
             .collect();
+        let max = self.max_bytes();
         let mut total: u64 = files.iter().map(|f| f.1).sum();
-        if total <= self.max_bytes {
+        if total <= max {
             return;
         }
         files.sort();
         for (_, len, path) in files {
-            if total <= self.max_bytes {
+            if total <= max {
                 break;
             }
             if std::fs::remove_file(&path).is_ok() {
@@ -408,6 +422,13 @@ mod tests {
                 bytes: 200
             }
         );
+        // A smaller cache keeps the newest that fit; turned off, it keeps none.
+        c.set_max_bytes(150);
+        assert_eq!(c.lookup("b", "raw"), None);
+        assert!(c.lookup("c", "raw").is_some());
+        c.set_max_bytes(0);
+        assert!(!c.enabled());
+        assert_eq!(c.usage(), Usage::default());
         c.clear().expect("clear");
         assert_eq!(c.usage(), Usage::default());
     }

@@ -138,7 +138,6 @@ server_queue_empty = "Die Server-Warteschlange ist leer"
 loaded_queue = "{n} Titel aus der Server-Warteschlange geladen"
 loaded_queue_one = "1 Titel aus der Server-Warteschlange geladen"
 cache_cleared = "Cache geleert"
-next_start = "Wirkt ab dem nächsten Start"
 queue_ended = "Ende der Warteschlange"
 similar = "Suche Titel ähnlich wie {name}…"
 theme = "Farbschema: {name}"
@@ -198,6 +197,7 @@ overwrite_playlist = "Die Titel der Playlist „{name}“ durch die Warteschlang
 delete_playlist = "Playlist „{name}“ löschen?"
 load_server_queue = "Die Warteschlange durch die auf dem Server gespeicherte ersetzen?"
 clear_cache = "Alle zwischengespeicherten Titel löschen? Gepinnte bleiben."
+cache_off = "Titel-Cache ausschalten? Die zwischengespeicherten Titel werden gelöscht, gepinnte bleiben."
 
 [picker]
 title = "{n} Titel hinzufügen zu"

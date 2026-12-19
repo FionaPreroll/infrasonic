@@ -51,7 +51,9 @@ in a side panel at the player.
   only stores it. Each of its settings belongs to a feature here (see
   [Settings in the schema](#settings-in-the-schema)), which a test checks. The terminal player's `config.toml` already holds it (`[playback]`,
   `[offline]`, `[appearance]`), the web player in the browser's storage, the app through the FFI
-  (`settings.json`).
+  (`settings.json`). A change applies at once on every player (through `core::Session::apply`;
+  the web player, which has no session, hands it to its worker itself), and every player offers
+  the same values to choose from (`core::settings::choices`).
 
 ## Behaviour
 

@@ -38,6 +38,7 @@ import androidx.core.os.LocaleListCompat
 import io.github.fionapreroll.infrasonic.BuildConfig
 import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.core.ReplayGainSetting
+import io.github.fionapreroll.infrasonic.core.settingChoices
 import io.github.fionapreroll.infrasonic.core.SettingsLanguage
 import io.github.fionapreroll.infrasonic.core.coreVersion
 import io.github.fionapreroll.infrasonic.core.logMessage
@@ -68,13 +69,16 @@ import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
+import kotlin.math.roundToInt
 
 // The groups' settings, as lists the page shows and the search looks through (Settings.kt).
 
-private val bitRates = listOf(0, 320, 256, 192, 160, 128, 96, 64)
-private val formats = listOf("opus", "mp3", "aac", "")
+// The values every player offers (core::settings::choices).
+private val choices by lazy { settingChoices() }
+private val bitRates by lazy { choices.bitRates.map { it.toInt() } }
+private val formats get() = choices.formats
 private val replayGains = listOf(ReplayGainSetting.AUTO, ReplayGainSetting.OFF, ReplayGainSetting.TRACK, ReplayGainSetting.ALBUM)
-private val cacheSizes = listOf(512, 1024, 2048, 4096, 8192, 16384)
+private val cacheSizes by lazy { choices.cacheMb.map { it.toInt() } }
 private val coverCacheSizes = listOf(50, 100, 250, 500, 1024)
 private val languages = listOf(SettingsLanguage.AUTO, SettingsLanguage.EN, SettingsLanguage.DE)
 
@@ -183,15 +187,16 @@ internal fun playbackSettings(): List<Setting> {
             var v by remember(saved) { mutableStateOf(saved) }
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(stringResource(R.string.replay_gain_preamp, "%+.1f".format(v)), style = MaterialTheme.typography.bodyLarge)
-                StepSlider(v, { v = (it * 2).toInt() / 2f }, 0.5f, valueRange = -15f..15f, onValueChangeFinished = { prefs.replayGainPreamp.value = v })
+                val step = choices.gainStepDb
+                StepSlider(v, { v = (it / step).roundToInt() * step }, step, valueRange = -15f..15f, onValueChangeFinished = { prefs.replayGainPreamp.value = v })
             }
         }
         toggle(prefs.preventClipping, R.string.prevent_clipping)
-        choice(prefs.crossfadeSecs, R.string.crossfade, listOf(0f, 2f, 4f, 6f, 8f, 10f, 12f), stringResource(R.string.crossfade_hint)) {
+        choice(prefs.crossfadeSecs, R.string.crossfade, choices.crossfadeSecs, stringResource(R.string.crossfade_hint)) {
             if (it == 0f) stringResource(R.string.crossfade_off) else stringResource(R.string.seconds, it.toInt())
         }
         link(R.string.equalizer) { nav.navigate(Routes.EQUALIZER) }
-        choice(prefs.resumeAfterMinutes, R.string.resume_long, listOf(0, 5, 10, 15, 30, 60), stringResource(R.string.resume_long_hint)) {
+        choice(prefs.resumeAfterMinutes, R.string.resume_long, choices.resumeMinutes.map { it.toInt() }, stringResource(R.string.resume_long_hint)) {
             if (it == 0) stringResource(R.string.off) else stringResource(R.string.resume_long_from, it)
         }
         toggle(prefs.pauseForOthers, R.string.pause_for_others, R.string.pause_for_others_hint)
@@ -239,14 +244,14 @@ internal fun offlineSettings(): List<Setting> {
             FavoriteDownloads.schedule(context.applicationContext, now = true)
         }
         choice(prefs.pinBitRate, R.string.bit_rate_download, listOf(SAME) + bitRates) { bitRateLabel(it) }
-        choice(prefs.preloadSongs, R.string.preload, listOf(0, 1, 2, 3, 5), stringResource(R.string.preload_hint)) {
+        choice(prefs.preloadSongs, R.string.preload, choices.preloadSongs.map { it.toInt() }, stringResource(R.string.preload_hint)) {
             if (it == 0) stringResource(R.string.off) else it.toString()
         }
         val songCache = stringResource(R.string.song_cache)
         row(songCache) {
             val mb by prefs.cacheMb.flow.collectAsState()
             val used = remember(tick.intValue) { Graph.core.cacheUsage().cachedBytes.toLong() }
-            Choice(songCache, cacheSizes, mb, { size(it * 1024L * 1024L) }, stringResource(R.string.song_cache_hint, size(used))) {
+            Choice(songCache, cacheSizes, mb, { if (it == 0) stringResource(R.string.off) else size(it * 1024L * 1024L) }, stringResource(R.string.song_cache_hint, size(used))) {
                 prefs.cacheMb.value = it
                 tick.intValue++
             }
@@ -563,7 +568,7 @@ internal fun settingsSummary(group: SettingsGroup): String? {
             listOfNotNull(
                 stringResource(R.string.offline_mode).takeIf { offline },
                 stringResource(R.string.summary_offline, size(pinned)),
-                stringResource(R.string.summary_cache, size(cacheMb * 1024L * 1024L)),
+                stringResource(R.string.summary_cache, size(cacheMb * 1024L * 1024L)).takeIf { cacheMb > 0 },
             )
         }
         SettingsGroup.Local -> {
