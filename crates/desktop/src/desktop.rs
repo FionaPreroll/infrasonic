@@ -1291,7 +1291,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
 
     queue::wire(app, &on);
     equalizer::wire(app, &on);
-    vis::connect(&on(), app);
+    vis::wire(app, &on);
     let songs = app.global::<Songs>();
     let w = on();
     songs.on_pick(move |source, i, how| with(&w, move |d| d.pick(source, i as usize, how)));
