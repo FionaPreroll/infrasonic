@@ -25,6 +25,7 @@ import io.github.fionapreroll.infrasonic.core.TvEvent
 import io.github.fionapreroll.infrasonic.core.TvException
 import io.github.fionapreroll.infrasonic.core.TvListener
 import io.github.fionapreroll.infrasonic.core.logMessage
+import io.github.fionapreroll.infrasonic.core.shownName
 import io.github.fionapreroll.infrasonic.core.tvProtocolVersions
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.playback.EqLevels
@@ -75,7 +76,8 @@ class TvReceiver(private val app: Context, private val core: Infrasonic, private
     private var service: ListenableFuture<MediaController>? = null
 
     fun start() {
-        name = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
+        // The model where nothing of the name could be shown, so that phones never list an empty name.
+        name = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.let(::shownName)?.takeIf { it.isNotBlank() } ?: Build.MODEL
         scope.launch {
             // The same port as last time where it is free, so that phones that know the address find the TV again.
             val started = runCatching { core.tvStart(name, PORT.toUShort(), this@TvReceiver) }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Text that comes from outside (a server's names and error messages, the tags of a file, the
 //! name of another device) made safe to show, by one rule for all players. The Subsonic client's
-//! error messages, the local library's tags and lyrics, and what the terminal player, the headless
-//! player and the web player's window title print are cleaned here. The names in the phone-TV
-//! protocol (`crates/remote`, the TV part of `crates/ffi`) still drop only control characters.
+//! error messages, the local library's tags and lyrics, what the terminal player, the headless
+//! player and the web player's window title print, and the names and song texts phones and TVs
+//! send each other are cleaned here.
 //!
 //! ```
 //! assert_eq!(infrasonic_text::line("a\u{1b}[2J\u{202e}b", 100), "a[2Jb");
@@ -38,7 +38,7 @@ pub fn line(text: &str, max_chars: usize) -> String {
 }
 
 /// `text` as lines, at most `max_chars` characters long: like [`line`], but line breaks stay as
-/// `\n`, also `\r\n` and a `\r` alone (older Macs).
+/// `\n`, also `\r\n`, a `\r` alone (older Macs) and the line and paragraph separators.
 pub fn lines(text: &str, max_chars: usize) -> String {
     clean(text, max_chars, true)
 }
@@ -51,6 +51,7 @@ fn clean(text: &str, max_chars: usize, breaks: bool) -> String {
                 '\n' if breaks => return Some('\n'),
                 '\r' if breaks && chars.peek() != Some(&'\n') => return Some('\n'),
                 '\r' if breaks => {}
+                '\u{2028}' | '\u{2029}' if breaks => return Some('\n'),
                 c if is_hidden(c) => {
                     if c.is_whitespace() {
                         return Some(' ');
@@ -117,7 +118,11 @@ mod tests {
                 "one two   three",
                 "one\ntwo\n\nthree",
             ),
-            ("one\u{2028}two", "one two", "one two"),
+            (
+                "one\u{2028}two\u{2029}three",
+                "one two three",
+                "one\ntwo\nthree",
+            ),
             ("\u{feff}[00:01]la", "[00:01]la", "[00:01]la"),
             // What stays: scripts written from right to left, emoji with joiners.
             (

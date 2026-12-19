@@ -18,9 +18,9 @@ use infrasonic_engine::source::{MAX_STREAM_BYTES, StreamReader, StreamWriter, fi
 use infrasonic_subsonic::Child;
 use parking_lot::Mutex;
 
-/// The partial files being written in this process. A player may make a second cache of the same
-/// folder (a new size while a song plays); a song it begins anew must not empty the file the
-/// first one plays from.
+/// The partial files being written in this process. A second cache of the same folder (a new
+/// session for the same server) must not empty the file the first one plays from when it begins
+/// the same song.
 static WRITING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 /// Stable short key for a server and user, used as directory name.

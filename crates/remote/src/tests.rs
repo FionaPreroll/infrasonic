@@ -235,6 +235,21 @@ async fn a_paired_phone_connects_and_controls_the_tv() {
         .expect("send");
     until("the server", || !tv.host.servers.lock().is_empty()).await;
     assert_eq!(tv.host.servers.lock()[0], server);
+    // A name typed longer than a TV accepts and a password in the address: the TV gets the
+    // server as it may show it, the password stays on the phone.
+    phone
+        .send(Request::UseServer {
+            server: ServerHandover {
+                name: format!("\u{202e}{}", "n".repeat(100)),
+                url: " https://anna:secret@music.example/rest ".into(),
+                ..server.clone()
+            },
+        })
+        .expect("send");
+    until("the second server", || tv.host.servers.lock().len() == 2).await;
+    let handed = tv.host.servers.lock()[1].clone();
+    assert_eq!(handed.name, "n".repeat(limits::NAME));
+    assert_eq!(handed.url, "https://music.example/rest");
 
     // The phone's library through its relay: a client for that phone, pinning the relay.
     phone
