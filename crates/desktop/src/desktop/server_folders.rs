@@ -115,8 +115,7 @@ impl Desktop {
 
     /// A page of the server's folders came.
     pub fn server_folder(&mut self, r: Result<ServerPage, String>) {
-        self.loading = false;
-        self.next = None;
+        self.lists.end();
         let Some(page) = self.answer(r.map(|p| vec![p])).pop() else {
             return;
         };
@@ -216,7 +215,7 @@ impl Desktop {
 
     /// A folder was opened, played, shuffled or queued on the folder page: the server's or the local library's.
     pub fn folder_action(&mut self, id: &str, then: Option<FolderThen>) {
-        let server = matches!(self.listing, Listing::ServerFolder(_));
+        let server = matches!(self.lists.listing(), Listing::ServerFolder(_));
         match (server, then) {
             (true, None) => self.show_server_folder(id.to_string()),
             (true, Some(then)) => self.server_folder_songs(id, then),
