@@ -159,15 +159,18 @@ impl From<TvEqualizerCommand> for remote::EqualizerCommand {
             C::Levels { preamp, gains } => Self::Levels { preamp, gains },
             // A name the TV would not take is cut.
             C::Save { name } => Self::Save {
-                name: name
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .take(remote::limits::NAME)
-                    .collect(),
+                name: infrasonic_text::line(&name, remote::limits::NAME),
             },
             C::Delete { id } => Self::Delete { id },
         }
     }
+}
+
+/// A name another device announces (a TV's in mDNS) as the app may show it: without what
+/// [`infrasonic_text::is_hidden`] keeps out, at most as long as a name in the protocol.
+#[uniffi::export]
+pub fn shown_name(name: String) -> String {
+    infrasonic_text::line(&name, remote::limits::NAME)
 }
 
 /// A phone the TV knows.
@@ -539,7 +542,8 @@ impl Infrasonic {
             .map(|p| PairedPhone {
                 connected: tv.is_connected(&p.id),
                 id: p.id,
-                name: p.name,
+                // Older builds kept names that were only stripped of control characters.
+                name: infrasonic_text::line(&p.name, remote::limits::NAME),
             })
             .collect()
     }
@@ -838,7 +842,13 @@ impl Infrasonic {
     }
 
     fn stored_tvs(&self) -> Vec<remote::PairedTv> {
-        read_json(&self.data_dir.join(TVS_FILE)).unwrap_or_default()
+        let mut tvs: Vec<remote::PairedTv> =
+            read_json(&self.data_dir.join(TVS_FILE)).unwrap_or_default();
+        // Older builds kept names that were only stripped of control characters.
+        for tv in &mut tvs {
+            tv.name = infrasonic_text::line(&tv.name, remote::limits::NAME);
+        }
+        tvs
     }
 
     fn store_tvs(&self, tvs: &[remote::PairedTv]) -> TvResult<()> {
@@ -1089,5 +1099,33 @@ impl From<PlayerCommand> for remote::Command {
             },
             PlayerCommand::SetVolume { volume } => Self::SetVolume { volume },
         }
+    }
+}
+
+#[cfg(test)]
+mod shown_name_tests {
+    use super::*;
+
+    #[test]
+    fn a_name_from_the_network_is_shown_without_what_turns_it_around() {
+        assert_eq!(
+            shown_name("Living\u{202e}VT moor\u{1b}[2J".into()),
+            "LivingVT moor[2J"
+        );
+        assert_eq!(shown_name("x".repeat(100)).len(), remote::limits::NAME);
+    }
+
+    #[test]
+    fn a_name_is_cut_by_characters_never_inside_one() {
+        // Each of these is two UTF-16 units in Kotlin, one character here.
+        let cut = shown_name("\u{1f3b5}".repeat(100));
+        assert_eq!(cut.chars().count(), remote::limits::NAME);
+        assert!(cut.chars().all(|c| c == '\u{1f3b5}'));
+    }
+
+    #[test]
+    fn a_name_of_hidden_characters_only_is_empty() {
+        // The apps then send the device's model instead (TvControl.kt, TvReceiver.kt).
+        assert_eq!(shown_name("\u{202e}\u{1b}\u{2066}".into()), "");
     }
 }

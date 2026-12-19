@@ -30,6 +30,7 @@ import io.github.fionapreroll.infrasonic.core.TvRefusal
 import io.github.fionapreroll.infrasonic.core.TvRemote
 import io.github.fionapreroll.infrasonic.core.TvVisualizerCommand
 import io.github.fionapreroll.infrasonic.core.logMessage
+import io.github.fionapreroll.infrasonic.core.shownName
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.playback.PlayerController
 import io.github.fionapreroll.infrasonic.playback.reason
@@ -472,9 +473,9 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
         return port.toIntOrNull()?.let { address to it }
     }
 
-    /** The phone's name, as the TV lists it. */
+    /** The phone's name, as the TV lists it: the model where nothing of the name could be shown. */
     private fun deviceName(): String =
-        Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
+        Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.let(::shownName)?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
     private companion object {
         const val GIVE_UP_MS = 10 * 60_000L

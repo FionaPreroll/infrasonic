@@ -25,6 +25,7 @@ required-features = ["bindgen"]
 infrasonic-core = { workspace = true }
 infrasonic-engine = { workspace = true, features = ["cpal-output"] }
 infrasonic-subsonic.workspace = true
+infrasonic-text.workspace = true
 infrasonic-visualizer.workspace = true
 infrasonic-remote = { path = "../remote" }
 infrasonic-library.workspace = true

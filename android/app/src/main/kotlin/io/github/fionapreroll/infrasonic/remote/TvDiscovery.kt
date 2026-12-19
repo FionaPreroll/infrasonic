@@ -11,6 +11,7 @@ import android.util.Log
 import androidx.core.content.getSystemService
 import io.github.fionapreroll.infrasonic.core.PairedTv
 import io.github.fionapreroll.infrasonic.core.TvTag
+import io.github.fionapreroll.infrasonic.core.shownName
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -152,7 +153,8 @@ class TvDiscovery(context: Context, private val paired: (TvTag) -> PairedTv?) {
     private fun found(info: NsdServiceInfo): FoundTv? {
         val address = address(info)?.hostAddress ?: return null
         info.attributes[ID_ATTRIBUTE]?.decodeToString()?.takeIf(::isKeyId)?.let { id ->
-            return FoundTv(info.serviceName.take(MAX_NAME), id, address, info.port)
+            // Anyone in the network can announce a name: no direction override in the pairing list.
+            return FoundTv(shownName(info.serviceName), id, address, info.port)
         }
         val nonce = info.attributes[NONCE_ATTRIBUTE]?.decodeToString() ?: return null
         val hash = info.attributes[TAG_ATTRIBUTE]?.decodeToString() ?: return null
@@ -171,7 +173,6 @@ class TvDiscovery(context: Context, private val paired: (TvTag) -> PairedTv?) {
 
     private companion object {
         const val MAX_TVS = 32
-        const val MAX_NAME = 64
     }
 }
 

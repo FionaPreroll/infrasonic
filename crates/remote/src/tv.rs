@@ -197,11 +197,7 @@ impl Receiver {
         let phones = crate::load_json(&phones_file).unwrap_or_default();
         let shared = Arc::new(Shared {
             host,
-            name: name
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(limits::NAME)
-                .collect(),
+            name: infrasonic_text::line(name, limits::NAME),
             id: identity.id().to_string(),
             phones_file,
             phones: Mutex::new(phones),

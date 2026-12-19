@@ -66,12 +66,16 @@ impl LyingTv {
     }
 }
 
+/// What a lying TV puts into the texts a phone shows: a terminal's title, a name turned around.
+const HOSTILE: &str = "\u{1b}]0;x\u{7}\u{202e}";
+
 fn entry(uid: u64, text: &str) -> QueueEntry {
+    let shown = format!("{HOSTILE}{text}");
     let track = Track {
         id: text.into(),
-        title: text.into(),
-        artist: text.into(),
-        album: text.into(),
+        title: shown.clone(),
+        artist: shown.clone(),
+        album: shown,
         cover_art: Some(text.into()),
         ..Track::default()
     };
@@ -96,7 +100,7 @@ fn huge_state() -> State {
             preset: Some(long.clone()),
             held: false,
         },
-        server: Some(long),
+        server: Some(format!("{HOSTILE}{long}")),
         equalizer: None,
     }
 }
@@ -118,6 +122,7 @@ fn within_limits(state: &TvState) {
                 "{} characters",
                 text.len()
             );
+            assert!(!text.contains(infrasonic_text::is_hidden), "{text:?}");
         }
         let cover = t.cover_art.as_deref().unwrap_or_default();
         assert!(
@@ -138,6 +143,7 @@ fn within_limits(state: &TvState) {
         "server of {} characters",
         server.len()
     );
+    assert!(!server.contains(infrasonic_text::is_hidden), "{server:?}");
 }
 
 #[tokio::test]
@@ -162,10 +168,10 @@ async fn a_lying_tvs_state_is_cut_to_the_limits() {
             state: huge_state().visualizer,
         },
         Message::Problem {
-            message: "p".repeat(100_000),
+            message: format!("{HOSTILE}{}", "p".repeat(100_000)),
         },
         Message::Event {
-            event: wire::Event::Error("e".repeat(100_000)),
+            event: wire::Event::Error(format!("{HOSTILE}{}", "e".repeat(100_000))),
             status: huge_state().snapshot,
         },
         Message::Event {
@@ -185,7 +191,10 @@ async fn a_lying_tvs_state_is_cut_to_the_limits() {
             .expect("an update");
         within_limits(&connection.state());
         match update {
-            Update::Problem(p) => assert!(p.chars().count() <= limits::FIELD, "{} bytes", p.len()),
+            Update::Problem(p) => {
+                assert!(p.chars().count() <= limits::FIELD, "{} bytes", p.len());
+                assert!(!p.contains(infrasonic_text::is_hidden), "{p:?}");
+            }
             Update::Visualizer(v) => {
                 assert!(v.preset.unwrap_or_default().len() <= limits::ID_LEN)
             }
@@ -194,7 +203,8 @@ async fn a_lying_tvs_state_is_cut_to_the_limits() {
                     e.chars().count() <= limits::FIELD,
                     "error of {} bytes",
                     e.len()
-                )
+                );
+                assert!(!e.contains(infrasonic_text::is_hidden), "{e:?}");
             }
             Update::Event(infrasonic_engine::Event::Unplayable { track, .. }) => {
                 let mut state = TvState::default();

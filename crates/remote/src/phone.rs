@@ -104,11 +104,7 @@ pub async fn pair(
         let hello = Hello::Pair {
             version: VERSIONS.oldest,
             newest: Some(VERSIONS.newest),
-            name: phone_name
-                .chars()
-                .filter(|c| !c.is_control())
-                .take(limits::NAME)
-                .collect(),
+            name: infrasonic_text::line(phone_name, limits::NAME),
             spake: hex::encode(message),
         };
         wire::write_message(&mut stream, &hello).await?;
@@ -228,8 +224,13 @@ impl Connection {
 
     /// Send a request; it fails at once if it breaks the limits or too many wait. A new queue
     /// drops the pieces of an earlier one still waiting; songs added while pieces wait go after
-    /// them.
-    pub fn send(&self, request: Request) -> Result<()> {
+    /// them. A server handed over goes as a TV accepts it ([`wire::ServerHandover::limited`]).
+    pub fn send(&self, mut request: Request) -> Result<()> {
+        if let Request::UseServer { server } = request {
+            request = Request::UseServer {
+                server: server.limited(),
+            };
+        }
         request.check().map_err(Error::Invalid)?;
         let mut mirror = self.mirror.lock();
         match &request {
@@ -451,7 +452,7 @@ impl Mirror {
                 match &mut event {
                     Event::TrackChanged(Some(entry)) => tame_track(&mut entry.track),
                     Event::Unplayable { track, .. } => tame_track(track),
-                    Event::Error(message) => cut_chars(message, limits::FIELD),
+                    Event::Error(message) => shown(message, limits::FIELD),
                     // No text of their own: a new event with text has to be tamed here.
                     Event::ResumePoint { .. }
                     | Event::TrackChanged(None)
@@ -479,7 +480,7 @@ impl Mirror {
                 Some(Update::Equalizer(state))
             }
             Message::Problem { mut message } => {
-                cut_chars(&mut message, limits::FIELD);
+                shown(&mut message, limits::FIELD);
                 self.loading = false;
                 Some(Update::Problem(message))
             }
@@ -496,11 +497,12 @@ fn tame_state(state: &mut TvState) {
     tame_index(&mut state.snapshot);
     tame_visualizer(&mut state.visualizer);
     if let Some(server) = &mut state.server {
-        cut_chars(server, limits::NAME);
+        shown(server, limits::NAME);
     }
 }
 
-/// The queue to [`limits::QUEUE`] songs and every song's texts and ids to their limits.
+/// The queue to [`limits::QUEUE`] songs and every song's texts and ids to their limits, the
+/// texts as they may be shown.
 fn tame_snapshot(snapshot: &mut Snapshot) {
     if let Some(current) = &mut snapshot.current {
         tame_track(&mut current.track);
@@ -526,7 +528,7 @@ fn tame_index(snapshot: &mut Snapshot) {
 fn tame_track(t: &mut Track) {
     cut_bytes(&mut t.id, limits::ID_LEN);
     for text in [&mut t.title, &mut t.artist, &mut t.album] {
-        cut_chars(text, limits::FIELD);
+        shown(text, limits::FIELD);
     }
     for id in [&mut t.cover_art, &mut t.album_id, &mut t.artist_id]
         .into_iter()
@@ -538,7 +540,7 @@ fn tame_track(t: &mut Track) {
         .into_iter()
         .flatten()
     {
-        cut_chars(text, limits::NAME);
+        shown(text, limits::NAME);
     }
 }
 
@@ -548,10 +550,9 @@ fn tame_visualizer(state: &mut VisualizerState) {
     }
 }
 
-fn cut_chars(s: &mut String, max: usize) {
-    if let Some((at, _)) = s.char_indices().nth(max) {
-        s.truncate(at);
-    }
+/// `s` as it may be shown ([`infrasonic_text::line`]), at most `max` characters long.
+fn shown(s: &mut String, max: usize) {
+    *s = infrasonic_text::line(s, max);
 }
 
 fn cut_bytes(s: &mut String, max: usize) {
