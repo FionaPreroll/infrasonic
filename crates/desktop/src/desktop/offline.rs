@@ -2,8 +2,9 @@
 //! Offline (OFF-pin, OFF-autofav, OFF-cache, CON-offline): the songs kept on this computer for the server chosen,
 //! their download queue ([`Downloads`], one song after the other), the song cache, and playing only what is kept.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,9 +15,10 @@ use infrasonic_core::settings::choices::{BIT_RATES, CACHE_MB, PRELOAD_SONGS};
 use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 
-use super::{Desktop, Msg, SONG_LISTS, lines, song_row};
+use super::settings::nearest;
+use super::{Desktop, Msg, SONG_LISTS, lines, song_row, toggle_star, with};
 use crate::ui::{
-    AlbumCard, AlbumRow, Ask, Group, KeptPlaylist, Library, Offline, OfflineLoad, Settings,
+    AlbumCard, AlbumRow, App, Ask, Group, KeptPlaylist, Library, Offline, OfflineLoad, Settings,
     SongRow, Songs, View,
 };
 
@@ -53,6 +55,74 @@ impl std::fmt::Debug for Kept {
     }
 }
 
+/// What comes back to what is kept offline.
+#[derive(Debug)]
+pub enum OfflineMsg {
+    /// The downloads moved on.
+    Downloads,
+    /// The downloads stopped: all done, or the server is away.
+    Downloaded(Run),
+    /// The server's favorite songs, to keep offline.
+    Favorites(Vec<ss::Child>),
+    /// A playlist kept offline as the server has it now.
+    KeptPlaylist(ss::Playlist),
+    /// The server keeps a favorite more or less.
+    Starred,
+}
+
+/// The Offline page's callbacks, Keep offline on an album's and a playlist's page, and Settings › Offline.
+pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
+    let kept = app.global::<Offline>();
+    let w = on();
+    kept.on_set_mode(move |on| with(&w, move |d| d.set_offline_mode(on)));
+    let w = on();
+    kept.on_pause(move |on| with(&w, move |d| d.pause_downloads(on)));
+    let w = on();
+    kept.on_cancel(move || with(&w, |d| d.cancel_downloads()));
+    let w = on();
+    kept.on_retry(move || with(&w, |d| d.retry_downloads()));
+    let w = on();
+    kept.on_open(move |id| with(&w, move |d| d.open(&id)));
+    let w = on();
+    kept.on_play_album(move |id| with(&w, move |d| d.play_kept_album(&id)));
+    let w = on();
+    kept.on_remove_album(move |id| with(&w, move |d| d.unkeep_album(&id)));
+    let w = on();
+    kept.on_open_playlist(move |id| with(&w, move |d| d.open_playlist(&id)));
+    let w = on();
+    kept.on_play_playlist(move |id| with(&w, move |d| d.play_kept_playlist(&id)));
+    let w = on();
+    kept.on_remove_playlist(move |id| with(&w, move |d| d.unkeep_playlist(&id)));
+    let w = on();
+    kept.on_wants_cover(move |id| with(&w, move |d| d.wants_cover(&id)));
+    let w = on();
+    kept.on_play(move |i| with(&w, move |d| d.play_single(i as usize)));
+    let w = on();
+    kept.on_star(move |i| with(&w, move |d| toggle_star(d, d.single(i as usize))));
+    let w = on();
+    kept.on_play_next(move |i| with(&w, move |d| d.play_next(d.single(i as usize))));
+    let w = on();
+    kept.on_settings(move || with(&w, |d| d.open_offline_settings()));
+    let lib = app.global::<Library>();
+    let w = on();
+    lib.on_album_keep(move || with(&w, |d| d.album_keep()));
+    let w = on();
+    lib.on_playlist_keep(move || with(&w, |d| d.playlist_keep()));
+    let settings = app.global::<Settings>();
+    let w = on();
+    settings.on_set_auto_favorites(move |on| with(&w, move |d| d.set_auto_favorites(on)));
+    let w = on();
+    settings.on_set_keep_quality(move |i| with(&w, move |d| d.set_keep_quality(i as usize)));
+    let w = on();
+    settings.on_set_preload(move |i| with(&w, move |d| d.set_preload(i as usize)));
+    let w = on();
+    settings.on_set_cache(move |i| with(&w, move |d| d.set_cache_size(i as usize)));
+    let w = on();
+    settings.on_clear_cache(move || with(&w, |d| d.clear_cache()));
+    let w = on();
+    settings.on_unkeep_all(move || with(&w, |d| d.ask_unkeep_all()));
+}
+
 /// The songs kept, and the one downloading now, to mark songs in lists by.
 #[derive(Debug)]
 pub struct Marks {
@@ -74,6 +144,19 @@ impl Marks {
 }
 
 impl Desktop {
+    pub(super) fn offline_msg(&mut self, msg: OfflineMsg) {
+        match msg {
+            OfflineMsg::Downloads => {
+                self.download();
+                self.show_offline();
+            }
+            OfflineMsg::Downloaded(run) => self.downloaded(run),
+            OfflineMsg::Favorites(songs) => self.favorites(songs),
+            OfflineMsg::KeptPlaylist(p) => self.playlist_seen(&p),
+            OfflineMsg::Starred => self.keep_favorites(),
+        }
+    }
+
     /// Keep songs offline for the server of the session just made, and start the downloads waiting.
     pub(super) fn open_offline(&mut self) {
         if let Some(run) = self.kept.run.take() {
@@ -147,11 +230,11 @@ impl Desktop {
             let changed = {
                 let to = to.clone();
                 move || {
-                    let _ = to.send(Msg::Downloads);
+                    let _ = to.send(Msg::Offline(OfflineMsg::Downloads));
                 }
             };
             let run = d.run(&session, true, &changed).await;
-            let _ = to.send(Msg::Downloaded(run));
+            let _ = to.send(Msg::Offline(OfflineMsg::Downloaded(run)));
         }));
     }
 
@@ -161,7 +244,7 @@ impl Desktop {
             let to = self.to.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(RETRY).await;
-                let _ = to.send(Msg::Downloads);
+                let _ = to.send(Msg::Offline(OfflineMsg::Downloads));
             });
         } else {
             // Songs queued meanwhile.
@@ -210,7 +293,7 @@ impl Desktop {
         tokio::spawn(async move {
             match c.get_starred2().await {
                 Ok(starred) => {
-                    let _ = to.send(Msg::Favorites(starred.song));
+                    let _ = to.send(Msg::Offline(OfflineMsg::Favorites(starred.song)));
                 }
                 Err(e) => tracing::warn!("cannot keep the favorites offline: {e}"),
             }
@@ -230,7 +313,7 @@ impl Desktop {
             tokio::spawn(async move {
                 match c.get_playlist(&kept.id).await {
                     Ok(p) => {
-                        let _ = to.send(Msg::KeptPlaylist(p));
+                        let _ = to.send(Msg::Offline(OfflineMsg::KeptPlaylist(p)));
                     }
                     Err(e) => tracing::info!("cannot follow the playlist {}: {e}", kept.name),
                 }
@@ -459,7 +542,7 @@ impl Desktop {
 
     /// The offline state of the album open: whether it can be kept, is downloading, or is kept.
     fn show_album_offline(&self, marks: &Marks, waiting: &[ss::Child]) {
-        let (Some(app), Some(album)) = (self.ui(), &self.album) else {
+        let (Some(app), Some(album)) = (self.ui(), self.album.open()) else {
             return;
         };
         let lib = app.global::<Library>();
@@ -533,7 +616,7 @@ impl Desktop {
 
     /// The album page's button: keep the album, stop its downloads, or ask whether it goes.
     pub fn album_keep(&mut self) {
-        let (Some(album), Some(app)) = (self.album.clone(), self.ui()) else {
+        let (Some(album), Some(app)) = (self.album.open().cloned(), self.ui()) else {
             return;
         };
         let catalogue = self.catalogue();
@@ -750,9 +833,9 @@ impl Desktop {
         s.set_auto_favorites(o.auto_favorites);
         s.set_keep_quality(match o.download_bit_rate {
             None => 0,
-            Some(kbps) => 1 + super::nearest(&BIT_RATES, kbps) as i32,
+            Some(kbps) => 1 + nearest(&BIT_RATES, kbps) as i32,
         });
-        s.set_preload(super::nearest(&PRELOAD_SONGS, self.config.playback.preload_songs) as i32);
+        s.set_preload(nearest(&PRELOAD_SONGS, self.config.playback.preload_songs) as i32);
         let cache = (0..CACHE_MB.len()).min_by_key(|&i| CACHE_MB[i].abs_diff(o.cache_mb));
         s.set_cache(cache.unwrap_or(0) as i32);
     }

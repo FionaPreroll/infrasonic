@@ -579,8 +579,8 @@
     <string name="known_network_allowed">Von dir erlaubt am %1$s</string>
     <string name="known_network_connected">verbunden</string>
     <string name="known_network_remove">%1$s entfernen</string>
-    <string name="known_networks_none">Noch keins: Koppeln mit einem TV trägt das WLAN ein, in dem du gerade bist. In jedem anderen WLAN lauscht das Handy nicht und sucht keine TVs, bis du es dort erlaubst.</string>
-    <string name="known_networks_hint">Koppeln trägt das WLAN ein, in dem du gerade bist. In jedem anderen WLAN lauscht das Handy nicht und sucht keine TVs, bis du es dort erlaubst.</string>
+    <string name="known_networks_none">Noch keins: Koppeln mit einem TV trägt das WLAN ein, in dem du gerade bist, wenn es ein Passwort hat. In jedem anderen WLAN lauscht das Handy nicht und sucht keine TVs, bis du es dort erlaubst.</string>
+    <string name="known_networks_hint">Koppeln trägt das WLAN ein, in dem du gerade bist, wenn es ein Passwort hat. In jedem anderen WLAN lauscht das Handy nicht und sucht keine TVs, bis du es dort erlaubst.</string>
     <string name="wifi_names">WLAN-Namen erkennen</string>
     <string name="wifi_names_granted">Standortzugriff erlaubt. infrasonic liest damit nur den Namen des WLANs.</string>
     <string name="wifi_names_location_off">Der Standort ist ausgeschaltet, daher nennt Android den Namen des WLANs nicht: Das Handy fragt in jedem WLAN.</string>
@@ -596,6 +596,8 @@
     <string name="unknown_network_unnamed">Android nennt den Namen dieses WLANs nicht. Soll dein Handy hier nach deinen TVs suchen und Musik an sie weiterreichen?</string>
     <string name="unknown_network_hint">Das Handy antwortet dann nur gekoppelten TVs. Andere Geräte in diesem WLAN sehen keinen offenen Zugang.</string>
     <string name="unknown_network_remember">Dieses WLAN merken</string>
+    <string name="unknown_network_open">Dieses WLAN hat kein Passwort: Jeder kann eines mit demselben Namen aufmachen, daher erlaubt das Handy es nur, bis du es verlässt.</string>
+    <string name="unknown_network_unsure">Android hat noch nicht gesagt, ob dieses WLAN ein Passwort hat. Bis dahin kann das Handy es nur erlauben, bis du es verlässt.</string>
     <string name="unknown_network_for_now">Nur bis ich das WLAN verlasse</string>
     <string name="unknown_network_deny">Nicht erlauben</string>
     <string name="no_local_network">Nicht in einem WLAN: TVs sind nur im selben WLAN erreichbar.</string>

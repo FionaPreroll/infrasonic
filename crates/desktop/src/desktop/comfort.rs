@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Speed, sleep timer and bookmarks (PLAY-speed, PLAY-sleep, LIB-bookmarks): music and spoken word each play at a
 //! speed of their own, the sleep timer fades out and pauses (`core::comfort`), and bookmarks are kept on the server.
+//! Its state is its own: nothing outside this module reaches its fields.
 
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 
 use infrasonic_core::comfort::{SPEEDS, SleepTimer, is_spoken, speed_label};
 use infrasonic_core::diagnostics::now_ms;
@@ -10,8 +12,15 @@ use infrasonic_core::engine::{Command, PlayState, Snapshot};
 use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
-use super::{Desktop, Msg, clock};
-use crate::ui::{Ask, BookmarkRow, Comfort, Library, View};
+use super::{Desktop, Msg, clock, with};
+use crate::ui::{App, Ask, BookmarkRow, Comfort, Library, View};
+
+/// What comes back to speed, sleep timer and bookmarks.
+#[derive(Debug)]
+pub enum ComfortMsg {
+    /// The bookmarks on the server.
+    Bookmarks(u64, Result<Vec<ss::Bookmark>, String>),
+}
 
 /// What the player keeps of speed, sleep timer and bookmarks.
 pub struct Comforts {
@@ -54,7 +63,41 @@ impl std::fmt::Debug for Comforts {
     }
 }
 
+/// The callbacks of speed, sleep timer and bookmarks, and the way to the bookmarks.
+pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
+    let comfort = app.global::<Comfort>();
+    let w = on();
+    comfort.on_set_speed(move |i| with(&w, move |d| d.set_speed(i as usize)));
+    let w = on();
+    comfort.on_set_sleep(move |m| with(&w, move |d| d.set_sleep(m)));
+    let w = on();
+    comfort.on_bookmark(move || with(&w, |d| d.bookmark_now()));
+    let w = on();
+    comfort.on_open_album(move || with(&w, |d| d.open_playing(false)));
+    let w = on();
+    comfort.on_open_artist(move || with(&w, |d| d.open_playing(true)));
+    let w = on();
+    comfort.on_play_bookmark(move |i| with(&w, move |d| d.play_bookmark(i as usize)));
+    let w = on();
+    comfort.on_edit_bookmark(move |i| with(&w, move |d| d.edit_bookmark(i as usize)));
+    let w = on();
+    comfort.on_remove_bookmark(move |i| with(&w, move |d| d.remove_bookmark(i as usize)));
+    let w = on();
+    comfort.on_wants_cover(move |i| with(&w, move |d| d.bookmark_wants_cover(i as usize)));
+    let w = on();
+    app.global::<Library>()
+        .on_show_bookmarks(move || with(&w, |d| d.show_bookmarks()));
+}
+
 impl Desktop {
+    pub(super) fn comfort_msg(&mut self, msg: ComfortMsg) {
+        match msg {
+            ComfortMsg::Bookmarks(n, r) if n == self.asked.list => self.bookmarks(r),
+            // An answer to a question asked again since.
+            ComfortMsg::Bookmarks(..) => {}
+        }
+    }
+
     /// Follow the engine: the speed of the song playing, the sleep timer, and a bookmark's position to go to.
     pub(super) fn comfort_tick(&mut self, s: &Snapshot) {
         let track = s.current.as_ref().map(|e| &e.track);
@@ -112,7 +155,7 @@ impl Desktop {
     pub(super) fn show_comfort(&self) {
         let Some(app) = self.ui() else { return };
         let c = app.global::<Comfort>();
-        let comma = super::language_code(self.config.appearance.language) == "de";
+        let comma = super::settings::language_code(self.config.appearance.language) == "de";
         let label = |speed: f32| {
             let text = speed_label(speed);
             SharedString::from(if comma { text.replace('.', ",") } else { text })
@@ -210,7 +253,7 @@ impl Desktop {
                 c.create_bookmark(&id, at, None).await?;
                 c.get_bookmarks().await
             },
-            |n, r| Msg::Bookmarks(n, r.map_err(|e| e.to_string())),
+            |n, r| Msg::Comfort(ComfortMsg::Bookmarks(n, r.map_err(|e| e.to_string()))),
         );
     }
 
@@ -223,11 +266,11 @@ impl Desktop {
         }
         self.asked.list = self.ask(
             async move { c.get_bookmarks().await.map_err(|e| e.to_string()) },
-            Msg::Bookmarks,
+            |n, r| Msg::Comfort(ComfortMsg::Bookmarks(n, r)),
         );
     }
 
-    pub(super) fn bookmarks(&mut self, r: Result<Vec<ss::Bookmark>, String>) {
+    fn bookmarks(&mut self, r: Result<Vec<ss::Bookmark>, String>) {
         let mut bookmarks = self.answer(r);
         bookmarks.sort_by(|a, b| b.changed.cmp(&a.changed).then(b.created.cmp(&a.created)));
         self.comfort.bookmarks = bookmarks;
@@ -338,7 +381,7 @@ impl Desktop {
                 c.create_bookmark(&b.entry.id, b.position, note).await?;
                 c.get_bookmarks().await
             },
-            |n, r| Msg::Bookmarks(n, r.map_err(|e| e.to_string())),
+            |n, r| Msg::Comfort(ComfortMsg::Bookmarks(n, r.map_err(|e| e.to_string()))),
         );
     }
 
@@ -354,7 +397,7 @@ impl Desktop {
                 c.delete_bookmark(&b.entry.id).await?;
                 c.get_bookmarks().await
             },
-            |n, r| Msg::Bookmarks(n, r.map_err(|e| e.to_string())),
+            |n, r| Msg::Comfort(ComfortMsg::Bookmarks(n, r.map_err(|e| e.to_string()))),
         );
     }
 

@@ -147,6 +147,9 @@ pub struct Infrasonic {
     pub(crate) is_tv: std::sync::atomic::AtomicBool,
     /// The relay for TVs while the app is a phone that passes its server on (crates/ffi/src/tv.rs).
     pub(crate) relay: RwLock<crate::tv::RelayState>,
+    /// The phone may talk to TVs in the network it is in now: the app's list of known Wi-Fi
+    /// networks says so (crates/ffi/src/tv.rs, `remote_set_network_allowed`). Off until it does.
+    pub(crate) network_allowed: std::sync::atomic::AtomicBool,
     settings: Mutex<Settings>,
     /// The network costs: streams take the mobile bit rate.
     metered: Mutex<bool>,
@@ -349,6 +352,7 @@ impl Infrasonic {
             tv: Arc::new(RwLock::new(None)),
             is_tv: Default::default(),
             relay: RwLock::new(Default::default()),
+            network_allowed: Default::default(),
             settings: Mutex::new(settings),
             metered: Mutex::new(false),
             equalizer: Mutex::new(None),

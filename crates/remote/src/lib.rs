@@ -57,6 +57,7 @@ pub mod limits;
 mod link;
 #[cfg(test)]
 mod lying_tv_tests;
+pub mod net;
 mod pairing;
 mod phone;
 pub mod relay;

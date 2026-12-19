@@ -2,6 +2,7 @@
 package io.github.fionapreroll.infrasonic.remote
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
@@ -23,9 +24,18 @@ import androidx.core.location.LocationManagerCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.net.InetAddress
 
 /** The local network the phone is in: Wi-Fi, with its name if Android tells it, or Ethernet. */
-data class LocalNetwork(val network: Network, val wifi: Boolean, val name: String?)
+data class LocalNetwork(val network: Network, val wifi: Boolean, val name: String?, val secured: Boolean? = null) {
+    /** Only a Wi-Fi with a password can be known for good: anyone can open a network of the same name. */
+    val rememberable: Boolean get() = name != null && secured == true
+
+    internal val seen: SeenNetwork<Network> get() = SeenNetwork(network, name, secured)
+}
+
+/** The network a pairing reaches its TV through ([KnownNetworks.allowForPairing]), and whether it was allowed for it alone. */
+data class PairingAllowance(val network: Network, val added: Boolean)
 
 /** A Wi-Fi the user let the phone look for TVs in: when, and with which TV, if pairing put it on the list. */
 data class KnownNetwork(val name: String, val since: Long, val pairedWith: String?)
@@ -51,7 +61,7 @@ class KnownNetworks(private val app: Context) {
 
     private val _here = MutableStateFlow<LocalNetwork?>(null)
 
-    /** The local network the phone is in, the last one up if it is in two; null on mobile data alone. */
+    /** The local network the phone is in; in two, the one not allowed yet, which "Play on …" asks about. Null on mobile data alone. */
     val here: StateFlow<LocalNetwork?> = _here.asStateFlow()
 
     private val _allowed = MutableStateFlow(false)
@@ -94,39 +104,76 @@ class KnownNetworks(private val app: Context) {
     }
 
     /**
-     * Put the Wi-Fi networks the phone is in on the list, [pairedWith] a TV or allowed by the user; one whose name
-     * Android does not tell is allowed until the phone leaves it.
+     * Put [network] on the list, [pairedWith] a TV or allowed by the user: the one asked about ([here]) unless named.
+     * One without a password, or whose name Android does not tell, is allowed only until the phone leaves it.
      */
     @MainThread
-    fun remember(pairedWith: String? = null) {
-        for (here in up.values) {
-            val name = here.name
-            if (name == null) {
-                forNow += here.network
-            } else if (_known.value.none { it.name == name }) {
+    fun remember(pairedWith: String? = null, network: Network? = null) {
+        val here = up[network ?: _here.value?.network ?: return] ?: return
+        val name = here.name
+        if (name == null || !here.rememberable) {
+            forNow += here.network
+        } else {
+            if (_known.value.none { it.name == name }) {
                 val (key, value) = stored(KnownNetwork(name, System.currentTimeMillis(), pairedWith))
                 prefs.edit { putString(key, value) }
                 _known.value = read()
             }
+            // On the list it is allowed by the list alone: taken off it, it is no longer allowed ([forget]).
+            forNow -= here.network
         }
         update()
     }
 
-    /** Allow the networks the phone is in until it leaves them. */
+    /** Allow the network asked about ([here]) until the phone leaves it. */
     @MainThread
     fun allowForNow() {
-        forNow += up.keys
+        _here.value?.let { forNow += it.network }
         update()
+    }
+
+    /**
+     * A pairing the user started, with the TV reached through [network] (or, unknown, the network asked about): that
+     * network is allowed until the phone leaves it, before anything goes to the TV. Returns the network allowed for
+     * it, and whether it was allowed for the pairing alone, to [withdraw] if the pairing fails; null where there is
+     * none. [allowed] tells whether the phone may talk to TVs then (not on mobile data alone, nor in a second local
+     * network not allowed).
+     */
+    @MainThread
+    fun allowForPairing(network: Network?): PairingAllowance? {
+        val target = forPairing(up.values.map { it.seen }, network, _known.value, forNow) ?: return null
+        // A network allowed already (on the list, or until the phone leaves it) stays as it was.
+        val added = up[target]?.let { !isAllowed(listOf(it.seen), _known.value, forNow) } == true && forNow.add(target)
+        update()
+        return PairingAllowance(target, added)
+    }
+
+    /** Take back what [allowForPairing] allowed, for a pairing that failed. */
+    @MainThread
+    fun withdraw(network: Network) {
+        forNow -= network
+        update()
+    }
+
+    /** The local network through which the phone reaches [address]: the one with that address in its prefix. */
+    @MainThread
+    fun networkOf(address: InetAddress): Network? {
+        val cm = cm ?: return null
+        return up.keys.firstOrNull { network ->
+            cm.getLinkProperties(network)?.linkAddresses.orEmpty().any { inPrefix(it.address.address, it.prefixLength, address.address) }
+        }
     }
 
     /** The names of the Wi-Fi networks the phone is in, where Android tells them. */
     @MainThread
     fun names(): Set<String> = up.values.mapNotNull { it.name }.toSet()
 
+    /** Take [name] off the list: in a Wi-Fi of that name the phone is no longer allowed, also not for now. */
     @MainThread
     fun forget(name: String) {
         prefs.edit { remove(stored(KnownNetwork(name, 0, null)).first) }
         _known.value = read()
+        forNow.retainAll(keptAfterForget(forNow, up.values.map { it.seen }, name))
         update()
     }
 
@@ -134,11 +181,11 @@ class KnownNetworks(private val app: Context) {
 
     private fun update() {
         val known = _known.value
-        fun allowed(n: LocalNetwork) = isAllowed(listOf(n.network to n.name), known, forNow)
+        fun allowed(n: LocalNetwork) = isAllowed(listOf(n.seen), known, forNow)
         // In two local networks the one to ask about is the one not allowed yet.
         _here.value = up.values.firstOrNull { !allowed(it) } ?: up.values.lastOrNull()
         // The discovery searches every local network at once: each of them has to be allowed.
-        _allowed.value = isAllowed(up.values.map { it.network to it.name }, known, forNow)
+        _allowed.value = isAllowed(up.values.map { it.seen }, known, forNow)
     }
 
     /** Follow Wi-Fi and Ethernet networks, with the Wi-Fi's name where Android gives it ([NetworkCapabilities]). */
@@ -158,7 +205,17 @@ class KnownNetworks(private val app: Context) {
             .build()
         val watching = runCatching { cm.registerNetworkCallback(request, cb) }.isSuccess
         when {
-            watching -> old?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+            watching -> {
+                old?.let { runCatching { cm.unregisterNetworkCallback(it) } }
+                // A network lost while the callbacks changed hands is reported to neither: the new one watches now, so
+                // one Android has no capabilities for any more is gone. The others stay, reported yet or not.
+                main.post {
+                    if (callback === cb && up.keys.removeAll { cm.getNetworkCapabilities(it) == null }) {
+                        forNow.retainAll(up.keys)
+                        update()
+                    }
+                }
+            }
             // The one before watches on.
             old != null -> callback = old
             // Nothing watches: nothing counts as allowed.
@@ -179,13 +236,15 @@ class KnownNetworks(private val app: Context) {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             val wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
             val read = if (wifi) wifiName(caps) else null
+            val readSecured = if (wifi) secured(caps) else null
             main.post {
                 if (callback !== this) return@post
                 val old = up[network]
                 // A network keeps its Wi-Fi: Android hides the name in the background, which makes it no other.
                 val name = read ?: old?.name
-                if (old?.wifi == wifi && old.name == name) return@post
-                up[network] = LocalNetwork(network, wifi, name)
+                val secured = readSecured ?: old?.secured
+                if (old?.wifi == wifi && old.name == name && old.secured == secured) return@post
+                up[network] = LocalNetwork(network, wifi, name, secured)
                 update()
             }
         }
@@ -198,6 +257,25 @@ class KnownNetworks(private val app: Context) {
                 update()
             }
         }
+    }
+
+    /**
+     * Whether the Wi-Fi asks for a password (WPA, WPA2, WPA3, also with a server); an open one or one with WEP does not
+     * count. Null where Android does not tell: from 12 on with the connection, before from the networks around, which
+     * also need the location permission.
+     */
+    @SuppressLint("MissingPermission") // The scan results are read only with the location permission, checked here.
+    @Suppress("DEPRECATION") // WifiManager.connectionInfo and scanResults are how Android before 12 tells it.
+    private fun secured(caps: NetworkCapabilities): Boolean? {
+        if (Build.VERSION.SDK_INT >= 31) {
+            return securityType((caps.transportInfo as? WifiInfo)?.currentSecurityType ?: return null)
+        }
+        if (access() != NameAccess.GRANTED) return null
+        val wifi = app.getSystemService<WifiManager>() ?: return null
+        return runCatching {
+            val bssid = wifi.connectionInfo?.bssid ?: return@runCatching null
+            wifi.scanResults.firstOrNull { it.BSSID == bssid }?.capabilities?.let(::securedByCapabilities)
+        }.getOrNull()
     }
 
     /** The Wi-Fi's name, null where Android does not tell it (no location permission, location off). */
@@ -216,13 +294,68 @@ class KnownNetworks(private val app: Context) {
     }
 }
 
+/** A local network as the rule sees it: the network, its Wi-Fi name and whether it has a password, where known. */
+internal data class SeenNetwork<N>(val network: N, val name: String?, val secured: Boolean?)
+
 /**
- * The one rule: the phone may talk to TVs if it is in a local network and in each of its local [networks] (with their
- * Wi-Fi names where Android tells them) the user allowed it until the phone leaves it ([forNow]), or it is a Wi-Fi on
- * the [known] list. On mobile data alone never.
+ * The one rule: the phone may talk to TVs if it is in a local network and in each of its local [networks] the user
+ * allowed it until the phone leaves it ([forNow]), or it is a Wi-Fi with a password whose name is on the [known] list.
+ * An open Wi-Fi of a known name does not count: anyone can open one. On mobile data alone never.
  */
-internal fun <N> isAllowed(networks: List<Pair<N, String?>>, known: List<KnownNetwork>, forNow: Set<N>): Boolean =
-    networks.isNotEmpty() && networks.all { (network, name) -> network in forNow || (name != null && known.any { it.name == name }) }
+internal fun <N> isAllowed(networks: List<SeenNetwork<N>>, known: List<KnownNetwork>, forNow: Set<N>): Boolean =
+    networks.isNotEmpty() &&
+        networks.all { n -> n.network in forNow || (n.name != null && n.secured == true && known.any { it.name == n.name }) }
+
+/**
+ * The network a pairing the user started allows until the phone leaves it: the TV's [network] if it is one of the
+ * local [networks], else the first one not allowed. Null where the phone could not talk to TVs even then: on mobile
+ * data alone, or with another local network up that is not allowed.
+ */
+internal fun <N> forPairing(networks: List<SeenNetwork<N>>, network: N?, known: List<KnownNetwork>, forNow: Set<N>): N? {
+    val target = network?.takeIf { n -> networks.any { it.network == n } }
+        ?: networks.firstOrNull { !isAllowed(listOf(it), known, forNow) }?.network
+        ?: networks.firstOrNull()?.network
+        ?: return null
+    return target.takeIf { isAllowed(networks, known, forNow + it) }
+}
+
+/** What stays allowed until the phone leaves it once the Wi-Fi [name] is taken off the list: no network of that name. */
+internal fun <N> keptAfterForget(forNow: Set<N>, networks: List<SeenNetwork<N>>, name: String): Set<N> =
+    forNow.filterTo(mutableSetOf()) { n -> networks.none { it.network == n && it.name == name } }
+
+/** Whether [address] lies in the prefix of [prefixLength] bits of [own], both of the same family. */
+internal fun inPrefix(own: ByteArray, prefixLength: Int, address: ByteArray): Boolean {
+    if (own.size != address.size || prefixLength !in 0..own.size * 8) return false
+    for (bit in 0 until prefixLength) {
+        val mask = 0x80 ushr (bit % 8)
+        if ((own[bit / 8].toInt() and mask) != (address[bit / 8].toInt() and mask)) return false
+    }
+    return true
+}
+
+/** Android's security type of a Wi-Fi (WifiInfo.SECURITY_TYPE_*): open, OWE ("enhanced open") and WEP are no password. */
+internal fun securityType(type: Int): Boolean? = when (type) {
+    -1 -> null // SECURITY_TYPE_UNKNOWN
+    0, 1, 6 -> false // OPEN, WEP, OWE
+    else -> true
+}
+
+/**
+ * The capabilities of a scan result, e.g. "[WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS]": whether one of its parts asks for a
+ * password or an account by its key management, the field after the protocol (PSK, SAE, EAP, …). WEP counts as none,
+ * and so does OWE ("[RSN-OWE-CCMP]", also the open side of a transition network), which encrypts but lets anyone in.
+ */
+internal fun securedByCapabilities(capabilities: String): Boolean =
+    Regex("\\[([^\\]]*)]").findAll(capabilities).any { part ->
+        val fields = part.groupValues[1].split('-')
+        // The key management follows the protocol, for WAPI in two fields ("[WAPI-WAPI-PSK-SMS4]"); no cipher starts so.
+        fields.size >= 2 && fields[0] in PROTOCOLS &&
+            fields.drop(1).flatMap { it.split('+', '/') }.any { m -> KEYED.any(m::startsWith) }
+    }
+
+/** The protocols in a scan result's parts that can ask for a password, and the key management that does. */
+private val PROTOCOLS = setOf("WPA", "WPA2", "RSN", "WAPI")
+private val KEYED = listOf("PSK", "SAE", "EAP", "CERT", "FILS", "DPP", "SUITE_B")
 
 /** What Android says for a Wi-Fi's name it does not tell (WifiManager.UNKNOWN_SSID). */
 private const val UNKNOWN_SSID = "<unknown ssid>"

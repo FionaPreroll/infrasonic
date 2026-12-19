@@ -308,7 +308,7 @@ async fn accept(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared
             r = listener.accept() => match r {
                 Ok((tcp, peer)) => {
                     // Phones are in the home network: not the mobile network, not a tailnet.
-                    if !crate::relay::in_home_network(peer.ip()) {
+                    if !crate::net::in_home_network(peer.ip()) {
                         continue;
                     }
                     // One device cannot take every place for strangers: the others stay for the
