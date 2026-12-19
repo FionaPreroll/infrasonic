@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The server's folders (LIB-folders): its music folders to choose from, the index of one, and a folder's folders and
 //! songs, shown like the local library's (folders.rs). The way down is kept here, as the server tells a folder's
-//! parent but not its name.
+//! parent but not its name. Its state is its own: nothing outside this module reaches its fields.
+
+use std::cell::RefCell;
+use std::rc::Weak;
 
 use infrasonic_subsonic as ss;
 use rand::seq::SliceRandom;
 use slint::{ComponentHandle, Model as _, ModelRc, VecModel};
 
-use super::{Desktop, Listing, Msg};
-use crate::ui::{Crumb, FolderLine, Folders, Library, View};
+use super::{Desktop, Listing, Msg, with};
+use crate::ui::{App, Crumb, FolderLine, Folders, Library, View};
 
 /// The most folders and songs gathered to play a folder of the server, which is asked folder by folder.
 const MAX_DIRS: usize = 200;
@@ -19,6 +22,15 @@ const MAX_SONGS: usize = 5000;
 pub enum ServerPage {
     Index(Vec<ss::MusicFolder>, ss::Indexes),
     Folder(ss::Directory),
+}
+
+/// What comes back to the server's folders.
+#[derive(Debug)]
+pub enum ServerFoldersMsg {
+    /// A page of the server's folders.
+    Page(u64, Result<ServerPage, String>),
+    /// The songs in a folder of the server and below, and what to do with them.
+    Songs(Result<Vec<ss::Child>, String>, FolderThen),
 }
 
 /// The server's music folders, the one shown, and the way down from its index (id and name of each folder).
@@ -53,7 +65,36 @@ async fn songs_below(c: ss::Client, id: String) -> Result<Vec<ss::Child>, String
     Ok(songs)
 }
 
+/// The folder page's callbacks (its actions serve the local library's folders too) and the way to the server's.
+pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
+    let lib = app.global::<Library>();
+    let folders = app.global::<Folders>();
+    let w = on();
+    folders.on_open(move |id| with(&w, move |d| d.folder_action(&id, None)));
+    let w = on();
+    folders.on_play(move |id| with(&w, move |d| d.folder_action(&id, Some(FolderThen::Play))));
+    let w = on();
+    folders
+        .on_shuffle(move |id| with(&w, move |d| d.folder_action(&id, Some(FolderThen::Shuffle))));
+    let w = on();
+    folders
+        .on_enqueue(move |id| with(&w, move |d| d.folder_action(&id, Some(FolderThen::Enqueue))));
+    let w = on();
+    folders.on_choose_root(move |id| with(&w, move |d| d.choose_root(&id)));
+    let w = on();
+    lib.on_show_server_folders(move || with(&w, |d| d.show_server_folders()));
+}
+
 impl Desktop {
+    pub(super) fn server_folders_msg(&mut self, msg: ServerFoldersMsg) {
+        match msg {
+            ServerFoldersMsg::Page(n, r) if n == self.asked.list => self.server_folder(r),
+            ServerFoldersMsg::Songs(r, then) => self.folder_songs_came(r, then),
+            // An answer to a question asked again since.
+            ServerFoldersMsg::Page(..) => {}
+        }
+    }
+
     /// The server's folders, from the index of the music folder chosen.
     pub fn show_server_folders(&mut self) {
         self.show_server_folder(String::new());
@@ -96,7 +137,7 @@ impl Desktop {
                     let dir = c.get_music_directory(&id).await;
                     dir.map(ServerPage::Folder).map_err(|e| e.to_string())
                 },
-                Msg::ServerFolder,
+                |n, r| Msg::ServerFolders(ServerFoldersMsg::Page(n, r)),
             );
         }
         let (mut roots, root) = (self.browse.roots.clone(), self.browse.root.clone());
@@ -109,12 +150,12 @@ impl Desktop {
                 let index = c.get_indexes(root.as_deref()).await;
                 Ok(ServerPage::Index(roots, index.map_err(|e| e.to_string())?))
             },
-            Msg::ServerFolder,
+            |n, r| Msg::ServerFolders(ServerFoldersMsg::Page(n, r)),
         )
     }
 
     /// A page of the server's folders came.
-    pub fn server_folder(&mut self, r: Result<ServerPage, String>) {
+    fn server_folder(&mut self, r: Result<ServerPage, String>) {
         self.lists.end();
         let Some(page) = self.answer(r.map(|p| vec![p])).pop() else {
             return;
@@ -195,10 +236,12 @@ impl Desktop {
     pub fn server_folder_songs(&mut self, id: &str, then: FolderThen) {
         let Some(c) = self.client() else { return };
         let id = id.to_string();
-        self.ask(songs_below(c, id), move |_, r| Msg::FolderSongs(r, then));
+        self.ask(songs_below(c, id), move |_, r| {
+            Msg::ServerFolders(ServerFoldersMsg::Songs(r, then))
+        });
     }
 
-    pub fn folder_songs_came(&mut self, r: Result<Vec<ss::Child>, String>, then: FolderThen) {
+    fn folder_songs_came(&mut self, r: Result<Vec<ss::Child>, String>, then: FolderThen) {
         let mut songs = match r {
             Ok(songs) => songs,
             Err(e) => return tracing::warn!("cannot read the folder: {e}"),

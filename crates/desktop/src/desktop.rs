@@ -61,7 +61,6 @@ use crate::ui::{
 };
 use infrasonic_core::local::musicbrainz::MusicBrainz;
 use lists::Listing;
-use server_folders::FolderThen;
 
 /// The lists of songs a favorite, a rating or a song kept offline is marked in wherever it is listed, by the
 /// list's songs and rows ([`Desktop::list`]); the offline page's songs show their own state.
@@ -116,8 +115,8 @@ pub enum Msg {
     Bookmarks(u64, Result<Vec<ss::Bookmark>, String>),
     /// For the tag editor and MusicBrainz.
     Tags(tags::TagsMsg),
-    /// A page of the server's folders.
-    ServerFolder(u64, Result<server_folders::ServerPage, String>),
+    /// For the server's folders.
+    ServerFolders(server_folders::ServerFoldersMsg),
     Stations(u64, Result<Vec<ss::InternetRadioStation>, String>),
     StationsChanged(Result<(), String>),
     Shares(u64, Result<Vec<ss::Share>, String>),
@@ -128,8 +127,6 @@ pub enum Msg {
     ),
     Podcast(u64, Result<ss::PodcastChannel, String>),
     PodcastDone(Result<(), String>, podcasts::Done),
-    /// The songs in a folder of the server and below, and what to do with them.
-    FolderSongs(Result<Vec<ss::Child>, String>, server_folders::FolderThen),
     /// The visualizer's presets were read, or the full collection is on its way.
     Presets(presets::PresetsMsg),
     /// A song could not be played: its title, and whether its file is damaged.
@@ -350,7 +347,7 @@ impl Desktop {
             Msg::Battery(level) => self.battery(level),
             Msg::Bookmarks(n, r) if n == self.asked.list => self.bookmarks(r),
             Msg::Tags(m) => self.tags_msg(m),
-            Msg::ServerFolder(n, r) if n == self.asked.list => self.server_folder(r),
+            Msg::ServerFolders(m) => self.server_folders_msg(m),
             Msg::Stations(n, r) if n == self.asked.list => self.stations_came(r),
             Msg::StationsChanged(r) => self.stations_changed(r),
             Msg::Shares(n, r) if n == self.asked.list => self.shares_came(r),
@@ -358,7 +355,6 @@ impl Desktop {
             Msg::Podcasts(n, r) if n == self.asked.list => self.podcasts_came(r),
             Msg::Podcast(n, r) if n == self.asked.list => self.podcast_came(r),
             Msg::PodcastDone(r, done) => self.podcast_done(r, done),
-            Msg::FolderSongs(r, then) => self.folder_songs_came(r, then),
             Msg::Media(MediaAction::Command(c)) => self.send(c),
             Msg::Media(MediaAction::Quit) => {
                 let _ = slint::quit_event_loop();
@@ -1283,21 +1279,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     lib.on_artists_back(move || with(&w, |d| d.artists_back()));
     let w = on();
     lib.on_show_folders(move || with(&w, |d| d.show_folders()));
-    let folders = app.global::<Folders>();
-    let w = on();
-    folders.on_open(move |id| with(&w, move |d| d.folder_action(&id, None)));
-    let w = on();
-    folders.on_play(move |id| with(&w, move |d| d.folder_action(&id, Some(FolderThen::Play))));
-    let w = on();
-    folders
-        .on_shuffle(move |id| with(&w, move |d| d.folder_action(&id, Some(FolderThen::Shuffle))));
-    let w = on();
-    folders
-        .on_enqueue(move |id| with(&w, move |d| d.folder_action(&id, Some(FolderThen::Enqueue))));
-    let w = on();
-    folders.on_choose_root(move |id| with(&w, move |d| d.choose_root(&id)));
-    let w = on();
-    lib.on_show_server_folders(move || with(&w, |d| d.show_server_folders()));
+    server_folders::wire(app, &on);
     let shares = app.global::<Shares>();
     let w = on();
     shares.on_show(move || with(&w, |d| d.show_shares()));
@@ -1370,9 +1352,11 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
         })
     });
     let w = on();
-    folders.on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
+    app.global::<Folders>()
+        .on_exclude(move |id| with(&w, move |d| d.folder_exclude(&id)));
     let w = on();
-    folders.on_edit_tags(move |id| with(&w, move |d| d.edit_folder_tags(&id)));
+    app.global::<Folders>()
+        .on_edit_tags(move |id| with(&w, move |d| d.edit_folder_tags(&id)));
     tags::wire(app, &on);
     artists::wire(app, &on);
     playlists::wire(app, &on);
