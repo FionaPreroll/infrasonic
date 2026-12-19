@@ -49,9 +49,9 @@ Once per store; afterwards the stores follow new tags themselves, except where n
 
 ### crates.io
 
-Eight crates go to crates.io: `infrasonic` (the desktop player), `infrasonic-tui` (the terminal
+Nine crates go to crates.io: `infrasonic` (the desktop player), `infrasonic-tui` (the terminal
 player), `infrasonic-core`, `infrasonic-engine`, `infrasonic-subsonic`, `infrasonic-library`,
-`infrasonic-visualizer` and `infrasonic-opus-decoder` (`vendor/opus-decoder`; crates.io ignores
+`infrasonic-text`, `infrasonic-visualizer` and `infrasonic-opus-decoder` (`vendor/opus-decoder`; crates.io ignores
 `[patch]`, so the fixed copy needs a name of its own). Every other crate has `publish = false`. A
 package holds `src/`, the README and the licence (`include` in each `Cargo.toml`); the tests and
 benches stay here, since they need `testdata/`. The desktop player's package also holds `ui/`,

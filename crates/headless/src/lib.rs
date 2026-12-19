@@ -81,6 +81,11 @@ pub struct Report {
     pub finished: bool,
 }
 
+/// What a server or a file says, as it may go to the terminal: without escape sequences.
+fn plain(text: &str) -> String {
+    infrasonic_text::line(text, usize::MAX)
+}
+
 /// Status line for the log.
 pub fn status_line(s: &Snapshot) -> String {
     let state = match s.state {
@@ -92,8 +97,7 @@ pub fn status_line(s: &Snapshot) -> String {
     let title = s
         .current
         .as_ref()
-        .map(|c| c.track.title.as_str())
-        .unwrap_or("-");
+        .map_or("-".into(), |c| plain(&c.track.title));
     let dur = s.duration.map(|d| format!("{d:.1}")).unwrap_or("?".into());
     let mut line = format!(
         "{state} {}/{} {title} {:.1}/{dur}s underruns={}",
@@ -142,9 +146,9 @@ pub async fn run(args: &Args, output: Box<dyn OutputFactory>) -> anyhow::Result<
     let info = session.server_info();
     println!(
         "connected to {} {} (API {})",
-        info.server_type.as_deref().unwrap_or("subsonic"),
-        info.server_version.as_deref().unwrap_or(""),
-        info.version
+        plain(info.server_type.as_deref().unwrap_or("subsonic")),
+        plain(info.server_version.as_deref().unwrap_or("")),
+        plain(&info.version)
     );
     let songs = server_songs(&session, args).await?;
     if songs.is_empty() {
@@ -258,11 +262,11 @@ async fn watch(
         for e in events() {
             match e {
                 Event::TrackChanged(Some(entry)) => {
-                    println!("track {}", entry.track.title);
+                    println!("track {}", plain(&entry.track.title));
                     report.played.push(entry.track.title.clone());
                 }
                 Event::Error(e) => {
-                    println!("error {e}");
+                    println!("error {}", plain(&e.to_string()));
                     report.errors.push(e);
                 }
                 Event::QueueEnded => {
@@ -291,5 +295,27 @@ async fn watch(
             return report;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_title_goes_to_the_terminal_without_escape_sequences() {
+        let snap = Snapshot {
+            current: Some(infrasonic_engine::QueueEntry {
+                uid: 1,
+                track: Track {
+                    title: "a\u{1b}]52;c;eA==\u{7}b\u{202e}c".into(),
+                    ..Track::default()
+                },
+            }),
+            ..Snapshot::default()
+        };
+        let line = status_line(&snap);
+        assert!(line.contains(" a]52;c;eA==bc "), "{line:?}");
+        assert!(!line.contains(infrasonic_text::is_hidden), "{line:?}");
     }
 }

@@ -14,6 +14,7 @@ categories = ["multimedia::audio"]
 include = ["src/", "README.md", "LICENSE"]
 
 [dependencies]
+infrasonic-text.workspace = true
 lofty = "0.25"
 # Matroska and WebM, which lofty cannot read.
 symphonia = { workspace = true, features = ["mkv"] }
