@@ -51,8 +51,8 @@ mod vis;
 use crate::covers::{Covers, Pixels};
 use crate::media::{Media, MediaAction};
 use crate::ui::{
-    AlbumCard, AlbumRow, App, Ask, Folders, Group, KeyAction, Keys, Library, Panel, Pick, Player,
-    Podcasts, Queue, Radio, Settings, Shares, SongRow, Songs, Source, View,
+    AlbumCard, AlbumRow, App, Ask, Folders, Group, Library, Panel, Pick, Player, Podcasts, Queue,
+    Radio, Settings, Shares, SongRow, Songs, Source, View,
 };
 use infrasonic_core::local::musicbrainz::MusicBrainz;
 use lists::Listing;
@@ -1067,27 +1067,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     offline::wire(app, &on);
 
     settings::wire(app, &on);
-    let keys = app.global::<Keys>();
-    let w = on();
-    keys.on_find(move |text, shift| {
-        w.upgrade()
-            .and_then(|d| d.try_borrow().ok().map(|d| d.key_action(&text, shift)))
-            .unwrap_or(KeyAction::None)
-    });
-    let w = on();
-    keys.on_bind(move |action, text, shift| {
-        w.upgrade()
-            .and_then(|d| {
-                d.try_borrow_mut()
-                    .ok()
-                    .map(|mut d| d.bind_key(action, &text, shift))
-            })
-            .unwrap_or(false)
-    });
-    let w = on();
-    keys.on_reset(move |action| with(&w, move |d| d.reset_key(action)));
-    let w = on();
-    keys.on_reset_all(move || with(&w, |d| d.reset_keys()));
+    keys::wire(app, &on);
     folders::wire(app, &on);
     servers::wire(app, &on);
     // Settings open on the group the player has most to say about while there is no music.
