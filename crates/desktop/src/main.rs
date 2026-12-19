@@ -615,6 +615,15 @@ mod tests {
         assert_eq!(queue.get_line(), 1, "the line sung at 0.7 s");
         screen.shoot("lyrics", 1280, 800);
         screen.shoot("lyrics-compact", 390, 844);
+        // A server's song while no server is chosen: the lyrics panel stops loading and says there are none.
+        let mut elsewhere = singing.clone();
+        if let Some(e) = &mut elsewhere.current {
+            e.uid = 10;
+            e.track.id = "a-song-of-a-server".into();
+        }
+        screen.desktop.borrow_mut().follow(&elsewhere);
+        screen.until("the lyrics are given up", || !queue.get_loading());
+        assert_eq!(queue.get_lines().row_count(), 0);
 
         // The equalizer: a built-in preset, a band moved by hand, saved as one's own, kept per output device.
         queue.set_panel(Panel::Equalizer);

@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use image::{ImageReader, Limits};
+use infrasonic_core::Catalogue;
+use infrasonic_core::catalogue::Source as Where;
 use infrasonic_core::local::LocalLibrary;
 use infrasonic_subsonic::Client;
 use parking_lot::{Condvar, Mutex, RwLock};
@@ -43,6 +45,8 @@ pub struct Covers {
     asked: HashSet<String>,
     wanted: Arc<(Mutex<Wanted>, Condvar)>,
     server: Arc<RwLock<Option<Server>>>,
+    /// The local library, which tells its covers from the server's.
+    library: Catalogue,
 }
 
 /// The server the covers come from, and the folder its covers are kept in.
@@ -68,9 +72,11 @@ impl Covers {
         let wanted: Arc<(Mutex<Wanted>, Condvar)> = Arc::default();
         let server: Arc<RwLock<Option<Server>>> = Arc::default();
         let runtime = tokio::runtime::Handle::current();
+        let catalogue = Catalogue::new(None, Some(Arc::clone(&library)));
         for n in 0..WORKERS {
             let wanted = Arc::clone(&wanted);
             let library = Arc::clone(&library);
+            let catalogue = catalogue.clone();
             let server = Arc::clone(&server);
             let runtime = runtime.clone();
             let to = to.clone();
@@ -78,7 +84,7 @@ impl Covers {
                 .name(format!("covers-{n}"))
                 .spawn(move || {
                     while let Some(id) = next(&wanted) {
-                        let bytes = if infrasonic_core::is_local_item(&id) {
+                        let bytes = if catalogue.source(&id) == Where::Library {
                             library.cover(&id).ok()
                         } else {
                             let server = server.read().clone();
@@ -113,6 +119,7 @@ impl Covers {
             asked: HashSet::new(),
             wanted,
             server,
+            library: catalogue,
         }
     }
 
@@ -128,7 +135,9 @@ impl Covers {
             }
         }
         *self.server.write() = client.map(|client| Server { client, dir });
-        self.kept.retain(|id, _| infrasonic_core::is_local_item(id));
+        let library = self.library.clone();
+        self.kept
+            .retain(|id, _| library.source(id) == Where::Library);
         self.bytes = self.kept.values().map(|(_, bytes, _)| bytes).sum();
         self.asked.clear();
     }
@@ -155,10 +164,11 @@ impl Covers {
 
     /// Forget the local covers, as their files changed.
     pub fn forget_local(&mut self) {
+        let library = self.library.clone();
         self.kept
-            .retain(|id, _| !infrasonic_core::is_local_item(id));
+            .retain(|id, _| library.source(id) != Where::Library);
         self.bytes = self.kept.values().map(|(_, bytes, _)| bytes).sum();
-        self.asked.retain(|id| !infrasonic_core::is_local_item(id));
+        self.asked.retain(|id| library.source(id) != Where::Library);
     }
 
     /// Keep a cover that came; the ids of those that made room for it.

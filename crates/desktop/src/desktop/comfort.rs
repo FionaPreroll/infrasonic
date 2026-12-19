@@ -202,7 +202,7 @@ impl Desktop {
 
     /// Keep `at` milliseconds into the song `id` as a bookmark, and show the bookmarks then.
     pub fn bookmark(&mut self, id: String, at: u64) {
-        let Some(c) = self.client().filter(|_| !infrasonic_core::is_local(&id)) else {
+        let Some(c) = self.client().filter(|_| self.catalogue().can(&id).list) else {
             return;
         };
         self.asked.list = self.ask(

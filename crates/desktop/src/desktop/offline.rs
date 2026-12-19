@@ -8,9 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use infrasonic_core::cache::{AudioCache, server_key};
+use infrasonic_core::catalogue::Source as Where;
 use infrasonic_core::offline::{Downloads, Run};
 use infrasonic_core::settings::choices::{BIT_RATES, CACHE_MB, PRELOAD_SONGS};
-use infrasonic_core::{is_local, is_local_item};
 use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 
@@ -432,11 +432,12 @@ impl Desktop {
         if info.id != playlist.id.as_str() {
             return;
         }
+        let catalogue = self.catalogue();
         let songs: HashSet<&str> = playlist
             .entry
             .iter()
             .map(|s| s.id.as_str())
-            .filter(|id| !is_local(id))
+            .filter(|id| catalogue.source(id) == Where::Server)
             .collect();
         let kept = self
             .kept
@@ -466,15 +467,16 @@ impl Desktop {
         if info.id != album.id.as_str() {
             return;
         }
+        let catalogue = self.catalogue();
         let songs: Vec<&str> = album
             .song
             .iter()
             .map(|s| s.id.as_str())
-            .filter(|id| !is_local(id))
+            .filter(|id| catalogue.source(id) == Where::Server)
             .collect();
         info.kept = songs.iter().filter(|id| marks.kept.contains(**id)).count() as i32;
         info.offline =
-            if self.kept.downloads.is_none() || is_local_item(&album.id) || songs.is_empty() {
+            if self.kept.downloads.is_none() || self.in_library(&album.id) || songs.is_empty() {
                 -1
             } else if waiting.iter().any(|s| songs.contains(&s.id.as_str())) {
                 1
@@ -539,11 +541,12 @@ impl Desktop {
         let (Some(album), Some(app)) = (self.album.clone(), self.ui()) else {
             return;
         };
+        let catalogue = self.catalogue();
         let ids: Vec<String> = album
             .song
             .iter()
             .map(|s| s.id.clone())
-            .filter(|id| !is_local(id))
+            .filter(|id| catalogue.source(id) == Where::Server)
             .collect();
         match app.global::<Library>().get_album().offline {
             0 => self.keep(album.song),
@@ -720,7 +723,9 @@ impl Desktop {
             return (songs.to_vec(), start);
         }
         let marks = self.marks();
-        let keeps = |s: &ss::Child| is_local(&s.id) || marks.kept.contains(&s.id);
+        let catalogue = self.catalogue();
+        let keeps =
+            |s: &ss::Child| catalogue.source(&s.id) == Where::Library || marks.kept.contains(&s.id);
         let start = songs.iter().take(start).filter(|s| keeps(s)).count();
         (songs.iter().filter(|s| keeps(s)).cloned().collect(), start)
     }
