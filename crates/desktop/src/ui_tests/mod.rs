@@ -234,7 +234,7 @@ pub(super) fn start(
 }
 
 /// The player with the test music: the library read from `testdata/music` and a copy of `testdata/local` (the tag
-/// editor writes into the files), and the window settled at 1280 × 800 on the album grid.
+/// editor writes into the files) once its scan has ended, and the window settled at 1280 × 800 on the album grid.
 pub(super) fn with_test_music(test: impl FnOnce(&mut Fixture)) {
     start(
         1.0,
@@ -248,7 +248,12 @@ pub(super) fn with_test_music(test: impl FnOnce(&mut Fixture)) {
         },
         |fixture| {
             fixture.screen.desktop.borrow_mut().scan();
-            fixture.screen.settle(1280, 800);
+            // The scan runs on a thread of its own: on a slow runner it can stay quiet longer than one settle
+            // waits, and the library would still be empty.
+            let ui = fixture.ui.clone_strong();
+            fixture.screen.until("the library scanned", || {
+                !ui.global::<Settings>().get_scanning()
+            });
             test(fixture);
         },
     );
