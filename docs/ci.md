@@ -29,9 +29,11 @@ crates, `Cargo.lock`, `ci.yml` and every file the script does not know run every
 `scripts/ci-changes.sh origin/main HEAD`.
 
 The job `ci` waits for all others and fails if one failed or was cancelled; a skipped job counts
-as passed. It is the one check that branch protection should require, so that a skipped job
-never holds a pull request back. On Linux the tests run once, in the end-to-end job, with the
-servers and coverage; it also keeps the desktop screenshots.
+as passed. It is the one check that branch protection should require: a matrix job skipped by
+its `if` reports only its unexpanded name, so a pull request that requires `Test (macos-latest)`
+would wait for it forever. On Linux the tests run once, in the end-to-end job, with the
+servers and coverage; it also keeps the desktop screenshots, and the rolling builds wait for it
+as for the tests on macOS and Windows.
 
 ## Rolling builds
 

@@ -438,7 +438,7 @@ jobs:
   android-latest:
     name: Android release android-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.android-release-apk.outputs.changed == 'true'
-    needs: [lint, test, web, android, android-app, android-release-apk, deny]
+    needs: [lint, test, e2e, web, android, android-app, android-release-apk, deny]
     runs-on: ubuntu-24.04
     environment: android-release
     permissions:
@@ -515,7 +515,7 @@ jobs:
   latest:
     name: Release ${{ matrix.tag }}
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [lint, test, deny]
+    needs: [lint, test, e2e, deny]
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
