@@ -30,6 +30,7 @@ use rand::seq::SliceRandom;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc::UnboundedSender;
 
+mod artists;
 mod comfort;
 mod equalizer;
 mod folders;
@@ -54,9 +55,8 @@ use crate::covers::{self, Covers, Pixels};
 use crate::media::{Media, MediaAction};
 use crate::server::{Checked, Field, Form};
 use crate::ui::{
-    AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine,
-    ArtistSizes, Ask, Comfort, Folders, GenreLine, GenreRow, Group, Jump, KeyAction, Keys, Library,
-    LogLine, Offline, Panel, Pick, Player, Podcasts, Queue, Radio, ServerRow, SettingHit,
+    AlbumCard, AlbumInfo, AlbumList, AlbumRow, App, Ask, Comfort, Folders, Group, KeyAction, Keys,
+    Library, LogLine, Offline, Panel, Pick, Player, Podcasts, Queue, Radio, ServerRow, SettingHit,
     SettingIndex, Settings, Shares, SongRow, Songs, Source, Tags, Theme, Update, View,
 };
 use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
@@ -88,9 +88,6 @@ enum SearchIn {
 pub type Device = Arc<Mutex<Option<String>>>;
 /// Albums or songs asked of the server at a time.
 const PAGE: u32 = 200;
-/// Similar artists shown on an artist's page, and its songs played most.
-const SIMILAR: u32 = 6;
-const TOP_SONGS: u32 = 5;
 /// How often a scan on the server is asked about while it runs.
 const SCAN_POLL: Duration = Duration::from_secs(2);
 /// The largest side of a cover shown over the window, and copied.
@@ -116,12 +113,8 @@ pub enum Msg {
     Songs(u64, u32, Result<Vec<ss::Child>, String>),
     /// The album to open.
     Album(u64, Result<ss::Album, String>),
-    /// All artists, by letter.
-    Artists(u64, Result<Vec<ss::ArtistIndex>, String>),
-    /// The artist to open.
-    Artist(u64, Result<Box<ArtistView>, String>),
-    /// All genres.
-    Genres(u64, Result<Vec<ss::Genre>, String>),
+    /// For the artists and the genres.
+    Artists(artists::ArtistsMsg),
     /// What the server found.
     Found(u64, Result<ss::SearchResult3, String>),
     /// Songs to play from the start.
@@ -191,16 +184,6 @@ pub enum Msg {
     Battery(Option<crate::battery::Level>),
 }
 
-/// An artist's page: the artist with its albums, what the server says of it, its songs played most and similar
-/// artists.
-#[derive(Debug, Default)]
-pub struct ArtistView {
-    artist: ss::Artist,
-    biography: String,
-    top: Vec<ss::Child>,
-    similar: Vec<ss::Artist>,
-}
-
 /// The server the library comes from.
 #[derive(Debug)]
 struct Server {
@@ -225,7 +208,6 @@ struct Asked {
     connect: u64,
     list: u64,
     album: u64,
-    artist: u64,
     search: u64,
     scan: u64,
     form: u64,
@@ -300,17 +282,8 @@ pub struct Desktop {
     /// All songs, once Songs was opened.
     songs: Vec<ss::Child>,
     songs_model: Rc<VecModel<SongRow>>,
-    /// All artists, and the lines of them, as many side by side as `artist_columns`.
-    artists: Vec<ss::ArtistIndex>,
-    artist_rows: Vec<Rc<VecModel<ArtistCard>>>,
-    artist_columns: usize,
-    /// The open artist, its songs played most, its albums and similar artists.
-    artist: ArtistView,
-    artist_songs: Rc<VecModel<SongRow>>,
-    artist_album_rows: Vec<Rc<VecModel<AlbumCard>>>,
-    artist_albums: Rc<VecModel<AlbumRow>>,
-    similar: Rc<VecModel<ArtistCard>>,
-    genres: Vec<ss::Genre>,
+    /// All artists, the open one, and the genres.
+    artists: artists::Artists,
     /// The server's playlists and the open one.
     playlists: playlists::Playlists,
     /// Each action's keys, in the order of `KeyAction`.
@@ -421,15 +394,7 @@ impl Desktop {
             album_songs: Rc::default(),
             songs: Vec::new(),
             songs_model: Rc::default(),
-            artists: Vec::new(),
-            artist_rows: Vec::new(),
-            artist_columns: 1,
-            artist: ArtistView::default(),
-            artist_songs: Rc::default(),
-            artist_album_rows: Vec::new(),
-            artist_albums: Rc::default(),
-            similar: Rc::default(),
-            genres: Vec::new(),
+            artists: artists::Artists::default(),
             playlists: playlists::Playlists::default(),
             keymap,
             reveal: None,
@@ -473,9 +438,7 @@ impl Desktop {
         lib.set_album_songs(ModelRc::from(Rc::clone(&d.album_songs)));
         lib.set_songs(ModelRc::from(Rc::clone(&d.songs_model)));
         lib.set_found_songs(ModelRc::from(Rc::clone(&d.found_songs)));
-        lib.set_artist_songs(ModelRc::from(Rc::clone(&d.artist_songs)));
-        lib.set_artist_albums(ModelRc::from(Rc::clone(&d.artist_albums)));
-        lib.set_similar(ModelRc::from(Rc::clone(&d.similar)));
+        d.artists.attach(&lib);
         d.playlists.attach(&lib);
         app.global::<Queue>().set_next(d.queue.rows());
         d.show_settings(app);
@@ -517,18 +480,7 @@ impl Desktop {
                 Ok(album) => self.show_album(album),
                 Err(e) => tracing::warn!("cannot open the album: {e}"),
             },
-            Msg::Artists(n, r) if n == self.asked.list => {
-                self.artists = self.answer(r);
-                self.lay_out_artists();
-            }
-            Msg::Artist(n, r) if n == self.asked.artist => match r {
-                Ok(view) => self.show_artist(*view),
-                Err(e) => tracing::warn!("cannot open the artist: {e}"),
-            },
-            Msg::Genres(n, r) if n == self.asked.list => {
-                self.genres = self.answer(r);
-                self.lay_out_genres();
-            }
+            Msg::Artists(m) => self.artists_msg(m),
             Msg::Found(n, r) if n == self.asked.search => match r {
                 Ok(found) => self.show_found(found),
                 Err(e) => tracing::warn!("the server's search failed: {e}"),
@@ -1430,10 +1382,10 @@ impl Desktop {
     fn relayout(&mut self) {
         self.album_rows = self.rows(&self.albums);
         self.found_rows = self.rows(&self.found.album);
-        self.artist_album_rows = self.rows(&self.artist.artist.album);
+        let artist_rows = self.rows(self.artists.albums());
         self.album_lines.set_vec(lines(&self.album_rows));
         self.found_lines.set_vec(lines(&self.found_rows));
-        self.artist_albums.set_vec(lines(&self.artist_album_rows));
+        self.artists.set_album_rows(artist_rows);
         self.lay_out_playlists();
         self.lay_out_podcasts();
         self.show_offline();
@@ -1467,7 +1419,7 @@ impl Desktop {
             .albums
             .iter()
             .chain(&self.found.album)
-            .chain(&self.artist.artist.album)
+            .chain(self.artists.albums())
             .chain(self.kept_album(id))
             .find(|a| a.id == id)
             .map(|a| cover_id(a).to_string())
@@ -1496,14 +1448,7 @@ impl Desktop {
             }
         }
         self.playlists.head_cover(&app, id, image);
-        if artist_cover(&self.artist.artist) == id {
-            let lib = app.global::<Library>();
-            let mut head = lib.get_artist();
-            if head.id == self.artist.artist.id.as_str() {
-                head.cover = image.clone();
-                lib.set_artist(head);
-            }
-        }
+        self.artists.head_cover(&app, id, image);
         self.bar_cover(&app, id, image);
     }
 
@@ -1513,33 +1458,18 @@ impl Desktop {
             .albums
             .iter()
             .chain(&self.found.album)
-            .chain(&self.artist.artist.album)
+            .chain(self.artists.albums())
             .filter(|a| cover_id(a) == id)
-            .map(|a| a.id.as_str())
-            .collect();
-        let artists: Vec<&str> = self
-            .known_artists()
-            .filter(|a| artist_cover(a) == id)
             .map(|a| a.id.as_str())
             .collect();
         self.playlists.card_cover(id, image);
         self.queue.card_cover(id, image);
-        for line in self.artist_rows.iter().chain([&self.similar]) {
-            for i in 0..line.row_count() {
-                if let Some(mut card) = line
-                    .row_data(i)
-                    .filter(|c| artists.contains(&c.id.as_str()))
-                {
-                    card.cover = image.clone();
-                    line.set_row_data(i, card);
-                }
-            }
-        }
+        self.artists.card_cover(id, image);
         for line in self
             .album_rows
             .iter()
             .chain(&self.found_rows)
-            .chain(&self.artist_album_rows)
+            .chain(self.artists.album_rows())
         {
             for i in 0..line.row_count() {
                 if let Some(mut card) = line.row_data(i).filter(|c| albums.contains(&c.id.as_str()))
@@ -1986,386 +1916,6 @@ impl Desktop {
         }
     }
 
-    // ------------------------------------------------------------- artists, genres
-
-    /// All artists: of the server, or of the local library.
-    pub fn show_artists(&mut self) {
-        self.asked.list = 0;
-        if let Some(app) = self.ui() {
-            let lib = app.global::<Library>();
-            lib.set_problem(false);
-            lib.set_artists_local(false);
-            lib.set_view(View::Artists);
-        }
-        match self.client() {
-            Some(c) => {
-                self.asked.list = self.ask(
-                    async move {
-                        c.get_artists()
-                            .await
-                            .map(|a| a.index)
-                            .map_err(|e| e.to_string())
-                    },
-                    Msg::Artists,
-                );
-            }
-            None => {
-                self.artists = self.library.artists();
-                self.lay_out_artists();
-            }
-        }
-    }
-
-    /// The artists' and the genres' lines hold `columns` now.
-    pub fn set_artist_columns(&mut self, columns: usize) {
-        if columns.max(1) != self.artist_columns {
-            self.artist_columns = columns.max(1);
-            self.lay_out_artists();
-            self.lay_out_genres();
-        }
-    }
-
-    /// Cut the artists into lines, a letter's head before its own, and note where each letter begins.
-    fn lay_out_artists(&mut self) {
-        let Some(app) = self.ui() else { return };
-        let sizes = app.global::<ArtistSizes>();
-        let mut lines = Vec::new();
-        let mut jumps = Vec::new();
-        let mut y = 0.0;
-        self.artist_rows.clear();
-        for group in &self.artists {
-            jumps.push(Jump {
-                letter: group.name.to_uppercase().into(),
-                y,
-            });
-            lines.push(ArtistLine {
-                letter: group.name.to_uppercase().into(),
-                cards: ModelRc::default(),
-            });
-            y += sizes.get_head();
-            for chunk in group.artist.chunks(self.artist_columns) {
-                let row = Rc::new(VecModel::from(
-                    chunk
-                        .iter()
-                        .map(|a| self.artist_card(a))
-                        .collect::<Vec<_>>(),
-                ));
-                lines.push(ArtistLine {
-                    letter: SharedString::new(),
-                    cards: ModelRc::from(Rc::clone(&row)),
-                });
-                self.artist_rows.push(row);
-                y += sizes.get_line();
-            }
-        }
-        let lib = app.global::<Library>();
-        lib.set_artist_lines(ModelRc::new(VecModel::from(lines)));
-        lib.set_artist_jumps(ModelRc::new(VecModel::from(jumps)));
-        lib.set_artist_count(self.artists.iter().map(|g| g.artist.len()).sum::<usize>() as i32);
-    }
-
-    fn artist_card(&self, a: &ss::Artist) -> ArtistCard {
-        let kind = kind(&a.id);
-        ArtistCard {
-            id: a.id.as_str().into(),
-            name: a.name.as_str().into(),
-            initials: initials(&a.name, kind).into(),
-            kind,
-            albums: a.album_count.unwrap_or(a.album.len() as u32) as i32,
-            cover: self.covers.kept(artist_cover(a)).unwrap_or_default(),
-        }
-    }
-
-    /// The artists listed: all of them, the open one and those similar to it.
-    fn known_artists(&self) -> impl Iterator<Item = &ss::Artist> {
-        self.artists
-            .iter()
-            .flat_map(|g| &g.artist)
-            .chain([&self.artist.artist])
-            .chain(&self.artist.similar)
-    }
-
-    /// An artist on screen has no picture yet.
-    pub fn wants_artist_cover(&mut self, id: &str) {
-        let Some(cover) = self
-            .known_artists()
-            .find(|a| a.id == id)
-            .map(|a| artist_cover(a).to_string())
-        else {
-            return;
-        };
-        if let Some(image) = self.covers.get(&cover) {
-            self.set_cover(&cover, &image);
-        }
-    }
-
-    /// Open the artist `id`: of the local library now, of the server once it answers.
-    pub fn open_artist(&mut self, id: &str) {
-        self.asked.artist = 0;
-        let local = self.in_library(id);
-        if !local && let Some(app) = self.ui() {
-            app.global::<Library>().set_artists_local(false);
-        }
-        if local {
-            match self.library.artist(id) {
-                Ok(artist) => {
-                    let top = Vec::new();
-                    self.show_artist(ArtistView {
-                        artist,
-                        top,
-                        ..ArtistView::default()
-                    });
-                }
-                Err(e) => tracing::warn!("cannot open the artist {id}: {e}"),
-            }
-        } else if let Some(c) = self.client() {
-            let id = id.to_string();
-            self.asked.artist = self.ask(
-                async move {
-                    let artist = c.get_artist(&id).await.map_err(|e| e.to_string())?;
-                    // What the server says of it, and its songs played most, where it knows.
-                    let info = c.get_artist_info2(&id, SIMILAR).await.unwrap_or_default();
-                    let top = c
-                        .get_top_songs(&artist.name, TOP_SONGS)
-                        .await
-                        .unwrap_or_default();
-                    Ok(Box::new(ArtistView {
-                        biography: info.biography.as_deref().map(plain).unwrap_or_default(),
-                        similar: info
-                            .similar_artist
-                            .into_iter()
-                            .filter(|a| !a.id.is_empty())
-                            .collect(),
-                        artist,
-                        top,
-                    }))
-                },
-                Msg::Artist,
-            );
-        }
-    }
-
-    fn show_artist(&mut self, view: ArtistView) {
-        let Some(app) = self.ui() else { return };
-        let lib = app.global::<Library>();
-        let a = &view.artist;
-        let kind = kind(&a.id);
-        lib.set_artist(ArtistHead {
-            id: a.id.as_str().into(),
-            name: a.name.as_str().into(),
-            initials: initials(&a.name, kind).into(),
-            kind,
-            albums: a.album.len() as i32,
-            songs: a.album.iter().filter_map(|a| a.song_count).sum::<u32>() as i32,
-            biography: view.biography.as_str().into(),
-            starred: a.starred.is_some(),
-            cover: self.covers.get(artist_cover(a)).unwrap_or_default(),
-        });
-        let marks = self.marks();
-        self.artist_songs.set_vec(
-            view.top
-                .iter()
-                .enumerate()
-                .map(|(i, s)| song_row(s, (i + 1).to_string(), marks.of(&s.id)))
-                .collect::<Vec<_>>(),
-        );
-        self.similar.set_vec(
-            view.similar
-                .iter()
-                .map(|a| self.artist_card(a))
-                .collect::<Vec<_>>(),
-        );
-        self.artist = view;
-        self.artist_album_rows = self.rows(&self.artist.artist.album);
-        self.artist_albums.set_vec(lines(&self.artist_album_rows));
-        lib.set_view(View::Artist);
-        app.global::<Player>().set_visualizer(false);
-    }
-
-    /// Play the artist `id`'s songs, album by album, or shuffled.
-    pub fn play_artist(&mut self, id: &str, shuffled: bool) {
-        let order = move |mut songs: Vec<ss::Child>| {
-            if shuffled {
-                songs.shuffle(&mut rand::rng());
-            }
-            songs
-        };
-        if self.in_library(id) {
-            match self.library.artist_songs(id) {
-                Ok(songs) => self.play(&order(songs), 0),
-                Err(e) => tracing::warn!("cannot play the artist {id}: {e}"),
-            }
-        } else {
-            let (c, id) = (self.catalogue(), id.to_string());
-            self.ask(
-                async move {
-                    c.artist_songs(&id)
-                        .await
-                        .map(order)
-                        .map_err(|e| e.to_string())
-                },
-                |_, r| Msg::Play(r),
-            );
-        }
-    }
-
-    pub fn artist_star(&mut self) {
-        let a = &self.artist.artist;
-        let on = a.starred.is_none();
-        if !self.favor(&a.id, ss::StarTarget::artist(a.id.as_str()), on) {
-            return;
-        }
-        self.artist.artist.starred = on.then(|| "now".to_string());
-        if let Some(app) = self.ui() {
-            let lib = app.global::<Library>();
-            let mut head = lib.get_artist();
-            head.starred = on;
-            lib.set_artist(head);
-        }
-    }
-
-    pub fn artist_song(&self, i: usize) -> Option<ss::Child> {
-        self.artist.top.get(i).cloned()
-    }
-
-    pub fn artist_song_play(&mut self, i: usize) {
-        self.play(&self.artist.top, i);
-    }
-
-    /// All genres: of the server, or of the local library's albums.
-    pub fn show_genres(&mut self) {
-        self.asked.list = 0;
-        if let Some(app) = self.ui() {
-            let lib = app.global::<Library>();
-            lib.set_problem(false);
-            lib.set_view(View::Genres);
-        }
-        match self.client() {
-            Some(c) => {
-                self.asked.list = self.ask(
-                    async move { c.get_genres().await.map_err(|e| e.to_string()) },
-                    Msg::Genres,
-                );
-            }
-            None => {
-                let mut genres: Vec<ss::Genre> = Vec::new();
-                for a in self.library.albums(Order::Name) {
-                    let Some(name) = a.genre.filter(|g| !g.is_empty()) else {
-                        continue;
-                    };
-                    let i = match genres.iter().position(|g| g.value == name) {
-                        Some(i) => i,
-                        None => {
-                            genres.push(ss::Genre {
-                                value: name,
-                                ..ss::Genre::default()
-                            });
-                            genres.len() - 1
-                        }
-                    };
-                    let g = &mut genres[i];
-                    g.album_count = Some(g.album_count.unwrap_or(0) + 1);
-                    g.song_count = Some(g.song_count.unwrap_or(0) + a.song_count.unwrap_or(0));
-                }
-                self.genres = genres;
-                self.lay_out_genres();
-            }
-        }
-    }
-
-    /// Order the genres by name (0) or by how many albums they hold (1).
-    pub fn sort_genres(&mut self, order: i32) {
-        if let Some(app) = self.ui() {
-            app.global::<Library>().set_genre_order(order);
-        }
-        self.lay_out_genres();
-    }
-
-    fn lay_out_genres(&mut self) {
-        let Some(app) = self.ui() else { return };
-        let lib = app.global::<Library>();
-        if lib.get_genre_order() == 1 {
-            self.genres
-                .sort_by_key(|g| std::cmp::Reverse(g.album_count.unwrap_or(0)));
-        } else {
-            self.genres.sort_by_cached_key(|g| g.value.to_lowercase());
-        }
-        let lines = self
-            .genres
-            .chunks(self.artist_columns)
-            .map(|chunk| GenreLine {
-                genres: ModelRc::new(VecModel::from(
-                    chunk
-                        .iter()
-                        .map(|g| GenreRow {
-                            name: g.value.as_str().into(),
-                            albums: g.album_count.unwrap_or(0) as i32,
-                            songs: g.song_count.unwrap_or(0) as i32,
-                        })
-                        .collect::<Vec<_>>(),
-                )),
-            })
-            .collect::<Vec<_>>();
-        lib.set_genre_lines(ModelRc::new(VecModel::from(lines)));
-        lib.set_genre_count(self.genres.len() as i32);
-    }
-
-    /// Open the genre `name` on its albums.
-    pub fn open_genre(&mut self, name: &str) {
-        let g = self.genres.iter().find(|g| g.value == name);
-        let (albums, songs) = g.map_or((0, 0), |g| {
-            (g.album_count.unwrap_or(0), g.song_count.unwrap_or(0))
-        });
-        if let Some(app) = self.ui() {
-            let lib = app.global::<Library>();
-            lib.set_genre(name.into());
-            lib.set_genre_albums(albums as i32);
-            lib.set_genre_song_count(songs as i32);
-            lib.set_genre_songs(false);
-            lib.set_view(View::Genre);
-        }
-        self.open_listing(Listing::Genre(name.to_string()));
-    }
-
-    /// Show the open genre's albums, or its songs.
-    pub fn genre_tab(&mut self, songs: bool) {
-        let Some(app) = self.ui() else { return };
-        let lib = app.global::<Library>();
-        let name = lib.get_genre().to_string();
-        lib.set_genre_songs(songs);
-        self.open_listing(if songs {
-            Listing::GenreSongs(name)
-        } else {
-            Listing::Genre(name)
-        });
-    }
-
-    /// Play random songs of the open genre.
-    pub fn genre_shuffle(&mut self) {
-        let Some(app) = self.ui() else { return };
-        let genre = app.global::<Library>().get_genre().to_string();
-        let n = self.config.playback.random_songs.max(1);
-        match self.client() {
-            Some(c) => {
-                self.ask(
-                    async move {
-                        c.get_random_songs(n, Some(&genre))
-                            .await
-                            .map_err(|e| e.to_string())
-                    },
-                    |_, r| Msg::Play(r),
-                );
-            }
-            None => {
-                let mut songs = self.library.songs(Order::Name);
-                songs.retain(|s| s.genre.as_deref() == Some(genre.as_str()));
-                songs.shuffle(&mut rand::rng());
-                songs.truncate(n as usize);
-                self.play(&songs, 0);
-            }
-        }
-    }
-
     fn view(&self) -> Option<View> {
         self.ui().map(|app| app.global::<Library>().get_view())
     }
@@ -2425,7 +1975,7 @@ impl Desktop {
             ),
             Source::Songs => (&self.songs, &self.songs_model),
             Source::Found => (&self.found.song, &self.found_songs),
-            Source::Artist => (&self.artist.top, &self.artist_songs),
+            Source::Artist => self.artists.list(),
             Source::Playlist => self.playlists.list(),
             Source::Offline => self.singles(),
         }
@@ -2437,7 +1987,7 @@ impl Desktop {
             (self.album.as_mut().map(|a| &mut a.song), &self.album_songs),
             (Some(&mut self.songs), &self.songs_model),
             (Some(&mut self.found.song), &self.found_songs),
-            (Some(&mut self.artist.top), &self.artist_songs),
+            self.artists.list_mut(),
             self.playlists.list_mut(),
         ]
     }
@@ -2979,8 +2529,6 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
         })
     });
     let w = on();
-    lib.on_show_artists(move || with(&w, |d| d.show_artists()));
-    let w = on();
     lib.on_show_local_artists(move || with(&w, |d| d.show_local_artists()));
     let w = on();
     lib.on_show_local_songs(move || with(&w, |d| d.show_local_songs()));
@@ -3111,48 +2659,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     tags.on_mb_choose(move |i| with(&w, move |d| d.mb_choose(i as usize)));
     let w = on();
     tags.on_mb_apply(move || with(&w, |d| d.mb_apply()));
-    let w = on();
-    lib.on_artist_columns(move |n| with(&w, move |d| d.set_artist_columns(n.max(1) as usize)));
-    let w = on();
-    lib.on_open_artist(move |id| with(&w, move |d| d.open_artist(&id)));
-    let w = on();
-    lib.on_play_artist(move |id| with(&w, move |d| d.play_artist(&id, false)));
-    let w = on();
-    lib.on_wants_artist_cover(move |id| with(&w, move |d| d.wants_artist_cover(&id)));
-    let w = on();
-    lib.on_shuffle_artists(move || with(&w, |d| d.shuffle_all()));
-    let w = on();
-    lib.on_artist_play(move || {
-        with(&w, |d| {
-            let id = d.artist.artist.id.to_string();
-            d.play_artist(&id, false)
-        })
-    });
-    let w = on();
-    lib.on_artist_shuffle(move || {
-        with(&w, |d| {
-            let id = d.artist.artist.id.to_string();
-            d.play_artist(&id, true)
-        })
-    });
-    let w = on();
-    lib.on_artist_star(move || with(&w, |d| d.artist_star()));
-    let w = on();
-    lib.on_artist_song_play(move |i| with(&w, move |d| d.artist_song_play(i as usize)));
-    let w = on();
-    lib.on_artist_song_star(move |i| with(&w, move |d| toggle_star(d, d.artist_song(i as usize))));
-    let w = on();
-    lib.on_artist_song_next(move |i| with(&w, move |d| d.play_next(d.artist_song(i as usize))));
-    let w = on();
-    lib.on_show_genres(move || with(&w, |d| d.show_genres()));
-    let w = on();
-    lib.on_sort_genres(move |i| with(&w, move |d| d.sort_genres(i)));
-    let w = on();
-    lib.on_open_genre(move |name| with(&w, move |d| d.open_genre(&name)));
-    let w = on();
-    lib.on_genre_tab(move |songs| with(&w, move |d| d.genre_tab(songs)));
-    let w = on();
-    lib.on_genre_shuffle(move || with(&w, |d| d.genre_shuffle()));
+    artists::wire(app, &on);
     playlists::wire(app, &on);
     let w = on();
     lib.on_answer(move |ask, text| with(&w, move |d| d.answer_ask(ask, &text)));
