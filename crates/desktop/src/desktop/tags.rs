@@ -644,8 +644,8 @@ impl Desktop {
                     .unwrap_or(id),
             };
             self.open(&id);
-        } else if self.server.is_none() || self.listing.local() {
-            self.open_listing(self.listing.clone());
+        } else if self.server.is_none() || self.lists.listing().local() {
+            self.open_listing(self.lists.listing().clone());
         }
     }
 }

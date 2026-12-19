@@ -259,11 +259,11 @@ impl Desktop {
     /// The letters beside the song list, where it holds the local library's songs by title.
     pub(super) fn show_song_jumps(&self) {
         let Some(app) = self.ui() else { return };
-        let by_title = self.listing == Listing::LocalSongs
-            || (self.listing == Listing::Songs && self.server.is_none());
+        let by_title = *self.lists.listing() == Listing::LocalSongs
+            || (*self.lists.listing() == Listing::Songs && self.server.is_none());
         let jumps = if by_title {
             let line = app.global::<SongSizes>().get_line();
-            jumps(self.songs.iter().map(|s| s.title.as_str()), line)
+            jumps(self.lists.list().0.iter().map(|s| s.title.as_str()), line)
         } else {
             Vec::new()
         };

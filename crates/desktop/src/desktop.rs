@@ -15,7 +15,7 @@ use infrasonic_core::diagnostics::{self, Journal, format_time, now_ms};
 use infrasonic_core::engine::output::OutputFactory;
 use infrasonic_core::engine::scope::Scope;
 use infrasonic_core::engine::{Command, Event, Snapshot};
-use infrasonic_core::local::{ArtistKind, LocalLibrary, Order, artist_kind};
+use infrasonic_core::local::{ArtistKind, LocalLibrary, artist_kind};
 use infrasonic_core::offline::Run;
 use infrasonic_core::resume::ResumeStore;
 use infrasonic_core::scrobbles::ScrobbleStore;
@@ -26,7 +26,6 @@ use infrasonic_core::settings::{GAIN_DB, Language, ReplayGainSetting};
 use infrasonic_core::{Catalogue, Config, Paths, Session, SessionEvent};
 use infrasonic_subsonic as ss;
 use parking_lot::Mutex;
-use rand::seq::SliceRandom;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -36,6 +35,7 @@ mod comfort;
 mod equalizer;
 mod folders;
 mod keys;
+mod lists;
 mod musicbrainz;
 mod nav;
 mod offline;
@@ -57,12 +57,13 @@ use crate::covers::{Covers, Pixels};
 use crate::media::{Media, MediaAction};
 use crate::server::{Checked, Field, Form};
 use crate::ui::{
-    AlbumCard, AlbumList, AlbumRow, App, Ask, Comfort, Folders, Group, KeyAction, Keys, Library,
-    LogLine, Offline, Panel, Pick, Player, Podcasts, Queue, Radio, ServerRow, SettingHit,
-    SettingIndex, Settings, Shares, SongRow, Songs, Source, Tags, Theme, Update, View,
+    AlbumCard, AlbumRow, App, Ask, Comfort, Folders, Group, KeyAction, Keys, Library, LogLine,
+    Offline, Panel, Pick, Player, Podcasts, Queue, Radio, ServerRow, SettingHit, SettingIndex,
+    Settings, Shares, SongRow, Songs, Source, Tags, Theme, Update, View,
 };
 use infrasonic_core::local::edit::{Song as TagSong, WriteReport};
 use infrasonic_core::local::musicbrainz::{MusicBrainz, Release as MbReleaseFound, Tags as MbTags};
+use lists::Listing;
 use server_folders::FolderThen;
 
 /// The lists of songs a favorite, a rating or a song kept offline is marked in wherever it is listed, by the
@@ -80,8 +81,6 @@ type SongListMut<'a> = (Option<&'a mut Vec<ss::Child>>, &'a Rc<VecModel<SongRow>
 
 /// The output device that opens: the one chosen in the settings, `None` for the system's.
 pub type Device = Arc<Mutex<Option<String>>>;
-/// Albums or songs asked of the server at a time.
-const PAGE: u32 = 200;
 /// How often a scan on the server is asked about while it runs.
 const SCAN_POLL: Duration = Duration::from_secs(2);
 
@@ -99,10 +98,8 @@ pub enum Msg {
     Exclude(Option<PathBuf>),
     /// The server answered on connecting.
     Connected(u64, Result<ss::ServerInfo, String>),
-    /// A page of the open album list, from `offset` on.
-    Albums(u64, u32, Result<Vec<ss::Album>, String>),
-    /// A page of all songs, from `offset` on.
-    Songs(u64, u32, Result<Vec<ss::Child>, String>),
+    /// For the album lists and the songs.
+    Lists(lists::ListsMsg),
     /// For the album page.
     Album(album::AlbumMsg),
     /// For the artists and the genres.
@@ -204,32 +201,6 @@ struct Asked {
     open: u64,
 }
 
-/// What the open list is, so that it can grow.
-#[derive(Debug, Clone, PartialEq)]
-enum Listing {
-    Albums(AlbumList),
-    Songs,
-    /// The local library's songs beside a server.
-    LocalSongs,
-    /// A genre's albums, or its songs.
-    Genre(String),
-    GenreSongs(String),
-    /// A folder of the local library, "" all library folders.
-    Folder(String),
-    /// A folder of the server, "" the index of its music folder.
-    ServerFolder(String),
-}
-
-impl Listing {
-    /// Whether it shows the local library even beside a server.
-    fn local(&self) -> bool {
-        matches!(
-            self,
-            Listing::Albums(AlbumList::Local) | Listing::LocalSongs | Listing::Folder(_)
-        )
-    }
-}
-
 /// Makes the audio output of a new session.
 pub type Output = Box<dyn Fn() -> Box<dyn OutputFactory>>;
 
@@ -247,24 +218,13 @@ pub struct Desktop {
     /// The server chosen; none: the local library alone.
     server: Option<Server>,
     asked: Asked,
-    listing: Listing,
-    /// The first year of the decade Years shows.
-    decade: i32,
-    /// Where the open list goes on, while it is not whole, and whether that is asked for already.
-    next: Option<u32>,
-    loading: bool,
-    /// The albums of the open list, and the grid's lines of them.
-    albums: Vec<ss::Album>,
-    album_rows: Vec<Rc<VecModel<AlbumCard>>>,
-    album_lines: Rc<VecModel<AlbumRow>>,
+    /// The open album list or list of songs.
+    lists: lists::Lists,
     columns: usize,
     /// The album page and its cover shown large.
     album: album::AlbumPage,
     /// The system's clipboard, kept: on X11 what was copied lasts as long as it.
     clipboard: Option<arboard::Clipboard>,
-    /// All songs, once Songs was opened.
-    songs: Vec<ss::Child>,
-    songs_model: Rc<VecModel<SongRow>>,
     /// All artists, the open one, and the genres.
     artists: artists::Artists,
     /// The server's playlists and the open one.
@@ -324,7 +284,7 @@ impl std::fmt::Debug for Desktop {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Desktop")
             .field("server", &self.server)
-            .field("albums", &self.albums.len())
+            .field("albums", &self.lists.albums().len())
             .field("columns", &self.columns)
             .field("scanning", &self.scanning)
             .finish_non_exhaustive()
@@ -362,17 +322,9 @@ impl Desktop {
             to,
             server: None,
             asked: Asked::default(),
-            listing: Listing::Albums(AlbumList::All),
-            decade: this_year() / 10 * 10,
-            next: None,
-            loading: false,
-            albums: Vec::new(),
-            album_rows: Vec::new(),
-            album_lines: Rc::default(),
+            lists: lists::Lists::default(),
             columns: 1,
             album: album::AlbumPage::default(),
-            songs: Vec::new(),
-            songs_model: Rc::default(),
             artists: artists::Artists::default(),
             playlists: playlists::Playlists::default(),
             keymap,
@@ -406,10 +358,9 @@ impl Desktop {
             musicbrainz: Arc::default(),
         };
         let lib = app.global::<Library>();
-        lib.set_album_rows(ModelRc::from(Rc::clone(&d.album_lines)));
+        d.lists.attach(&lib);
         d.found.attach(&lib);
         d.album.attach(&lib);
-        lib.set_songs(ModelRc::from(Rc::clone(&d.songs_model)));
         d.artists.attach(&lib);
         d.playlists.attach(&lib);
         app.global::<Queue>().set_next(d.queue.rows());
@@ -439,14 +390,7 @@ impl Desktop {
             Msg::Exclude(Some(path)) => self.exclude_folder(path),
             Msg::Folder(None) | Msg::Exclude(None) => {}
             Msg::Connected(n, r) if n == self.asked.connect => self.connected(r),
-            Msg::Albums(n, offset, r) if n == self.asked.list => {
-                let page = self.page(offset, r);
-                self.append_albums(page);
-            }
-            Msg::Songs(n, offset, r) if n == self.asked.list => {
-                let page = self.page(offset, r);
-                self.append_songs(page);
-            }
+            Msg::Lists(m) => self.lists_msg(m),
             Msg::Album(m) => self.album_msg(m),
             Msg::Artists(m) => self.artists_msg(m),
             Msg::Search(m) => self.search_msg(m),
@@ -532,16 +476,6 @@ impl Desktop {
     /// Whether the item `id` is the local library's, which answers at once.
     pub(crate) fn in_library(&self, id: &str) -> bool {
         self.catalogue().source(id) == Where::Library
-    }
-
-    /// Show the page or what went wrong, and where the list goes on from.
-    fn page<T>(&mut self, offset: u32, r: Result<Vec<T>, String>) -> Vec<T> {
-        self.loading = false;
-        let page = self.answer(r);
-        let whole =
-            page.len() < PAGE as usize || self.listing == Listing::Albums(AlbumList::Random);
-        self.next = (!whole).then(|| offset + page.len() as u32);
-        page
     }
 
     /// The server's answer, or nothing and what went wrong shown.
@@ -834,7 +768,7 @@ impl Desktop {
             }
         } else if was {
             // The library changed: show it anew.
-            if let Listing::Albums(list) = self.listing {
+            if let Listing::Albums(list) = *self.lists.listing() {
                 self.show_list(list);
             }
         }
@@ -1098,244 +1032,6 @@ impl Desktop {
 
     // ------------------------------------------------------------------ library
 
-    /// Open the album list `list`: the server's, or the local library's.
-    pub fn show_list(&mut self, list: AlbumList) {
-        if list == AlbumList::Years {
-            self.show_decades();
-        }
-        self.open_listing(Listing::Albums(list));
-        if let Some(app) = self.ui() {
-            let lib = app.global::<Library>();
-            lib.set_list(list);
-            lib.set_view(View::Albums);
-        }
-    }
-
-    /// The decades Years offers: on a server all since the fifties, else those the library's albums are of.
-    fn show_decades(&mut self) {
-        let mut decades: Vec<i32> = if self.server.is_some() {
-            (195..=this_year() / 10).rev().map(|d| d * 10).collect()
-        } else {
-            self.library
-                .albums(Order::Year)
-                .iter()
-                .filter_map(|a| a.year)
-                .map(|y| y / 10 * 10)
-                .collect()
-        };
-        decades.dedup();
-        if !decades.contains(&self.decade) {
-            self.decade = decades.first().copied().unwrap_or(self.decade);
-        }
-        if let Some(app) = self.ui() {
-            let lib = app.global::<Library>();
-            lib.set_decades(ModelRc::new(VecModel::from(decades)));
-            lib.set_decade(self.decade);
-        }
-    }
-
-    /// Years: the albums of the decade beginning with `year`, the newest first.
-    pub fn show_decade(&mut self, year: i32) {
-        self.decade = year;
-        if let Some(app) = self.ui() {
-            app.global::<Library>().set_decade(year);
-        }
-        self.open_listing(Listing::Albums(AlbumList::Years));
-    }
-
-    pub fn show_songs(&mut self) {
-        self.open_listing(Listing::Songs);
-        if let Some(app) = self.ui() {
-            let lib = app.global::<Library>();
-            lib.set_songs_local(false);
-            lib.set_view(View::Songs);
-        }
-    }
-
-    /// Open `listing` where it is shown: the local library's whole, the server's page by page.
-    fn open_listing(&mut self, listing: Listing) {
-        self.asked.list = 0;
-        self.next = None;
-        self.loading = false;
-        let songs = matches!(
-            listing,
-            Listing::Songs
-                | Listing::LocalSongs
-                | Listing::GenreSongs(_)
-                | Listing::Folder(_)
-                | Listing::ServerFolder(_)
-        );
-        if songs {
-            self.songs.clear();
-            self.songs_model.set_vec(Vec::new());
-        } else {
-            self.albums.clear();
-        }
-        // A new list starts at the top.
-        if let Some(app) = self.ui() {
-            let lib = app.global::<Library>();
-            if songs {
-                lib.set_songs_scroll(0.0);
-            } else {
-                lib.set_albums_scroll(0.0);
-            }
-        }
-        self.listing = listing.clone();
-        let genre = |g: &Option<String>, name: &str| g.as_deref() == Some(name);
-        match listing {
-            _ if self.server.is_some() && !listing.local() => {
-                self.next = Some(0);
-            }
-            Listing::Albums(list) => {
-                let mut albums = match list {
-                    AlbumList::Recent => self.library.albums(Order::Added),
-                    AlbumList::Years => self.library.albums(Order::Year),
-                    _ => self.library.albums(Order::Name),
-                };
-                let decade = self.decade..self.decade + 10;
-                match list {
-                    AlbumList::Random => albums.shuffle(&mut rand::rng()),
-                    AlbumList::Favorites => albums.retain(|a| a.starred.is_some()),
-                    AlbumList::Years => {
-                        albums.retain(|a| a.year.is_some_and(|y| decade.contains(&y)))
-                    }
-                    _ => {}
-                }
-                self.albums = albums;
-            }
-            Listing::Genre(g) => {
-                self.albums = self.library.albums(Order::Name);
-                self.albums.retain(|a| genre(&a.genre, &g));
-            }
-            Listing::Songs | Listing::LocalSongs => {
-                self.append_songs(self.library.songs(Order::Name))
-            }
-            Listing::GenreSongs(g) => {
-                let mut songs = self.library.songs(Order::Name);
-                songs.retain(|s| genre(&s.genre, &g));
-                self.append_songs(songs);
-            }
-            Listing::Folder(id) => self.fill_folder(&id),
-            Listing::ServerFolder(_) => {}
-        }
-        self.relayout();
-        if let Some(app) = self.ui() {
-            app.global::<Library>().set_problem(false);
-        }
-        self.show_song_jumps();
-        self.show_count();
-        self.more();
-    }
-
-    /// The open list is scrolled near its end: ask for more of it, if there is more.
-    pub fn more(&mut self) {
-        let (Some(offset), false, Some(c)) = (self.next, self.loading, self.client()) else {
-            return;
-        };
-        self.loading = true;
-        self.asked.list = match self.listing.clone() {
-            // The local library's folders and songs come whole.
-            Listing::Folder(_) | Listing::LocalSongs => {
-                self.loading = false;
-                return;
-            }
-            Listing::ServerFolder(id) => self.ask_server_folder(c, id),
-            Listing::Genre(g) => self.ask(
-                async move {
-                    c.get_albums_by_genre(&g, PAGE, offset)
-                        .await
-                        .map_err(|e| e.to_string())
-                },
-                move |n, r| Msg::Albums(n, offset, r),
-            ),
-            Listing::GenreSongs(g) => self.ask(
-                async move {
-                    c.get_songs_by_genre(&g, PAGE, offset)
-                        .await
-                        .map_err(|e| e.to_string())
-                },
-                move |n, r| Msg::Songs(n, offset, r),
-            ),
-            Listing::Albums(list) => {
-                let kind = match list {
-                    AlbumList::Random => ss::AlbumListType::Random,
-                    AlbumList::Favorites => ss::AlbumListType::Starred,
-                    AlbumList::Recent => ss::AlbumListType::Newest,
-                    AlbumList::Played => ss::AlbumListType::Recent,
-                    AlbumList::Frequent => ss::AlbumListType::Frequent,
-                    AlbumList::Highest => ss::AlbumListType::Highest,
-                    AlbumList::Years => ss::AlbumListType::ByYear {
-                        from: self.decade + 9,
-                        to: self.decade,
-                    },
-                    _ => ss::AlbumListType::AlphabeticalByName,
-                };
-                self.ask(
-                    async move {
-                        c.get_album_list2(kind, PAGE, offset)
-                            .await
-                            .map_err(|e| e.to_string())
-                    },
-                    move |n, r| Msg::Albums(n, offset, r),
-                )
-            }
-            Listing::Songs => self.ask(
-                async move {
-                    let opts = ss::SearchOptions {
-                        artist_count: 0,
-                        album_count: 0,
-                        song_count: PAGE,
-                        song_offset: offset,
-                        ..ss::SearchOptions::default()
-                    };
-                    // All songs: an empty search, as Navidrome and gonic answer it.
-                    c.search3("", opts)
-                        .await
-                        .map(|r| r.song)
-                        .map_err(|e| e.to_string())
-                },
-                move |n, r| Msg::Songs(n, offset, r),
-            ),
-        };
-    }
-
-    /// How many the open list holds, once it is whole.
-    fn show_count(&self) {
-        let Some(app) = self.ui() else { return };
-        let lib = app.global::<Library>();
-        lib.set_complete(self.next.is_none());
-        lib.set_album_count(self.albums.len() as i32);
-        lib.set_song_count(self.songs.len() as i32);
-    }
-
-    fn append_albums(&mut self, page: Vec<ss::Album>) {
-        // The last line may take some of them; the lines from there on are made anew.
-        let first = self.albums.len() / self.columns;
-        self.albums.extend(page);
-        self.album_rows.truncate(first);
-        while self.album_lines.row_count() > first {
-            self.album_lines.remove(first);
-        }
-        for line in self.rows(&self.albums[first * self.columns..]) {
-            self.album_lines.push(AlbumRow {
-                cards: ModelRc::from(Rc::clone(&line)),
-            });
-            self.album_rows.push(line);
-        }
-        self.show_count();
-    }
-
-    fn append_songs(&mut self, page: Vec<ss::Child>) {
-        let first = self.songs.len();
-        let marks = self.marks();
-        for (i, s) in page.iter().enumerate() {
-            self.songs_model
-                .push(song_row(s, (first + i + 1).to_string(), marks.of(&s.id)));
-        }
-        self.songs.extend(page);
-        self.show_count();
-    }
-
     /// The grid's lines hold `columns` covers now.
     pub fn set_columns(&mut self, columns: usize) {
         if columns != self.columns {
@@ -1346,10 +1042,10 @@ impl Desktop {
 
     /// Cut the albums (and those found) into lines as wide as the grid.
     fn relayout(&mut self) {
-        self.album_rows = self.rows(&self.albums);
+        let album_rows = self.rows(self.lists.albums());
         let found_rows = self.rows(self.found.albums());
         let artist_rows = self.rows(self.artists.albums());
-        self.album_lines.set_vec(lines(&self.album_rows));
+        self.lists.set_album_rows(album_rows);
         self.found.set_album_rows(found_rows);
         self.artists.set_album_rows(artist_rows);
         self.lay_out_playlists();
@@ -1382,7 +1078,8 @@ impl Desktop {
     /// A tile on screen has no cover yet.
     pub fn wants_cover(&mut self, id: &str) {
         let Some(cover) = self
-            .albums
+            .lists
+            .albums()
             .iter()
             .chain(self.found.albums())
             .chain(self.artists.albums())
@@ -1414,7 +1111,8 @@ impl Desktop {
     /// Show the cover `id` on the tiles of the albums it belongs to; a server's covers have ids of their own.
     fn set_card_cover(&self, id: &str, image: &Image) {
         let albums: Vec<&str> = self
-            .albums
+            .lists
+            .albums()
             .iter()
             .chain(self.found.albums())
             .chain(self.artists.albums())
@@ -1425,7 +1123,8 @@ impl Desktop {
         self.queue.card_cover(id, image);
         self.artists.card_cover(id, image);
         for line in self
-            .album_rows
+            .lists
+            .album_rows()
             .iter()
             .chain(self.found.album_rows())
             .chain(self.artists.album_rows())
@@ -1457,25 +1156,6 @@ impl Desktop {
                 },
                 |_, r| Msg::Play(r),
             );
-        }
-    }
-
-    /// Play random songs of the whole library (the server's, or the local one), as many as set.
-    pub fn shuffle_all(&mut self) {
-        let n = self.config.playback.random_songs.max(1);
-        match self.client() {
-            Some(c) if self.listing != Listing::Albums(AlbumList::Local) => {
-                self.ask(
-                    async move { c.get_random_songs(n, None).await.map_err(|e| e.to_string()) },
-                    |_, r| Msg::Play(r),
-                );
-            }
-            _ => {
-                let mut songs = self.library.songs(Order::Name);
-                songs.shuffle(&mut rand::rng());
-                songs.truncate(n as usize);
-                self.play(&songs, 0);
-            }
         }
     }
 
@@ -1543,18 +1223,10 @@ impl Desktop {
         }
     }
 
-    pub fn play_songs(&mut self, i: usize) {
-        self.play(&self.songs, i);
-    }
-
     pub fn play_next(&mut self, song: Option<ss::Child>) {
         if let Some(song) = song {
             self.enqueue(&[song], true);
         }
-    }
-
-    pub fn song(&self, i: usize) -> Option<ss::Child> {
-        self.songs.get(i).cloned()
     }
 
     /// Make the song `id` a favorite, or no longer, wherever it is listed.
@@ -1631,7 +1303,7 @@ impl Desktop {
     fn list(&self, source: Source) -> (&[ss::Child], &Rc<VecModel<SongRow>>) {
         match source {
             Source::Album => self.album.list(),
-            Source::Songs => (&self.songs, &self.songs_model),
+            Source::Songs => self.lists.list(),
             Source::Found => self.found.list(),
             Source::Artist => self.artists.list(),
             Source::Playlist => self.playlists.list(),
@@ -1643,7 +1315,7 @@ impl Desktop {
     fn lists_mut(&mut self) -> [SongListMut<'_>; 5] {
         [
             self.album.list_mut(),
-            (Some(&mut self.songs), &self.songs_model),
+            self.lists.list_mut(),
             self.found.list_mut(),
             self.artists.list_mut(),
             self.playlists.list_mut(),
@@ -2114,8 +1786,8 @@ impl Desktop {
         app.global::<Settings>().set_scanning(false);
         self.show_settings(&app);
         // The pages of the local library show it anew.
-        if self.server.is_none() || self.listing.local() {
-            self.open_listing(self.listing.clone());
+        if self.server.is_none() || self.lists.listing().local() {
+            self.open_listing(self.lists.listing().clone());
         }
     }
 }
@@ -2127,16 +1799,9 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     // make the window ask for a cover).
     let on = move || weak.clone();
     let lib = app.global::<Library>();
-    let w = on();
-    lib.on_show_list(move |list| with(&w, move |d| d.show_list(list)));
-    let w = on();
-    lib.on_show_decade(move |year| with(&w, move |d| d.show_decade(year)));
-    let w = on();
-    lib.on_show_songs(move || with(&w, |d| d.show_songs()));
+    lists::wire(app, &on);
     let w = on();
     lib.on_play_album(move |id| with(&w, move |d| d.play_album(&id)));
-    let w = on();
-    lib.on_shuffle_all(move || with(&w, |d| d.shuffle_all()));
     let w = on();
     lib.on_wants_cover(move |id| with(&w, move |d| d.wants_cover(&id)));
     let w = on();
@@ -2146,15 +1811,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     lib.on_album_keep(move || with(&w, |d| d.album_keep()));
     let w = on();
     lib.on_playlist_keep(move || with(&w, |d| d.playlist_keep()));
-    let w = on();
-    lib.on_songs_play(move |i| with(&w, move |d| d.play_songs(i as usize)));
-    let w = on();
-    lib.on_songs_star(move |i| with(&w, move |d| toggle_star(d, d.song(i as usize))));
-    let w = on();
-    lib.on_songs_next(move |i| with(&w, move |d| d.play_next(d.song(i as usize))));
     search::wire(app, &on);
-    let w = on();
-    lib.on_more(move || with(&w, |d| d.more()));
     let w = on();
     lib.on_retry(move || {
         with(&w, |d| {
@@ -2162,7 +1819,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
                 Some(View::Artists) => d.show_artists(),
                 Some(View::Genres) => d.show_genres(),
                 Some(View::Playlists) => d.show_playlists(),
-                _ => d.open_listing(d.listing.clone()),
+                _ => d.open_listing(d.lists.listing().clone()),
             }
         })
     });
@@ -2707,14 +2364,6 @@ fn gain(db: f32) -> String {
 fn step_gain(db: f32, by: i32) -> f32 {
     let steps = (db / GAIN_STEP_DB).round() + by as f32;
     (steps * GAIN_STEP_DB).clamp(*GAIN_DB.start(), *GAIN_DB.end())
-}
-
-/// The year it is, near enough for its decade.
-fn this_year() -> i32 {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    1970 + (secs / 31_556_952) as i32
 }
 
 /// The crossfade in [`CROSSFADE_SECS`] nearest to `secs`.
