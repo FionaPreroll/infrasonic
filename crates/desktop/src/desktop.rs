@@ -45,6 +45,7 @@ mod podcasts;
 mod presets;
 mod queue;
 mod radio;
+mod search;
 mod server_folders;
 mod shares;
 mod tags;
@@ -75,14 +76,6 @@ const SONG_LISTS: [Source; 5] = [
 
 /// A list's songs to change, if it has some, and its rows.
 type SongListMut<'a> = (Option<&'a mut Vec<ss::Child>>, &'a Rc<VecModel<SongRow>>);
-
-/// Where the search looks (LOC-search).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SearchIn {
-    Everywhere,
-    Server,
-    Local,
-}
 
 /// The output device that opens: the one chosen in the settings, `None` for the system's.
 pub type Device = Arc<Mutex<Option<String>>>;
@@ -115,8 +108,8 @@ pub enum Msg {
     Album(u64, Result<ss::Album, String>),
     /// For the artists and the genres.
     Artists(artists::ArtistsMsg),
-    /// What the server found.
-    Found(u64, Result<ss::SearchResult3, String>),
+    /// For the search.
+    Search(search::SearchMsg),
     /// Songs to play from the start.
     Play(Result<Vec<ss::Child>, String>),
     /// Files to play and folders to add to the library, handed to the player by the system.
@@ -208,7 +201,6 @@ struct Asked {
     connect: u64,
     list: u64,
     album: u64,
-    search: u64,
     scan: u64,
     form: u64,
     release: u64,
@@ -290,11 +282,8 @@ pub struct Desktop {
     keymap: Vec<Vec<keys::Combo>>,
     /// The list songs are picked in, and the song a range of them starts at.
     picked: Option<(Source, usize)>,
-    query: String,
-    found: ss::SearchResult3,
-    found_rows: Vec<Rc<VecModel<AlbumCard>>>,
-    found_lines: Rc<VecModel<AlbumRow>>,
-    found_songs: Rc<VecModel<SongRow>>,
+    /// The search: what is looked for and what was found.
+    found: search::Found,
     scanning: bool,
     /// A folder was added while the library was read: read it again afterwards.
     scan_again: bool,
@@ -401,11 +390,7 @@ impl Desktop {
             zoomed: None,
             clipboard: None,
             picked: None,
-            query: String::new(),
-            found: ss::SearchResult3::default(),
-            found_rows: Vec::new(),
-            found_lines: Rc::default(),
-            found_songs: Rc::default(),
+            found: search::Found::default(),
             scanning: false,
             scan_again: false,
             server_scanning: false,
@@ -434,10 +419,9 @@ impl Desktop {
         };
         let lib = app.global::<Library>();
         lib.set_album_rows(ModelRc::from(Rc::clone(&d.album_lines)));
-        lib.set_found_albums(ModelRc::from(Rc::clone(&d.found_lines)));
+        d.found.attach(&lib);
         lib.set_album_songs(ModelRc::from(Rc::clone(&d.album_songs)));
         lib.set_songs(ModelRc::from(Rc::clone(&d.songs_model)));
-        lib.set_found_songs(ModelRc::from(Rc::clone(&d.found_songs)));
         d.artists.attach(&lib);
         d.playlists.attach(&lib);
         app.global::<Queue>().set_next(d.queue.rows());
@@ -481,10 +465,7 @@ impl Desktop {
                 Err(e) => tracing::warn!("cannot open the album: {e}"),
             },
             Msg::Artists(m) => self.artists_msg(m),
-            Msg::Found(n, r) if n == self.asked.search => match r {
-                Ok(found) => self.show_found(found),
-                Err(e) => tracing::warn!("the server's search failed: {e}"),
-            },
+            Msg::Search(m) => self.search_msg(m),
             Msg::Play(Ok(songs)) => self.play(&songs, 0),
             Msg::Open(paths) => self.open_paths(paths),
             Msg::OpenNow(n) if n == self.asked.open => self.open_now(),
@@ -666,7 +647,8 @@ impl Desktop {
         self.show_servers(&app);
         self.show_nav();
         let view = lib.get_view();
-        self.search(&self.query.clone());
+        let query = self.found.query().to_string();
+        self.search(&query);
         let first = self.shown_lists()[0];
         self.show_list(first);
         match view {
@@ -1381,10 +1363,10 @@ impl Desktop {
     /// Cut the albums (and those found) into lines as wide as the grid.
     fn relayout(&mut self) {
         self.album_rows = self.rows(&self.albums);
-        self.found_rows = self.rows(&self.found.album);
+        let found_rows = self.rows(self.found.albums());
         let artist_rows = self.rows(self.artists.albums());
         self.album_lines.set_vec(lines(&self.album_rows));
-        self.found_lines.set_vec(lines(&self.found_rows));
+        self.found.set_album_rows(found_rows);
         self.artists.set_album_rows(artist_rows);
         self.lay_out_playlists();
         self.lay_out_podcasts();
@@ -1418,7 +1400,7 @@ impl Desktop {
         let Some(cover) = self
             .albums
             .iter()
-            .chain(&self.found.album)
+            .chain(self.found.albums())
             .chain(self.artists.albums())
             .chain(self.kept_album(id))
             .find(|a| a.id == id)
@@ -1457,7 +1439,7 @@ impl Desktop {
         let albums: Vec<&str> = self
             .albums
             .iter()
-            .chain(&self.found.album)
+            .chain(self.found.albums())
             .chain(self.artists.albums())
             .filter(|a| cover_id(a) == id)
             .map(|a| a.id.as_str())
@@ -1468,7 +1450,7 @@ impl Desktop {
         for line in self
             .album_rows
             .iter()
-            .chain(&self.found_rows)
+            .chain(self.found.album_rows())
             .chain(self.artists.album_rows())
         {
             for i in 0..line.row_count() {
@@ -1814,10 +1796,6 @@ impl Desktop {
         self.play(&self.songs, i);
     }
 
-    pub fn play_found(&mut self, i: usize) {
-        self.play(&self.found.song, i);
-    }
-
     pub fn play_next(&mut self, song: Option<ss::Child>) {
         if let Some(song) = song {
             self.enqueue(&[song], true);
@@ -1830,10 +1808,6 @@ impl Desktop {
 
     pub fn song(&self, i: usize) -> Option<ss::Child> {
         self.songs.get(i).cloned()
-    }
-
-    pub fn found_song(&self, i: usize) -> Option<ss::Child> {
-        self.found.song.get(i).cloned()
     }
 
     /// Make the song `id` a favorite, or no longer, wherever it is listed.
@@ -1853,66 +1827,6 @@ impl Desktop {
                     }
                 }
             }
-        }
-    }
-
-    /// Search the local library now, and the server, whose finds come first once it answers.
-    pub fn search(&mut self, query: &str) {
-        self.query = query.trim().to_string();
-        self.asked.search = 0;
-        self.show_found(ss::SearchResult3::default());
-        let local_only = self.search_scope() == SearchIn::Local;
-        if let (Some(c), false) = (self.client(), self.query.is_empty() || local_only) {
-            let q = self.query.clone();
-            self.asked.search = self.ask(
-                async move {
-                    let opts = ss::SearchOptions {
-                        artist_count: 0,
-                        album_count: 20,
-                        song_count: 50,
-                        ..ss::SearchOptions::default()
-                    };
-                    c.search3(&q, opts).await.map_err(|e| e.to_string())
-                },
-                Msg::Found,
-            );
-        }
-        if let Some(app) = self.ui() {
-            app.global::<Library>().set_view(View::Search);
-            app.global::<Player>().set_visualizer(false);
-        }
-    }
-
-    /// Show what the server found, then what the local library holds.
-    fn show_found(&mut self, mut found: ss::SearchResult3) {
-        if !self.query.is_empty() && self.search_scope() != SearchIn::Server {
-            let local = self.library.search(&self.query);
-            found.album.extend(local.album);
-            found.song.extend(local.song);
-        }
-        self.found = found;
-        let marks = self.marks();
-        self.found_songs.set_vec(
-            self.found
-                .song
-                .iter()
-                .enumerate()
-                .map(|(i, s)| song_row(s, (i + 1).to_string(), marks.of(&s.id)))
-                .collect::<Vec<_>>(),
-        );
-        self.found_rows = self.rows(&self.found.album);
-        self.found_lines.set_vec(lines(&self.found_rows));
-    }
-
-    /// Where the search looks: beside a server as chosen on the search page, else in the local music.
-    fn search_scope(&self) -> SearchIn {
-        let chosen = self
-            .ui()
-            .map_or(0, |app| app.global::<Library>().get_search_scope());
-        match (self.server.is_some(), chosen) {
-            (false, _) | (true, 2) => SearchIn::Local,
-            (true, 1) => SearchIn::Server,
-            _ => SearchIn::Everywhere,
         }
     }
 
@@ -1974,7 +1888,7 @@ impl Desktop {
                 &self.album_songs,
             ),
             Source::Songs => (&self.songs, &self.songs_model),
-            Source::Found => (&self.found.song, &self.found_songs),
+            Source::Found => self.found.list(),
             Source::Artist => self.artists.list(),
             Source::Playlist => self.playlists.list(),
             Source::Offline => self.singles(),
@@ -1986,7 +1900,7 @@ impl Desktop {
         [
             (self.album.as_mut().map(|a| &mut a.song), &self.album_songs),
             (Some(&mut self.songs), &self.songs_model),
-            (Some(&mut self.found.song), &self.found_songs),
+            self.found.list_mut(),
             self.artists.list_mut(),
             self.playlists.list_mut(),
         ]
@@ -2507,14 +2421,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     lib.on_songs_star(move |i| with(&w, move |d| toggle_star(d, d.song(i as usize))));
     let w = on();
     lib.on_songs_next(move |i| with(&w, move |d| d.play_next(d.song(i as usize))));
-    let w = on();
-    lib.on_search(move |q| with(&w, move |d| d.search(&q)));
-    let w = on();
-    lib.on_found_play(move |i| with(&w, move |d| d.play_found(i as usize)));
-    let w = on();
-    lib.on_found_star(move |i| with(&w, move |d| toggle_star(d, d.found_song(i as usize))));
-    let w = on();
-    lib.on_found_next(move |i| with(&w, move |d| d.play_next(d.found_song(i as usize))));
+    search::wire(app, &on);
     let w = on();
     lib.on_more(move || with(&w, |d| d.more()));
     let w = on();
