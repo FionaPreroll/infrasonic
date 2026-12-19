@@ -468,6 +468,8 @@ impl Infrasonic {
         port: u16,
         listener: Arc<dyn TvListener>,
     ) -> TvResult<u16> {
+        // From now on a TV, also once the receiver stopped: phones' items stay theirs.
+        self.is_tv.store(true, std::sync::atomic::Ordering::Relaxed);
         let host = Arc::new(TvHost {
             app: Arc::downgrade(&self),
             listener,
