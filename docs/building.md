@@ -54,8 +54,14 @@ scripts/android-sdk.sh       # SDK platform and build tools, the pinned NDK, Rus
 android/gradlew -p android :app:assembleGithubDebug -Pinfrasonic.abis=arm64-v8a
 ```
 
-It needs the Android SDK (`ANDROID_HOME`) and a JDK 21. `-Pinfrasonic.abis` builds the Rust
-library for fewer ABIs than the default `arm64-v8a,armeabi-v7a,x86_64`, which saves a lot of
+It needs a JDK 21 and the Android SDK where the build looks for it: `ANDROID_HOME`, else `sdk.dir`
+in `android/local.properties` (Android Studio writes it). Without either, `scripts/android-sdk.sh`
+uses `~/android-sdk`; then `export ANDROID_HOME=~/android-sdk`. On Linux it first fetches the
+SDK's command-line tools from Google (pinned by checksum) when the SDK has none; elsewhere it asks
+for Android Studio's SDK Manager. That is how a cloud session builds, lints and tests the app
+before a push: about 3 GB and two minutes, once. Only the emulator test stays with CI.
+
+`-Pinfrasonic.abis` builds the Rust library for fewer ABIs than the default `arm64-v8a,armeabi-v7a,x86_64`, which saves a lot of
 time. `android/build-rust.sh` builds the libraries and writes the Kotlin bindings; Gradle calls
 it. The two flavours are `github` (update check) and `store` (Google Play, F-Droid); debug builds
 are `io.github.fionapreroll.infrasonic.debug`.
