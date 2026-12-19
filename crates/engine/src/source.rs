@@ -650,6 +650,36 @@ mod tests {
     }
 
     #[test]
+    fn a_song_whose_file_fails_midway_reads_across_file_and_memory() {
+        let dir = tempfile::tempdir().expect("dir");
+        let (mut w, mut r) = files(&dir, true);
+        let body: Vec<u8> = (0..30_000u32).map(|i| (i % 251) as u8).collect();
+        assert!(w.push(&body[..10_000]));
+        // The disk is full from here on.
+        w.file = Some(File::open(dir.path().join("song.part")).expect("open"));
+        assert!(w.push(&body[10_000..20_000]));
+        assert!(w.push(&body[20_000..]));
+        w.finish();
+        let mut got = Vec::new();
+        r.read_to_end(&mut got).expect("read");
+        assert!(got == body, "{} bytes, not the same", got.len());
+        assert_eq!(r.shared.state.lock().in_file, 10_000);
+        for at in [9_998, 0, 25_000, 10_000] {
+            r.seek(SeekFrom::Start(at)).expect("seek");
+            let mut b = [0u8; 4];
+            r.read_exact(&mut b).expect("read across");
+            assert_eq!(b[..], body[at as usize..at as usize + 4]);
+        }
+        assert_eq!(
+            std::fs::read(dir.path().join("song.part"))
+                .expect("file")
+                .len(),
+            10_000,
+            "the file stays short of the song"
+        );
+    }
+
+    #[test]
     fn a_file_pair_stops_at_its_limit() {
         let dir = tempfile::tempdir().expect("dir");
         let path = dir.path().join("song.part");
