@@ -244,19 +244,23 @@ component Song inherits HorizontalLayout {
 export component PlayerBar inherits Rectangle {
     height: 80px;
     background: Tokens.surface;
+    // Under 900 px the parts move closer, and under 760 px the volume is the button alone (the mouse wheel over
+    // it and the keys still set it), so that nothing is cut off at the window's edge.
+    property <bool> tight: self.width < 900px;
+    property <bool> tighter: self.width < 760px;
     Rectangle {
         y: 0;
         height: 1px;
         background: Tokens.line;
     }
     HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 20px;
-        spacing: 24px;
+        padding-left: root.tight ? 12px : 20px;
+        padding-right: root.tight ? 12px : 20px;
+        spacing: root.tight ? 12px : 24px;
         HorizontalLayout {
             horizontal-stretch: 1;
             min-width: 200px;
-            spacing: Tokens.space * 3;
+            spacing: root.tight ? Tokens.space : Tokens.space * 3;
             if Player.now.id != "": Song {
                 horizontal-stretch: 1;
             }
@@ -287,7 +291,7 @@ export component PlayerBar inherits Rectangle {
             spacing: Tokens.space;
             HorizontalLayout {
                 alignment: center;
-                spacing: Tokens.space * 2;
+                spacing: root.tight ? Tokens.space : Tokens.space * 2;
                 if !Player.live: IconButton {
                     icon: Icons.shuffle;
                     name: @tr("Shuffle the queue");
@@ -430,8 +434,8 @@ export component PlayerBar inherits Rectangle {
                         y: (parent.height - self.height) / 2;
                         clicked => { Player.set-volume(Player.volume == 0 ? 1 : 0); }
                     }
-                    Slider {
-                        width: 96px;
+                    if !root.tighter: Slider {
+                        width: root.tight ? 64px : 96px;
                         y: (parent.height - self.height) / 2;
                         name: @tr("Volume");
                         value: Player.volume;

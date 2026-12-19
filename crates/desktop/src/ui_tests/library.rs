@@ -183,6 +183,17 @@ fn the_album_page_and_songs() {
         playing.state = PlayState::Playing;
         screen.desktop.borrow_mut().follow(&playing);
         screen.shoot("songs-medium", 800, 1000);
+        // The player bar ends inside the window: nothing of it reaches the right edge, with the volume's slider
+        // and, in a narrower window, with its button alone.
+        for width in [800, 700] {
+            let pixels = screen.settle(width, 1000);
+            let at = |x: u32, y: u32| pixels[(y * width + x) as usize];
+            let ground = at(width - 4, 996);
+            assert!(
+                (926..996).all(|y| at(width - 4, y) == ground),
+                "the player bar is cut off at {width} px"
+            );
+        }
         // The local songs are by title: the letters at the right begin where their first song is.
         let jumps: Vec<_> = lib.get_song_jumps().iter().collect();
         assert!(jumps.len() > 1, "{} letters", jumps.len());
