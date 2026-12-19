@@ -1,16 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! The server's internet radio (LIB-radio): its stations, to play, add, change and remove. A station plays as a track
-//! of its own ([`infrasonic_core::RADIO_PREFIX`]), streamed straight from where it broadcasts.
+//! of its own ([`infrasonic_core::RADIO_PREFIX`]), streamed straight from where it broadcasts. Its state is its own:
+//! nothing outside this module reaches its fields.
 
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 
 use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 use infrasonic_core::engine::Command;
 
-use super::{Desktop, Msg};
-use crate::ui::{Library, Player, Radio, StationLine, View};
+use super::{Desktop, Msg, with};
+use crate::ui::{App, Library, Player, Radio, StationLine, View};
+
+/// What comes back to the radio page.
+#[derive(Debug)]
+pub enum RadioMsg {
+    /// The server's stations.
+    Stations(u64, Result<Vec<ss::InternetRadioStation>, String>),
+    /// A station was added, changed or removed.
+    Changed(Result<(), String>),
+}
 
 /// The stations as the server sent them, and their lines.
 #[derive(Default)]
@@ -19,7 +30,35 @@ pub struct Stations {
     lines: Rc<VecModel<StationLine>>,
 }
 
+/// The radio page's callbacks.
+pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
+    let radio = app.global::<Radio>();
+    let w = on();
+    radio.on_show(move || with(&w, |d| d.show_radio()));
+    let w = on();
+    radio.on_play(move |id| with(&w, move |d| d.play_station(&id)));
+    let w = on();
+    radio.on_add(move || with(&w, |d| d.add_station()));
+    let w = on();
+    radio.on_edit(move |id| with(&w, move |d| d.edit_station(&id)));
+    let w = on();
+    radio.on_remove(move |id| with(&w, move |d| d.remove_station(&id)));
+    let w = on();
+    radio.on_open_home(move |id| with(&w, move |d| d.open_station_home(&id)));
+    let w = on();
+    radio.on_save(move |name, stream| with(&w, move |d| d.save_station(&name, &stream)));
+}
+
 impl Desktop {
+    pub(super) fn radio_msg(&mut self, msg: RadioMsg) {
+        match msg {
+            RadioMsg::Stations(n, r) if n == self.asked.list => self.stations_came(r),
+            RadioMsg::Changed(r) => self.stations_changed(r),
+            // An answer to a question asked again since.
+            RadioMsg::Stations(..) => {}
+        }
+    }
+
     /// The server's stations, asked again; those known stay until it answers.
     pub fn show_radio(&mut self) {
         let Some(c) = self.client() else { return };
@@ -34,11 +73,11 @@ impl Desktop {
                     .await
                     .map_err(|e| e.to_string())
             },
-            Msg::Stations,
+            |n, r| Msg::Radio(RadioMsg::Stations(n, r)),
         );
     }
 
-    pub(super) fn stations_came(&mut self, r: Result<Vec<ss::InternetRadioStation>, String>) {
+    fn stations_came(&mut self, r: Result<Vec<ss::InternetRadioStation>, String>) {
         self.stations.list = self.answer(r);
         self.show_stations();
         if let Some(app) = self.ui() {
@@ -133,7 +172,7 @@ impl Desktop {
                 }
                 .map_err(|e| e.to_string())
             },
-            |_, r| Msg::StationsChanged(r),
+            |_, r| Msg::Radio(RadioMsg::Changed(r)),
         );
     }
 
@@ -148,11 +187,11 @@ impl Desktop {
                     .await
                     .map_err(|e| e.to_string())
             },
-            |_, r| Msg::StationsChanged(r),
+            |_, r| Msg::Radio(RadioMsg::Changed(r)),
         );
     }
 
-    pub(super) fn stations_changed(&mut self, r: Result<(), String>) {
+    fn stations_changed(&mut self, r: Result<(), String>) {
         let Some(app) = self.ui() else { return };
         let radio = app.global::<Radio>();
         match r {

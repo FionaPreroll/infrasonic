@@ -117,8 +117,8 @@ pub enum Msg {
     Tags(tags::TagsMsg),
     /// For the server's folders.
     ServerFolders(server_folders::ServerFoldersMsg),
-    Stations(u64, Result<Vec<ss::InternetRadioStation>, String>),
-    StationsChanged(Result<(), String>),
+    /// For the radio page.
+    Radio(radio::RadioMsg),
     Shares(u64, Result<Vec<ss::Share>, String>),
     Shared(Result<ss::Share, String>),
     Podcasts(
@@ -348,8 +348,7 @@ impl Desktop {
             Msg::Bookmarks(n, r) if n == self.asked.list => self.bookmarks(r),
             Msg::Tags(m) => self.tags_msg(m),
             Msg::ServerFolders(m) => self.server_folders_msg(m),
-            Msg::Stations(n, r) if n == self.asked.list => self.stations_came(r),
-            Msg::StationsChanged(r) => self.stations_changed(r),
+            Msg::Radio(m) => self.radio_msg(m),
             Msg::Shares(n, r) if n == self.asked.list => self.shares_came(r),
             Msg::Shared(r) => self.shared(r),
             Msg::Podcasts(n, r) if n == self.asked.list => self.podcasts_came(r),
@@ -1302,21 +1301,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     songs_global.on_share_album(move || with(&w, |d| d.share_album()));
     let w = on();
     songs_global.on_share_playlist(move || with(&w, |d| d.share_playlist()));
-    let radio = app.global::<Radio>();
-    let w = on();
-    radio.on_show(move || with(&w, |d| d.show_radio()));
-    let w = on();
-    radio.on_play(move |id| with(&w, move |d| d.play_station(&id)));
-    let w = on();
-    radio.on_add(move || with(&w, |d| d.add_station()));
-    let w = on();
-    radio.on_edit(move |id| with(&w, move |d| d.edit_station(&id)));
-    let w = on();
-    radio.on_remove(move |id| with(&w, move |d| d.remove_station(&id)));
-    let w = on();
-    radio.on_open_home(move |id| with(&w, move |d| d.open_station_home(&id)));
-    let w = on();
-    radio.on_save(move |name, stream| with(&w, move |d| d.save_station(&name, &stream)));
+    radio::wire(app, &on);
     let podcasts = app.global::<Podcasts>();
     let w = on();
     podcasts.on_show(move || with(&w, |d| d.show_podcasts()));
