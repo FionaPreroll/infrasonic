@@ -15,6 +15,7 @@ use infrasonic_core::settings::choices::{BIT_RATES, CACHE_MB, PRELOAD_SONGS};
 use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 
+use super::settings::nearest;
 use super::{Desktop, Msg, SONG_LISTS, lines, song_row, toggle_star, with};
 use crate::ui::{
     AlbumCard, AlbumRow, App, Ask, Group, KeptPlaylist, Library, Offline, OfflineLoad, Settings,
@@ -814,9 +815,9 @@ impl Desktop {
         s.set_auto_favorites(o.auto_favorites);
         s.set_keep_quality(match o.download_bit_rate {
             None => 0,
-            Some(kbps) => 1 + super::nearest(&BIT_RATES, kbps) as i32,
+            Some(kbps) => 1 + nearest(&BIT_RATES, kbps) as i32,
         });
-        s.set_preload(super::nearest(&PRELOAD_SONGS, self.config.playback.preload_songs) as i32);
+        s.set_preload(nearest(&PRELOAD_SONGS, self.config.playback.preload_songs) as i32);
         let cache = (0..CACHE_MB.len()).min_by_key(|&i| CACHE_MB[i].abs_diff(o.cache_mb));
         s.set_cache(cache.unwrap_or(0) as i32);
     }

@@ -23,6 +23,7 @@ use slint::{
 };
 
 use super::Desktop;
+use super::settings::nearest;
 use crate::battery::Level;
 use crate::ui::{Ask, Library, Player, PresetRow, PresetSource, Vis as VisUi, VisSetting};
 
@@ -649,14 +650,14 @@ impl Desktop {
         let ui = app.global::<VisUi>();
         let v = &self.config.visualizer;
         let index = |i: usize| i32::try_from(i).unwrap_or(0);
-        ui.set_change(index(super::nearest(&CHANGE, v.seconds)));
+        ui.set_change(index(nearest(&CHANGE, v.seconds)));
         ui.set_blend(index(v.blend as usize));
         ui.set_new_on_song(v.new_on_song);
         ui.set_scenes_in_all(v.scenes_in_all);
         ui.set_rate(if v.fps == 0 {
             0
         } else {
-            index(super::nearest(&RATES, v.fps) + 1)
+            index(nearest(&RATES, v.fps) + 1)
         });
         ui.set_hd(v.hd);
         ui.set_show_fps(v.show_fps);
@@ -664,7 +665,7 @@ impl Desktop {
         ui.set_delay(index(v.delay_ms as usize));
         ui.set_timeout(i32::from(v.timeout));
         let timeouts = TIMEOUTS.map(u32::from);
-        ui.set_timeout_choice(index(super::nearest(&timeouts, u32::from(v.timeout))));
+        ui.set_timeout_choice(index(nearest(&timeouts, u32::from(v.timeout))));
         ui.set_title_shown(match v.screen_title {
             Show::Always => 0,
             Show::Sometimes => 1,
