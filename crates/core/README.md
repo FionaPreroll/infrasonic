@@ -1,8 +1,8 @@
 # infrasonic-core
 
-Application logic shared by the infrasonic players: configuration and server profiles, the
-settings every player shares, streaming from Subsonic into the engine, the local library,
-scrobbling, lyrics and play queue synchronisation. It ties
+Application logic shared by the infrasonic players: configuration and server profiles, the settings
+every player shares, streaming from Subsonic into the engine, the local library, a catalogue that
+finds an item wherever it is, scrobbling, lyrics and play queue synchronisation. It ties
 [infrasonic-subsonic](https://crates.io/crates/infrasonic-subsonic),
 [infrasonic-engine](https://crates.io/crates/infrasonic-engine) and
 [infrasonic-library](https://crates.io/crates/infrasonic-library) together.

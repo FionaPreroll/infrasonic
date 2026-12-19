@@ -35,10 +35,6 @@ pub enum SessionEvent {
     Error(String),
 }
 
-/// Limits for recursive directory expansion.
-const MAX_DEPTH: usize = 8;
-const MAX_SONGS: usize = 5000;
-
 /// A connected server plus the engine that plays from it.
 #[derive(Debug)]
 pub struct Session {
@@ -402,45 +398,16 @@ impl Session {
         }
     }
 
-    /// All songs below a directory, depth first, in server order.
+    /// All songs below a directory, depth first, in server order
+    /// ([`crate::catalogue::Catalogue::folder_songs`]).
     pub async fn directory_songs(&self, id: &str) -> Result<Vec<Child>, CoreError> {
-        let mut out = Vec::new();
-        let mut stack = vec![(id.to_string(), 0usize)];
-        let mut dirs_seen = std::collections::HashSet::new();
-        while let Some((dir, depth)) = stack.pop() {
-            if !dirs_seen.insert(dir.clone()) || depth > MAX_DEPTH {
-                continue;
-            }
-            let d = self.client.get_music_directory(&dir).await?;
-            let mut subdirs = Vec::new();
-            for c in d.child {
-                if c.is_dir {
-                    subdirs.push((c.id, depth + 1));
-                } else {
-                    out.push(c);
-                    if out.len() >= MAX_SONGS {
-                        return Ok(out);
-                    }
-                }
-            }
-            // Reverse so that popping keeps the server order.
-            stack.extend(subdirs.into_iter().rev());
-        }
-        Ok(out)
+        Ok(crate::catalogue::server_folder_songs(&self.client, id).await?)
     }
 
-    /// All songs of an artist (ID3), album by album.
+    /// All songs of an artist (ID3), album by album
+    /// ([`crate::catalogue::Catalogue::artist_songs`]).
     pub async fn artist_songs(&self, artist_id: &str) -> Result<Vec<Child>, CoreError> {
-        let artist = self.client.get_artist(artist_id).await?;
-        let mut out = Vec::new();
-        for album in artist.album {
-            let a = self.client.get_album(&album.id).await?;
-            out.extend(a.song);
-            if out.len() >= MAX_SONGS {
-                break;
-            }
-        }
-        Ok(out)
+        Ok(crate::catalogue::server_artist_songs(&self.client, artist_id).await?)
     }
 
     /// Star or unstar an item. Returns the new state.
