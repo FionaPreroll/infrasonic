@@ -4,11 +4,13 @@
 //! A [`StreamWriter`] is fed by whoever downloads the audio (core uses an async HTTP client),
 //! the matching [`StreamReader`] implements `Read + Seek` for the decoder and blocks until the
 //! requested bytes have arrived. This keeps the engine independent of any HTTP stack or async
-//! runtime. Internet radio has no end: a [`LiveWriter`] and [`LiveReader`] keep only what is not
-//! read yet.
+//! runtime. The bytes are held in memory ([`stream_pair`]) or, where the song is being written
+//! into a cache anyway, in that file ([`file_pair`]). Internet radio has no end: a [`LiveWriter`]
+//! and [`LiveReader`] keep only what is not read yet.
 
 use std::collections::VecDeque;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom, Write as _};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -28,6 +30,11 @@ pub const MAX_STREAM_BYTES: u64 = if cfg!(target_pointer_width = "64") {
 
 #[derive(Debug, Default)]
 struct State {
+    /// Bytes arrived.
+    len: u64,
+    /// The first bytes, this many, are in the file; the reader reads them from there.
+    in_file: u64,
+    /// The bytes after those in the file.
     data: Vec<u8>,
     total: Option<u64>,
     done: bool,
@@ -46,18 +53,37 @@ struct Shared {
 /// Create a connected writer/reader pair. `expected_len` is the `Content-Length`, if known.
 /// The stream takes at most [`MAX_STREAM_BYTES`].
 pub fn stream_pair(expected_len: Option<u64>) -> (StreamWriter, StreamReader) {
-    pair(expected_len, MAX_STREAM_BYTES)
+    pair(expected_len, MAX_STREAM_BYTES, None)
 }
 
-fn pair(expected_len: Option<u64>, limit: u64) -> (StreamWriter, StreamReader) {
+/// Like [`stream_pair`], but the bytes go into `file`, an empty file open for writing, and the
+/// reader reads them back through `reader`, a second handle of the same file: a long song does
+/// not fill the memory. If writing fails (a full disk), the rest of the song is held in memory;
+/// the file then stays short of the song.
+pub fn file_pair(
+    file: File,
+    reader: File,
+    expected_len: Option<u64>,
+) -> (StreamWriter, StreamReader) {
+    pair(expected_len, MAX_STREAM_BYTES, Some((file, reader)))
+}
+
+fn pair(
+    expected_len: Option<u64>,
+    limit: u64,
+    files: Option<(File, File)>,
+) -> (StreamWriter, StreamReader) {
     let shared = Arc::new(Shared {
         limit,
         ..Shared::default()
     });
+    let (file, reader) = files.unzip();
     {
         let mut st = shared.state.lock();
         st.total = expected_len;
-        if let Some(n) = expected_len.and_then(|n| usize::try_from(n).ok()) {
+        if file.is_none()
+            && let Some(n) = expected_len.and_then(|n| usize::try_from(n).ok())
+        {
             st.data.reserve(n.min(256 * 1024 * 1024));
         }
     }
@@ -65,11 +91,13 @@ fn pair(expected_len: Option<u64>, limit: u64) -> (StreamWriter, StreamReader) {
         StreamWriter {
             shared: shared.clone(),
             finished: false,
+            file,
         },
         StreamReader {
             shared,
             pos: 0,
             timeout: STALL_TIMEOUT,
+            file: reader,
         },
     )
 }
@@ -79,6 +107,8 @@ fn pair(expected_len: Option<u64>, limit: u64) -> (StreamWriter, StreamReader) {
 pub struct StreamWriter {
     shared: Arc<Shared>,
     finished: bool,
+    /// Where the bytes go while writing works; see [`file_pair`].
+    file: Option<File>,
 }
 
 impl StreamWriter {
@@ -89,7 +119,7 @@ impl StreamWriter {
         if st.cancelled || st.done {
             return false;
         }
-        if st.data.len() as u64 + bytes.len() as u64 > self.shared.limit {
+        if st.len + bytes.len() as u64 > self.shared.limit {
             st.done = true;
             st.error = Some(format!(
                 "the song is larger than {} MB",
@@ -99,7 +129,22 @@ impl StreamWriter {
             self.shared.cond.notify_all();
             return false;
         }
-        st.data.extend_from_slice(bytes);
+        if let Some(mut file) = self.file.as_ref()
+            && st.in_file == st.len
+        {
+            // Written before the reader hears of it, without holding up the reader meanwhile.
+            drop(st);
+            let written = file.write_all(bytes);
+            st = self.shared.state.lock();
+            match written {
+                Ok(()) => st.in_file += bytes.len() as u64,
+                Err(e) => tracing::warn!("the song goes on in memory: {e}"),
+            }
+        }
+        if st.in_file < st.len + bytes.len() as u64 {
+            st.data.extend_from_slice(bytes);
+        }
+        st.len += bytes.len() as u64;
         drop(st);
         self.shared.cond.notify_all();
         true
@@ -118,7 +163,7 @@ impl StreamWriter {
 
     /// Number of bytes received so far.
     pub fn len(&self) -> usize {
-        self.shared.state.lock().data.len()
+        usize::try_from(self.shared.state.lock().len).unwrap_or(usize::MAX)
     }
 
     /// Whether no bytes have been received yet.
@@ -148,7 +193,7 @@ impl StreamWriter {
         }
         st.done = true;
         if error.is_none() {
-            st.total = Some(st.data.len() as u64);
+            st.total = Some(st.len);
         }
         st.error = error;
         drop(st);
@@ -168,6 +213,8 @@ pub struct StreamReader {
     shared: Arc<Shared>,
     pos: u64,
     timeout: Duration,
+    /// Where the first bytes are read from; see [`file_pair`].
+    file: Option<File>,
 }
 
 impl StreamReader {
@@ -186,7 +233,7 @@ impl StreamReader {
 
     /// Bytes received so far.
     pub fn available(&self) -> u64 {
-        self.shared.state.lock().data.len() as u64
+        self.shared.state.lock().len
     }
 
     /// Whether the download completed successfully.
@@ -210,9 +257,13 @@ impl Read for StreamReader {
         }
         let mut st = self.shared.state.lock();
         loop {
-            let len = st.data.len() as u64;
-            if self.pos < len {
-                let start = usize::try_from(self.pos).map_err(io::Error::other)?;
+            if self.pos < st.in_file {
+                let n = (st.in_file - self.pos).min(buf.len() as u64) as usize;
+                drop(st);
+                return self.read_file(&mut buf[..n]);
+            }
+            if self.pos < st.len {
+                let start = usize::try_from(self.pos - st.in_file).map_err(io::Error::other)?;
                 let n = buf.len().min(st.data.len() - start);
                 buf[..n].copy_from_slice(&st.data[start..start + n]);
                 self.pos += n as u64;
@@ -225,7 +276,7 @@ impl Read for StreamReader {
                 };
             }
             if self.shared.cond.wait_for(&mut st, self.timeout).timed_out()
-                && st.data.len() as u64 <= self.pos
+                && st.len <= self.pos
                 && !st.done
             {
                 return Err(io::Error::new(
@@ -234,6 +285,26 @@ impl Read for StreamReader {
                 ));
             }
         }
+    }
+}
+
+impl StreamReader {
+    /// Bytes at the position from the file, which holds them already.
+    fn read_file(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let file = self
+            .file
+            .as_mut()
+            .ok_or_else(|| io::Error::other("no file"))?;
+        file.seek(SeekFrom::Start(self.pos))?;
+        let n = file.read(buf)?;
+        if n == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the file is shorter than what was written",
+            ));
+        }
+        self.pos += n as u64;
+        Ok(n)
     }
 }
 
@@ -252,7 +323,7 @@ impl Seek for StreamReader {
                         ));
                     }
                 }
-                let total = st.total.unwrap_or(st.data.len() as u64);
+                let total = st.total.unwrap_or(st.len);
                 total.checked_add_signed(d)
             }
         };
@@ -478,7 +549,7 @@ mod tests {
 
     #[test]
     fn too_large_a_stream_fails_after_its_limit() {
-        let (w, mut r) = pair(None, 4);
+        let (w, mut r) = pair(None, 4, None);
         assert!(w.push(b"abc"));
         assert!(!w.push(b"de"), "beyond the limit the download stops");
         assert!(!w.push(b"f"));
@@ -512,6 +583,117 @@ mod tests {
     fn seek_before_start_is_error() {
         let mut r = StreamReader::from_bytes(vec![1, 2, 3]);
         assert!(r.seek(SeekFrom::Current(-1)).is_err());
+    }
+
+    /// A file pair over a new file in `dir`; `writable` false gives the writer a handle that
+    /// cannot write, as with a full disk.
+    fn files(dir: &tempfile::TempDir, writable: bool) -> (StreamWriter, StreamReader) {
+        let path = dir.path().join("song.part");
+        let file = File::create(&path).expect("create");
+        let file = if writable {
+            file
+        } else {
+            File::open(&path).expect("open")
+        };
+        file_pair(file, File::open(&path).expect("reopen"), None)
+    }
+
+    #[test]
+    fn a_file_pair_reads_from_the_file_and_keeps_nothing_in_memory() {
+        let dir = tempfile::tempdir().expect("dir");
+        let (w, mut r) = files(&dir, true);
+        let body: Vec<u8> = (0..100_000u32).map(|i| (i % 251) as u8).collect();
+        let sent = body.clone();
+        let t = std::thread::spawn(move || {
+            for chunk in sent.chunks(7_000) {
+                std::thread::sleep(Duration::from_millis(1));
+                assert!(w.push(chunk));
+            }
+            w.finish();
+        });
+        let mut got = Vec::new();
+        r.read_to_end(&mut got).expect("read");
+        t.join().expect("join");
+        assert!(got == body, "{} bytes, not the same", got.len());
+        assert!(r.shared.state.lock().data.is_empty(), "nothing in memory");
+        assert_eq!(r.byte_len(), Some(100_000));
+        assert_eq!(
+            std::fs::read(dir.path().join("song.part")).expect("file"),
+            body
+        );
+        // Back and forth, as a decoder seeks.
+        r.seek(SeekFrom::Start(500)).expect("seek");
+        let mut b = [0u8; 3];
+        r.read_exact(&mut b).expect("read");
+        assert_eq!(b, [body[500], body[501], body[502]]);
+        r.seek(SeekFrom::End(-1)).expect("seek");
+        r.read_exact(&mut b[..1]).expect("read");
+        assert_eq!(b[0], body[99_999]);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_written_leaves_the_rest_in_memory() {
+        let dir = tempfile::tempdir().expect("dir");
+        let (w, mut r) = files(&dir, false);
+        assert!(w.push(b"abc"));
+        assert!(w.push(b"def"));
+        w.finish();
+        let mut got = Vec::new();
+        r.read_to_end(&mut got).expect("read");
+        assert_eq!(got, b"abcdef");
+        assert!(
+            std::fs::read(dir.path().join("song.part"))
+                .expect("file")
+                .is_empty(),
+            "the file stays short of the song"
+        );
+    }
+
+    #[test]
+    fn a_song_whose_file_fails_midway_reads_across_file_and_memory() {
+        let dir = tempfile::tempdir().expect("dir");
+        let (mut w, mut r) = files(&dir, true);
+        let body: Vec<u8> = (0..30_000u32).map(|i| (i % 251) as u8).collect();
+        assert!(w.push(&body[..10_000]));
+        // The disk is full from here on.
+        w.file = Some(File::open(dir.path().join("song.part")).expect("open"));
+        assert!(w.push(&body[10_000..20_000]));
+        assert!(w.push(&body[20_000..]));
+        w.finish();
+        let mut got = Vec::new();
+        r.read_to_end(&mut got).expect("read");
+        assert!(got == body, "{} bytes, not the same", got.len());
+        assert_eq!(r.shared.state.lock().in_file, 10_000);
+        for at in [9_998, 0, 25_000, 10_000] {
+            r.seek(SeekFrom::Start(at)).expect("seek");
+            let mut b = [0u8; 4];
+            r.read_exact(&mut b).expect("read across");
+            assert_eq!(b[..], body[at as usize..at as usize + 4]);
+        }
+        assert_eq!(
+            std::fs::read(dir.path().join("song.part"))
+                .expect("file")
+                .len(),
+            10_000,
+            "the file stays short of the song"
+        );
+    }
+
+    #[test]
+    fn a_file_pair_stops_at_its_limit() {
+        let dir = tempfile::tempdir().expect("dir");
+        let path = dir.path().join("song.part");
+        let file = File::create(&path).expect("create");
+        let reader = File::open(&path).expect("open");
+        let (w, mut r) = pair(None, 4, Some((file, reader)));
+        assert!(w.push(b"abc"));
+        assert!(!w.push(b"de"));
+        drop(w);
+        let mut b = [0u8; 3];
+        r.read_exact(&mut b).expect("what fit");
+        let err = r.read(&mut b).expect_err("then the reason");
+        assert!(err.to_string().contains("larger than"), "{err}");
+        assert_eq!(std::fs::read(&path).expect("file"), b"abc");
     }
 
     #[test]

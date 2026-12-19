@@ -73,8 +73,11 @@ flowchart LR
 ```
 
 A `core::Session` joins a Subsonic client with the engine. The engine asks a source provider for
-each track's bytes; `core::http` streams them from the server, writing them into the cache as
-they come, or reads a cached, pinned or local file. While one track plays, the next is opened
+each track's bytes; `core::http` streams them from the server into the cache file, which the
+engine reads while it grows, or reads a cached, pinned or local file. A song being downloaded is
+held in memory where there is no cache file for it: in the web player, on a TV playing a phone's
+song, with the cache turned off, and while the same song is already being downloaded into the
+cache (by the next songs fetched ahead, or by an earlier play). While one track plays, the next is opened
 and written into the same output buffer, so transitions are gapless as far as the codecs allow.
 The engine is driven by `Command`s and reports through `Event`s and `Snapshot`s; the players
 never touch its threads.

@@ -7,16 +7,21 @@
 //! `<data dir>/pinned/<server>/` together with an `index.json` of their metadata, and are
 //! never evicted.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
-use infrasonic_engine::source::MAX_STREAM_BYTES;
+use infrasonic_engine::source::{MAX_STREAM_BYTES, StreamReader, StreamWriter, file_pair};
 use infrasonic_subsonic::Child;
 use parking_lot::Mutex;
+
+/// The partial files being written in this process. A player may make a second cache of the same
+/// folder (a new size while a song plays); a song it begins anew must not empty the file the
+/// first one plays from.
+static WRITING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
 
 /// Stable short key for a server and user, used as directory name.
 pub fn server_key(url: &str, username: &str) -> String {
@@ -149,14 +154,11 @@ impl AudioCache {
             .count()
     }
 
-    /// Claim a download, so that the same song is not fetched twice at once.
-    /// Returns `None` if it is already being downloaded.
+    /// Claim a download, so that the same song is not fetched twice at once, by this cache or
+    /// by another of the same folder in this process. Returns `None` if it is already being
+    /// downloaded.
     pub fn begin(self: &Arc<Self>, id: &str, variant: &str, pin: bool) -> Option<CacheWriter> {
         if !pin && !self.enabled() {
-            return None;
-        }
-        let key = format!("{}:{variant}:{pin}", safe_name(id));
-        if !self.inflight.lock().insert(key.clone()) {
             return None;
         }
         let (dir, target) = if pin {
@@ -167,11 +169,20 @@ impl AudioCache {
         // Named after the target, so that downloads of the song in other variants keep apart.
         let name = target.file_name().unwrap_or_default().to_string_lossy();
         let tmp = dir.join(format!(".{name}.{}.part", std::process::id()));
+        let key = format!("{}:{variant}:{pin}", safe_name(id));
+        if !self.inflight.lock().insert(key.clone()) {
+            return None;
+        }
+        if !WRITING.lock().insert(tmp.clone()) {
+            self.inflight.lock().remove(&key);
+            return None;
+        }
         let file = std::fs::create_dir_all(&dir)
             .and_then(|()| std::fs::File::create(&tmp))
             .map_err(|e| tracing::warn!("cache: cannot create {}: {e}", tmp.display()))
             .ok();
         let Some(file) = file else {
+            WRITING.lock().remove(&tmp);
             self.inflight.lock().remove(&key);
             return None;
         };
@@ -346,19 +357,37 @@ impl CacheWriter {
         true
     }
 
-    /// Move the complete file into place. `expected` is the Content-Length, if known.
+    /// The download as a source that plays while it arrives, from this file instead of memory:
+    /// the engine writes the file through the returned writer, [`CacheWriter::write`] is not
+    /// used. `None` if the file cannot be opened again for reading.
+    pub fn stream(&mut self) -> Option<(StreamWriter, StreamReader)> {
+        let file = self.file.as_ref()?.get_ref();
+        match (file.try_clone(), std::fs::File::open(&self.tmp)) {
+            (Ok(writer), Ok(reader)) => Some(file_pair(writer, reader, None)),
+            (Err(e), _) | (_, Err(e)) => {
+                tracing::warn!("cache: cannot read {}: {e}", self.tmp.display());
+                None
+            }
+        }
+    }
+
+    /// Move the complete file into place. `expected` is the length of the song, if known: a
+    /// file of another length is not kept.
     pub fn commit(mut self, expected: Option<u64>) -> Option<PathBuf> {
         let f = self.file.take()?;
-        if expected.is_some_and(|e| e != self.written) || self.written == 0 {
-            return None;
-        }
-        let ok = f
-            .into_inner()
-            .map_err(|e| e.into_error())
-            .and_then(|f| f.sync_all())
-            .and_then(|()| std::fs::rename(&self.tmp, &self.target));
+        let ok = f.into_inner().map_err(|e| e.into_error()).and_then(|f| {
+            // The file's own length: the engine may have written it (see `stream`).
+            let len = f.metadata()?.len();
+            if len == 0 || expected.is_some_and(|e| e != len) {
+                return Ok(false);
+            }
+            f.sync_all()?;
+            std::fs::rename(&self.tmp, &self.target)?;
+            Ok(true)
+        });
         match ok {
-            Ok(()) => {
+            Ok(false) => None,
+            Ok(true) => {
                 if !self.pin {
                     self.cache.evict();
                 }
@@ -376,6 +405,7 @@ impl Drop for CacheWriter {
     fn drop(&mut self) {
         self.file = None;
         let _ = std::fs::remove_file(&self.tmp);
+        WRITING.lock().remove(&self.tmp);
         self.cache.inflight.lock().remove(&self.key);
     }
 }
@@ -390,6 +420,23 @@ mod tests {
             title: format!("Song {id}"),
             ..Child::default()
         }
+    }
+
+    #[test]
+    fn a_second_cache_of_the_folder_leaves_a_song_being_written_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = Arc::new(AudioCache::new(dir.path(), dir.path(), "srv", 1 << 20));
+        // A player that makes the cache anew for a new size while a song plays.
+        let second = Arc::new(AudioCache::new(dir.path(), dir.path(), "srv", 2 << 20));
+        let mut w = first.begin("song", "raw", false).expect("claimed");
+        assert!(w.write(b"abc"));
+        assert!(second.begin("song", "raw", false).is_none());
+        assert!(
+            second.begin("song", "opus-128", false).is_some(),
+            "other variants"
+        );
+        drop(w);
+        assert!(second.begin("song", "raw", false).is_some());
     }
 
     #[test]
