@@ -248,200 +248,211 @@ export component PlayerBar inherits Rectangle {
     // it and the keys still set it), so that nothing is cut off at the window's edge.
     property <bool> tight: self.width < 900px;
     property <bool> tighter: self.width < 760px;
+    // The controls and the position stay centred on the bar, play in the middle, however long the song's title is:
+    // the song and the buttons at the right get the same room on either side, and a long title is cut short. The
+    // middle takes two fifths of the bar, at most 660 px; only when the buttons at the right would not fit beside it
+    // does it move left.
+    property <length> pad: root.tight ? 12px : 20px;
+    property <length> gap: root.tight ? 12px : 24px;
+    property <length> room: root.width - 2 * root.pad - 2 * root.gap;
+    property <length> middle-width: clamp(root.room - 2 * max(buttons.min-width, root.room * 0.3), middle.min-width, 660px);
+    property <length> middle-x: max(
+        root.pad + root.gap,
+        min((root.width - root.middle-width) / 2, root.width - root.pad - buttons.min-width - root.gap - root.middle-width));
     Rectangle {
         y: 0;
         height: 1px;
         background: Tokens.line;
     }
     HorizontalLayout {
-        padding-left: root.tight ? 12px : 20px;
-        padding-right: root.tight ? 12px : 20px;
-        spacing: root.tight ? 12px : 24px;
-        HorizontalLayout {
+        x: root.pad;
+        width: max(0px, root.middle-x - root.gap - root.pad);
+        height: root.height;
+        spacing: root.tight ? Tokens.space : Tokens.space * 3;
+        if Player.now.id != "": Song {
             horizontal-stretch: 1;
-            min-width: 200px;
-            spacing: root.tight ? Tokens.space : Tokens.space * 3;
-            if Player.now.id != "": Song {
-                horizontal-stretch: 1;
-            }
-            if Player.now.id != "" && !Player.live: IconButton {
-                icon: Icons.heart;
-                name: Player.now.starred ? @tr("Remove from favorites") : @tr("Add to favorites");
-                solid: Player.now.starred;
-                on: Player.now.starred;
-                y: (parent.height - self.height) / 2;
-                clicked => { Player.star(); }
-            }
-            if Player.now.id != "": more := IconButton {
-                icon: Icons.more;
-                name: @tr("More");
-                on: Comfort.menu;
-                y: (parent.height - self.height) / 2;
-                clicked => {
-                    Comfort.menu-x = self.absolute-position.x;
-                    Comfort.menu-y = self.absolute-position.y;
-                    Comfort.sub = 0;
-                    Comfort.menu = !Comfort.menu;
-                }
+        }
+        if Player.now.id != "" && !Player.live: IconButton {
+            icon: Icons.heart;
+            name: Player.now.starred ? @tr("Remove from favorites") : @tr("Add to favorites");
+            solid: Player.now.starred;
+            on: Player.now.starred;
+            y: (parent.height - self.height) / 2;
+            clicked => { Player.star(); }
+        }
+        if Player.now.id != "": more := IconButton {
+            icon: Icons.more;
+            name: @tr("More");
+            on: Comfort.menu;
+            y: (parent.height - self.height) / 2;
+            clicked => {
+                Comfort.menu-x = self.absolute-position.x;
+                Comfort.menu-y = self.absolute-position.y;
+                Comfort.sub = 0;
+                Comfort.menu = !Comfort.menu;
             }
         }
-        VerticalLayout {
-            horizontal-stretch: 2;
+    }
+    middle := VerticalLayout {
+        x: root.middle-x;
+        width: root.middle-width;
+        height: root.height;
+        alignment: center;
+        spacing: Tokens.space;
+        HorizontalLayout {
             alignment: center;
-            spacing: Tokens.space;
-            HorizontalLayout {
-                alignment: center;
-                spacing: root.tight ? Tokens.space : Tokens.space * 2;
-                if !Player.live: IconButton {
-                    icon: Icons.shuffle;
-                    name: @tr("Shuffle the queue");
-                    y: (parent.height - self.height) / 2;
-                    clicked => { Player.shuffle(); }
-                }
-                if !Player.live: IconButton {
-                    icon: Icons.previous;
-                    name: @tr("Previous");
-                    solid: true;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { Player.previous(); }
-                }
-                IconButton {
-                    icon: Player.playing ? Icons.pause : Icons.play;
-                    name: Player.playing ? @tr("Pause") : @tr("Play");
-                    solid: true;
-                    primary: true;
-                    clicked => { Player.toggle(); }
-                }
-                if !Player.live: IconButton {
-                    icon: Icons.next;
-                    name: @tr("Next");
-                    solid: true;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { Player.next(); }
-                }
-                if !Player.live: IconButton {
-                    icon: Player.repeat == Repeat.one ? Icons.repeat-one : Icons.repeat;
-                    name: Player.repeat == Repeat.off ? @tr("Repeat off") : Player.repeat == Repeat.all ? @tr("Repeat all") : @tr("Repeat song");
-                    on: Player.repeat != Repeat.off;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { Player.repeat-next(); }
-                }
+            spacing: root.tight ? Tokens.space : Tokens.space * 2;
+            if !Player.live: IconButton {
+                icon: Icons.shuffle;
+                name: @tr("Shuffle the queue");
+                y: (parent.height - self.height) / 2;
+                clicked => { Player.shuffle(); }
             }
-            if Player.live: Text {
-                height: 20px;
-                text: @tr("Live") + " · " + Player.position;
+            if !Player.live: IconButton {
+                icon: Icons.previous;
+                name: @tr("Previous");
+                solid: true;
+                y: (parent.height - self.height) / 2;
+                clicked => { Player.previous(); }
+            }
+            IconButton {
+                icon: Player.playing ? Icons.pause : Icons.play;
+                name: Player.playing ? @tr("Pause") : @tr("Play");
+                solid: true;
+                primary: true;
+                clicked => { Player.toggle(); }
+            }
+            if !Player.live: IconButton {
+                icon: Icons.next;
+                name: @tr("Next");
+                solid: true;
+                y: (parent.height - self.height) / 2;
+                clicked => { Player.next(); }
+            }
+            if !Player.live: IconButton {
+                icon: Player.repeat == Repeat.one ? Icons.repeat-one : Icons.repeat;
+                name: Player.repeat == Repeat.off ? @tr("Repeat off") : Player.repeat == Repeat.all ? @tr("Repeat all") : @tr("Repeat song");
+                on: Player.repeat != Repeat.off;
+                y: (parent.height - self.height) / 2;
+                clicked => { Player.repeat-next(); }
+            }
+        }
+        if Player.live: Text {
+            height: 20px;
+            text: @tr("Live") + " · " + Player.position;
+            color: Tokens.text-3;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        // Both times are as wide as the wider one, so that the slider stays centred under play.
+        if !Player.live: HorizontalLayout {
+            spacing: 10px;
+            position := Text {
+                width: max(32px, self.preferred-width, duration.preferred-width);
+                text: Player.position;
                 color: Tokens.text-3;
                 font-size: 12px;
-                horizontal-alignment: center;
+                horizontal-alignment: right;
                 vertical-alignment: center;
             }
-            if !Player.live: HorizontalLayout {
-                spacing: 10px;
-                Text {
-                    min-width: 32px;
-                    text: Player.position;
-                    color: Tokens.text-3;
-                    font-size: 12px;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
-                }
-                Slider {
-                    horizontal-stretch: 1;
-                    max-width: 560px;
-                    name: @tr("Position");
-                    value: Player.progress;
-                    moved(v) => { Player.seek(v); }
-                }
-                Text {
-                    min-width: 32px;
-                    text: Player.duration;
-                    color: Tokens.text-3;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                }
+            Slider {
+                horizontal-stretch: 1;
+                name: @tr("Position");
+                value: Player.progress;
+                moved(v) => { Player.seek(v); }
+            }
+            duration := Text {
+                width: position.width;
+                text: Player.duration;
+                color: Tokens.text-3;
+                font-size: 12px;
+                vertical-alignment: center;
             }
         }
-        HorizontalLayout {
-            horizontal-stretch: 1;
-            alignment: end;
-            spacing: Tokens.space;
-            if Comfort.speed-label() != "1×" && Comfort.speed-label() != "": Chip {
-                icon: Icons.speed;
-                text: Comfort.speed-label();
-                y: (parent.height - self.height) / 2;
-                clicked => {
-                    Comfort.menu-x = self.absolute-position.x - 240px;
-                    Comfort.menu-y = self.absolute-position.y;
-                    Comfort.sub = 1;
-                    Comfort.menu = true;
+    }
+    buttons := HorizontalLayout {
+        x: root.middle-x + root.middle-width + root.gap;
+        width: root.width - root.pad - self.x;
+        height: root.height;
+        alignment: end;
+        spacing: Tokens.space;
+        if Comfort.speed-label() != "1×" && Comfort.speed-label() != "": Chip {
+            icon: Icons.speed;
+            text: Comfort.speed-label();
+            y: (parent.height - self.height) / 2;
+            clicked => {
+                Comfort.menu-x = self.absolute-position.x - 240px;
+                Comfort.menu-y = self.absolute-position.y;
+                Comfort.sub = 1;
+                Comfort.menu = true;
+            }
+        }
+        if Comfort.sleep >= 0 || Comfort.sleep-end: Chip {
+            icon: Icons.sleep;
+            text: Comfort.sleep-label();
+            y: (parent.height - self.height) / 2;
+            clicked => {
+                Comfort.menu-x = self.absolute-position.x - 240px;
+                Comfort.menu-y = self.absolute-position.y;
+                Comfort.sub = 2;
+                Comfort.menu = true;
+            }
+        }
+        if (Comfort.speed-label() != "1×" && Comfort.speed-label() != "") || Comfort.sleep >= 0 || Comfort.sleep-end: Rectangle { width: 8px; }
+        IconButton {
+            icon: Icons.visualizer;
+            name: @tr("Visualizer");
+            on: Player.visualizer;
+            y: (parent.height - self.height) / 2;
+            clicked => { Player.visualizer = !Player.visualizer; }
+        }
+        IconButton {
+            icon: Icons.equalizer;
+            name: @tr("Equalizer");
+            on: Queue.panel == Panel.equalizer;
+            y: (parent.height - self.height) / 2;
+            clicked => { Queue.toggle(Panel.equalizer); }
+        }
+        IconButton {
+            icon: Icons.lyrics;
+            name: @tr("Lyrics");
+            on: Queue.panel == Panel.lyrics;
+            y: (parent.height - self.height) / 2;
+            clicked => { Queue.toggle(Panel.lyrics); }
+        }
+        IconButton {
+            icon: Icons.queue;
+            name: @tr("Queue");
+            on: Queue.panel == Panel.queue;
+            y: (parent.height - self.height) / 2;
+            clicked => { Queue.toggle(Panel.queue); }
+        }
+        // Over the mute button and the slider, the mouse wheel sets the volume: a twentieth a notch (60 px).
+        TouchArea {
+            width: volume.preferred-width;
+            scroll-event(e) => {
+                if e.delta-y == 0 {
+                    return reject;
                 }
+                Player.set-volume(clamp(Player.volume + e.delta-y / 1200px, 0, 1));
+                accept
             }
-            if Comfort.sleep >= 0 || Comfort.sleep-end: Chip {
-                icon: Icons.sleep;
-                text: Comfort.sleep-label();
-                y: (parent.height - self.height) / 2;
-                clicked => {
-                    Comfort.menu-x = self.absolute-position.x - 240px;
-                    Comfort.menu-y = self.absolute-position.y;
-                    Comfort.sub = 2;
-                    Comfort.menu = true;
+            volume := HorizontalLayout {
+                spacing: Tokens.space;
+                IconButton {
+                    icon: Player.volume == 0 ? Icons.muted : Icons.volume;
+                    name: Player.volume == 0 ? @tr("Unmute") : @tr("Mute");
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Player.set-volume(Player.volume == 0 ? 1 : 0); }
                 }
-            }
-            if (Comfort.speed-label() != "1×" && Comfort.speed-label() != "") || Comfort.sleep >= 0 || Comfort.sleep-end: Rectangle { width: 8px; }
-            IconButton {
-                icon: Icons.visualizer;
-                name: @tr("Visualizer");
-                on: Player.visualizer;
-                y: (parent.height - self.height) / 2;
-                clicked => { Player.visualizer = !Player.visualizer; }
-            }
-            IconButton {
-                icon: Icons.equalizer;
-                name: @tr("Equalizer");
-                on: Queue.panel == Panel.equalizer;
-                y: (parent.height - self.height) / 2;
-                clicked => { Queue.toggle(Panel.equalizer); }
-            }
-            IconButton {
-                icon: Icons.lyrics;
-                name: @tr("Lyrics");
-                on: Queue.panel == Panel.lyrics;
-                y: (parent.height - self.height) / 2;
-                clicked => { Queue.toggle(Panel.lyrics); }
-            }
-            IconButton {
-                icon: Icons.queue;
-                name: @tr("Queue");
-                on: Queue.panel == Panel.queue;
-                y: (parent.height - self.height) / 2;
-                clicked => { Queue.toggle(Panel.queue); }
-            }
-            // Over the mute button and the slider, the mouse wheel sets the volume: a twentieth a notch (60 px).
-            TouchArea {
-                width: volume.preferred-width;
-                scroll-event(e) => {
-                    if e.delta-y == 0 {
-                        return reject;
-                    }
-                    Player.set-volume(clamp(Player.volume + e.delta-y / 1200px, 0, 1));
-                    accept
-                }
-                volume := HorizontalLayout {
-                    spacing: Tokens.space;
-                    IconButton {
-                        icon: Player.volume == 0 ? Icons.muted : Icons.volume;
-                        name: Player.volume == 0 ? @tr("Unmute") : @tr("Mute");
-                        y: (parent.height - self.height) / 2;
-                        clicked => { Player.set-volume(Player.volume == 0 ? 1 : 0); }
-                    }
-                    if !root.tighter: Slider {
-                        width: root.tight ? 64px : 96px;
-                        y: (parent.height - self.height) / 2;
-                        name: @tr("Volume");
-                        value: Player.volume;
-                        fill: Tokens.text-2;
-                        moved(v) => { Player.set-volume(v); }
-                    }
+                if !root.tighter: Slider {
+                    width: root.tight ? 64px : 96px;
+                    y: (parent.height - self.height) / 2;
+                    name: @tr("Volume");
+                    value: Player.volume;
+                    fill: Tokens.text-2;
+                    moved(v) => { Player.set-volume(v); }
                 }
             }
         }

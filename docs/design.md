@@ -71,6 +71,8 @@ split, TVs are wide. The layout follows the width it has, not the kind of device
 - **Medium**, 600 to 1024 px: a rail with icons instead of the bottom bar, two columns where a list
   and its detail fit side by side.
 - **Expanded**, from 1024 px: the sidebar with names and album lists, the player bar at the bottom.
+- A player bar keeps play and the position in its middle: the song at the left and the buttons at
+  the right get the same room, and a long title ends in an ellipsis rather than pushing them aside.
 - Grids fill the width with covers of at least 160 px (desktop, web) or 140 px (phone) instead of a
   fixed number of columns. Text that does not fit ends in an ellipsis and shows in full on hover or
   focus.
