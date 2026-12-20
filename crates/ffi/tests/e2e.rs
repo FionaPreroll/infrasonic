@@ -296,8 +296,16 @@ fn pinned_songs_play_offline() {
         until("the cancelled run to let go of its song", || {
             a.download_queue().expect("queue").current.is_none()
         });
+        // A busy runner can hold this thread between starting the run and cancelling it, long
+        // enough for the run to download a song or more. Those are done; the song it was on
+        // when cancelled waits with the others, none failed.
         let q = a.download_queue().expect("queue");
-        assert_eq!(q.songs.len(), songs.len(), "{}", s.name);
+        assert_eq!(
+            (q.songs.len() + q.done as usize, q.failed),
+            (songs.len(), 0),
+            "{}",
+            s.name
+        );
         assert_eq!(
             block(a.run_downloads(true)),
             Ok(DownloadRun::Done),
