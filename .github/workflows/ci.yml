@@ -95,10 +95,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-2022]
+        os: [ubuntu-24.04, macos-latest, macos-15-intel, windows-2022]
         include:
           - { os: ubuntu-24.04, desktop: linux-x86_64 }
           - { os: macos-latest, desktop: macos-arm64 }
+          # GitHub's last image for Intel Macs. Only built and packaged: macOS is tested on Apple silicon.
+          - { os: macos-15-intel, desktop: macos-x86_64, build-only: true }
           - { os: windows-2022, desktop: windows-x86_64 }
     runs-on: ${{ matrix.os }}
     steps:
@@ -117,7 +119,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # End-to-end tests skip themselves here. On Linux the e2e job runs every test, with the
       # servers and coverage, so this job only builds there.
-      - if: runner.os != 'Linux'
+      - if: runner.os != 'Linux' && !matrix.build-only
         run: cargo test --workspace
       # The build, commit and date the desktop player shows in About and compares with desktop-latest's version.json.
       - name: Release build
@@ -533,10 +535,17 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ matrix.player }}-*-*
+          path: out
+          merge-multiple: true
       # Only when what goes into the player changed since the commit its release points at, so that the release
-      # tells of something new. Without the tag it counts as changed.
+      # tells of something new, or when the release lacks a package this run made (a new system). Without the tag
+      # it counts as changed.
       - id: changed
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ matrix.tag }}
         run: |
           changed=true
@@ -546,14 +555,14 @@ jobs:
               ':(exclude)crates/ffi' ':(exclude)crates/*/tests'; then
             changed=false
           fi
+          released=$(gh release view "$TAG" --json assets --jq '.assets[].name' -R "$GITHUB_REPOSITORY" 2>/dev/null || true)
+          missing=$(comm -23 <(find out -maxdepth 1 -type f -printf '%f\n' | sort) <(sort <<< "$released"))
+          if [ -n "$missing" ]; then
+            echo "Not in $TAG yet: ${missing//$'\n'/ }"
+            changed=true
+          fi
           echo "Released from $(git rev-parse --short "$TAG" 2>/dev/null || echo nothing), player changed: $changed"
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: steps.changed.outputs.changed == 'true'
-        with:
-          pattern: ${{ matrix.player }}-*-*
-          path: out
-          merge-multiple: true
       - name: Release
         if: steps.changed.outputs.changed == 'true'
         env:

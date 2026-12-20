@@ -38,12 +38,13 @@ as for the tests on macOS and Windows.
 ## Rolling builds
 
 Each is a GitHub release that is replaced, not a version. A job on `main` moves it once every
-other job is green and only when something that goes into that player changed since its tag.
+other job is green and only when something that goes into that player changed since its tag, or
+when the release lacks a package the run made, as for a newly added system.
 
 | Release | What | Made by |
 |---|---|---|
 | [`android-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/android-latest) | `infrasonic.apk`, the signed `github` build, and its `version.json`, which the app's update check reads. Its versionCode is 1000000 plus the number of commits, above every store build's. | jobs `android-release-apk` and `android-latest` |
-| [`desktop-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/desktop-latest) | The desktop player for Linux x86_64, macOS arm64 and Windows x86_64 (`scripts/desktop-package.sh`), with `version.json`, which Settings › About compares with its own build. | test jobs, then job `latest` |
+| [`desktop-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/desktop-latest) | The desktop player for Linux x86_64, macOS arm64 and x86_64 (Intel, built on `macos-15-intel` without running the tests) and Windows x86_64 (`scripts/desktop-package.sh`), with `version.json`, which Settings › About compares with its own build. | test jobs, then job `latest` |
 | [`terminal-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/terminal-latest) | The terminal player for the same systems (`scripts/terminal-package.sh`). | test jobs, then job `latest` |
 
 The release notes of `desktop-latest` and `terminal-latest` are in
