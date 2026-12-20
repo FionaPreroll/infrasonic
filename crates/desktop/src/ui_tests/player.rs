@@ -14,8 +14,8 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use super::{Fixture, Waves, with_test_music};
 use crate::desktop::Msg;
 use crate::ui::{
-    Ask, Comfort, EqPanel, Group, Library, Panel, Player, PresetRow, Queue, Settings, View, Vis,
-    VisSetting,
+    Ask, Comfort, EqPanel, Group, Library, Panel, Player, PresetRow, Queue, Settings, Tokens, View,
+    Vis, VisSetting,
 };
 use crate::{battery, visualizer};
 
@@ -132,6 +132,49 @@ fn queue_lyrics_equalizer_and_player_menu() {
         assert_eq!(comfort.get_sleep(), -1);
         screen.desktop.borrow_mut().set_eq_per_device(false);
         screen.desktop.borrow_mut().set_eq_on(false);
+
+        // Play and the position stay in the middle of the player bar, however long the song's title is.
+        let mut long = playing.clone();
+        if let Some(e) = &mut long.current {
+            e.track.title =
+                "Concerto No 5 in E flat major RV253 'La tempesta di mare' - I. (Allegro e) Presto"
+                    .into();
+            e.track.artist = "Antonio Vivaldi".into();
+            e.track.album =
+                "Il cimento dell'armonia e dell'inventione (Baroque Masterpieces)".into();
+        }
+        long.position = 4.0;
+        queue.set_panel(Panel::Closed);
+        screen.desktop.borrow_mut().follow(&long);
+        screen.shoot("player-bar-long-title", 1280, 800);
+        let text = ui.global::<Tokens>().get_text();
+        for width in [1280, 1000] {
+            let height = 800;
+            let pixels = screen.settle(width, height);
+            // From the bar's middle outwards, as far as the pixels have the colour of the text: near the top of play's
+            // circle, and along the position's slider, played to its end.
+            let reach = |y: u32| {
+                let lit = |x: u32| {
+                    let p = pixels[(y * width + x) as usize];
+                    (p.r, p.g, p.b) == (text.red(), text.green(), text.blue())
+                };
+                let middle = width / 2;
+                assert!(
+                    lit(middle),
+                    "nothing in the middle of the bar at {width} px, row {y}"
+                );
+                let left = (0..middle).rev().find(|x| !lit(*x)).unwrap_or(0);
+                let right = (middle..width).find(|x| !lit(*x)).unwrap_or(width);
+                (middle - left, right - middle)
+            };
+            for (what, y) in [("play", height - 70), ("the position", height - 16)] {
+                let (left, right) = reach(y);
+                assert!(
+                    left.abs_diff(right) <= 1,
+                    "{what} is not in the middle at {width} px: {left} px to the left, {right} px to the right"
+                );
+            }
+        }
     });
 }
 
