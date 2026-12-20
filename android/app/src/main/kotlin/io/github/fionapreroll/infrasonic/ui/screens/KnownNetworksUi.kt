@@ -39,6 +39,7 @@ import io.github.fionapreroll.infrasonic.R
 import io.github.fionapreroll.infrasonic.data.Graph
 import io.github.fionapreroll.infrasonic.remote.LocalNetwork
 import io.github.fionapreroll.infrasonic.remote.NameAccess
+import io.github.fionapreroll.infrasonic.remote.shownWifi
 import java.text.DateFormat
 import java.util.Date
 
@@ -53,7 +54,7 @@ internal fun MutableList<Setting>.knownNetworks() {
     val known by networks.known.collectAsState()
     val here by networks.here.collectAsState()
     known.forEach { network ->
-        row(network.name) {
+        row(shownWifi(network.name)) {
             val how = network.pairedWith?.let { stringResource(R.string.known_network_paired, it) }
                 ?: stringResource(R.string.known_network_allowed, DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(network.since)))
             val connected = here?.name == network.name
@@ -61,11 +62,11 @@ internal fun MutableList<Setting>.knownNetworks() {
                 leadingContent = {
                     Icon(Icons.Default.Wifi, null, tint = if (connected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 },
-                headlineContent = { Text(network.name) },
+                headlineContent = { Text(shownWifi(network.name)) },
                 supportingContent = { Text(if (connected) "$how · ${stringResource(R.string.known_network_connected)}" else how) },
                 trailingContent = {
                     IconButton(onClick = { Graph.tv.forgetNetwork(network.name) }) {
-                        Icon(Icons.Default.Close, stringResource(R.string.known_network_remove, network.name))
+                        Icon(Icons.Default.Close, stringResource(R.string.known_network_remove, shownWifi(network.name)))
                     }
                 },
             )
@@ -178,7 +179,7 @@ internal fun UnknownNetwork(here: LocalNetwork, onDeny: () -> Unit) {
     Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.unknown_network_title), style = MaterialTheme.typography.titleMedium)
         val name = here.name
-        Text(if (name != null) stringResource(R.string.unknown_network_named, name) else stringResource(R.string.unknown_network_unnamed))
+        Text(if (name != null) stringResource(R.string.unknown_network_named, shownWifi(name)) else stringResource(R.string.unknown_network_unnamed))
         Text(
             stringResource(R.string.unknown_network_hint),
             color = MaterialTheme.colorScheme.onSurfaceVariant,

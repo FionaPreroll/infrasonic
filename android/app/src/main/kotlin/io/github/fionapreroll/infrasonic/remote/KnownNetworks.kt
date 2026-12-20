@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.content.getSystemService
 import androidx.core.location.LocationManagerCompat
+import io.github.fionapreroll.infrasonic.core.shownName
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -382,3 +383,12 @@ internal fun wifiName(ssid: String?): String? {
     if (ssid == null || ssid == UNKNOWN_SSID || ssid.isBlank() || ssid == "\"\"") return null
     return if (ssid.length >= 2 && ssid.startsWith('"') && ssid.endsWith('"')) ssid.substring(1, ssid.length - 1) else ssid
 }
+
+/**
+ * A Wi-Fi's name as the app shows it: without the characters that hide themselves or turn the text around them,
+ * and cut to a name's length, by the core's rule for names from outside ([clean]). Anyone in range chooses a
+ * network's name. One with nothing left to see is shown as its bytes in hex digits, as Android does for a name
+ * that is no text. Networks are still told apart by the name as Android tells it ([wifiName]).
+ */
+internal fun shownWifi(name: String, clean: (String) -> String = ::shownName): String =
+    clean(name).ifBlank { name.toByteArray().joinToString("") { "%02x".format(it) } }

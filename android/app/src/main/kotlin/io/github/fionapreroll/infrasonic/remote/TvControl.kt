@@ -201,7 +201,7 @@ class TvControl(private val app: Context, private val core: Infrasonic, private 
     /** Why the phone does not talk to TVs where it is, as the user reads it. */
     private fun notAllowedHere(): String = when (val name = networks.here.value?.name) {
         null -> app.getString(if (networks.here.value == null) R.string.no_local_network else R.string.remote_network_not_allowed)
-        else -> app.getString(R.string.remote_unknown_network, name)
+        else -> app.getString(R.string.remote_unknown_network, shownWifi(name))
     }
 
     fun forget(tv: PairedTv) {
