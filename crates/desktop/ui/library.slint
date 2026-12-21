@@ -101,10 +101,12 @@ export global Page {
     out property <length> gap-y: 28px;
 }
 
-// A page's name in large type, how many it holds beside it.
+// A page's name in large type, how many it holds beside it. As high as a button, so that the name stays where it is
+// on every page, with buttons beside it or not, before and after they come.
 export component PageTitle inherits HorizontalLayout {
     in property <string> title;
     in property <string> count;
+    height: 40px;
     spacing: Tokens.space * 4;
     Text {
         text: root.title;
