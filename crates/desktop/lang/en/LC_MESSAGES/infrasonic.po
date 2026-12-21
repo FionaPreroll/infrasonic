@@ -58,6 +58,9 @@ msgstr "Add to playlist"
 msgid "Add to queue"
 msgstr "Add to queue"
 
+msgid "Added"
+msgstr "Added"
+
 msgid "Added to what the tags say."
 msgstr "Added to what the tags say."
 
@@ -187,6 +190,9 @@ msgstr "Before"
 msgid "Below 20 %"
 msgstr "Below 20 %"
 
+msgid "Bit rate"
+msgstr "Bit rate"
+
 msgid "Black"
 msgstr "Black"
 
@@ -276,6 +282,9 @@ msgstr "Collections"
 
 msgid "Colors"
 msgstr "Colors"
+
+msgid "Columns"
+msgstr "Columns"
 
 msgid "Commit"
 msgstr "Commit"
@@ -492,6 +501,9 @@ msgstr "For self-signed servers you run yourself. Only the one certificate seen 
 
 msgid "For this song"
 msgstr "For this song"
+
+msgid "Format"
+msgstr "Format"
 
 msgid "Format when converting"
 msgstr "Format when converting"
@@ -979,6 +991,9 @@ msgstr "Playlist menu"
 msgid "Playlists"
 msgstr "Playlists"
 
+msgid "Plays"
+msgstr "Plays"
+
 msgid "Plays from"
 msgstr "Plays from"
 
@@ -1159,6 +1174,9 @@ msgstr "Resume"
 msgid "Rock"
 msgstr "Rock"
 
+msgid "Sample rate"
+msgstr "Sample rate"
+
 msgid "Save"
 msgstr "Save"
 
@@ -1284,6 +1302,9 @@ msgstr "Similar artists"
 
 msgid "Single songs"
 msgstr "Single songs"
+
+msgid "Size"
+msgstr "Size"
 
 msgid "Skip"
 msgstr "Skip"
@@ -1440,6 +1461,12 @@ msgstr "Title"
 
 msgid "Title and cover"
 msgstr "Title and cover"
+
+msgid "Title and length always show. For every album page."
+msgstr "Title and length always show. For every album page."
+
+msgid "Title and length always show. For the lists of songs: Songs, Genres, Search, Artists."
+msgstr "Title and length always show. For the lists of songs: Songs, Genres, Search, Artists."
 
 msgid "Today"
 msgstr "Today"

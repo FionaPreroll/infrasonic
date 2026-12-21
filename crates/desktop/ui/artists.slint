@@ -6,7 +6,7 @@ import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
 import { Button, Cover, Icon, IconButton, Icons, Jump, JumpBar, Segmented } from "widgets.slint";
 export { Jump }
-import { AlbumRow, AlbumTile, Page, PageTitle, SongItem, SongRow, Source } from "library.slint";
+import { AlbumRow, AlbumTile, Page, PageTitle, SongHeads, SongItem, SongRow, Source } from "library.slint";
 
 export struct ArtistCard {
     id: string,
@@ -449,11 +449,16 @@ export component ArtistPage inherits Rectangle {
                     text: @tr("Top songs");
                 }
                 Rectangle { height: 8px; }
+                SongHeads {
+                    room: min(960px, root.width - 2 * root.pad);
+                }
                 for song[i] in root.songs: SongItem {
                     song: song;
                     source: Source.artist;
                     index: i;
                     with-artist: false;
+                    columns: true;
+                    room: min(960px, root.width - 2 * root.pad);
                     playing: song.id == root.playing;
                     play => { root.play-song(i); }
                     star => { root.star-song(i); }

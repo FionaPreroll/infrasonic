@@ -10,8 +10,8 @@
 use std::path::Path;
 
 use infrasonic_core::settings::{
-    Afterglow, Appearance, Language, MAX_BYTES, Navigation, Offline, OnOpen, Playback,
-    ReplayGainSetting, Scheme, ScopeView, Settings, Show, Shown, Theme, Troubleshooting,
+    Afterglow, Appearance, Column, Columns, Language, MAX_BYTES, Navigation, Offline, OnOpen,
+    Playback, ReplayGainSetting, Scheme, ScopeView, Settings, Show, Shown, Theme, Troubleshooting,
     Visualizer,
 };
 use serde::{Deserialize, Serialize};
@@ -65,6 +65,30 @@ pub struct Appearance {
     pub language: Language,
     pub dynamic_color: bool,
     pub navigation: Navigation,
+    pub columns: Columns,
+}
+
+/// The desktop player's columns (UI-columns); the app keeps them as they come.
+#[uniffi::remote(Record)]
+#[uniffi(name = "SettingsColumns")]
+pub struct Columns {
+    pub album: Vec<Column>,
+    pub songs: Vec<Column>,
+}
+
+#[uniffi::remote(Enum)]
+#[uniffi(name = "SettingsColumn")]
+pub enum Column {
+    Artist,
+    Album,
+    Year,
+    Genre,
+    Format,
+    BitRate,
+    SampleRate,
+    Plays,
+    Size,
+    Added,
 }
 
 #[uniffi::remote(Enum)]

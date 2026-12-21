@@ -111,6 +111,7 @@ Shared by every player (Settings › Playback).
 | `theme` | `"system"`, `"light"`, `"dark"` or `"black"`. | `"system"` |
 | `language` | `"en"`, `"de"` or `"auto"` (from the system). | `"auto"` |
 | `dynamic_color` | Colours from the wallpaper. Android only. | `false` |
+| `columns` | The columns lists of songs show besides number, title and length: `album = [...]` on the album page, `songs = [...]` in the other lists. Each of `"artist"`, `"album"`, `"year"`, `"genre"`, `"format"`, `"bit_rate"`, `"sample_rate"`, `"plays"`, `"size"`, `"added"`. Desktop only. Left out of the file while none are chosen. | none |
 | `navigation` | The sections and album lists in your order, each shown or not (Settings › Appearance), and with `albums_folded = true` the album lists folded away below Albums in the sidebar. Left out of the file while it is the default. | every one, shown |
 
 ## Terminal player only: `[ui]`

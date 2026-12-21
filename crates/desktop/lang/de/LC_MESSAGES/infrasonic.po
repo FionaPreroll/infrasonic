@@ -58,6 +58,9 @@ msgstr "Zur Playlist"
 msgid "Add to queue"
 msgstr "Zur Warteschlange"
 
+msgid "Added"
+msgstr "Hinzugefügt"
+
 msgid "Added to what the tags say."
 msgstr "Kommt zu dem dazu, was die Tags sagen."
 
@@ -187,6 +190,9 @@ msgstr "Bisher"
 msgid "Below 20 %"
 msgstr "Unter 20 %"
 
+msgid "Bit rate"
+msgstr "Bitrate"
+
 msgid "Black"
 msgstr "Schwarz"
 
@@ -276,6 +282,9 @@ msgstr "Sammlungen"
 
 msgid "Colors"
 msgstr "Farben"
+
+msgid "Columns"
+msgstr "Spalten"
 
 msgid "Commit"
 msgstr "Commit"
@@ -492,6 +501,9 @@ msgstr "Für selbst signierte Server, die du selbst betreibst. Nur das Zertifika
 
 msgid "For this song"
 msgstr "Für diesen Song"
+
+msgid "Format"
+msgstr "Format"
 
 msgid "Format when converting"
 msgstr "Format beim Umwandeln"
@@ -979,6 +991,9 @@ msgstr "Playlist-Menü"
 msgid "Playlists"
 msgstr "Playlists"
 
+msgid "Plays"
+msgstr "Wiedergaben"
+
 msgid "Plays from"
 msgstr "Spielt aus"
 
@@ -1159,6 +1174,9 @@ msgstr "Fortsetzen"
 msgid "Rock"
 msgstr "Rock"
 
+msgid "Sample rate"
+msgstr "Abtastrate"
+
 msgid "Save"
 msgstr "Speichern"
 
@@ -1284,6 +1302,9 @@ msgstr "Ähnliche Künstler"
 
 msgid "Single songs"
 msgstr "Einzelne Titel"
+
+msgid "Size"
+msgstr "Größe"
 
 msgid "Skip"
 msgstr "Überspringen"
@@ -1440,6 +1461,12 @@ msgstr "Titel"
 
 msgid "Title and cover"
 msgstr "Titel und Cover"
+
+msgid "Title and length always show. For every album page."
+msgstr "Titel und Dauer stehen immer da. Für jede Albumseite."
+
+msgid "Title and length always show. For the lists of songs: Songs, Genres, Search, Artists."
+msgstr "Titel und Dauer stehen immer da. Für die Listen von Titeln: Titel, Genres, Suche, Künstler."
 
 msgid "Today"
 msgstr "Heute"

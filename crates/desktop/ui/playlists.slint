@@ -540,7 +540,9 @@ export component PlaylistPage inherits Rectangle {
                 color: Tokens.text-2;
                 font-size: Tokens.size-body;
             }
-            if root.songs.length > 0: SongHeads { }
+            if root.songs.length > 0: SongHeads {
+                columns: false;
+            }
             // The row moved is drawn over the others.
             for song[i] in root.songs: Rectangle {
                 height: Rows.height;

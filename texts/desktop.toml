@@ -51,6 +51,21 @@ copy = ["Copy", "Kopieren"]
 copied = ["Copied", "Kopiert"]
 save_cover = ["Save …", "Speichern …"]
 close_cover = ["Close", "Schließen"]
+columns = ["Columns", "Spalten"]
+format_column = ["Format", "Format"]
+bit_rate = ["Bit rate", "Bitrate"]
+sample_rate = ["Sample rate", "Abtastrate"]
+plays = ["Plays", "Wiedergaben"]
+size = ["Size", "Größe"]
+added = ["Added", "Hinzugefügt"]
+columns_album = [
+    "Title and length always show. For every album page.",
+    "Titel und Dauer stehen immer da. Für jede Albumseite.",
+]
+columns_songs = [
+    "Title and length always show. For the lists of songs: Songs, Genres, Search, Artists.",
+    "Titel und Dauer stehen immer da. Für die Listen von Titeln: Titel, Genres, Suche, Künstler.",
+]
 
 [panel]
 queue = ["Queue", "Warteschlange"]

@@ -283,7 +283,15 @@ impl Desktop {
         let by_title = *self.lists.listing() == Listing::LocalSongs
             || (*self.lists.listing() == Listing::Songs && self.server.is_none());
         let jumps = if by_title {
-            let line = app.global::<SongSizes>().get_line();
+            // Without the artist under the title (in its column instead), a song's line is lower.
+            let sizes = app.global::<SongSizes>();
+            let artist_column = (self.config.appearance.columns.songs)
+                .contains(&infrasonic_core::settings::Column::Artist);
+            let line = if artist_column {
+                sizes.get_short_line()
+            } else {
+                sizes.get_line()
+            };
             jumps(self.lists.list().0.iter().map(|s| s.title.as_str()), line)
         } else {
             Vec::new()
