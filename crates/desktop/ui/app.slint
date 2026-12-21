@@ -8,8 +8,8 @@ export { Tokens }
 import "../assets/figtree.ttf";
 import { Button, Find, Icon, IconButton, Icons, NavItem, SearchField, Segmented, SubItem, Tab } from "widgets.slint";
 export { Find }
-import { AlbumCard, AlbumGrid, AlbumInfo, AlbumPage, CoverView, AlbumRow, Page, PageTitle, Pick, PlaylistChoice, SearchPage, SongList, SongMenu, SongRow, Songs, Source } from "library.slint";
-export { AlbumCard, AlbumInfo, AlbumRow, SongRow }
+import { AlbumCard, AlbumGrid, AlbumInfo, AlbumPage, CoverView, AlbumRow, Links, Page, PageTitle, Pick, PlaylistChoice, SearchPage, SongList, SongMenu, SongRow, Songs, Source } from "library.slint";
+export { AlbumCard, AlbumInfo, AlbumRow, Links, SongRow }
 import { MiniPlayer, NowPlaying, Player, PlayerBar, Repeat, UnplayableNote } from "player.slint";
 export { NowPlaying, Player, Repeat }
 import { Panel, Queue, QueueRow, SidePanel } from "panel.slint";
@@ -76,6 +76,8 @@ export global Library {
     in property <AlbumInfo> album;
     in property <[SongRow]> album-songs;
     in-out property <View> album-from;
+    // The view the artist page was opened from: its artists, or a link to the artist elsewhere.
+    in-out property <View> artist-from: View.artists;
     in property <[SongRow]> songs;
     in-out property <string> query;
     in property <[AlbumRow]> found-albums;
@@ -215,6 +217,11 @@ export global Library {
 
     public pure function list-name(list: AlbumList) -> string {
         return NavNames.list(list);
+    }
+
+    // The name of the page `v`, for the link back to it.
+    public pure function back-name(v: View) -> string {
+        return v == View.search ? @tr("Search") : v == View.offline ? @tr("Offline") : v == View.songs ? @tr("Songs") : v == View.artist ? Names.artist(Library.artist.name, Library.artist.kind) : v == View.album ? Library.album.title : v == View.genre ? Library.genre : v == View.artists ? @tr("Artists") : v == View.genres ? @tr("Genres") : v == View.playlists ? @tr("Playlists") : v == View.playlist ? Library.playlist.name : v == View.settings ? @tr("Settings") : Library.list-name(Library.list);
     }
 }
 
@@ -1125,7 +1132,7 @@ export component App inherits Window {
                     songs: Library.album-songs;
                     playing: Library.playing;
                     pad: root.pad;
-                    back-to: Library.album-from == View.search ? @tr("Search") : Library.album-from == View.offline ? @tr("Offline") : Library.album-from == View.songs ? @tr("Songs") : Library.album-from == View.artist ? Names.artist(Library.artist.name, Library.artist.kind) : Library.album-from == View.genre ? Library.genre : Library.album-from == View.artists ? @tr("Artists") : Library.album-from == View.genres ? @tr("Genres") : Library.album-from == View.playlists ? @tr("Playlists") : Library.album-from == View.playlist ? Library.playlist.name : Library.album-from == View.settings ? @tr("Settings") : Library.list-name(Library.list);
+                    back-to: Library.back-name(Library.album-from);
                     back => { Library.view = Library.album-from; }
                     play(i) => { Library.album-play(i); }
                     shuffle => { Library.album-shuffle(); }
@@ -1174,7 +1181,14 @@ export component App inherits Window {
                     playing: Library.playing;
                     pad: root.pad;
                     tile: root.tile;
-                    back => { Library.artists-back(); }
+                    back-to: Library.back-name(Library.artist-from);
+                    back => {
+                        if Library.artist-from == View.artists {
+                            Library.artists-back();
+                        } else {
+                            Library.view = Library.artist-from;
+                        }
+                    }
                     play => { Library.artist-play(); }
                     shuffle => { Library.artist-shuffle(); }
                     star => { Library.artist-star(); }

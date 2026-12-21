@@ -58,6 +58,8 @@ in a side panel at the player.
 ## Behaviour
 
 - **UX-back**: going back restores a list as it was left: scroll position and every loaded item.
+- **UX-links**: names are links: an album's opens the album, an artist's the artist's page, and
+  going back from there leads to where it was opened.
 - **UX-paging**: lists load more while scrolling; no "Load more" button.
 - **UX-focus**: opening a page with a remote or the keyboard moves the focus into its content, not
   into the menu.

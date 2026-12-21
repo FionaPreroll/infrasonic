@@ -326,6 +326,8 @@ export component ArtistPage inherits Rectangle {
     in property <string> playing;
     in property <length> pad;
     in property <length> tile;
+    // The page it goes back to.
+    in property <string> back-to;
     callback back;
     callback play;
     callback shuffle;
@@ -348,7 +350,7 @@ export component ArtistPage inherits Rectangle {
             padding-bottom: 40px;
             alignment: start;
             BackLink {
-                to: @tr("Artists");
+                to: root.back-to;
                 clicked => { root.back(); }
             }
             Rectangle { height: 12px; }

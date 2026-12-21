@@ -4,8 +4,8 @@
 
 import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
-import { Button, Cover, Icon, IconButton, Icons, MenuLine, Switch } from "widgets.slint";
-import { AlbumTile, Page, PageTitle, Pick, Playing, SongHeads, SongRow, Songs, Source } from "library.slint";
+import { Button, Cover, Icon, IconButton, Icons, Link, MenuLine, Switch } from "widgets.slint";
+import { AlbumTile, Links, Page, PageTitle, Pick, Playing, SongHeads, SongRow, Songs, Source } from "library.slint";
 import { BackLink } from "artists.slint";
 
 // An open playlist: what it holds, whose it is and whether this user may change it.
@@ -285,11 +285,16 @@ component PlaylistSong inherits Rectangle {
                         font-weight: root.playing ? 600 : 400;
                         overflow: elide;
                     }
-                    Text {
-                        text: root.song.artist;
-                        color: Tokens.text-2;
-                        font-size: Tokens.size-meta;
-                        overflow: elide;
+                    HorizontalLayout {
+                        Link {
+                            text: root.song.artist;
+                            enabled: root.song.artist-id != "";
+                            color: self.hovered ? Tokens.text : Tokens.text-2;
+                            font-size: Tokens.size-meta;
+                            horizontal-stretch: 1;
+                            clicked => { Links.artist(root.song.artist-id); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
                     }
                 }
                 if touch.has-hover: HorizontalLayout {
