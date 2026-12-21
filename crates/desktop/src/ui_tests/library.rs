@@ -163,7 +163,7 @@ fn page_titles_stand_level() {
     });
 }
 
-/// An album's page with its cover, a song's actions on hover, the album in the player bar as a link, the player's
+/// An album's page with its cover, its artist and the albums' names as links, a song's actions on hover, the album in the player bar as a link, the player's
 /// song picked on its album and lit up in the queue, the cover as large as it is, and all songs with their letters.
 #[test]
 fn the_album_page_and_songs() {
@@ -189,6 +189,53 @@ fn the_album_page_and_songs() {
         screen.shoot("album", 1280, 800);
         assert!(lib.get_album().cover.size().width > 0, "the album's cover");
         screen.shoot("album-compact", 390, 844);
+
+        // The album's artist opens the artist's page, which leads back to the album; a tile's title opens its
+        // album, its artist the artist.
+        let click = |x: f32, y: f32| {
+            let position = slint::LogicalPosition::new(x, y);
+            let button = slint::platform::PointerEventButton::Left;
+            for event in [
+                slint::platform::WindowEvent::PointerPressed { position, button },
+                slint::platform::WindowEvent::PointerReleased { position, button },
+            ] {
+                ui.window().dispatch_event(event);
+            }
+        };
+        screen.settle(1280, 800);
+        click(563.0, 188.0);
+        screen.settle(1280, 800);
+        assert_eq!(lib.get_view(), View::Artist);
+        assert_eq!(lib.get_artist().name, "Ada Sine");
+        assert_eq!(lib.get_artist_from(), View::Album);
+        assert_eq!(lib.invoke_back_name(View::Album), "Waves");
+        click(300.0, 36.0);
+        screen.settle(1280, 800);
+        assert_eq!(lib.get_view(), View::Album);
+        assert_eq!(lib.get_album().title, "Waves");
+        screen.desktop.borrow_mut().show_list(AlbumList::All);
+        screen.settle(1280, 800);
+        let first = lib
+            .get_album_rows()
+            .row_data(0)
+            .and_then(|line| line.cards.row_data(0))
+            .expect("an album");
+        click(290.0, 281.0);
+        screen.settle(1280, 800);
+        assert_eq!(
+            (lib.get_view(), lib.get_album().title),
+            (View::Album, first.title.clone())
+        );
+        screen.desktop.borrow_mut().show_list(AlbumList::All);
+        screen.settle(1280, 800);
+        click(300.0, 299.0);
+        screen.settle(1280, 800);
+        assert_eq!(
+            (lib.get_view(), lib.get_artist().name),
+            (View::Artist, first.artist.clone())
+        );
+        assert_eq!(lib.get_artist_from(), View::Albums);
+        screen.desktop.borrow_mut().open(&album.id);
 
         // A song's actions on hover sit at the end of its row, before its length.
         let pointer = |x: f32, y: f32| {

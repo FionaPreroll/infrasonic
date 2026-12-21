@@ -2,7 +2,7 @@
 // The player at the bottom of the window: the song, the controls with the position, the visualizer and the volume.
 
 import { Tokens } from "tokens.slint";
-import { Cover, Icon, IconButton, Icons, Slider } from "widgets.slint";
+import { Cover, Icon, IconButton, Icons, Link, Slider } from "widgets.slint";
 import { Chip, Comfort } from "comfort.slint";
 
 export struct NowPlaying {
@@ -149,32 +149,6 @@ export component UnplayableNote inherits Rectangle {
                 vertical-alignment: center;
             }
         }
-    }
-}
-
-// A name in the player that opens what it names, underlined on hover; without anything to open, plain text.
-component Link inherits Text {
-    in property <bool> enabled: true;
-    out property <bool> hovered: touch.has-hover;
-    callback clicked;
-    max-width: self.preferred-width;
-    overflow: elide;
-    accessible-role: button;
-    accessible-enabled: enabled;
-    accessible-action-default => {
-        if root.enabled {
-            root.clicked();
-        }
-    }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-    if touch.has-hover: Rectangle {
-        y: parent.height - 2px;
-        height: 1px;
-        background: root.color;
     }
 }
 

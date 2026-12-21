@@ -157,6 +157,7 @@ impl Desktop {
             id: album.id.as_str().into(),
             title: album.name.as_str().into(),
             artist: album.artist.clone().unwrap_or_default().into(),
+            artist_id: album.artist_id.as_deref().unwrap_or_default().into(),
             meta: join(&[
                 album.year.map(|y| y.to_string()).unwrap_or_default(),
                 album.genre.clone().unwrap_or_default(),

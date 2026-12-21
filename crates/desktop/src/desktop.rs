@@ -543,11 +543,9 @@ impl Desktop {
                         .map(|a| AlbumCard {
                             id: a.id.as_str().into(),
                             title: a.name.as_str().into(),
-                            meta: join(&[
-                                a.artist.clone().unwrap_or_default(),
-                                a.year.map(|y| y.to_string()).unwrap_or_default(),
-                            ])
-                            .into(),
+                            artist: a.artist.as_deref().unwrap_or_default().into(),
+                            artist_id: a.artist_id.as_deref().unwrap_or_default().into(),
+                            meta: a.year.map(|y| y.to_string()).unwrap_or_default().into(),
                             cover: self.covers.kept(cover_id(a)).unwrap_or_default(),
                         })
                         .collect::<Vec<_>>(),
@@ -952,6 +950,7 @@ fn song_row(s: &ss::Child, number: String, offline: i32) -> SongRow {
         number: number.into(),
         title: s.title.as_str().into(),
         artist: s.artist_name().into(),
+        artist_id: s.artist_id.as_deref().unwrap_or_default().into(),
         time: s
             .duration
             .map(|d| clock(f64::from(d)))

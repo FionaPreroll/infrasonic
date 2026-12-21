@@ -3,12 +3,14 @@
 
 import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
-import { Button, Cover, Icon, IconButton, Icons, Jump, JumpBar, MenuLine, Segmented, Stars } from "widgets.slint";
+import { Button, Cover, Icon, IconButton, Icons, Jump, JumpBar, Link, MenuLine, Segmented, Stars } from "widgets.slint";
 
 export struct AlbumCard {
     id: string,
     title: string,
-    // Artist and year.
+    artist: string,
+    artist-id: string,
+    // The year, where known.
     meta: string,
     cover: image,
 }
@@ -24,6 +26,7 @@ export struct SongRow {
     number: string,
     title: string,
     artist: string,
+    artist-id: string,
     time: string,
     starred: bool,
     selected: bool,
@@ -79,6 +82,7 @@ export struct AlbumInfo {
     id: string,
     title: string,
     artist: string,
+    artist-id: string,
     // Year and genre, as far as known.
     meta: string,
     songs: int,
@@ -91,6 +95,11 @@ export struct AlbumInfo {
     // songs are kept.
     offline: int,
     kept: int,
+}
+
+// Where a name leads: an artist's to the artist's page.
+export global Links {
+    callback artist(string);
 }
 
 // The space around a page's content.
@@ -211,18 +220,32 @@ export component AlbumTile inherits VerticalLayout {
     }
     VerticalLayout {
         spacing: 2px;
-        Text {
-            text: root.card.title;
-            color: Tokens.text;
-            font-size: 14px;
-            font-weight: 600;
-            overflow: elide;
+        HorizontalLayout {
+            Link {
+                text: root.card.title;
+                color: Tokens.text;
+                font-size: 14px;
+                font-weight: 600;
+                horizontal-stretch: 1;
+                clicked => { root.open(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
         }
-        Text {
-            text: root.card.meta;
-            color: Tokens.text-2;
-            font-size: Tokens.size-meta;
-            overflow: elide;
+        HorizontalLayout {
+            if root.card.artist != "": Link {
+                text: root.card.artist;
+                enabled: root.card.artist-id != "";
+                color: self.hovered ? Tokens.text : Tokens.text-2;
+                font-size: Tokens.size-meta;
+                horizontal-stretch: 1;
+                clicked => { Links.artist(root.card.artist-id); }
+            }
+            Text {
+                text: root.card.artist == "" || root.card.meta == "" ? root.card.meta : " · " + root.card.meta;
+                color: Tokens.text-2;
+                font-size: Tokens.size-meta;
+            }
+            Rectangle { horizontal-stretch: 1; }
         }
     }
 }
@@ -367,11 +390,16 @@ export component SongItem inherits Rectangle {
                     font-weight: root.playing ? 600 : 400;
                     overflow: elide;
                 }
-                if root.with-artist && root.song.artist != "": Text {
-                    text: root.song.artist;
-                    color: Tokens.text-2;
-                    font-size: Tokens.size-meta;
-                    overflow: elide;
+                if root.with-artist && root.song.artist != "": HorizontalLayout {
+                    Link {
+                        text: root.song.artist;
+                        enabled: root.song.artist-id != "";
+                        color: self.hovered ? Tokens.text : Tokens.text-2;
+                        font-size: Tokens.size-meta;
+                        horizontal-stretch: 1;
+                        clicked => { Links.artist(root.song.artist-id); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
                 }
             }
             if touch.has-hover: HorizontalLayout {
@@ -543,12 +571,17 @@ component AlbumHead inherits VerticalLayout {
         wrap: word-wrap;
         accessible-role: text;
     }
-    Text {
-        text: root.album.artist;
-        color: Tokens.text;
-        font-size: 16px;
-        font-weight: 500;
-        overflow: elide;
+    HorizontalLayout {
+        Link {
+            text: root.album.artist;
+            enabled: root.album.artist-id != "";
+            color: Tokens.text;
+            font-size: 16px;
+            font-weight: 500;
+            horizontal-stretch: 1;
+            clicked => { Links.artist(root.album.artist-id); }
+        }
+        Rectangle { horizontal-stretch: 1; }
     }
     Text {
         text: (root.album.meta == "" ? "" : root.album.meta + " · ") + @tr("{n} song" | "{n} songs" % root.album.songs) + " · " + @tr("{0} min", root.album.minutes);

@@ -18,7 +18,7 @@ use super::{
 };
 use crate::ui::{
     AlbumCard, AlbumRow, App, ArtistCard, ArtistHead, ArtistLine, ArtistSizes, GenreLine, GenreRow,
-    Jump, Library, Player, SongRow, View,
+    Jump, Library, Links, Player, SongRow, View,
 };
 
 /// How many similar artists and songs played most an artist's page shows.
@@ -176,6 +176,9 @@ pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     lib.on_artist_columns(move |n| with(&w, move |d| d.set_artist_columns(n.max(1) as usize)));
     let w = on();
     lib.on_open_artist(move |id| with(&w, move |d| d.open_artist(&id)));
+    let w = on();
+    app.global::<Links>()
+        .on_artist(move |id| with(&w, move |d| d.open_artist(&id)));
     let w = on();
     lib.on_play_artist(move |id| with(&w, move |d| d.play_artist(&id, false)));
     let w = on();
@@ -430,6 +433,9 @@ impl Desktop {
         self.artists.open = view;
         self.artists.album_rows = self.rows(&self.artists.open.artist.album);
         self.artists.albums.set_vec(lines(&self.artists.album_rows));
+        if lib.get_view() != View::Artist {
+            lib.set_artist_from(lib.get_view());
+        }
         lib.set_view(View::Artist);
         app.global::<Player>().set_visualizer(false);
     }
