@@ -6,6 +6,7 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
+use infrasonic_core::formats;
 use infrasonic_subsonic as ss;
 use rand::seq::SliceRandom;
 use slint::{ComponentHandle, Image, ModelRc, VecModel};
@@ -148,7 +149,7 @@ impl Desktop {
         }
     }
 
-    fn show_album(&mut self, album: ss::Album) {
+    fn show_album(&mut self, mut album: ss::Album) {
         let Some(app) = self.ui() else { return };
         let lib = app.global::<Library>();
         let seconds: u32 = album.song.iter().filter_map(|s| s.duration).sum();
@@ -175,6 +176,17 @@ impl Desktop {
             offline: -1,
             kept: 0,
         });
+        // An album in several formats lists and plays them one after the other, each under its name.
+        let mut heads = Vec::new();
+        let formats = formats::formats(&album.song);
+        if !formats.is_empty() {
+            let mut songs = Vec::with_capacity(album.song.len());
+            for f in formats {
+                heads.push((songs.len(), f.name));
+                songs.extend(f.songs.iter().map(|&i| album.song[i].clone()));
+            }
+            album.song = songs;
+        }
         let marks = self.marks();
         self.album.songs.set_vec(
             album
@@ -183,7 +195,11 @@ impl Desktop {
                 .enumerate()
                 .map(|(i, s)| {
                     let number = s.track.unwrap_or(i as u32 + 1).to_string();
-                    song_row(s, number, marks.of(&s.id))
+                    let mut row = song_row(s, number, marks.of(&s.id));
+                    if let Some((_, name)) = heads.iter().find(|(at, _)| *at == i) {
+                        row.group = name.as_str().into();
+                    }
+                    row
                 })
                 .collect::<Vec<_>>(),
         );
@@ -196,7 +212,9 @@ impl Desktop {
         self.show_offline();
         if let Some(i) = reveal {
             self.pick(Source::Album, i, Pick::One);
-            lib.set_album_reveal(i as i32);
+            // The headings of the formats are as high as a song's line.
+            let lines = i + heads.iter().filter(|(at, _)| *at <= i).count();
+            lib.set_album_reveal(lines as i32);
         }
         if lib.get_view() != View::Album {
             lib.set_album_from(lib.get_view());

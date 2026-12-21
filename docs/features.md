@@ -97,6 +97,7 @@ in a side panel at the player.
 | LIB-lyrics | Lyrics, synchronised where the server has them | ✓ | ✓ | ✓ | ✓ | `core::lyrics` |
 | LIB-playlists | Playlists: view and edit | ✓ | ✓ | ✓ | ✓ | each player |
 | LIB-select | Several songs picked at once, and a menu on them: play, queue, add to a playlist or the favourites | – | – | – | ✓ | each player |
+| LIB-formats | An album held in several formats (FLAC, MP3 V0, MP3 V2 …) lists and plays them one after the other, each under its name | – | – | – | ✓ | `core::formats` |
 | LIB-cover | An album's cover shown large, to copy or save | – | – | – | ✓ | each player |
 | LIB-podcasts | Podcasts | ✓ | – | – | ✓ | ffi, Kotlin, desktop |
 | LIB-radio | Internet radio | – | ✓ | – | ✓ | web; desktop through `core` (`radio:` tracks, live streams) |

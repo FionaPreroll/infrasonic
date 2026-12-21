@@ -100,7 +100,7 @@ export global Library {
     callback columns(int);
     callback album-play(int);
     callback album-shuffle;
-    // The song of the album to scroll to, once (-1: none).
+    // The line of the album to scroll to, once (-1: none): songs and the headings of its formats count.
     in-out property <int> album-reveal: -1;
     // The album's cover large over the window, as large as it comes, and whether it was copied.
     in-out property <bool> zoom;

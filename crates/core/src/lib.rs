@@ -14,6 +14,7 @@ pub mod comfort;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod config;
 pub mod diagnostics;
+pub mod formats;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod http;
 #[cfg(not(target_arch = "wasm32"))]
