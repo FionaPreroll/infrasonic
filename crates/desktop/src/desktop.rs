@@ -56,6 +56,8 @@ use crate::ui::{
     AlbumCard, AlbumRow, App, Ask, Folders, Group, Library, Panel, Player, Podcasts, Queue, Radio,
     Settings, Shares, SongRow, Songs, View,
 };
+#[cfg(test)]
+pub use album::AlbumMsg;
 use infrasonic_core::local::musicbrainz::MusicBrainz;
 use lists::Listing;
 pub use settings::select_language;
@@ -959,6 +961,7 @@ fn song_row(s: &ss::Child, number: String, offline: i32) -> SongRow {
         starred: s.is_starred(),
         selected: false,
         offline,
+        group: Default::default(),
     }
 }
 

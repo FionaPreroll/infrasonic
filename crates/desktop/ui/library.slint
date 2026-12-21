@@ -32,6 +32,8 @@ export struct SongRow {
     selected: bool,
     // Offline (OFF-pin): 0 not, 1 downloading now, 2 kept.
     offline: int,
+    // On an album in several formats, the name of the format it is the first song of.
+    group: string,
 }
 
 // The lists songs are picked in, and how a click picks: the song alone, it besides those picked, or all up to it.
@@ -658,7 +660,7 @@ export component AlbumPage inherits Rectangle {
     // A click on the cover shows it large.
     callback enlarge;
     callback edit-tags;
-    // The song to scroll to, a third down the page, once; then -1.
+    // The line to scroll to, a third down the page, once; then -1. Songs and the headings of formats are lines.
     in-out property <int> reveal: -1;
     // Narrow: the cover above the title instead of beside it.
     property <bool> stacked: root.width < Tokens.layout-medium;
@@ -666,8 +668,8 @@ export component AlbumPage inherits Rectangle {
     changed reveal => { root.scroll-to-reveal(); }
     function scroll-to-reveal() {
         if root.reveal >= 0 {
-            // The album's songs are rows of 48 px under the heads.
-            flick.content-y = -max(0px, min(heads.y + heads.height + root.reveal * 48px - flick.height / 3, flick.content-height - flick.height));
+            // The album's songs are lines of 48 px under the heads.
+            flick.content-y = -max(0px, min(heads.y + heads.height + root.reveal * SongSizes.short-line - flick.height / 3, flick.content-height - flick.height));
             root.reveal = -1;
         }
     }
@@ -755,14 +757,30 @@ export component AlbumPage inherits Rectangle {
             }
             Rectangle { height: 28px; }
             heads := SongHeads { }
-            for song[i] in root.songs: SongItem {
-                song: song;
-                source: Source.album;
-                index: i;
-                playing: song.id == root.playing;
-                play => { root.play(i); }
-                star => { root.star(i); }
-                play-next => { root.play-next(i); }
+            for song[i] in root.songs: VerticalLayout {
+                // A format's name above its songs, as high as a song's line.
+                if song.group != "": HorizontalLayout {
+                    height: SongSizes.short-line;
+                    padding-left: Tokens.space * 3;
+                    padding-bottom: Tokens.space * 2;
+                    Text {
+                        text: song.group;
+                        color: Tokens.text-2;
+                        font-size: Tokens.size-meta;
+                        font-weight: 600;
+                        vertical-alignment: bottom;
+                        overflow: elide;
+                    }
+                }
+                SongItem {
+                    song: song;
+                    source: Source.album;
+                    index: i;
+                    playing: song.id == root.playing;
+                    play => { root.play(i); }
+                    star => { root.star(i); }
+                    play-next => { root.play-next(i); }
+                }
             }
         }
     }

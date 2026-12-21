@@ -7,10 +7,11 @@ use std::sync::Arc;
 use infrasonic_core::Config;
 use infrasonic_core::engine::PlayState;
 use infrasonic_core::local::musicbrainz::MusicBrainz;
+use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, Model};
 
 use super::{Fixture, Waves, with_test_music};
-use crate::desktop::Msg;
+use crate::desktop::{AlbumMsg, Msg};
 use crate::ui::{
     AlbumList, Folders, Group, Library, MbState, Panel, Player, Queue, Settings, TagProblem, Tags,
     View,
@@ -305,6 +306,73 @@ fn the_album_page_and_songs() {
         assert_eq!(jumps[0].y, 0.0);
         assert!(jumps.windows(2).all(|w| w[0].y < w[1].y));
         screen.shoot("songs", 1280, 800);
+    });
+}
+
+/// An album the server holds in FLAC and in two MP3s lists each format under its name, one after the other.
+#[test]
+fn an_album_in_several_formats() {
+    with_test_music(|fx| {
+        let Fixture {
+            screen,
+            ui,
+            library,
+            ..
+        } = fx;
+        let lib = ui.global::<Library>();
+        let studies = library
+            .albums(infrasonic_core::local::Order::Name)
+            .into_iter()
+            .find(|a| a.name == "Sine Studies")
+            .expect("Sine Studies");
+        let mut album = library.album(&studies.id).expect("album");
+        let flac = album.song.clone();
+        // As a server lists them: by track, each in FLAC, MP3 V2 and MP3 V0.
+        album.song = flac
+            .iter()
+            .flat_map(|s| {
+                let mp3 = |rate: u32| ss::Child {
+                    id: format!("{}-{rate}", s.id),
+                    suffix: Some("mp3".into()),
+                    bit_rate: Some(rate + s.track.unwrap_or(0)),
+                    ..s.clone()
+                };
+                [s.clone(), mp3(190), mp3(245)]
+            })
+            .collect();
+        // Nothing was asked of a server: the answer to question 0 is taken.
+        screen
+            .desktop
+            .borrow_mut()
+            .handle(Msg::Album(AlbumMsg::Open(0, Ok(album))));
+        assert_eq!(lib.get_view(), View::Album);
+        let rows: Vec<_> = lib.get_album_songs().iter().collect();
+        let n = flac.len();
+        assert_eq!(rows.len(), 3 * n);
+        let groups: Vec<(usize, String)> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| !r.group.is_empty())
+            .map(|(i, r)| (i, r.group.to_string()))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                (0, "FLAC".to_string()),
+                (n, "MP3 · 247 kbps".to_string()),
+                (2 * n, "MP3 · 192 kbps".to_string()),
+            ]
+        );
+        let ids: Vec<String> = rows.iter().map(|r| r.id.to_string()).collect();
+        assert_eq!(
+            ids[..n],
+            flac.iter().map(|s| s.id.clone()).collect::<Vec<_>>()
+        );
+        assert!(
+            ids[n..2 * n].iter().all(|id| id.ends_with("-245")),
+            "{ids:?}"
+        );
+        screen.shoot("album-formats", 1280, 800);
     });
 }
 
