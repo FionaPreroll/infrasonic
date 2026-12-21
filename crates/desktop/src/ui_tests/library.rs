@@ -7,14 +7,15 @@ use std::sync::Arc;
 use infrasonic_core::Config;
 use infrasonic_core::engine::PlayState;
 use infrasonic_core::local::musicbrainz::MusicBrainz;
+use infrasonic_core::settings::Column;
 use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, Model};
 
 use super::{Fixture, Waves, with_test_music};
 use crate::desktop::{AlbumMsg, Msg};
 use crate::ui::{
-    AlbumList, Folders, Group, Library, MbState, Panel, Player, Queue, Settings, TagProblem, Tags,
-    View,
+    AlbumList, Columns, Folders, Group, Library, MbState, Panel, Player, Queue, Settings,
+    TagProblem, Tags, View,
 };
 
 /// The library read from its folders and the album grid with covers; a song in the player bar, as it shows while
@@ -373,6 +374,66 @@ fn an_album_in_several_formats() {
             "{ids:?}"
         );
         screen.shoot("album-formats", 1280, 800);
+    });
+}
+
+/// Columns chosen for the album page and for the lists of songs (UI-columns): the menu at the end of the heads, the
+/// columns side by side with their heads, as many as fit, kept in the configuration.
+#[test]
+fn columns_in_lists_of_songs() {
+    with_test_music(|fx| {
+        let Waves { album, .. } = fx.waves(true);
+        let Fixture {
+            screen,
+            ui,
+            config_path,
+            ..
+        } = fx;
+        let lib = ui.global::<Library>();
+        let columns = ui.global::<Columns>();
+        screen.desktop.borrow_mut().open(&album.id);
+        screen.settle(1280, 800);
+        // The button at the right end of the heads opens the album page's menu.
+        let position = slint::LogicalPosition::new(1212.0, 328.0);
+        let button = slint::platform::PointerEventButton::Left;
+        for event in [
+            slint::platform::WindowEvent::PointerPressed { position, button },
+            slint::platform::WindowEvent::PointerReleased { position, button },
+        ] {
+            ui.window().dispatch_event(event);
+        }
+        assert!(columns.get_menu() && columns.get_menu_album());
+        assert_eq!(
+            columns.get_album_choices().row_count(),
+            9,
+            "every column but the album"
+        );
+        columns.invoke_toggle(true, 4, true);
+        columns.invoke_toggle(true, 5, true);
+        screen.shoot("album-columns-menu", 1280, 800);
+        columns.set_menu(false);
+        let heads: Vec<i32> = columns.get_album().iter().map(|h| h.index).collect();
+        assert_eq!(heads, [4, 5], "format and bit rate");
+        let row = lib.get_album_songs().row_data(0).expect("a song");
+        assert_eq!(row.format, "FLAC");
+        screen.shoot("album-columns", 1280, 800);
+
+        // The other lists: the artist in its column, not under the title.
+        screen.desktop.borrow_mut().show_songs();
+        for i in [0, 1, 2, 4] {
+            columns.invoke_toggle(false, i, true);
+        }
+        assert!(columns.get_songs_artist());
+        screen.shoot("songs-columns", 1280, 800);
+        // Narrower, the columns at the right go first.
+        screen.shoot("songs-columns-medium", 800, 1000);
+        let saved = infrasonic_core::Config::load(config_path).expect("the configuration");
+        let set = &saved.appearance.columns;
+        assert_eq!(set.album, [Column::Format, Column::BitRate]);
+        assert_eq!(
+            set.songs,
+            [Column::Artist, Column::Album, Column::Year, Column::Format]
+        );
     });
 }
 

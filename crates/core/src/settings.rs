@@ -273,6 +273,9 @@ pub struct Appearance {
     /// Left out of what is written while it is the default, which keeps files short.
     #[serde(skip_serializing_if = "Navigation::is_default")]
     pub navigation: Navigation,
+    /// Left out while none are chosen.
+    #[serde(skip_serializing_if = "Columns::is_default")]
+    pub columns: Columns,
 }
 
 impl Default for Appearance {
@@ -282,6 +285,7 @@ impl Default for Appearance {
             language: Language::Auto,
             dynamic_color: false,
             navigation: Navigation::default(),
+            columns: Columns::default(),
         }
     }
 }
@@ -763,6 +767,103 @@ impl From<RawNavigation> for Navigation {
     }
 }
 
+/// What a list of songs can show beside a song's number, title and length (UI-columns).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Column {
+    Artist,
+    Album,
+    Year,
+    Genre,
+    Format,
+    BitRate,
+    SampleRate,
+    Plays,
+    Size,
+    Added,
+}
+
+impl Column {
+    /// Every column, in the order they stand in a list.
+    pub const ALL: [Self; 10] = [
+        Self::Artist,
+        Self::Album,
+        Self::Year,
+        Self::Genre,
+        Self::Format,
+        Self::BitRate,
+        Self::SampleRate,
+        Self::Plays,
+        Self::Size,
+        Self::Added,
+    ];
+}
+
+/// The columns chosen for the album page and for the other lists of songs, each in the order of [`Column::ALL`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "RawColumns")]
+pub struct Columns {
+    pub album: Vec<Column>,
+    pub songs: Vec<Column>,
+}
+
+impl Columns {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Shows `column` on the album page (`album`) or in the other lists, or no longer.
+    pub fn set(&mut self, album: bool, column: Column, on: bool) {
+        let list = if album {
+            &mut self.album
+        } else {
+            &mut self.songs
+        };
+        list.retain(|c| *c != column);
+        if on {
+            list.push(column);
+        }
+        *list = in_order(list);
+    }
+}
+
+/// `columns` once each, in the order of [`Column::ALL`].
+fn in_order(columns: &[Column]) -> Vec<Column> {
+    Column::ALL
+        .into_iter()
+        .filter(|c| columns.contains(c))
+        .collect()
+}
+
+/// Stored columns: names as text, so that a column of a newer player loads as nothing.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct RawColumns {
+    album: Vec<String>,
+    songs: Vec<String>,
+}
+
+impl From<RawColumns> for Columns {
+    fn from(raw: RawColumns) -> Self {
+        let known = |names: Vec<String>| {
+            let columns: Vec<Column> = names
+                .iter()
+                .take(MAX_ENTRIES)
+                .filter_map(|n| {
+                    let name: StrDeserializer<'_, serde::de::value::Error> =
+                        n.as_str().into_deserializer();
+                    Column::deserialize(name).ok()
+                })
+                .collect();
+            in_order(&columns)
+        };
+        Self {
+            album: known(raw.album),
+            songs: known(raw.songs),
+        }
+    }
+}
+
 /// `entries` without repeats, with the ids of `all` it lacks added, shown, at the end.
 fn complete<T: Copy + PartialEq>(entries: Vec<Shown<T>>, all: &[T]) -> Vec<Shown<T>> {
     let mut out: Vec<Shown<T>> = Vec::with_capacity(all.len());
@@ -1054,6 +1155,29 @@ mod tests {
         assert_eq!(nav.sections.len(), Section::ALL.len());
     }
 
+    #[test]
+    fn columns_stay_in_their_order_and_unknown_ones_load_as_nothing() {
+        let mut c = Columns::default();
+        c.set(false, Column::Format, true);
+        c.set(false, Column::Artist, true);
+        c.set(false, Column::Format, true);
+        assert_eq!(c.songs, [Column::Artist, Column::Format]);
+        c.set(false, Column::Artist, false);
+        assert_eq!(c.songs, [Column::Format]);
+        assert!(c.album.is_empty());
+
+        let read: Columns = serde_json::from_str(
+            r#"{"album": ["bit_rate", "mood", "format", "format"], "songs": ["album"]}"#,
+        )
+        .unwrap();
+        assert_eq!(read.album, [Column::Format, Column::BitRate]);
+        assert_eq!(read.songs, [Column::Album]);
+        let many = vec!["\"x\""; 10_000].join(",");
+        let read: Columns =
+            serde_json::from_str(&format!(r#"{{"album": [{many}, "year"]}}"#)).unwrap();
+        assert!(read.album.is_empty(), "past the limit");
+    }
+
     /// The leaves of `value`, such as `playback.volume`.
     fn keys(prefix: &str, value: &serde_json::Value, out: &mut Vec<String>) {
         match value.as_object() {
@@ -1097,8 +1221,10 @@ mod tests {
         }
 
         let mut s = Settings::default();
-        // The default navigation is left out of what is written.
+        // The default navigation and columns are left out of what is written.
         s.appearance.navigation.set_shown(Section::Radio, false);
+        s.appearance.columns.set(true, Column::Format, true);
+        s.appearance.columns.set(false, Column::Album, true);
         let mut schema = Vec::new();
         keys("", &serde_json::to_value(&s).unwrap(), &mut schema);
         schema.retain(|k| k != "version");

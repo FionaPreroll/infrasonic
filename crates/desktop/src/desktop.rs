@@ -26,6 +26,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 mod album;
 mod artists;
+mod columns;
 mod comfort;
 mod equalizer;
 mod folders;
@@ -293,6 +294,7 @@ impl Desktop {
         app.global::<Queue>().set_next(d.queue.rows());
         d.show_settings(app);
         d.show_nav();
+        d.show_columns();
         d.send_eq();
         d.show_eq();
         let this = Rc::new(RefCell::new(d));
@@ -463,6 +465,7 @@ impl Desktop {
         app.global::<Songs>().set_can_share(false);
         self.show_servers(&app);
         self.show_nav();
+        self.show_columns();
         let view = lib.get_view();
         let query = self.found.query().to_string();
         self.search(&query);
@@ -795,6 +798,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
 
     settings::wire(app, &on);
     nav::wire(app, &on);
+    columns::wire(app, &on);
     keys::wire(app, &on);
     folders::wire(app, &on);
     servers::wire(app, &on);
@@ -962,6 +966,54 @@ fn song_row(s: &ss::Child, number: String, offline: i32) -> SongRow {
         selected: false,
         offline,
         group: Default::default(),
+        album: s.album.as_deref().unwrap_or_default().into(),
+        year: s.year.map(|y| y.to_string()).unwrap_or_default().into(),
+        genre: s.genre.as_deref().unwrap_or_default().into(),
+        format: s
+            .suffix
+            .as_deref()
+            .unwrap_or_default()
+            .to_uppercase()
+            .into(),
+        bit_rate: s
+            .bit_rate
+            .map(|r| format!("{r} kbps"))
+            .unwrap_or_default()
+            .into(),
+        sample_rate: s.sampling_rate.map(khz).unwrap_or_default().into(),
+        plays: s
+            .play_count
+            .map(|n| n.to_string())
+            .unwrap_or_default()
+            .into(),
+        size: s.size.map(megabytes).unwrap_or_default().into(),
+        // The day it was added, as the server says it (`2024-03-03T12:00:00Z`).
+        added: s
+            .created
+            .as_deref()
+            .and_then(|c| c.get(..10))
+            .unwrap_or_default()
+            .into(),
+    }
+}
+
+/// A sample rate in kHz: `44.1 kHz`, `48 kHz`.
+fn khz(hz: u32) -> String {
+    let khz = f64::from(hz) / 1000.0;
+    if khz.fract() == 0.0 {
+        format!("{khz} kHz")
+    } else {
+        format!("{khz:.1} kHz")
+    }
+}
+
+/// A file's size: `14.6 MB`, from a thousand MB on `1.2 GB`.
+fn megabytes(bytes: u64) -> String {
+    let mb = bytes as f64 / 1_000_000.0;
+    if mb >= 1000.0 {
+        format!("{:.1} GB", mb / 1000.0)
+    } else {
+        format!("{mb:.1} MB")
     }
 }
 
@@ -997,6 +1049,14 @@ mod tests {
         assert_eq!(
             join(&["Ada".into(), String::new(), "2021".into()]),
             "Ada · 2021"
+        );
+        assert_eq!(
+            (khz(44_100), khz(48_000)),
+            ("44.1 kHz".into(), "48 kHz".into())
+        );
+        assert_eq!(
+            (megabytes(14_600_000), megabytes(1_234_000_000)),
+            ("14.6 MB".into(), "1.2 GB".into())
         );
     }
 

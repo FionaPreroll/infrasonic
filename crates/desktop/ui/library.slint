@@ -34,6 +34,85 @@ export struct SongRow {
     offline: int,
     // On an album in several formats, the name of the format it is the first song of.
     group: string,
+    // What the columns show (UI-columns), as text.
+    album: string,
+    year: string,
+    genre: string,
+    format: string,
+    bit-rate: string,
+    sample-rate: string,
+    plays: string,
+    size: string,
+    added: string,
+}
+
+// A column chosen for a list of songs: which (its place in the player's list of columns, from 0: artist, album, year,
+// genre, format, bit rate, sample rate, plays, size, added), how wide, numbers at the right, and how wide the list
+// must be for it to show; those that do not fit go from the right.
+export struct ColumnHead {
+    index: int,
+    width: length,
+    right: bool,
+    needs: length,
+}
+
+// A column in the menu of a list's columns, and whether it shows.
+export struct ColumnChoice {
+    index: int,
+    on: bool,
+}
+
+// The columns of the album page and of the other lists of songs (UI-columns), and their menu.
+export global Columns {
+    in property <[ColumnHead]> album;
+    in property <[ColumnHead]> songs;
+    in property <[ColumnChoice]> album-choices;
+    in property <[ColumnChoice]> songs-choices;
+    // The lists of songs show the artist in a column, not under the title.
+    in property <bool> songs-artist;
+    // The menu, where it opens, and whether it is the album page's.
+    in-out property <bool> menu;
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    in-out property <bool> menu-album;
+    callback toggle(bool, int, bool);
+
+    public pure function name(index: int) -> string {
+        return index == 0 ? @tr("Artist") : index == 1 ? @tr("Album") : index == 2 ? @tr("Year") : index == 3 ? @tr("Genre") : index == 4 ? @tr("Format") : index == 5 ? @tr("Bit rate") : index == 6 ? @tr("Sample rate") : index == 7 ? @tr("Plays") : index == 8 ? @tr("Size") : @tr("Added");
+    }
+
+    public pure function value(song: SongRow, index: int) -> string {
+        return index == 0 ? song.artist : index == 1 ? song.album : index == 2 ? song.year : index == 3 ? song.genre : index == 4 ? song.format : index == 5 ? song.bit-rate : index == 6 ? song.sample-rate : index == 7 ? song.plays : index == 8 ? song.size : song.added;
+    }
+
+    public function open(album: bool, x: length, y: length) {
+        Columns.menu-album = album;
+        Columns.menu-x = x;
+        Columns.menu-y = y;
+        Columns.menu = true;
+    }
+}
+
+// The cells of the chosen columns of a song, or their heads, each as wide as its column and the gap after it, and the
+// room for the menu's button at the end; empty for a column that does not fit in `room`.
+component Cells inherits HorizontalLayout {
+    in property <[ColumnHead]> heads;
+    in property <SongRow> song;
+    in property <bool> head;
+    in property <length> room;
+    for h in root.heads: Rectangle {
+        width: root.room >= h.needs ? h.width + Tokens.space * 4 : 0;
+        if root.room >= h.needs: Text {
+            x: 0;
+            width: h.width;
+            text: root.head ? Columns.name(h.index) : Columns.value(root.song, h.index);
+            color: root.head ? Tokens.text-3 : Tokens.text-2;
+            font-size: root.head ? Tokens.size-meta : 14px;
+            horizontal-alignment: h.right ? right : left;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
 }
 
 // The lists songs are picked in, and how a click picks: the song alone, it besides those picked, or all up to it.
@@ -333,6 +412,8 @@ export component OfflineMark inherits Rectangle {
 export global SongSizes {
     out property <length> line: 56px;
     out property <length> short-line: 48px;
+    // At the end of a list with columns: the button of their menu, and the gap before it.
+    out property <length> menu: 40px;
 }
 
 // A song in a list: number, title (and artist), on hover its actions, the time. A double click plays it.
@@ -342,6 +423,10 @@ export component SongItem inherits Rectangle {
     in property <int> index;
     in property <bool> playing;
     in property <bool> with-artist;
+    // In a list with heads: the chosen columns (UI-columns), the album page's or the other lists', as many as fit in
+    // `room`, the list's width (given from outside: the row's own width would depend on its columns).
+    in property <bool> columns;
+    in property <length> room;
     callback play;
     callback star;
     callback play-next;
@@ -438,25 +523,46 @@ export component SongItem inherits Rectangle {
                 accessible-role: image;
                 accessible-label: @tr("Favorite");
             }
-            Text {
-                width: 48px;
-                text: root.song.time;
-                color: Tokens.text-2;
-                font-size: 14px;
-                horizontal-alignment: right;
-                vertical-alignment: center;
+            HorizontalLayout {
+                if root.columns: Cells {
+                    heads: root.source == Source.album ? Columns.album : Columns.songs;
+                    song: root.song;
+                    room: root.room;
+                }
+                Text {
+                    width: 48px;
+                    text: root.song.time;
+                    color: Tokens.text-2;
+                    font-size: 14px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                if root.columns: Rectangle { width: SongSizes.menu; }
             }
         }
     }
 }
 
-// The heads of the song columns.
+// The heads of the song columns, the chosen ones (UI-columns) among them, and at the end the button of their menu.
+// A right click on them opens it too.
 export component SongHeads inherits Rectangle {
+    // The album page's columns, or the other lists'; none, nor the menu, for a list without them.
+    in property <bool> album;
+    in property <bool> columns: true;
+    // The list's width, as its songs have it.
+    in property <length> room;
     height: 32px;
     Rectangle {
         y: parent.height - 1px;
         height: 1px;
         background: Tokens.line;
+    }
+    if root.columns: TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                Columns.open(root.album, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
     }
     HorizontalLayout {
         padding-left: Tokens.space * 3;
@@ -477,13 +583,32 @@ export component SongHeads inherits Rectangle {
             font-size: Tokens.size-meta;
             vertical-alignment: center;
         }
-        Text {
-            width: 48px;
-            text: @tr("Length");
-            color: Tokens.text-3;
-            font-size: Tokens.size-meta;
-            horizontal-alignment: right;
-            vertical-alignment: center;
+        HorizontalLayout {
+            if root.columns: Cells {
+                heads: root.album ? Columns.album : Columns.songs;
+                head: true;
+                room: root.room;
+            }
+            Text {
+                width: 48px;
+                text: @tr("Length");
+                color: Tokens.text-3;
+                font-size: Tokens.size-meta;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            if root.columns: Rectangle {
+                width: SongSizes.menu;
+                IconButton {
+                    x: parent.width - self.width;
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.columns;
+                    name: @tr("Columns");
+                    size: 32px;
+                    on: Columns.menu && Columns.menu-album == root.album;
+                    clicked => { Columns.open(root.album, self.absolute-position.x + self.width - 232px, self.absolute-position.y + self.height + 4px); }
+                }
+            }
         }
     }
 }
@@ -504,12 +629,16 @@ export component SongList inherits Rectangle {
     in-out property <length> scroll;
     property <bool> placed;
     property <bool> jumping: root.jumps.length > 1 && root.width >= Tokens.layout-medium;
+    // About as wide as the songs are, for their columns.
+    property <length> room: root.width - 2 * root.pad;
     init => { root.place(); }
     HorizontalLayout {
         VerticalLayout {
             padding-left: root.pad;
             padding-right: root.jumping ? 0 : root.pad;
-            SongHeads { }
+            SongHeads {
+                room: root.room;
+            }
             list := ListView {
                 changed content-y => {
                     if root.placed {
@@ -525,7 +654,9 @@ export component SongList inherits Rectangle {
                     song: song;
                     source: Source.songs;
                     index: i;
-                    with-artist: true;
+                    with-artist: !Columns.songs-artist;
+                    columns: true;
+                    room: root.room;
                     playing: song.id == root.playing;
                     play => { root.play(i); }
                     star => { root.star(i); }
@@ -756,7 +887,10 @@ export component AlbumPage inherits Rectangle {
                 }
             }
             Rectangle { height: 28px; }
-            heads := SongHeads { }
+            heads := SongHeads {
+                album: true;
+                room: root.width - 2 * root.pad;
+            }
             for song[i] in root.songs: VerticalLayout {
                 // A format's name above its songs, as high as a song's line.
                 if song.group != "": HorizontalLayout {
@@ -776,6 +910,8 @@ export component AlbumPage inherits Rectangle {
                     song: song;
                     source: Source.album;
                     index: i;
+                    columns: true;
+                    room: root.width - 2 * root.pad;
                     playing: song.id == root.playing;
                     play => { root.play(i); }
                     star => { root.star(i); }
@@ -910,11 +1046,16 @@ export component SearchPage inherits Rectangle {
                 font-weight: 600;
             }
             VerticalLayout {
+                if root.songs.length > 0: SongHeads {
+                    room: root.width - 2 * root.pad;
+                }
                 for song[i] in root.songs: SongItem {
                     song: song;
                     source: Source.found;
                     index: i;
-                    with-artist: true;
+                    with-artist: !Columns.songs-artist;
+                    columns: true;
+                    room: root.width - 2 * root.pad;
                     playing: song.id == root.playing;
                     play => { root.play(i); }
                     star => { root.star(i); }
@@ -1091,6 +1232,105 @@ export component SongMenu inherits Rectangle {
                     icon: Icons.playlists;
                     name: p.name;
                     clicked => { Songs.menu = false; Songs.add-to(p.id); }
+                }
+            }
+        }
+    }
+}
+
+// The menu of a list's columns: each that can be chosen with its box, ticked where it shows. Over the whole window;
+// a click beside it closes it.
+export component ColumnMenu inherits Rectangle {
+    property <[ColumnChoice]> choices: Columns.menu-album ? Columns.album-choices : Columns.songs-choices;
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                Columns.menu = false;
+            }
+        }
+    }
+    Rectangle {
+        x: max(8px, min(Columns.menu-x, root.width - self.width - 8px));
+        y: min(Columns.menu-y, root.height - self.height - 8px);
+        width: 232px;
+        height: lines.preferred-height;
+        background: Tokens.raised;
+        border-radius: Tokens.radius-sheet;
+        border-width: 1px;
+        border-color: Tokens.line;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000060;
+        accessible-role: list;
+        accessible-label: @tr("Columns");
+        TouchArea { }
+        lines := VerticalLayout {
+            padding: 6px;
+            HorizontalLayout {
+                height: 28px;
+                padding-left: 10px;
+                Text {
+                    text: @tr("Columns");
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    vertical-alignment: center;
+                }
+            }
+            for c in root.choices: Rectangle {
+                height: 36px;
+                border-radius: 5px;
+                background: touch.has-hover ? Tokens.hover : transparent;
+                accessible-role: checkbox;
+                accessible-label: Columns.name(c.index);
+                accessible-checked: c.on;
+                accessible-action-default => { Columns.toggle(Columns.menu-album, c.index, !c.on); }
+                touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Columns.toggle(Columns.menu-album, c.index, !c.on); }
+                }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 16px;
+                        height: 16px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        border-width: c.on ? 0 : 1.5px;
+                        border-color: Tokens.text-3;
+                        background: c.on ? Tokens.accent : transparent;
+                        if c.on: Icon {
+                            icon: Icons.check;
+                            color: Tokens.on-accent;
+                            width: 12px;
+                            height: 12px;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: Columns.name(c.index);
+                        color: Tokens.text;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            Rectangle {
+                height: 9px;
+                Rectangle {
+                    height: 1px;
+                    background: Tokens.line;
+                }
+            }
+            HorizontalLayout {
+                padding: 10px;
+                padding-top: 4px;
+                padding-bottom: 6px;
+                Text {
+                    text: Columns.menu-album ? @tr("Title and length always show. For every album page.") : @tr("Title and length always show. For the lists of songs: Songs, Genres, Search, Artists.");
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    wrap: word-wrap;
                 }
             }
         }

@@ -180,6 +180,7 @@ in a side panel at the player.
 | UI-theme | Light, dark, system | ✓ | ✓ | ✓ (own themes) | ✓ | each player |
 | UI-black | Black theme | ✓ | ✓ | – | ✓ | Kotlin |
 | UI-dyncolor | Colours from the wallpaper | ✓ | ✗ (Android only) | ✗ (Android only) | ✗ (Android only) | Kotlin |
+| UI-columns | Columns to choose in lists of songs (artist, album, year, genre, format, bit rate, sample rate, plays, size, added), for the album page and for the other lists | – | – | – | ✓ (album page, songs, genres, search, artist) | `core::settings::Columns`, desktop |
 | UI-language | English, German | ✓ | ✓ | ✓ | ✓ | `texts/` → each player's format |
 | UI-keys | Configurable keys, command palette | ✗ (touch) | ~ (fixed shortcuts) | ✓ | ~ (keys in Settings › Keyboard, no palette) | tui, desktop `keys` |
 | UI-unplayable | A song that cannot be played: which, and why in plain words | ~ (the engine's message) | ~ (the engine's message) | ~ (the engine's message) | ✓ (note over the player, Show log) | engine `Event::Unplayable` |
@@ -228,6 +229,7 @@ Each setting of `core::settings::Settings` and the feature it belongs to. A test
 | `appearance.language` | UI-language |
 | `appearance.dynamic_color` | UI-dyncolor |
 | `appearance.navigation.sections`, `appearance.navigation.album_lists`, `appearance.navigation.albums_folded` | NAV-config |
+| `appearance.columns.album`, `appearance.columns.songs` | UI-columns |
 | `offline.offline_mode` | CON-offline |
 | `offline.auto_favorites` | OFF-autofav |
 | `offline.wifi_only` | OFF-wifionly |
