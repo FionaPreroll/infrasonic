@@ -105,6 +105,64 @@ fn albums_and_the_player_bar() {
     });
 }
 
+/// The title of every page stands in the same place: with buttons beside it (Shuffle all, Shuffle), with chips
+/// below it or with nothing else, and before the buttons come in as after.
+#[test]
+fn page_titles_stand_level() {
+    with_test_music(|fx| {
+        let Fixture { screen, ui, .. } = fx;
+        let lib = ui.global::<Library>();
+        // Where the first letter of the page's first text (in its first 100 rows), left in the content beside the
+        // sidebar and `skip` more, begins: the top row of its strokes (faint edges aside).
+        let title = |screen: &mut super::Screen, skip: u32| {
+            let (width, height) = (1280u32, 800u32);
+            let pixels = screen.settle(width, height);
+            let at = |x: u32, y: u32| pixels[(y * width + x) as usize];
+            let ground = at(width - 8, 8);
+            let ink = |x: u32, y: u32| {
+                let p = at(x, y);
+                p.r.abs_diff(ground.r) as u32
+                    + p.g.abs_diff(ground.g) as u32
+                    + p.b.abs_diff(ground.b) as u32
+                    > 200
+            };
+            let left = (0..width)
+                .find(|&x| at(x, 8) == ground)
+                .expect("the content")
+                + skip;
+            let first = (left..left + 200)
+                .find(|&x| (0..100).any(|y| ink(x, y)))
+                .expect("a title");
+            (0..100)
+                .find(|&y| (first..first + 16).any(|x| ink(x, y)))
+                .expect("its letter")
+        };
+        let mut places = Vec::new();
+        screen.desktop.borrow_mut().show_list(AlbumList::All);
+        assert!(lib.get_album_count() > 0, "Shuffle all beside the title");
+        places.push(("Albums", title(screen, 0)));
+        lib.set_album_count(0);
+        places.push(("Albums, still loading", title(screen, 0)));
+        screen.desktop.borrow_mut().show_songs();
+        places.push(("Songs", title(screen, 0)));
+        screen.desktop.borrow_mut().show_artists();
+        places.push(("Artists", title(screen, 0)));
+        screen.desktop.borrow_mut().show_folders();
+        places.push(("Folders", title(screen, 0)));
+        // Settings has its groups at the left.
+        lib.set_view(View::Settings);
+        places.push(("Settings", title(screen, 221)));
+        let (_, albums) = places[0];
+        for (page, line) in &places {
+            // Round letters (S, G) reach a pixel above the others.
+            assert!(
+                line.abs_diff(albums) <= 1,
+                "{page}: the title stands at {line}, on Albums at {albums}"
+            );
+        }
+    });
+}
+
 /// An album's page with its cover, a song's actions on hover, the album in the player bar as a link, the player's
 /// song picked on its album and lit up in the queue, the cover as large as it is, and all songs with their letters.
 #[test]
