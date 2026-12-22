@@ -89,18 +89,20 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
   test:
-    name: Test (${{ matrix.os }})
+    name: Test (${{ matrix.desktop }})
     needs: changes
     if: needs.changes.outputs.test == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, macos-15-intel, windows-2022]
         include:
-          - { os: ubuntu-24.04, desktop: linux-x86_64 }
-          - { os: macos-latest, desktop: macos-arm64 }
-          # GitHub's last image for Intel Macs. Only built and packaged: macOS is tested on Apple silicon.
-          - { os: macos-15-intel, desktop: macos-x86_64, build-only: true }
+          # On Linux the e2e job runs every test, with the servers and coverage.
+          - { os: ubuntu-24.04, desktop: linux-x86_64, build-only: true }
+          # Both on Intel Macs (GitHub's last image for them): GitHub has too few Apple silicon runners, and
+          # jobs for them were cancelled after 15 minutes without having started. macOS is tested on Intel here
+          # and on Apple silicon every night (scheduled.yml).
+          - { os: macos-15-intel, desktop: macos-x86_64 }
+          - { os: macos-15-intel, desktop: macos-arm64, target: aarch64-apple-darwin, build-only: true }
           - { os: windows-2022, desktop: windows-x86_64 }
     runs-on: ${{ matrix.os }}
     steps:
@@ -112,14 +114,16 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: rustup show
+      - if: matrix.target
+        run: rustup target add ${{ matrix.target }}
       # Rust caches are saved on main only, here and below: pull requests read main's, and their
       # own would count against the repository's 10 GB and push main's out.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          key: ${{ matrix.target }} # two jobs share the Intel image
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # End-to-end tests skip themselves here. On Linux the e2e job runs every test, with the
-      # servers and coverage, so this job only builds there.
-      - if: runner.os != 'Linux' && !matrix.build-only
+      # End-to-end tests skip themselves here.
+      - if: ${{ !matrix.build-only }}
         run: cargo test --workspace
       # The build, commit and date the desktop player shows in About and compares with desktop-latest's version.json.
       - name: Release build
@@ -127,13 +131,23 @@ jobs:
         run: |
           INFRASONIC_BUILD=$(git rev-list --count HEAD) INFRASONIC_COMMIT_DATE=$(git show -s --format=%cs HEAD)
           export INFRASONIC_BUILD INFRASONIC_COMMIT_DATE INFRASONIC_COMMIT=$GITHUB_SHA
-          cargo build --release --locked -p infrasonic -p infrasonic-tui
+          cargo build --release --locked -p infrasonic -p infrasonic-tui ${{ matrix.target && format('--target {0}', matrix.target) }}
       # The desktop and terminal players as people download them (desktop-latest and terminal-latest below).
       - name: Packages
         shell: bash
         run: |
-          scripts/desktop-package.sh infrasonic-desktop-${{ matrix.desktop }}
-          scripts/terminal-package.sh infrasonic-terminal-${{ matrix.desktop }}
+          scripts/desktop-package.sh infrasonic-desktop-${{ matrix.desktop }} ${{ matrix.target }}
+          scripts/terminal-package.sh infrasonic-terminal-${{ matrix.desktop }} ${{ matrix.target }}
+      # The Apple silicon build comes from an Intel Mac and never starts here: at least its architecture and
+      # the signature Apple silicon asks for are checked.
+      - name: Architecture and signature
+        if: matrix.target == 'aarch64-apple-darwin'
+        run: |
+          for bin in infrasonic infrasonic-tui; do
+            bin=target/${{ matrix.target }}/release/$bin
+            test "$(lipo -archs "$bin")" = arm64
+            codesign --verify --verbose "$bin"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.desktop }}
@@ -646,7 +660,8 @@ jobs:
       # the slowest.
       - run: cargo publish --workspace --dry-run --locked
 
-  # The one check a pull request needs to be green: every job above passed or was not needed.
+  # The one check a pull request needs to be green: every job above passed or was not needed. Any other
+  # result fails it, also one this file does not know: a job that never got a runner ends as "abandoned".
   ci:
     name: CI
     if: always()
@@ -657,4 +672,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          if grep -Eq '"(failure|cancelled)"' <<<"$RESULTS"; then exit 1; fi
+          jq -e 'all(. == "success" or . == "skipped")' <<< "$RESULTS"

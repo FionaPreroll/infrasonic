@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Long-running checks: fuzzing, the soak test and the newest Navidrome and gonic. Nightly, and on
-# demand. Only the fuzz build keeps a Rust cache (300 MB): a soak cache, 0.3 to 1.3 GB each, would
+# Long-running checks: fuzzing, the soak test, the newest Navidrome and gonic, and the tests on Apple
+# silicon. Nightly, and on demand. Only the fuzz build keeps a Rust cache (300 MB): a soak cache, 0.3 to 1.3 GB each, would
 # serve one run a night and push out the caches of ci.yml (docs/ci.md, Caches).
 name: Fuzz and soak
 
@@ -147,3 +147,15 @@ jobs:
             fi
           done
       - run: scripts/e2e-servers.sh cargo test --workspace
+
+  # The tests on Apple silicon. ci.yml tests macOS on Intel Macs and only builds for Apple silicon, as GitHub
+  # often has no such runner free. A run in which this job is cancelled without a step got none.
+  macos-arm64:
+    name: Tests on Apple silicon
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - run: cargo test --workspace
