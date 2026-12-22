@@ -6,12 +6,11 @@ use std::sync::Arc;
 
 use infrasonic_core::Config;
 use infrasonic_core::engine::PlayState;
-use infrasonic_core::local::musicbrainz::MusicBrainz;
 use infrasonic_core::settings::Column;
 use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, Model};
 
-use super::{Fixture, Waves, with_test_music};
+use super::{Fixture, Waves, stub, with_test_music};
 use crate::desktop::{AlbumMsg, Msg};
 use crate::ui::{
     AlbumList, Columns, Folders, Group, Library, MbState, Panel, Player, Queue, Settings,
@@ -662,43 +661,8 @@ fn the_tag_editor_and_musicbrainz() {
 
         // Looked up on MusicBrainz (here a server of the test's): the releases found, what the first gives the songs
         // and its cover. It fills the editor, which writes nothing before Save.
-        const RELEASE: &str = "1c7b1f9d-2e20-4b6f-8d3c-4a6e8f9bac21";
-        let mb = rt.block_on(wiremock::MockServer::start());
-        let search =
-            std::fs::read(testdata.join("../crates/library/tests/musicbrainz/search.json"))
-                .expect("search");
-        let release = r#"{"id":"1c7b1f9d-2e20-4b6f-8d3c-4a6e8f9bac21","title":"Waves","date":"2021-05-07",
-            "artist-credit":[{"name":"Ada Sine","artist":{"id":"a"}}],
-            "media":[{"position":1,"tracks":[{"position":1,"title":"First Wave"}]},
-                     {"position":2,"tracks":[{"position":1,"title":"Second Wave"},{"position":2,"title":"Third Wave (Remix)"}]}]}"#;
-        let cover =
-            std::fs::read(testdata.join("local/Collection/Ada Sine/Waves (2021)/cover.jpg"))
-                .expect("cover");
-        rt.block_on(async {
-            use wiremock::matchers::{method, path};
-            use wiremock::{Mock, ResponseTemplate};
-            let ok =
-                |body: Vec<u8>, kind: &str| ResponseTemplate::new(200).set_body_raw(body, kind);
-            Mock::given(method("GET"))
-                .and(path("/ws/2/release"))
-                .respond_with(ok(search, "application/json"))
-                .mount(&mb)
-                .await;
-            Mock::given(method("GET"))
-                .and(path(format!("/ws/2/release/{RELEASE}")))
-                .respond_with(ok(release.as_bytes().to_vec(), "application/json"))
-                .mount(&mb)
-                .await;
-            Mock::given(method("GET"))
-                .and(path(format!("/covers/release/{RELEASE}/front-500")))
-                .respond_with(ok(cover, "image/jpeg"))
-                .mount(&mb)
-                .await;
-        });
-        screen.desktop.borrow_mut().musicbrainz = Arc::new(MusicBrainz::at(
-            format!("{}/ws/2/", mb.uri()),
-            format!("{}/covers/", mb.uri()),
-        ));
+        let (_server, musicbrainz) = rt.block_on(stub::musicbrainz(testdata));
+        screen.desktop.borrow_mut().musicbrainz = Arc::new(musicbrainz);
         screen.desktop.borrow_mut().edit_album_tags();
         screen.until("the tags are read", || tags.get_lines().row_count() == 3);
         tags.invoke_mb_open();

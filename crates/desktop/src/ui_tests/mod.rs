@@ -10,13 +10,18 @@
 //! - `settings`: the sidebar and the settings search, the keys, playback, troubleshooting and About.
 //! - `servers`: the servers of the end-to-end tests added through the form; podcasts and radio of a server of the
 //!   test's.
+//! - `clicks`: every control of every page, menu and dialog clicked (`controls` finds and clicks them), beside a server
+//!   of the test's (`stub`) and without one.
 //! - `soak`: random actions against the servers for a long time.
 
+mod clicks;
+mod controls;
 mod library;
 mod player;
 mod servers;
 mod settings;
 mod soak;
+mod stub;
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -270,13 +275,8 @@ pub(super) struct Waves {
 impl Fixture {
     /// Show the second song of "Waves" in the player bar, paused; with the album as the queue if `queued`.
     pub(super) fn waves(&mut self, queued: bool) -> Waves {
-        let album = self
-            .library
-            .albums(infrasonic_core::local::Order::Name)
-            .into_iter()
-            .find(|a| a.name == "Waves")
-            .expect("the album with a cover");
-        let songs = self.library.album(&album.id).expect("album").song;
+        let album = album_named(&self.library, "Waves");
+        let songs = album.song.clone();
         let song = songs[1].clone();
         let mut playing = Snapshot {
             state: PlayState::Paused,
@@ -309,6 +309,13 @@ impl Fixture {
             playing,
         }
     }
+}
+
+/// The album `name` of the test music with its songs.
+pub(super) fn album_named(library: &LocalLibrary, name: &str) -> ss::Album {
+    let albums = library.albums(infrasonic_core::local::Order::Name);
+    let album = albums.iter().find(|a| a.name == name).expect(name);
+    library.album(&album.id).expect(name)
 }
 
 fn copy_dir(from: &Path, to: &Path) {

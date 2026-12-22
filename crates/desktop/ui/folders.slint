@@ -69,56 +69,56 @@ component FolderItem inherits Rectangle {
                 Folders.menu = true;
             }
         }
-    }
-    HorizontalLayout {
-        padding-left: Tokens.space * 3;
-        padding-right: Tokens.space * 2;
-        spacing: Tokens.space * 4;
-        Icon {
-            icon: Icons.folder;
-            width: 20px;
-            height: 20px;
-            y: (parent.height - self.height) / 2;
-        }
-        Text {
-            horizontal-stretch: 1;
-            text: line.name;
-            color: Tokens.text;
-            font-size: Tokens.size-body;
-            font-weight: 500;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        if line.folders > 0 || line.songs > 0: Text {
-            width: 200px;
-            text: (line.folders > 0 ? @tr("{n} folder" | "{n} folders" % line.folders) + " · " : "") + @tr("{n} song" | "{n} songs" % line.songs);
-            color: Tokens.text-3;
-            font-size: Tokens.size-meta;
-            vertical-alignment: center;
-            overflow: elide;
-        }
         HorizontalLayout {
-            width: 76px;
-            alignment: end;
-            spacing: 2px;
-            if touch.has-hover || (Folders.menu && Folders.menu-id == line.id): IconButton {
-                icon: Icons.play;
-                solid: true;
-                name: @tr("Play {0}", line.name);
-                size: 36px;
+            padding-left: Tokens.space * 3;
+            padding-right: Tokens.space * 2;
+            spacing: Tokens.space * 4;
+            Icon {
+                icon: Icons.folder;
+                width: 20px;
+                height: 20px;
                 y: (parent.height - self.height) / 2;
-                clicked => { Folders.play(line.id); }
             }
-            if touch.has-hover || (Folders.menu && Folders.menu-id == line.id): IconButton {
-                icon: Icons.more;
-                name: @tr("More on {0}", line.name);
-                size: 36px;
-                y: (parent.height - self.height) / 2;
-                clicked => {
-                    Folders.menu-x = self.absolute-position.x + self.width;
-                    Folders.menu-y = self.absolute-position.y + self.height;
-                    Folders.menu-id = line.id;
-                    Folders.menu = true;
+            Text {
+                horizontal-stretch: 1;
+                text: line.name;
+                color: Tokens.text;
+                font-size: Tokens.size-body;
+                font-weight: 500;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if line.folders > 0 || line.songs > 0: Text {
+                width: 200px;
+                text: (line.folders > 0 ? @tr("{n} folder" | "{n} folders" % line.folders) + " · " : "") + @tr("{n} song" | "{n} songs" % line.songs);
+                color: Tokens.text-3;
+                font-size: Tokens.size-meta;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                width: 76px;
+                alignment: end;
+                spacing: 2px;
+                if touch.has-hover || (Folders.menu && Folders.menu-id == line.id): IconButton {
+                    icon: Icons.play;
+                    solid: true;
+                    name: @tr("Play {0}", line.name);
+                    size: 36px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { Folders.play(line.id); }
+                }
+                if touch.has-hover || (Folders.menu && Folders.menu-id == line.id): IconButton {
+                    icon: Icons.more;
+                    name: @tr("More on {0}", line.name);
+                    size: 36px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => {
+                        Folders.menu-x = self.absolute-position.x + self.width;
+                        Folders.menu-y = self.absolute-position.y + self.height;
+                        Folders.menu-id = line.id;
+                        Folders.menu = true;
+                    }
                 }
             }
         }

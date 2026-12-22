@@ -3808,6 +3808,7 @@ dependencies = [
  "anyhow",
  "arboard",
  "fontique",
+ "i-slint-backend-testing",
  "image",
  "infrasonic-core",
  "infrasonic-e2e",

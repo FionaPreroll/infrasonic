@@ -92,86 +92,86 @@ component StationItem inherits Rectangle {
     accessible-action-default => { Radio.play(line.id); }
     touch := TouchArea {
         double-clicked => { Radio.play(line.id); }
-    }
-    HorizontalLayout {
-        padding-left: Tokens.space * 3;
-        padding-right: Tokens.space * 2;
-        spacing: Tokens.space * 4;
-        Rectangle {
-            width: 40px;
-            height: 40px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 20px;
-            background: Tokens.raised;
-            Icon {
-                icon: Icons.radio;
-                color: line.playing ? Tokens.accent : Tokens.text-2;
-                width: 18px;
-                height: 18px;
+        HorizontalLayout {
+            padding-left: Tokens.space * 3;
+            padding-right: Tokens.space * 2;
+            spacing: Tokens.space * 4;
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 20px;
+                background: Tokens.raised;
+                Icon {
+                    icon: Icons.radio;
+                    color: line.playing ? Tokens.accent : Tokens.text-2;
+                    width: 18px;
+                    height: 18px;
+                }
             }
-        }
-        Text {
-            horizontal-stretch: 1;
-            text: line.name;
-            color: line.playing ? Tokens.accent : Tokens.text;
-            font-size: Tokens.size-body;
-            font-weight: line.playing ? 600 : 500;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        if root.wide: Rectangle {
-            width: 260px;
-            if line.home != "": Text {
-                x: 0;
-                width: min(self.preferred-width, parent.width);
-                text: line.home;
-                color: home.has-hover ? Tokens.text : Tokens.text-2;
-                font-size: Tokens.size-meta;
+            Text {
+                horizontal-stretch: 1;
+                text: line.name;
+                color: line.playing ? Tokens.accent : Tokens.text;
+                font-size: Tokens.size-body;
+                font-weight: line.playing ? 600 : 500;
                 vertical-alignment: center;
                 overflow: elide;
-                accessible-role: button;
-                accessible-label: @tr("Open {0}", line.home);
-                accessible-action-default => { Radio.open-home(line.id); }
-                home := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { Radio.open-home(line.id); }
+            }
+            if root.wide: Rectangle {
+                width: 260px;
+                if line.home != "": Text {
+                    x: 0;
+                    width: min(self.preferred-width, parent.width);
+                    text: line.home;
+                    color: home.has-hover ? Tokens.text : Tokens.text-2;
+                    font-size: Tokens.size-meta;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: button;
+                    accessible-label: @tr("Open {0}", line.home);
+                    accessible-action-default => { Radio.open-home(line.id); }
+                    home := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Radio.open-home(line.id); }
+                    }
                 }
             }
-        }
-        Rectangle {
-            width: 120px;
-            if !touch.has-hover && line.playing: Text {
-                width: parent.width;
-                text: @tr("Playing");
-                color: Tokens.accent;
-                font-size: Tokens.size-meta;
-                horizontal-alignment: right;
-                vertical-alignment: center;
-            }
-            if touch.has-hover: HorizontalLayout {
-                alignment: end;
-                spacing: 2px;
-                IconButton {
-                    icon: Icons.play;
-                    solid: true;
-                    name: @tr("Play {0}", line.name);
-                    size: 36px;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { Radio.play(line.id); }
+            Rectangle {
+                width: 120px;
+                if !touch.has-hover && line.playing: Text {
+                    width: parent.width;
+                    text: @tr("Playing");
+                    color: Tokens.accent;
+                    font-size: Tokens.size-meta;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
                 }
-                IconButton {
-                    icon: Icons.edit;
-                    name: @tr("Change {0}", line.name);
-                    size: 36px;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { Radio.edit(line.id); }
-                }
-                IconButton {
-                    icon: Icons.remove;
-                    name: @tr("Remove {0}", line.name);
-                    size: 36px;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { Radio.remove(line.id); }
+                if touch.has-hover: HorizontalLayout {
+                    alignment: end;
+                    spacing: 2px;
+                    IconButton {
+                        icon: Icons.play;
+                        solid: true;
+                        name: @tr("Play {0}", line.name);
+                        size: 36px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { Radio.play(line.id); }
+                    }
+                    IconButton {
+                        icon: Icons.edit;
+                        name: @tr("Change {0}", line.name);
+                        size: 36px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { Radio.edit(line.id); }
+                    }
+                    IconButton {
+                        icon: Icons.remove;
+                        name: @tr("Remove {0}", line.name);
+                        size: 36px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { Radio.remove(line.id); }
+                    }
                 }
             }
         }

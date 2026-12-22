@@ -184,7 +184,12 @@ pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     let w = on();
     lib.on_wants_artist_cover(move |id| with(&w, move |d| d.wants_artist_cover(&id)));
     let w = on();
-    lib.on_shuffle_artists(move || with(&w, |d| d.shuffle_all()));
+    lib.on_shuffle_artists(move || {
+        with(&w, |d| {
+            let local = (d.ui()).is_some_and(|app| app.global::<Library>().get_artists_local());
+            d.shuffle_all(local)
+        })
+    });
     let w = on();
     lib.on_artist_play(move || {
         with(&w, |d| {

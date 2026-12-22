@@ -1011,11 +1011,13 @@ component PresetItem inherits Rectangle {
                 size: 28px;
                 clicked => { Vis.favorite(root.preset.id, !root.preset.favorite); }
             }
-            if touch.has-hover: IconButton {
+            // A favorite's star shows always: it keeps its place when this one appears beside it.
+            if root.preset.favorite || touch.has-hover: IconButton {
                 y: (parent.height - self.height) / 2;
                 icon: Icons.more;
                 name: @tr("More");
                 size: 28px;
+                opacity: touch.has-hover ? 1 : 0;
                 clicked => { Vis.open-menu(root.preset, self.absolute-position.x, self.absolute-position.y + self.height); }
             }
         }

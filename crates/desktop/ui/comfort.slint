@@ -40,7 +40,8 @@ export global Comfort {
     // Where the song playing is, for Keep position.
     in property <string> position;
     // With a server: bookmarks.
-    in property <bool> server;
+    // Whether the song playing can have a bookmark: one of the server's.
+    in property <bool> can-bookmark;
     in property <[BookmarkRow]> bookmarks;
     in property <bool> bookmarks-loaded;
     callback set-speed(int);
@@ -165,8 +166,8 @@ export component ComfortMenu inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
-            if Comfort.server: Line { }
-            if Comfort.server: MenuLine {
+            if Comfort.can-bookmark: Line { }
+            if Comfort.can-bookmark: MenuLine {
                 icon: Icons.bookmark;
                 name: @tr("Bookmark this position");
                 changed hovered => { if self.hovered { Comfort.sub = 0; } }

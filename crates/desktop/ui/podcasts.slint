@@ -112,119 +112,119 @@ component EpisodeItem inherits Rectangle {
                 root.open-menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }
-    }
-    HorizontalLayout {
-        padding-left: Tokens.space * 3;
-        padding-right: Tokens.space * 2;
-        spacing: Tokens.space * 4;
-        Cover {
-            width: 48px;
-            height: 48px;
-            y: (parent.height - self.height) / 2;
-            source: line.cover;
-            name: line.podcast;
-        }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
-            Text {
-                text: line.title;
-                color: Tokens.text;
-                font-size: Tokens.size-body;
-                font-weight: 500;
-                overflow: elide;
+        HorizontalLayout {
+            padding-left: Tokens.space * 3;
+            padding-right: Tokens.space * 2;
+            spacing: Tokens.space * 4;
+            Cover {
+                width: 48px;
+                height: 48px;
+                y: (parent.height - self.height) / 2;
+                source: line.cover;
+                name: line.podcast;
             }
-            Text {
-                text: line.podcast == "" ? root.date : root.date == "" ? line.podcast : line.podcast + " · " + root.date;
-                color: Tokens.text-2;
-                font-size: Tokens.size-meta;
-                overflow: elide;
-            }
-        }
-        if root.wide: Rectangle {
-            width: 150px;
-            if line.state == EpisodeState.remote || line.state == EpisodeState.failed || line.state == EpisodeState.loading: HorizontalLayout {
-                spacing: 6px;
-                alignment: start;
-                Icon {
-                    icon: line.state == EpisodeState.loading ? Icons.loading : Icons.cloud;
-                    transform-rotation: line.state == EpisodeState.loading ? mod(animation-tick() / 1ms * 0.36, 360) * 1deg : 0deg;
-                    color: line.state == EpisodeState.failed ? Tokens.danger : Tokens.text-3;
-                    width: 15px;
-                    height: 15px;
-                    y: (parent.height - self.height) / 2;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: line.title;
+                    color: Tokens.text;
+                    font-size: Tokens.size-body;
+                    font-weight: 500;
+                    overflow: elide;
                 }
                 Text {
-                    text: line.state == EpisodeState.loading ? @tr("Fetching …") : line.state == EpisodeState.failed ? @tr("Could not be fetched") : @tr("Only at the provider");
-                    color: line.state == EpisodeState.failed ? Tokens.danger : Tokens.text-3;
+                    text: line.podcast == "" ? root.date : root.date == "" ? line.podcast : line.podcast + " · " + root.date;
+                    color: Tokens.text-2;
                     font-size: Tokens.size-meta;
-                    vertical-alignment: center;
                     overflow: elide;
                 }
             }
-            if line.state == EpisodeState.ready && line.left >= 0: VerticalLayout {
-                alignment: center;
-                spacing: 5px;
-                Text {
-                    text: @tr("{n} min left" | "{n} min left" % line.left);
-                    color: Tokens.text-2;
-                    font-size: Tokens.size-meta;
-                }
-                Rectangle {
-                    width: 110px;
-                    height: 3px;
-                    border-radius: 1.5px;
-                    background: Tokens.line;
-                    Rectangle {
-                        x: 0;
-                        width: parent.width * line.progress;
-                        border-radius: 1.5px;
-                        background: Tokens.text-2;
+            if root.wide: Rectangle {
+                width: 150px;
+                if line.state == EpisodeState.remote || line.state == EpisodeState.failed || line.state == EpisodeState.loading: HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Icon {
+                        icon: line.state == EpisodeState.loading ? Icons.loading : Icons.cloud;
+                        transform-rotation: line.state == EpisodeState.loading ? mod(animation-tick() / 1ms * 0.36, 360) * 1deg : 0deg;
+                        color: line.state == EpisodeState.failed ? Tokens.danger : Tokens.text-3;
+                        width: 15px;
+                        height: 15px;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: line.state == EpisodeState.loading ? @tr("Fetching …") : line.state == EpisodeState.failed ? @tr("Could not be fetched") : @tr("Only at the provider");
+                        color: line.state == EpisodeState.failed ? Tokens.danger : Tokens.text-3;
+                        font-size: Tokens.size-meta;
+                        vertical-alignment: center;
+                        overflow: elide;
                     }
                 }
-            }
-            if line.state == EpisodeState.ready && line.left < 0 && line.fresh: Text {
-                text: @tr("New");
-                color: Tokens.accent;
-                font-size: Tokens.size-meta;
-                vertical-alignment: center;
-            }
-        }
-        Rectangle {
-            width: 84px;
-            if !root.active: Text {
-                width: parent.width;
-                text: line.time;
-                color: Tokens.text-2;
-                font-size: 14px;
-                horizontal-alignment: right;
-                vertical-alignment: center;
-            }
-            if root.active: HorizontalLayout {
-                alignment: end;
-                spacing: 2px;
-                if line.state == EpisodeState.ready: IconButton {
-                    icon: Icons.play;
-                    solid: true;
-                    name: @tr("Play");
-                    size: 36px;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { Podcasts.play(line.id); }
+                if line.state == EpisodeState.ready && line.left >= 0: VerticalLayout {
+                    alignment: center;
+                    spacing: 5px;
+                    Text {
+                        text: @tr("{n} min left" | "{n} min left" % line.left);
+                        color: Tokens.text-2;
+                        font-size: Tokens.size-meta;
+                    }
+                    Rectangle {
+                        width: 110px;
+                        height: 3px;
+                        border-radius: 1.5px;
+                        background: Tokens.line;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * line.progress;
+                            border-radius: 1.5px;
+                            background: Tokens.text-2;
+                        }
+                    }
                 }
-                if line.state == EpisodeState.remote || line.state == EpisodeState.failed: IconButton {
-                    icon: Icons.cloud-download;
-                    name: @tr("Fetch onto the server");
-                    size: 36px;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { Podcasts.fetch(line.id); }
+                if line.state == EpisodeState.ready && line.left < 0 && line.fresh: Text {
+                    text: @tr("New");
+                    color: Tokens.accent;
+                    font-size: Tokens.size-meta;
+                    vertical-alignment: center;
                 }
-                IconButton {
-                    icon: Icons.more;
-                    name: @tr("More on the episode");
-                    size: 36px;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { root.open-menu(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+            }
+            Rectangle {
+                width: 84px;
+                if !root.active: Text {
+                    width: parent.width;
+                    text: line.time;
+                    color: Tokens.text-2;
+                    font-size: 14px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                if root.active: HorizontalLayout {
+                    alignment: end;
+                    spacing: 2px;
+                    if line.state == EpisodeState.ready: IconButton {
+                        icon: Icons.play;
+                        solid: true;
+                        name: @tr("Play");
+                        size: 36px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { Podcasts.play(line.id); }
+                    }
+                    if line.state == EpisodeState.remote || line.state == EpisodeState.failed: IconButton {
+                        icon: Icons.cloud-download;
+                        name: @tr("Fetch onto the server");
+                        size: 36px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { Podcasts.fetch(line.id); }
+                    }
+                    IconButton {
+                        icon: Icons.more;
+                        name: @tr("More on the episode");
+                        size: 36px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.open-menu(self.absolute-position.x + self.width, self.absolute-position.y + self.height); }
+                    }
                 }
             }
         }

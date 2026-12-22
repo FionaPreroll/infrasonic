@@ -40,6 +40,8 @@ pub struct Tags {
 pub struct MusicBrainz {
     api: String,
     covers: String,
+    /// Between two requests.
+    pause: Duration,
     last: tokio::sync::Mutex<Option<Instant>>,
     /// For its HTTP client, which trusts the system's CAs also on Android.
     client: OnceLock<ss::Client>,
@@ -62,8 +64,17 @@ impl MusicBrainz {
         Self {
             api,
             covers,
+            pause: PAUSE,
             last: tokio::sync::Mutex::new(None),
             client: OnceLock::new(),
+        }
+    }
+
+    /// Asked as fast as it answers, for tests that look up often at a server of their own.
+    pub fn without_pause(self) -> Self {
+        Self {
+            pause: Duration::ZERO,
+            ..self
         }
     }
 
@@ -76,7 +87,7 @@ impl MusicBrainz {
         limit: u64,
     ) -> Result<Option<Vec<u8>>> {
         let mut last = self.last.lock().await;
-        if let Some(wait) = last.and_then(|l| PAUSE.checked_sub(l.elapsed())) {
+        if let Some(wait) = last.and_then(|l| self.pause.checked_sub(l.elapsed())) {
             tokio::time::sleep(wait).await;
         }
         *last = Some(Instant::now());
