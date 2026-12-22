@@ -9,11 +9,11 @@ are not updated by Dependabot: bump them in `android/gradle/libs.versions.toml` 
 
 | Workflow | Runs on | What it does |
 |---|---|---|
-| `ci.yml` | every push to `main`, every pull request | Format and clippy; checks that generated tokens and texts are current and the changelog snippets well-formed; tests on macOS and Windows, and the desktop and terminal packages for all three systems; every test on Linux, the end-to-end tests against Navidrome and gonic included, with coverage for [Codecov](https://app.codecov.io/gh/FionaPreroll/infrasonic) and the desktop screenshots; the web player in Chromium, Firefox, WebKit and mobile Chromium; the Android app (build, lint, Kotlin tests, emulator test); `cargo deny`; the crates for crates.io packed and built from their packages (`cargo publish --dry-run`); the workflows themselves with actionlint and zizmor (job `workflows`). A pull request runs only the jobs its files need (below). On `main` it also publishes the rolling builds (below). A new push to a pull request cancels the run of the one before; on `main` a run that has started finishes, but of the pushes that wait behind it only the newest runs, so merges in quick succession are checked together. |
+| `ci.yml` | every push to `main`, every pull request | Format and clippy; checks that generated tokens and texts are current and the changelog snippets well-formed; tests on macOS (Intel) and Windows, and the desktop and terminal packages for all three systems; every test on Linux, the end-to-end tests against Navidrome and gonic included, with coverage for [Codecov](https://app.codecov.io/gh/FionaPreroll/infrasonic) and the desktop screenshots; the web player in Chromium, Firefox, WebKit and mobile Chromium; the Android app (build, lint, Kotlin tests, emulator test); `cargo deny`; the crates for crates.io packed and built from their packages (`cargo publish --dry-run`); the workflows themselves with actionlint and zizmor (job `workflows`). A pull request runs only the jobs its files need (below). On `main` it also publishes the rolling builds (below). A new push to a pull request cancels the run of the one before; on `main` a run that has started finishes, but of the pushes that wait behind it only the newest runs, so merges in quick succession are checked together. |
 | `web.yml` | pushes to `main` that change the web player, tags `web-v*` | Deploys the web player to GitHub Pages and publishes the container image `ghcr.io/fionapreroll/infrasonic-web` (`:snapshot` from `main`, `:<version>` and `:latest` from a tag). |
 | `release.yml` | tags `v*`, by hand | Builds the desktop and terminal players for Linux (x86_64, arm64), macOS (arm64, Intel on `macos-15-intel`) and Windows, the Debian packages `infrasonic` and `infrasonic-tui` (installed on Debian 13 as a check) and the desktop player's Flatpak from the Flathub recipe, and publishes them with `SHA256SUMS` as a GitHub release once the tag matches the workspace version and the crates pass a dry run, then the crates on crates.io ([distribution.md](distribution.md#cratesio)). Run by hand on a branch, it builds and checks the packages without releasing them. |
 | `android.yml` | tags `android-v*` | The app's store build as signed APK and AAB, with a reproducibility check, checksums and build provenance; uploads to Google Play's internal track where the secret for it is set. |
-| `scheduled.yml` | nightly, by hand | Fuzzing (every target in `fuzz/`), the soak tests of the core, the app's Rust, the terminal, desktop and web players, 30 minutes per server each, and the Rust tests against the newest Navidrome and gonic, with a notice when the pinned images are behind. |
+| `scheduled.yml` | nightly, by hand | Fuzzing (every target in `fuzz/`), the soak tests of the core, the app's Rust, the terminal, desktop and web players, 30 minutes per server each, the Rust tests against the newest Navidrome and gonic, with a notice when the pinned images are behind, and the Rust tests on Apple silicon. |
 | `e2e-images.yml` | pushes to `main` that change the pinned test servers, weekly, by hand | Copies the Navidrome and gonic images that `scripts/e2e-servers.Dockerfile` pins to `ghcr.io/fionapreroll/infrasonic-e2e-navidrome` and `-gonic`, with the same digest. |
 | `hostile.yml` | by hand | The Subsonic client, the terminal player and the web player (Chromium, Firefox, WebKit) against the hostile server ([testing.md](testing.md)). |
 | `profile.yml` | by hand | The benches and the preset bench on Linux (x86_64, ARM), macOS and Windows; see [profiling.md](profiling.md). |
@@ -28,9 +28,9 @@ crates, `Cargo.lock`, `ci.yml` and every file the script does not know run every
 `main` and runs by hand always run everything. To see what a branch would run:
 `scripts/ci-changes.sh origin/main HEAD`.
 
-The job `ci` waits for all others and fails if one failed or was cancelled; a skipped job counts
-as passed. It is the one check that branch protection should require: a matrix job skipped by
-its `if` reports only its unexpanded name, so a pull request that requires `Test (macos-latest)`
+The job `ci` waits for all others and passes only if each of them passed or was skipped; a job
+that was cancelled or never got a runner ("abandoned") fails it. It is the one check that branch protection should require: a matrix job skipped by
+its `if` reports only its unexpanded name, so a pull request that requires `Test (macos-x86_64)`
 would wait for it forever. On Linux the tests run once, in the end-to-end job, with the
 servers and coverage; it also keeps the desktop screenshots, and the rolling builds wait for it
 as for the tests on macOS and Windows.
@@ -44,7 +44,7 @@ when the release lacks a package the run made, as for a newly added system.
 | Release | What | Made by |
 |---|---|---|
 | [`android-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/android-latest) | `infrasonic.apk`, the signed `github` build, and its `version.json`, which the app's update check reads. Its versionCode is 1000000 plus the number of commits, above every store build's. | jobs `android-release-apk` and `android-latest` |
-| [`desktop-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/desktop-latest) | The desktop player for Linux x86_64, macOS arm64 and x86_64 (Intel, built on `macos-15-intel` without running the tests) and Windows x86_64 (`scripts/desktop-package.sh`), with `version.json`, which Settings › About compares with its own build. | test jobs, then job `latest` |
+| [`desktop-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/desktop-latest) | The desktop player for Linux x86_64, macOS arm64 and x86_64 (both built on `macos-15-intel`) and Windows x86_64 (`scripts/desktop-package.sh`), with `version.json`, which Settings › About compares with its own build. | test jobs, then job `latest` |
 | [`terminal-latest`](https://github.com/FionaPreroll/infrasonic/releases/tag/terminal-latest) | The terminal player for the same systems (`scripts/terminal-package.sh`). | test jobs, then job `latest` |
 
 The release notes of `desktop-latest` and `terminal-latest` are in
@@ -93,7 +93,7 @@ to Google Play. The store texts are in `fastlane/metadata/android`, the F-Droid 
 
 - **Caches.** GitHub keeps 10 GB per repository and pushes out the least recently used cache
   beyond that, so the caches one run of `ci.yml` on `main` saves must fit, together with the
-  nightly ones of `scheduled.yml`: the Rust caches of `test` (three systems), `e2e`,
+  nightly ones of `scheduled.yml`: the Rust caches of `test` (Linux, Windows and two for macOS), `e2e`,
   `android-app` and `android-release-apk` (only when the app changed), Gradle's, the web
   player's presets, and the fuzz build's and fuzz corpora of `scheduled.yml`, about 9 GB in all.
   Rust caches are only saved on `main` (`save-if`), since a pull request's or a tag's cache
@@ -105,6 +105,13 @@ to Google Play. The store texts are in `fastlane/metadata/android`, the F-Droid 
   caches found, a run that needs every job takes about 20 to 25 minutes, most of it the Windows
   and macOS tests; without them up to 55. `release.yml` builds without a cache, so that what
   users download comes from the tagged commit alone.
+- **macOS runners.** GitHub has had too few Apple silicon runners since November 2026: a job
+  for `macos-latest` that finds none is cancelled after about 15 minutes without a step, with the
+  note "The job was not acquired by Runner of type hosted". `macos-15-intel` starts at once, so
+  `ci.yml` runs the tests there and builds the Apple silicon packages there as well; of those it
+  checks only the architecture and the signature. The tests run on Apple silicon in
+  `scheduled.yml` (job `macos-arm64`), where a missing runner holds up no merge. GitHub retires
+  the Intel image in autumn 2027. `release.yml` and `profile.yml` still use `macos-latest`.
 - **Workflow rules.** Checkouts keep no token (`persist-credentials: false`), releases are made
   with `gh` rather than a third-party action, and the tools the workflows install are pinned
   with their hashes (`crates/web/tests/package-lock.json`, `.github/requirements*.txt`, made with
