@@ -253,6 +253,7 @@ pub(super) async fn musicbrainz(testdata: &Path) -> (MockServer, MusicBrainz) {
     let client = MusicBrainz::at(
         format!("{}/ws/2/", server.uri()),
         format!("{}/covers/", server.uri()),
-    );
+    )
+    .without_pause();
     (server, client)
 }

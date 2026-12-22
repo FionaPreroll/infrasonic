@@ -2,10 +2,13 @@
 //! The servers: those of the end-to-end tests, each added through the form with its library beside the local one;
 //! the podcasts and radio stations of a server of the test's.
 
+use std::cell::Cell;
 use std::path::Path;
 use std::rc::Rc;
 
 use infrasonic_core::Config;
+use infrasonic_core::engine::Command;
+use infrasonic_subsonic as ss;
 use slint::{ComponentHandle, Model};
 
 use super::{Fixture, e2e_servers, with_test_music};
@@ -268,7 +271,8 @@ fn offline_album(fx: &mut Fixture, name: &str, first: &AlbumCard) {
     assert_eq!(kept_page.get_albums() + kept_page.get_singles(), 0);
 }
 
-/// Bookmarks: one kept on the server, noted, and deleted; `b` asks to bookmark the playing song (with a server only).
+/// Bookmarks: one kept on the server, noted, and deleted; `b` asks to bookmark the playing song of the
+/// server.
 fn bookmarks(fx: &mut Fixture, name: &str) {
     let Fixture { screen, ui, .. } = fx;
     let lib = ui.global::<Library>();
@@ -306,19 +310,44 @@ fn bookmarks(fx: &mut Fixture, name: &str) {
     screen.until(&format!("{name}: the bookmark deleted"), || {
         comfort.get_bookmarks().row_count() == 0
     });
-    // `b` asks to bookmark the playing song (with a server only).
-    let asked = std::rc::Rc::new(std::cell::Cell::new(0));
+    // `b` asks to bookmark the playing song, if it is the server's.
+    let asked = Rc::new(Cell::new(0));
     comfort.on_bookmark({
         let asked = asked.clone();
         move || asked.set(asked.get() + 1)
     });
-    for event in [
-        slint::platform::WindowEvent::KeyPressed { text: "b".into() },
-        slint::platform::WindowEvent::KeyReleased { text: "b".into() },
-    ] {
-        ui.window().dispatch_event(event);
-    }
+    let press_b = || {
+        for event in [
+            slint::platform::WindowEvent::KeyPressed { text: "b".into() },
+            slint::platform::WindowEvent::KeyReleased { text: "b".into() },
+        ] {
+            ui.window().dispatch_event(event);
+        }
+    };
+    press_b();
+    assert_eq!(asked.get(), 0, "{name}: nothing plays to bookmark");
+    let track = infrasonic_core::track_from_child(&ss::Child {
+        id: song.into(),
+        ..ss::Child::default()
+    });
+    let desktop = Rc::clone(&screen.desktop);
+    desktop.borrow().send(Command::SetQueue {
+        tracks: vec![track],
+        start: 0,
+        position: 0.0,
+        play: false,
+    });
+    screen.until(&format!("{name}: a song to bookmark"), || {
+        desktop.borrow_mut().tick();
+        comfort.get_can_bookmark()
+    });
+    press_b();
     assert_eq!(asked.get(), 1, "{name}: bookmarked by key");
+    desktop.borrow().send(Command::Clear);
+    screen.until(&format!("{name}: the queue cleared"), || {
+        desktop.borrow_mut().tick();
+        !comfort.get_can_bookmark()
+    });
 }
 
 /// The server's folders: the index of its music folder, an artist's folder, an album's folder with its songs, and

@@ -49,10 +49,7 @@ pub struct MusicBrainz {
 
 impl Default for MusicBrainz {
     fn default() -> Self {
-        Self {
-            pause: PAUSE,
-            ..Self::at(mb::API.into(), mb::COVERS.into())
-        }
+        Self::at(mb::API.into(), mb::COVERS.into())
     }
 }
 
@@ -62,14 +59,22 @@ const PAUSE: Duration = Duration::from_millis(1100);
 const MAX_COVER: u64 = 8 << 20;
 
 impl MusicBrainz {
-    /// MusicBrainz at `api` and the Cover Art Archive at `covers` (others in tests, asked without a pause).
+    /// MusicBrainz at `api` and the Cover Art Archive at `covers` (others in tests).
     pub fn at(api: String, covers: String) -> Self {
         Self {
             api,
             covers,
-            pause: Duration::ZERO,
+            pause: PAUSE,
             last: tokio::sync::Mutex::new(None),
             client: OnceLock::new(),
+        }
+    }
+
+    /// Asked as fast as it answers, for tests that look up often at a server of their own.
+    pub fn without_pause(self) -> Self {
+        Self {
+            pause: Duration::ZERO,
+            ..self
         }
     }
 
