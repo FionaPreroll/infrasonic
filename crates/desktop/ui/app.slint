@@ -843,7 +843,7 @@ component KeysHelp inherits Rectangle {
             KeyLine { keys: Keys.of(KeyAction.previous-preset) + "  " + Keys.of(KeyAction.next-preset); what: @tr("Previous / next preset"); }
             KeyLine { keys: Keys.of(KeyAction.hold-preset); what: @tr("Hold the preset or let it go"); }
             KeyLine { keys: Keys.of(KeyAction.full-screen); what: @tr("Full screen"); }
-            if Comfort.server: KeyLine { keys: Keys.of(KeyAction.bookmark); what: @tr("Bookmark this position"); }
+            if Library.server: KeyLine { keys: Keys.of(KeyAction.bookmark); what: @tr("Bookmark this position"); }
             KeyLine { keys: Keys.of(KeyAction.search); what: @tr("action" => "Search"); }
             KeyLine { keys: Keys.of(KeyAction.help); what: @tr("This help"); }
             KeyLine { keys: @tr("Esc"); what: @tr("Close dialogs, leave a text field"); }
@@ -965,7 +965,7 @@ export component App inherits Window {
                 Vis.next();
             } else if action == KeyAction.hold-preset && Player.visualizer {
                 Vis.hold(!Vis.held);
-            } else if action == KeyAction.bookmark && Comfort.server {
+            } else if action == KeyAction.bookmark && Comfort.can-bookmark {
                 Comfort.bookmark();
             } else if action == KeyAction.full-screen && Player.visualizer {
                 Vis.set-full(!Vis.full);

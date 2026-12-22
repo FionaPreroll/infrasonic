@@ -706,6 +706,11 @@ impl Desktop {
     }
 
     #[cfg(test)]
+    pub fn library(&self) -> Arc<LocalLibrary> {
+        Arc::clone(&self.library)
+    }
+
+    #[cfg(test)]
     pub fn snapshot(&self) -> Snapshot {
         self.session.snapshot()
     }

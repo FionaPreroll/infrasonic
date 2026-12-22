@@ -152,7 +152,7 @@ pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     let w = on();
     lib.on_show_songs(move || with(&w, |d| d.show_songs()));
     let w = on();
-    lib.on_shuffle_all(move || with(&w, |d| d.shuffle_all()));
+    lib.on_shuffle_all(move || with(&w, |d| d.shuffle_all(d.lists.listing.local())));
     let w = on();
     lib.on_songs_play(move |i| with(&w, move |d| d.play_songs(i as usize)));
     let w = on();
@@ -429,11 +429,12 @@ impl Desktop {
         page
     }
 
-    /// Play random songs of the whole library (the server's, or the local one), as many as set.
-    pub fn shuffle_all(&mut self) {
+    /// Play random songs, as many as set: of the server, or of the local library where there is none or the page is
+    /// one of Local (`local`).
+    pub fn shuffle_all(&mut self, local: bool) {
         let n = self.config.playback.random_songs.max(1);
         match self.client() {
-            Some(c) if self.lists.listing != Listing::Albums(AlbumList::Local) => {
+            Some(c) if !local => {
                 self.ask(
                     async move { c.get_random_songs(n, None).await.map_err(|e| e.to_string()) },
                     |_, r| Msg::Play(r),

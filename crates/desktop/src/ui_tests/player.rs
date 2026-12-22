@@ -180,10 +180,25 @@ fn queue_lyrics_equalizer_and_player_menu() {
 
 /// The visualizer's presets (it draws nothing here, without a GPU), full screen with a battery running low, the
 /// Settings button of the sidebar leaving it, Settings › Visualizer and the collections of presets.
+/// The visualizer with the starter presets and the scenes.
+pub(super) fn attach_visualizer(fx: &Fixture) -> Arc<Visualizer> {
+    let starter = fx.dir.path().join("starter");
+    visualizer::unpack_starter(&starter).expect("starter presets");
+    let engine = Arc::new(Visualizer::new(Scope::new()));
+    engine.set_collections(infrasonic_visualizer::Collections::new(
+        std::slice::from_ref(&starter),
+        Vec::new(),
+    ));
+    let mut desktop = fx.screen.desktop.borrow_mut();
+    desktop.attach_visualizer(Arc::clone(&engine));
+    engine
+}
+
 #[test]
 fn the_visualizer() {
     with_test_music(|fx| {
         let Waves { song, .. } = fx.waves(true);
+        let engine = attach_visualizer(fx);
         let Fixture {
             screen,
             ui,
@@ -196,17 +211,6 @@ fn the_visualizer() {
         // The visualizer's presets (it draws nothing here, without a GPU): the starter presets and the scenes, a
         // favorite, one skipped and taken back, a list of one's own, the song's preset, the favorites played, the
         // oscilloscope's view kept.
-        let starter = dir.path().join("starter");
-        visualizer::unpack_starter(&starter).expect("starter presets");
-        let engine = Arc::new(Visualizer::new(Scope::new()));
-        engine.set_collections(infrasonic_visualizer::Collections::new(
-            std::slice::from_ref(&starter),
-            Vec::new(),
-        ));
-        screen
-            .desktop
-            .borrow_mut()
-            .attach_visualizer(Arc::clone(&engine));
         ui.global::<Player>().set_visualizer(true);
         queue.set_panel(Panel::Presets);
         let vis = ui.global::<Vis>();
@@ -402,7 +406,7 @@ fn the_visualizer() {
         .expect("written");
         {
             let mut d = screen.desktop.borrow_mut();
-            d.presets.dirs = vec![starter.clone()];
+            d.presets.dirs = vec![dir.path().join("starter")];
             d.add_collection(own.clone());
             d.add_collection(zip.clone());
         }

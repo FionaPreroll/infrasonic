@@ -102,44 +102,44 @@ component KeptLine inherits Rectangle {
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { Offline.open-playlist(root.list.id); }
-    }
-    HorizontalLayout {
-        padding-left: Tokens.space * 3;
-        padding-right: Tokens.space * 2;
-        spacing: Tokens.space * 3;
-        Icon {
-            icon: Icons.playlists;
-            y: (parent.height - self.height) / 2;
-        }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            Text {
-                text: root.list.name;
-                color: Tokens.text;
-                font-size: 14px;
-                font-weight: 500;
-                overflow: elide;
+        HorizontalLayout {
+            padding-left: Tokens.space * 3;
+            padding-right: Tokens.space * 2;
+            spacing: Tokens.space * 3;
+            Icon {
+                icon: Icons.playlists;
+                y: (parent.height - self.height) / 2;
             }
-            Text {
-                text: root.list.kept == root.list.songs ? @tr("{n} song" | "{n} songs" % root.list.songs) : @tr("{0} of {1} songs", root.list.kept, root.list.songs);
-                color: Tokens.text-2;
-                font-size: Tokens.size-meta;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text {
+                    text: root.list.name;
+                    color: Tokens.text;
+                    font-size: 14px;
+                    font-weight: 500;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.list.kept == root.list.songs ? @tr("{n} song" | "{n} songs" % root.list.songs) : @tr("{0} of {1} songs", root.list.kept, root.list.songs);
+                    color: Tokens.text-2;
+                    font-size: Tokens.size-meta;
+                }
             }
-        }
-        if touch.has-hover: IconButton {
-            icon: Icons.play;
-            name: @tr("Play");
-            size: 36px;
-            y: (parent.height - self.height) / 2;
-            clicked => { Offline.play-playlist(root.list.id); }
-        }
-        if touch.has-hover: IconButton {
-            icon: Icons.remove;
-            name: @tr("Remove from offline");
-            size: 36px;
-            y: (parent.height - self.height) / 2;
-            clicked => { Offline.remove-playlist(root.list.id); }
+            if touch.has-hover: IconButton {
+                icon: Icons.play;
+                name: @tr("Play");
+                size: 36px;
+                y: (parent.height - self.height) / 2;
+                clicked => { Offline.play-playlist(root.list.id); }
+            }
+            if touch.has-hover: IconButton {
+                icon: Icons.remove;
+                name: @tr("Remove from offline");
+                size: 36px;
+                y: (parent.height - self.height) / 2;
+                clicked => { Offline.remove-playlist(root.list.id); }
+            }
         }
     }
 }

@@ -64,84 +64,85 @@ component ShareItem inherits Rectangle {
     background: touch.has-hover ? Tokens.hover : transparent;
     accessible-role: list-item;
     accessible-label: line.title;
-    touch := TouchArea { }
-    HorizontalLayout {
-        padding-left: Tokens.space * 3;
-        padding-right: Tokens.space * 2;
-        spacing: Tokens.space * 4;
-        Cover {
-            width: 48px;
-            height: 48px;
-            y: (parent.height - self.height) / 2;
-            source: line.cover;
-            name: line.title;
-        }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
-            Text {
-                text: line.title;
-                color: Tokens.text;
-                font-size: Tokens.size-body;
-                font-weight: 500;
-                overflow: elide;
+    touch := TouchArea {
+        HorizontalLayout {
+            padding-left: Tokens.space * 3;
+            padding-right: Tokens.space * 2;
+            spacing: Tokens.space * 4;
+            Cover {
+                width: 48px;
+                height: 48px;
+                y: (parent.height - self.height) / 2;
+                source: line.cover;
+                name: line.title;
             }
-            Text {
-                text: (line.album != "" && line.album != line.title ? line.album + " · " : line.album != "" ? @tr("Album") + " · " : "") + @tr("{n} song" | "{n} songs" % line.songs);
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: line.title;
+                    color: Tokens.text;
+                    font-size: Tokens.size-body;
+                    font-weight: 500;
+                    overflow: elide;
+                }
+                Text {
+                    text: (line.album != "" && line.album != line.title ? line.album + " · " : line.album != "" ? @tr("Album") + " · " : "") + @tr("{n} song" | "{n} songs" % line.songs);
+                    color: Tokens.text-2;
+                    font-size: Tokens.size-meta;
+                    overflow: elide;
+                }
+            }
+            if root.wide: Text {
+                width: 120px;
+                text: line.days == 0 ? @tr("Today") : line.days == 1 ? @tr("Yesterday") : line.days < 0 ? "" : @tr("{1} {0}", line.day, [@tr("Jan"), @tr("Feb"), @tr("Mar"), @tr("Apr"), @tr("May"), @tr("Jun"), @tr("Jul"), @tr("Aug"), @tr("Sep"), @tr("Oct"), @tr("Nov"), @tr("Dec")][line.month - 1]);
                 color: Tokens.text-2;
-                font-size: Tokens.size-meta;
-                overflow: elide;
-            }
-        }
-        if root.wide: Text {
-            width: 120px;
-            text: line.days == 0 ? @tr("Today") : line.days == 1 ? @tr("Yesterday") : line.days < 0 ? "" : @tr("{1} {0}", line.day, [@tr("Jan"), @tr("Feb"), @tr("Mar"), @tr("Apr"), @tr("May"), @tr("Jun"), @tr("Jul"), @tr("Aug"), @tr("Sep"), @tr("Oct"), @tr("Nov"), @tr("Dec")][line.month - 1]);
-            color: Tokens.text-2;
-            font-size: 14px;
-            vertical-alignment: center;
-        }
-        Text {
-            width: 130px;
-            text: line.expires == -1 ? @tr("Never") : line.expires == -2 ? @tr("Expired") : line.expires == 0 ? @tr("Today") : @tr("in {n} day" | "in {n} days" % line.expires);
-            color: line.expires == -2 ? Tokens.danger : Tokens.text-2;
-            font-size: 14px;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        Rectangle {
-            width: 130px;
-            if !touch.has-hover: Text {
-                width: parent.width;
-                text: @tr("Opened {n}×" | "Opened {n}×" % line.visits);
-                color: Tokens.text-3;
-                font-size: Tokens.size-meta;
-                horizontal-alignment: right;
+                font-size: 14px;
                 vertical-alignment: center;
             }
-            if touch.has-hover: HorizontalLayout {
-                alignment: end;
-                spacing: 2px;
-                IconButton {
-                    icon: Icons.copy;
-                    name: @tr("Copy link");
-                    size: 36px;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { Shares.copy(line.id); }
+            Text {
+                width: 130px;
+                text: line.expires == -1 ? @tr("Never") : line.expires == -2 ? @tr("Expired") : line.expires == 0 ? @tr("Today") : @tr("in {n} day" | "in {n} days" % line.expires);
+                color: line.expires == -2 ? Tokens.danger : Tokens.text-2;
+                font-size: 14px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                width: 130px;
+                if !touch.has-hover: Text {
+                    width: parent.width;
+                    text: @tr("Opened {n}×" | "Opened {n}×" % line.visits);
+                    color: Tokens.text-3;
+                    font-size: Tokens.size-meta;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
                 }
-                IconButton {
-                    icon: Icons.edit;
-                    name: @tr("Change description and expiry");
-                    size: 36px;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { Shares.edit(line.id); }
-                }
-                IconButton {
-                    icon: Icons.remove;
-                    name: @tr("Delete share");
-                    size: 36px;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { Shares.delete(line.id); }
+                if touch.has-hover: HorizontalLayout {
+                    alignment: end;
+                    spacing: 2px;
+                    IconButton {
+                        icon: Icons.copy;
+                        name: @tr("Copy link");
+                        size: 36px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { Shares.copy(line.id); }
+                    }
+                    IconButton {
+                        icon: Icons.edit;
+                        name: @tr("Change description and expiry");
+                        size: 36px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { Shares.edit(line.id); }
+                    }
+                    IconButton {
+                        icon: Icons.remove;
+                        name: @tr("Delete share");
+                        size: 36px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { Shares.delete(line.id); }
+                    }
                 }
             }
         }

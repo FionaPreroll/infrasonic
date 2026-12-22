@@ -40,6 +40,8 @@ pub struct Tags {
 pub struct MusicBrainz {
     api: String,
     covers: String,
+    /// Between two requests.
+    pause: Duration,
     last: tokio::sync::Mutex<Option<Instant>>,
     /// For its HTTP client, which trusts the system's CAs also on Android.
     client: OnceLock<ss::Client>,
@@ -47,7 +49,10 @@ pub struct MusicBrainz {
 
 impl Default for MusicBrainz {
     fn default() -> Self {
-        Self::at(mb::API.into(), mb::COVERS.into())
+        Self {
+            pause: PAUSE,
+            ..Self::at(mb::API.into(), mb::COVERS.into())
+        }
     }
 }
 
@@ -57,11 +62,12 @@ const PAUSE: Duration = Duration::from_millis(1100);
 const MAX_COVER: u64 = 8 << 20;
 
 impl MusicBrainz {
-    /// MusicBrainz at `api` and the Cover Art Archive at `covers` (others in tests).
+    /// MusicBrainz at `api` and the Cover Art Archive at `covers` (others in tests, asked without a pause).
     pub fn at(api: String, covers: String) -> Self {
         Self {
             api,
             covers,
+            pause: Duration::ZERO,
             last: tokio::sync::Mutex::new(None),
             client: OnceLock::new(),
         }
@@ -76,7 +82,7 @@ impl MusicBrainz {
         limit: u64,
     ) -> Result<Option<Vec<u8>>> {
         let mut last = self.last.lock().await;
-        if let Some(wait) = last.and_then(|l| PAUSE.checked_sub(l.elapsed())) {
+        if let Some(wait) = last.and_then(|l| self.pause.checked_sub(l.elapsed())) {
             tokio::time::sleep(wait).await;
         }
         *last = Some(Instant::now());

@@ -174,7 +174,8 @@ impl Desktop {
                 .unwrap_or(1) as i32,
         );
         c.set_spoken(self.comfort.spoken);
-        c.set_server(self.server.is_some());
+        let playing = self.comfort.speed_of.as_ref();
+        c.set_can_bookmark(playing.is_some_and(|id| self.catalogue().can(id).list));
         self.show_sleep();
     }
 

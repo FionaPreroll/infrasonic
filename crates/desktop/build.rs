@@ -15,7 +15,9 @@ fn main() {
     let config = slint_build::CompilerConfiguration::new()
         .with_bundled_translations("lang")
         // A text is looked up by its English alone, as in the other players (texts/desktop.toml).
-        .with_default_translation_context(slint_build::DefaultTranslationContext::None);
+        .with_default_translation_context(slint_build::DefaultTranslationContext::None)
+        // The names of the components, by which the tests find the window's controls (`ui_tests/controls.rs`).
+        .with_debug_info(std::env::var("PROFILE").is_ok_and(|p| p == "debug"));
     if let Err(e) = slint_build::compile_with_config("ui/app.slint", config) {
         panic!("{e}");
     }
