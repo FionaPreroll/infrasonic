@@ -492,6 +492,10 @@ impl<'a> Clicker<'a> {
     /// is without it.
     fn open(&mut self, scene: &Scene) -> Result<Option<State>, String> {
         let ui = self.fx.ui.clone_strong();
+        // Tags being written close the editor once they are, also one opened since.
+        while ui.global::<Tags>().get_saving() {
+            self.pump(1);
+        }
         let size = PhysicalSize::new(scene.size.0, scene.size.1);
         self.fx.screen.window.set_size(size);
         ui.window().dispatch_event(WindowEvent::PointerExited);
