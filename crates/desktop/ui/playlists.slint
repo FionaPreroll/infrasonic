@@ -194,6 +194,7 @@ export component PlaylistsPage inherits Rectangle {
                         cover: card.cover,
                     };
                     size: root.tile;
+                    queueable: false;
                     open => { root.open(card.id); }
                     play => { root.play(card.id); }
                     wants-cover => { root.wants-cover(card.id); }

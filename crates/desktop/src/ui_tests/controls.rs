@@ -439,8 +439,8 @@ impl<'a> Clicker<'a> {
             after = self.state();
         }
         let mut of_page: BTreeSet<String> = songs(&self.fx.library).into_iter().collect();
-        // An album's tile plays the whole album.
-        if control.kind == "Rectangle" {
+        // An album's tile plays or queues the whole album.
+        if ["Rectangle", "CoverButton"].contains(&control.kind.as_str()) {
             let whole = of_page.iter().flat_map(|id| album_of(&self.fx.library, id));
             of_page = whole.collect();
         }

@@ -54,8 +54,8 @@ mod vis;
 use crate::covers::{Covers, Pixels};
 use crate::media::{Media, MediaAction};
 use crate::ui::{
-    AlbumCard, AlbumRow, App, Ask, Folders, Group, Library, Panel, Player, Podcasts, Queue, Radio,
-    Settings, Shares, SongRow, Songs, View,
+    AlbumCard, AlbumRow, App, Ask, Folders, Group, Library, Panel, Player, Podcasts, Queue, Queued,
+    Radio, Settings, Shares, SongRow, Songs, View,
 };
 #[cfg(test)]
 pub use album::AlbumMsg;
@@ -86,6 +86,8 @@ pub enum Msg {
     Search(search::SearchMsg),
     /// Songs to play from the start.
     Play(Result<Vec<ss::Child>, String>),
+    /// The songs of the album with this id, to add to the queue.
+    EnqueueAlbum(String, Result<Vec<ss::Child>, String>),
     /// Files to play and folders to add to the library, handed to the player by the system.
     Open(Vec<PathBuf>),
     /// For the files handed to the player.
@@ -324,6 +326,8 @@ impl Desktop {
             Msg::Open(paths) => self.open_paths(paths),
             Msg::Opened(m) => self.opened_msg(m),
             Msg::Play(Err(e)) => tracing::warn!("cannot play: {e}"),
+            Msg::EnqueueAlbum(id, Ok(songs)) => self.enqueue_songs_of(&id, &songs),
+            Msg::EnqueueAlbum(id, Err(e)) => tracing::warn!("cannot queue the album {id}: {e}"),
             Msg::Queue(m) => self.queue_msg(m),
             Msg::Presets(m) => self.presets_msg(m),
             Msg::Unplayable(title, damaged) => self.unplayable(title, damaged),
@@ -624,22 +628,49 @@ impl Desktop {
     }
 
     pub fn play_album(&mut self, id: &str) {
+        self.with_songs_of(id, Msg::Play);
+    }
+
+    /// Add the album `id` to the end of the queue.
+    pub fn enqueue_album(&mut self, id: &str) {
+        let album = id.to_string();
+        self.with_songs_of(id, |songs| Msg::EnqueueAlbum(album, songs));
+    }
+
+    /// Hand the songs of the album `id` on, in the order of its page: of the local library now, of the server once it answers.
+    fn with_songs_of(
+        &mut self,
+        id: &str,
+        msg: impl FnOnce(Result<Vec<ss::Child>, String>) -> Msg + Send + 'static,
+    ) {
         if self.in_library(id) {
-            match self.library.album(id) {
-                Ok(a) => self.play(&a.song, 0),
-                Err(e) => tracing::warn!("cannot play the album {id}: {e}"),
-            }
+            let album = self.library.album(id);
+            self.handle(msg(album
+                .map(|a| album::by_format(a.song).0)
+                .map_err(|e| e.to_string())));
         } else {
             let (c, id) = (self.catalogue(), id.to_string());
             self.ask(
                 async move {
                     c.album(&id)
                         .await
-                        .map(|a| a.song)
+                        .map(|a| album::by_format(a.song).0)
                         .map_err(|e| e.to_string())
                 },
-                |_, r| Msg::Play(r),
+                |_, r| msg(r),
             );
+        }
+    }
+
+    /// Add `songs` of the album `id` to the end of the queue, and say so on its cover if any of them play.
+    fn enqueue_songs_of(&self, id: &str, songs: &[ss::Child]) {
+        let (songs, _) = self.playable(songs, 0);
+        if songs.is_empty() {
+            return;
+        }
+        self.session.enqueue(&songs);
+        if let Some(app) = self.ui() {
+            app.global::<Queued>().set_album(id.into());
         }
     }
 
@@ -764,6 +795,8 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     lists::wire(app, &on);
     let w = on();
     lib.on_play_album(move |id| with(&w, move |d| d.play_album(&id)));
+    let w = on();
+    lib.on_enqueue_album(move |id| with(&w, move |d| d.enqueue_album(&id)));
     let w = on();
     lib.on_wants_cover(move |id| with(&w, move |d| d.wants_cover(&id)));
     let w = on();

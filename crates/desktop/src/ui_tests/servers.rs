@@ -218,6 +218,13 @@ fn offline_album(fx: &mut Fixture, name: &str, first: &AlbumCard) {
     screen.settle(1280, 800);
     if album.songs >= 2 {
         assert_eq!(kept_page.get_albums(), 1, "{name}: an album kept");
+        // Its cover queues what is kept of it.
+        let queued = screen.desktop.borrow().queued().len();
+        kept_page.invoke_enqueue_album(album.id.clone());
+        let desktop = std::rc::Rc::clone(&screen.desktop);
+        screen.until("the kept album queued", || {
+            desktop.borrow().queued().len() == queued + album.songs as usize
+        });
     } else {
         assert_eq!(kept_page.get_singles(), 1, "{name}: a song kept");
     }

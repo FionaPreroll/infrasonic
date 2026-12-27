@@ -8,12 +8,16 @@ use infrasonic_core::Config;
 use infrasonic_core::engine::PlayState;
 use infrasonic_core::settings::Column;
 use infrasonic_subsonic as ss;
+use slint::platform::WindowEvent;
 use slint::{ComponentHandle, Model};
+use wiremock::matchers::{path, query_param};
+use wiremock::{Mock, ResponseTemplate};
 
-use super::{Fixture, Waves, stub, with_test_music};
+use super::clicks::with_stub;
+use super::{Fixture, Waves, album_named, stub, with_test_music};
 use crate::desktop::{AlbumMsg, Msg};
 use crate::ui::{
-    AlbumList, Columns, Folders, Group, Library, MbState, Panel, Player, Queue, Settings,
+    AlbumList, Columns, Folders, Group, Library, MbState, Panel, Player, Queue, Queued, Settings,
     TagProblem, Tags, View,
 };
 
@@ -103,6 +107,69 @@ fn albums_and_the_player_bar() {
         assert!(lib.get_album_count() > 0, "albums of the {last}s");
         screen.shoot("years", 1280, 800);
         screen.desktop.borrow_mut().show_list(AlbumList::All);
+    });
+}
+
+/// The button on an album's cover adds the album to the end of the queue and says so until the pointer goes, without
+/// opening it or changing what plays.
+#[test]
+fn an_album_queued_from_its_cover() {
+    with_test_music(|fx| {
+        let playing = album_named(&fx.library, "Sine Studies");
+        let Fixture {
+            screen,
+            ui,
+            library,
+            ..
+        } = fx;
+        let lib = ui.global::<Library>();
+        screen.desktop.borrow_mut().play_album(&playing.id);
+        let desktop = std::rc::Rc::clone(&screen.desktop);
+        screen.until("the album plays", || {
+            desktop.borrow().queued().len() == playing.song.len()
+        });
+        screen.settle(1280, 800);
+        let card = lib
+            .get_album_rows()
+            .row_data(0)
+            .and_then(|line| line.cards.row_data(0))
+            .expect("an album");
+        let button = || {
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(ui, "Add to queue")
+                .next()
+        };
+        let dispatch = |event| ui.window().dispatch_event(event);
+        assert!(button().is_none(), "only on hover");
+        let position = slint::LogicalPosition::new(340.0, 180.0);
+        dispatch(WindowEvent::PointerMoved { position });
+        screen.settle(1280, 800);
+        let (at, size) = {
+            let b = button().expect("the button");
+            (b.absolute_position(), b.size())
+        };
+        let position =
+            slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+        dispatch(WindowEvent::PointerMoved { position });
+        screen.shoot("albums-hover", 1280, 800);
+        let button = slint::platform::PointerEventButton::Left;
+        dispatch(WindowEvent::PointerPressed { position, button });
+        dispatch(WindowEvent::PointerReleased { position, button });
+        let album = library.album(&card.id).expect("the album");
+        let want: Vec<&str> = (playing.song.iter().chain(&album.song))
+            .map(|s| s.id.as_str())
+            .collect();
+        screen.until("the album queued", || {
+            desktop.borrow().queued().len() == want.len()
+        });
+        let queue = desktop.borrow().queued();
+        let queue: Vec<&str> = queue.iter().map(|e| e.track.id.as_str()).collect();
+        assert_eq!(queue, want);
+        assert_eq!(lib.get_view(), View::Albums, "the album stays closed");
+        assert_eq!(ui.global::<Queued>().get_album(), card.id);
+        screen.shoot("albums-queued", 1280, 800);
+        dispatch(WindowEvent::PointerExited);
+        screen.settle(1280, 800);
+        assert_eq!(ui.global::<Queued>().get_album(), "");
     });
 }
 
@@ -309,6 +376,62 @@ fn the_album_page_and_songs() {
     });
 }
 
+/// `flac` as a server lists them that also has them as MP3 V2 and MP3 V0: by track.
+fn in_three_formats(flac: &[ss::Child]) -> Vec<ss::Child> {
+    flac.iter()
+        .flat_map(|s| {
+            let mp3 = |rate: u32| ss::Child {
+                id: format!("{}-{rate}", s.id),
+                suffix: Some("mp3".into()),
+                bit_rate: Some(rate + s.track.unwrap_or(0)),
+                ..s.clone()
+            };
+            [s.clone(), mp3(190), mp3(245)]
+        })
+        .collect()
+}
+
+/// An album in several formats plays and is queued from its cover in the order of its page, one format after the
+/// other.
+#[test]
+fn an_album_in_several_formats_from_its_cover() {
+    with_stub(|fx, server| {
+        let mut album = album_named(&fx.library, "Sine Studies");
+        album.id = "srv-formats".into();
+        for s in &mut album.song {
+            s.id = stub::theirs(&s.id);
+        }
+        let flac: Vec<String> = album.song.iter().map(|s| s.id.clone()).collect();
+        album.song = in_three_formats(&album.song);
+        let answer = serde_json::json!({"subsonic-response":
+            {"status": "ok", "version": "1.16.1", "album": album}});
+        fx.rt.block_on(
+            Mock::given(path("/rest/getAlbum"))
+                .and(query_param("id", "srv-formats"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+                .with_priority(1)
+                .mount(server),
+        );
+        let once: Vec<String> = ["", "-245", "-190"]
+            .iter()
+            .flat_map(|format| flac.iter().map(move |id| format!("{id}{format}")))
+            .collect();
+        let desktop = std::rc::Rc::clone(&fx.screen.desktop);
+        let queued = || -> Vec<String> {
+            let queue = desktop.borrow().queued();
+            queue.iter().map(|e| e.track.id.clone()).collect()
+        };
+        desktop.borrow_mut().play_album("srv-formats");
+        fx.screen
+            .until("the album plays", || queued().len() == once.len());
+        assert_eq!(queued(), once);
+        desktop.borrow_mut().enqueue_album("srv-formats");
+        fx.screen
+            .until("the album queued", || queued().len() == 2 * once.len());
+        assert_eq!(queued()[once.len()..], once);
+    });
+}
+
 /// An album the server holds in FLAC and in two MP3s lists each format under its name, one after the other.
 #[test]
 fn an_album_in_several_formats() {
@@ -327,19 +450,7 @@ fn an_album_in_several_formats() {
             .expect("Sine Studies");
         let mut album = library.album(&studies.id).expect("album");
         let flac = album.song.clone();
-        // As a server lists them: by track, each in FLAC, MP3 V2 and MP3 V0.
-        album.song = flac
-            .iter()
-            .flat_map(|s| {
-                let mp3 = |rate: u32| ss::Child {
-                    id: format!("{}-{rate}", s.id),
-                    suffix: Some("mp3".into()),
-                    bit_rate: Some(rate + s.track.unwrap_or(0)),
-                    ..s.clone()
-                };
-                [s.clone(), mp3(190), mp3(245)]
-            })
-            .collect();
+        album.song = in_three_formats(&flac);
         // Nothing was asked of a server: the answer to question 0 is taken.
         screen
             .desktop

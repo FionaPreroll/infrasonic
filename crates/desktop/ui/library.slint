@@ -217,14 +217,48 @@ export component PageTitle inherits HorizontalLayout {
     @children
 }
 
-// An album in the grid: the cover with the play button on hover, the title and artist below. A click opens it.
+// The album queued last from its cover, which says so until the pointer goes.
+export global Queued {
+    in-out property <string> album;
+}
+
+// A quiet round button on a cover, legible on any picture.
+component CoverButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> name;
+    in property <length> size;
+    callback clicked;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: touch.has-hover ? #000000cc : #00000099;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        icon: root.icon;
+        color: white;
+        width: root.size / 2;
+        height: self.width;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// An album in the grid: the cover, on hover with the buttons that play and queue it, the title and artist below. A
+// click opens it.
 export component AlbumTile inherits VerticalLayout {
     in property <AlbumCard> card;
     in property <length> size;
     // On hover, a button that takes it away (from what is kept offline).
     in property <bool> removable;
+    // On hover, a button that adds it to the end of the queue.
+    in property <bool> queueable: true;
     callback open;
     callback play;
+    callback enqueue;
     callback remove;
     // The cover is wanted: the tile is on screen and has none yet.
     callback wants-cover;
@@ -255,6 +289,15 @@ export component AlbumTile inherits VerticalLayout {
         open-area := TouchArea {
             mouse-cursor: pointer;
             clicked => { root.open(); }
+            changed has-hover => { Queued.album = ""; }
+            if open-area.has-hover && root.queueable: CoverButton {
+                x: parent.width - self.width - 62px;
+                y: parent.height - self.height - 12px;
+                size: 40px;
+                icon: Queued.album == root.card.id ? Icons.check : Icons.add-to-queue;
+                name: @tr("Add to queue");
+                clicked => { root.enqueue(); }
+            }
             if open-area.has-hover: Rectangle {
                 x: parent.width - self.width - 10px;
                 y: parent.height - self.height - 10px;
@@ -277,25 +320,13 @@ export component AlbumTile inherits VerticalLayout {
                     clicked => { root.play(); }
                 }
             }
-            if open-area.has-hover && root.removable: Rectangle {
+            if open-area.has-hover && root.removable: CoverButton {
                 x: parent.width - self.width - 10px;
                 y: 10px;
-                width: 32px;
-                height: 32px;
-                border-radius: 16px;
-                background: remove-area.has-hover ? #000000cc : #00000099;
-                accessible-role: button;
-                accessible-label: @tr("Remove from offline");
-                Icon {
-                    icon: Icons.remove;
-                    color: white;
-                    width: 16px;
-                    height: 16px;
-                }
-                remove-area := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.remove(); }
-                }
+                size: 32px;
+                icon: Icons.remove;
+                name: @tr("Remove from offline");
+                clicked => { root.remove(); }
             }
         }
     }
@@ -338,6 +369,7 @@ export component AlbumGrid inherits Rectangle {
     in property <length> tile;
     callback open(string);
     callback play(string);
+    callback enqueue(string);
     callback wants-cover(string);
     // Scrolled near the end: more lines are wanted, if there are more.
     callback more;
@@ -366,6 +398,7 @@ export component AlbumGrid inherits Rectangle {
                 size: root.tile;
                 open => { root.open(card.id); }
                 play => { root.play(card.id); }
+                enqueue => { root.enqueue(card.id); }
                 wants-cover => { root.wants-cover(card.id); }
             }
         }
@@ -993,6 +1026,7 @@ export component SearchPage inherits Rectangle {
     callback scope-chosen(int);
     callback open(string);
     callback play-album(string);
+    callback enqueue-album(string);
     callback wants-cover(string);
     callback play(int);
     callback star(int);
@@ -1036,6 +1070,7 @@ export component SearchPage inherits Rectangle {
                     size: root.tile;
                     open => { root.open(card.id); }
                     play => { root.play-album(card.id); }
+                    enqueue => { root.enqueue-album(card.id); }
                     wants-cover => { root.wants-cover(card.id); }
                 }
             }

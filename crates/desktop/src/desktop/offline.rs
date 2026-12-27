@@ -86,6 +86,8 @@ pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     let w = on();
     kept.on_play_album(move |id| with(&w, move |d| d.play_kept_album(&id)));
     let w = on();
+    kept.on_enqueue_album(move |id| with(&w, move |d| d.enqueue_kept_album(&id)));
+    let w = on();
     kept.on_remove_album(move |id| with(&w, move |d| d.unkeep_album(&id)));
     let w = on();
     kept.on_open_playlist(move |id| with(&w, move |d| d.open_playlist(&id)));
@@ -390,6 +392,7 @@ impl Desktop {
         for a in &mut albums {
             a.song
                 .sort_by_key(|s| (s.disc_number.unwrap_or(0), s.track.unwrap_or(0)));
+            a.song = super::album::by_format(std::mem::take(&mut a.song)).0;
         }
         self.kept.albums = albums;
         self.kept.singles = singles;
@@ -750,6 +753,12 @@ impl Desktop {
     pub fn play_kept_album(&mut self, id: &str) {
         if let Some(songs) = self.kept_album(id).map(|a| a.song.clone()) {
             self.play(&songs, 0);
+        }
+    }
+
+    pub fn enqueue_kept_album(&mut self, id: &str) {
+        if let Some(songs) = self.kept_album(id).map(|a| a.song.clone()) {
+            self.enqueue_songs_of(id, &songs);
         }
     }
 
