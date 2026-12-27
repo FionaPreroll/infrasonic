@@ -7,6 +7,12 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+    # A message on the D-Bus can cut the player off from it, so that media keys, screen readers and the keyring stop
+    # working until it starts again (Linux only). Fixed in zbus 6.9; Slint, accesskit, souvlaki and secret-service
+    # still need version 5. Goes when they have moved: cargo-deny then warns that nothing matches it.
+    { id = "RUSTSEC-2026-0724", reason = "fixed only in zbus 6, which Slint, souvlaki and secret-service do not use yet" },
+]
 
 [licenses]
 version = 2
