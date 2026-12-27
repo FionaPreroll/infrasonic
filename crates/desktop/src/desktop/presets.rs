@@ -14,6 +14,7 @@ use infrasonic_visualizer::{Archive, Collections};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::vis::Vis;
+use super::wallpaper::Wallpaper;
 use super::{Desktop, Msg, with};
 use crate::collection;
 use crate::ui::{App, CollectionRow, Vis as VisUi};
@@ -87,6 +88,7 @@ impl Desktop {
         let Some(visualizer) = self.vis.as_ref().map(Vis::visualizer) else {
             return;
         };
+        let wallpaper = self.wallpaper.as_ref().map(Wallpaper::visualizer);
         self.presets.installed = collection::installed(&self.presets_dir());
         let full = (self.presets.installed > 0)
             .then(|| collection::paths(&self.presets_dir(), self.presets.installed).0);
@@ -138,6 +140,9 @@ impl Desktop {
                 let latest = reads.lock();
                 if *latest != read {
                     return;
+                }
+                if let Some(wallpaper) = wallpaper {
+                    wallpaper.set_collections(collections.clone());
                 }
                 visualizer.set_collections(collections);
                 drop(latest);

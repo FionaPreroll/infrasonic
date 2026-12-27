@@ -29,7 +29,7 @@ export struct PresetSource {
 
 // What the controls show and what they ask for.
 // A setting of Settings › Visualizer, which `Vis.set` changes.
-export enum VisSetting { change, blend, new-on-song, scenes-in-all, rate, hd, show-fps, delay, screen, timeout, title, updates, battery, saver, over-notch }
+export enum VisSetting { change, blend, new-on-song, scenes-in-all, rate, hd, show-fps, delay, screen, timeout, title, updates, battery, saver, over-notch, wallpaper, wallpaper-screen, wallpaper-rate, wallpaper-on-battery, wallpaper-stays }
 
 // A collection of presets of one's own: a folder or a ZIP archive, and how many presets it holds.
 export struct CollectionRow {
@@ -86,6 +86,14 @@ export global Vis {
     // On macOS: full screen also over the strip beside the notch.
     in property <bool> mac;
     in property <bool> over-notch: true;
+    // The live wallpaper on macOS: on the desktop while music plays, on which screen (the first "" for the main
+    // one), its frame rate (an index of `vis::RATES`), also on battery, and running on when the window closes.
+    in property <bool> wallpaper;
+    in property <[string]> wallpaper-screens: [""];
+    in property <int> wallpaper-screen;
+    in property <int> wallpaper-rate: 2;
+    in property <bool> wallpaper-on-battery;
+    in property <bool> wallpaper-stays: true;
     callback set-full(bool);
     // Settings › Visualizer: how presets change (an index: by hand, then `vis::CHANGE`), the blend in tenths of a
     // second, the frame rate (Auto, then `vis::RATES`), the delay, the screens there are (the first "" for the
@@ -1443,6 +1451,63 @@ export component VisualizerGroup inherits VerticalLayout {
             options: [@tr("Always"), @tr("When a song starts"), @tr("With the controls")];
             selected: Vis.title-shown;
             chosen(i) => { Vis.set(VisSetting.title, i); }
+        }
+    }
+    if Vis.mac: SettingsHeading {
+        text: @tr("Live wallpaper");
+    }
+    if Vis.mac: SettingRow {
+        name: @tr("Visualizer on the desktop");
+        hint: @tr("Behind the windows and icons while music plays. In silence your own wallpaper shows.");
+        Switch {
+            name: @tr("Visualizer on the desktop");
+            y: (parent.height - self.height) / 2;
+            on: Vis.wallpaper;
+            toggled(on) => { Vis.set(VisSetting.wallpaper, on ? 1 : 0); }
+        }
+    }
+    if Vis.mac && Vis.wallpaper: SettingRow {
+        name: @tr("Screen of the wallpaper");
+        Select {
+            name: @tr("Screen of the wallpaper");
+            y: (parent.height - self.height) / 2;
+            width: 260px;
+            blank: @tr("The main screen");
+            options: Vis.wallpaper-screens;
+            selected: Vis.wallpaper-screen;
+            chosen(i) => { Vis.set(VisSetting.wallpaper-screen, i); }
+        }
+    }
+    if Vis.mac && Vis.wallpaper: SettingRow {
+        name: @tr("Frame rate of the wallpaper");
+        hint: @tr("Fewer frames save energy.");
+        Select {
+            name: @tr("Frame rate of the wallpaper");
+            y: (parent.height - self.height) / 2;
+            width: 120px;
+            options: ["15 fps", "20 fps", "30 fps", "60 fps"];
+            selected: Vis.wallpaper-rate;
+            chosen(i) => { Vis.set(VisSetting.wallpaper-rate, i); }
+        }
+    }
+    if Vis.mac && Vis.wallpaper: SettingRow {
+        name: @tr("Also on battery");
+        hint: @tr("Otherwise your own wallpaper shows until the Mac charges.");
+        Switch {
+            name: @tr("Also on battery");
+            y: (parent.height - self.height) / 2;
+            on: Vis.wallpaper-on-battery;
+            toggled(on) => { Vis.set(VisSetting.wallpaper-on-battery, on ? 1 : 0); }
+        }
+    }
+    if Vis.mac && Vis.wallpaper: SettingRow {
+        name: @tr("Keep running when the window closes");
+        hint: @tr("Music and wallpaper go on; the icon in the Dock brings the window back.");
+        Switch {
+            name: @tr("Keep running when the window closes");
+            y: (parent.height - self.height) / 2;
+            on: Vis.wallpaper-stays;
+            toggled(on) => { Vis.set(VisSetting.wallpaper-stays, on ? 1 : 0); }
         }
     }
     SettingsHeading {

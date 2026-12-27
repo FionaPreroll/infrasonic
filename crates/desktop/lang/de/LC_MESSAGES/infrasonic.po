@@ -100,6 +100,9 @@ msgstr "Alle Ordner"
 msgid "All presets"
 msgstr "Alle Presets"
 
+msgid "Also on battery"
+msgstr "Auch im Akkubetrieb"
+
 msgid "Always"
 msgstr "Immer"
 
@@ -186,6 +189,9 @@ msgstr "Akku {0} %, lädt"
 
 msgid "Before"
 msgstr "Bisher"
+
+msgid "Behind the windows and icons while music plays. In silence your own wallpaper shows."
+msgstr "Hinter Fenstern und Symbolen, solange Musik läuft. Bei Stille siehst du dein eigenes Hintergrundbild."
 
 msgid "Below 20 %"
 msgstr "Unter 20 %"
@@ -463,6 +469,9 @@ msgstr "Auf den Server laden"
 msgid "Fetching …"
 msgstr "Wird geladen …"
 
+msgid "Fewer frames save energy."
+msgstr "Weniger Bilder sparen Energie."
+
 msgid "File"
 msgstr "Datei"
 
@@ -513,6 +522,9 @@ msgstr "Vor"
 
 msgid "Frame rate"
 msgstr "Bildrate"
+
+msgid "Frame rate of the wallpaper"
+msgstr "Bildrate des Hintergrunds"
 
 msgid "Frequency response; drag a band's point up or down"
 msgstr "Frequenzgang; den Punkt eines Bands nach oben oder unten ziehen"
@@ -613,6 +625,9 @@ msgstr "Favoriten offline behalten"
 msgid "Keep offline"
 msgstr "Offline behalten"
 
+msgid "Keep running when the window closes"
+msgstr "Beim Schließen des Fensters weiterlaufen"
+
 msgid "Kept in the system's keyring, not in the configuration file."
 msgstr "Liegt im Schlüsselbund des Systems, nicht in der Konfigurationsdatei."
 
@@ -660,6 +675,9 @@ msgstr "Listen"
 
 msgid "Live"
 msgstr "Live"
+
+msgid "Live wallpaper"
+msgstr "Live-Hintergrund"
 
 msgid "Load"
 msgstr "Laden"
@@ -759,6 +777,9 @@ msgstr "Meistgespielt"
 
 msgid "Moving the pointer brings them back."
 msgstr "Die Maus holt sie zurück."
+
+msgid "Music and wallpaper go on; the icon in the Dock brings the window back."
+msgstr "Musik und Hintergrund laufen weiter; das Symbol im Dock holt das Fenster zurück."
 
 msgid "Music has a speed of its own."
 msgstr "Musik hat ein eigenes Tempo."
@@ -927,6 +948,9 @@ msgstr "Andere Player machen dort weiter, wo du aufgehört hast."
 
 msgid "Otherwise at most 1,280 pixels, scaled up. Saves graphics power."
 msgstr "Sonst höchstens 1.280 Pixel, hochskaliert. Spart Grafikleistung."
+
+msgid "Otherwise your own wallpaper shows until the Mac charges."
+msgstr "Sonst siehst du dein eigenes Hintergrundbild, bis der Mac lädt."
 
 msgid "Output device"
 msgstr "Ausgabegerät"
@@ -1216,6 +1240,9 @@ msgstr "Szenen unter allen Presets"
 msgid "Screen"
 msgstr "Bildschirm"
 
+msgid "Screen of the wallpaper"
+msgstr "Bildschirm für den Hintergrund"
+
 msgid "Search"
 msgstr "Suche"
 
@@ -1384,6 +1411,9 @@ msgstr "Die Dateien gehen von diesem Computer; die Titel bleiben auf dem Server.
 msgid "The level is lowered by {0} so that boosted bands do not clip."
 msgstr "Der Pegel wird um {0} gesenkt, damit angehobene Bänder nicht übersteuern."
 
+msgid "The main screen"
+msgstr "Hauptbildschirm"
+
 msgid "The music gets quieter in the last 20 seconds."
 msgstr "Die Musik wird in den letzten 20 Sekunden leiser."
 
@@ -1536,6 +1566,9 @@ msgstr "Viridis"
 
 msgid "Visualizer"
 msgstr "Visualizer"
+
+msgid "Visualizer on the desktop"
+msgstr "Visualizer auf dem Schreibtisch"
 
 msgid "Vocals"
 msgstr "Gesang"

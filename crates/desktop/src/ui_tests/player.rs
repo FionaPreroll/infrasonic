@@ -388,6 +388,39 @@ fn the_visualizer() {
         assert_eq!(vis.get_screens().row_count(), 1, "the window's screen");
         screen.shoot("settings-visualizer", 1280, 800);
 
+        // The live wallpaper is macOS's: its settings come with the switch, and each is kept.
+        assert_eq!(vis.get_mac(), cfg!(target_os = "macos"));
+        {
+            let mut d = screen.desktop.borrow_mut();
+            d.set_vis(VisSetting::Wallpaper, 1);
+            d.set_vis(VisSetting::WallpaperRate, 1);
+            d.set_vis(VisSetting::WallpaperOnBattery, 1);
+            d.set_vis(VisSetting::WallpaperStays, 0);
+            d.set_vis(VisSetting::WallpaperScreen, 0);
+        }
+        let kept = Config::load(config_path).expect("config").visualizer;
+        assert!(kept.wallpaper && kept.wallpaper_on_battery && !kept.wallpaper_keeps_running);
+        assert_eq!(
+            (kept.wallpaper_fps, kept.wallpaper_screen.as_str()),
+            (20, "")
+        );
+        {
+            let mut d = screen.desktop.borrow_mut();
+            d.set_vis(VisSetting::WallpaperRate, 2);
+            d.set_vis(VisSetting::WallpaperOnBattery, 0);
+            d.set_vis(VisSetting::WallpaperStays, 1);
+        }
+        assert!(
+            vis.get_wallpaper() && vis.get_wallpaper_stays() && !vis.get_wallpaper_on_battery()
+        );
+        assert_eq!(vis.get_wallpaper_rate(), 2);
+        vis.set_mac(true);
+        screen.shoot("settings-visualizer-wallpaper", 1280, 1900);
+        screen
+            .desktop
+            .borrow_mut()
+            .set_vis(VisSetting::Wallpaper, 0);
+
         // The collections: a full one kept (as if loaded), a folder and a ZIP file of one's own; and gone again.
         let own = dir.path().join("own");
         std::fs::create_dir_all(own.join("presets/Mine")).expect("mkdir");

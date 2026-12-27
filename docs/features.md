@@ -172,7 +172,7 @@ in a side panel at the player.
 | VIS-power | Save power on low battery | ✓ | – | ✗ (no GPU) | ✓ (also by itself below 20 %) | Kotlin, desktop |
 | VIS-brightness | Brightness | ✓ | – | ✗ (no GPU) | ✗ (the system's brightness keys) | Kotlin |
 | VIS-screen | Second screen, TV | ✓ | ✗ (no display API) | ✗ (no GPU) | ~ (full screen on the screen chosen, the window back where it was after; on macOS over the notch) | Kotlin, desktop |
-| VIS-wallpaper | Live wallpaper | ✓ | ✗ (Android only) | ✗ (Android only) | ✗ (Android only) | Kotlin, ffi |
+| VIS-wallpaper | Live wallpaper | ✓ | ✗ (no access to the desktop) | ✗ (no GPU) | ~ (macOS) | Kotlin, ffi, desktop `wallpaper` |
 
 ## Appearance and other
 
@@ -219,6 +219,7 @@ Each setting of `core::settings::Settings` and the feature it belongs to. A test
 | `playback.random_songs` | LIB-random |
 | `visualizer.on_open`, `visualizer.landscape_full`, `visualizer.keep_on`, `visualizer.hide_bars`, `visualizer.rest`, `visualizer.touch`, `visualizer.title`, `visualizer.shade`, `visualizer.timeout`, `visualizer.first_touch_shows`, `visualizer.cover_in_full` | VIS-full |
 | `visualizer.second_screen`, `visualizer.screen`, `visualizer.screen_title`, `visualizer.over_notch` | VIS-screen |
+| `visualizer.wallpaper`, `visualizer.wallpaper_screen`, `visualizer.wallpaper_fps`, `visualizer.wallpaper_on_battery`, `visualizer.wallpaper_keeps_running` | VIS-wallpaper |
 | `visualizer.battery`, `visualizer.bluetooth_battery` | VIS-battery |
 | `visualizer.seconds`, `visualizer.blend`, `visualizer.new_on_song` | VIS-auto |
 | `visualizer.hd`, `visualizer.fps`, `visualizer.show_fps` | VIS-fps |

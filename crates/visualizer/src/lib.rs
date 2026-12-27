@@ -493,7 +493,7 @@ impl Visualizer {
             + Sync
             + 'static,
     {
-        self.start(false, move || render::Gpu::window(window, width, height));
+        self.start(false, render::Gpu::opener(window, width, height));
     }
 
     /// Start rendering into textures of `width` x `height` pixels on `device` and `queue`, a host's that draws them
@@ -541,7 +541,7 @@ impl Visualizer {
             + Sync
             + 'static,
     {
-        self.start(true, move || render::Gpu::window(window, width, height));
+        self.start(true, render::Gpu::opener(window, width, height));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
