@@ -18,11 +18,16 @@ use crate::ui::{AlbumCard, AlbumList, AlbumRow, App, Library, SongRow, View};
 
 /// Albums or songs asked of the server at a time.
 const PAGE: u32 = 200;
+/// How many lists left are kept as they were.
+const LEFT: usize = 20;
 
 /// What the open list is, so that it can grow.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Listing {
+    /// An album list but Years, which shows a decade.
     Albums(AlbumList),
+    /// The albums of the decade beginning with this year.
+    Decade(i32),
     Songs,
     /// The local library's songs beside a server.
     LocalSongs,
@@ -43,6 +48,34 @@ impl Listing {
             Listing::Albums(AlbumList::Local) | Listing::LocalSongs | Listing::Folder(_)
         )
     }
+
+    /// Whether it lists songs, not albums.
+    fn holds_songs(&self) -> bool {
+        matches!(
+            self,
+            Listing::Songs
+                | Listing::LocalSongs
+                | Listing::GenreSongs(_)
+                | Listing::Folder(_)
+                | Listing::ServerFolder(_)
+        )
+    }
+}
+
+/// A list as it was left for another: where it was scrolled to, and what was loaded of it. The local library's lists
+/// are read again instead, but Random, which would be another one.
+#[derive(Debug)]
+struct Left {
+    listing: Listing,
+    scroll: f32,
+    loaded: Option<Loaded>,
+}
+
+#[derive(Debug)]
+struct Loaded {
+    albums: Vec<ss::Album>,
+    songs: Vec<ss::Child>,
+    next: Option<u32>,
 }
 
 /// The open list: what it is, how far it came, its albums and their lines, its songs.
@@ -60,6 +93,9 @@ pub struct Lists {
     /// All songs, once Songs was opened.
     songs: Vec<ss::Child>,
     songs_model: Rc<VecModel<SongRow>>,
+    /// The lists left, the latest last, and whether the list opened next comes back as it was left.
+    left: Vec<Left>,
+    returning: bool,
 }
 
 impl Default for Lists {
@@ -74,6 +110,8 @@ impl Default for Lists {
             lines: Rc::default(),
             songs: Vec::new(),
             songs_model: Rc::default(),
+            left: Vec::new(),
+            returning: false,
         }
     }
 }
@@ -136,6 +174,17 @@ impl Lists {
         (&self.songs, &self.songs_model)
     }
 
+    /// The songs of the lists left, to change.
+    pub(super) fn left_songs(&mut self) -> impl Iterator<Item = &mut ss::Child> {
+        let loaded = self.left.iter_mut().filter_map(|l| l.loaded.as_mut());
+        loaded.flat_map(|l| &mut l.songs)
+    }
+
+    /// Forget the lists left: they were another server's.
+    pub(super) fn forget_left(&mut self) {
+        self.left.clear();
+    }
+
     /// The songs of the open list, to change, and their rows.
     pub(super) fn list_mut(&mut self) -> SongListMut<'_> {
         (Some(&mut self.songs), &self.songs_model)
@@ -183,8 +232,10 @@ impl Desktop {
     pub fn show_list(&mut self, list: AlbumList) {
         if list == AlbumList::Years {
             self.show_decades();
+            self.open_listing(Listing::Decade(self.lists.decade));
+        } else {
+            self.open_listing(Listing::Albums(list));
         }
-        self.open_listing(Listing::Albums(list));
         if let Some(app) = self.ui() {
             let lib = app.global::<Library>();
             lib.set_list(list);
@@ -221,7 +272,7 @@ impl Desktop {
         if let Some(app) = self.ui() {
             app.global::<Library>().set_decade(year);
         }
-        self.open_listing(Listing::Albums(AlbumList::Years));
+        self.open_listing(Listing::Decade(year));
     }
 
     pub fn show_songs(&mut self) {
@@ -233,19 +284,86 @@ impl Desktop {
         }
     }
 
-    /// Open `listing` where it is shown: the local library's whole, the server's page by page.
+    /// Go back to `listing`, as it was left.
+    pub(super) fn return_to(&mut self, listing: Listing) {
+        self.lists.returning = true;
+        match listing {
+            Listing::Albums(list) => self.show_list(list),
+            Listing::Decade(year) => {
+                self.lists.decade = year;
+                self.show_list(AlbumList::Years);
+            }
+            Listing::Songs => self.show_songs(),
+            Listing::LocalSongs => self.show_local_songs(),
+            Listing::Genre(name) => self.show_genre(&name, false),
+            Listing::GenreSongs(name) => self.show_genre(&name, true),
+            Listing::Folder(id) => self.show_folder(id),
+            Listing::ServerFolder(id) => self.show_server_folder(id),
+        }
+        self.lists.returning = false;
+    }
+
+    /// The open list is shown again: ask once more for what was on its way when another page asked for its own.
+    pub(super) fn resume_listing(&mut self) {
+        if std::mem::take(&mut self.lists.loading) {
+            self.more();
+        }
+    }
+
+    /// Keep the open list as it is, now that another opens.
+    fn leave_listing(&mut self) {
+        let Some(app) = self.ui() else { return };
+        let lib = app.global::<Library>();
+        let listing = self.lists.listing.clone();
+        self.lists.left.retain(|l| l.listing != listing);
+        // Folders are read again, and so is a list the server did not answer for.
+        if matches!(listing, Listing::Folder(_) | Listing::ServerFolder(_)) || lib.get_problem() {
+            return;
+        }
+        let songs = listing.holds_songs();
+        let keep = (self.server.is_some() && !listing.local())
+            || listing == Listing::Albums(AlbumList::Random);
+        let loaded = keep.then(|| Loaded {
+            albums: if songs {
+                Vec::new()
+            } else {
+                self.lists.albums.clone()
+            },
+            songs: if songs {
+                self.lists.songs.clone()
+            } else {
+                Vec::new()
+            },
+            next: self.lists.next,
+        });
+        if self.lists.left.len() == LEFT {
+            self.lists.left.remove(0);
+        }
+        self.lists.left.push(Left {
+            scroll: if songs {
+                lib.get_songs_scroll()
+            } else {
+                lib.get_albums_scroll()
+            },
+            listing,
+            loaded,
+        });
+    }
+
+    /// Open `listing` where it is shown: the local library's whole, the server's page by page; or as it was left,
+    /// where the user goes back to it.
     pub(super) fn open_listing(&mut self, listing: Listing) {
+        if listing != self.lists.listing {
+            self.leave_listing();
+        }
+        let left = (self.lists.left.iter())
+            .position(|l| self.lists.returning && l.listing == listing)
+            .map(|i| self.lists.left.remove(i));
+        let (scroll, loaded) = left.map_or((0.0, None), |l| (l.scroll, l.loaded));
         self.asked.list = 0;
         self.lists.next = None;
         self.lists.loading = false;
-        let songs = matches!(
-            listing,
-            Listing::Songs
-                | Listing::LocalSongs
-                | Listing::GenreSongs(_)
-                | Listing::Folder(_)
-                | Listing::ServerFolder(_)
-        );
+        let songs = listing.holds_songs();
         if songs {
             self.lists.songs.clear();
             self.lists.songs_model.set_vec(Vec::new());
@@ -256,12 +374,33 @@ impl Desktop {
         if let Some(app) = self.ui() {
             let lib = app.global::<Library>();
             if songs {
-                lib.set_songs_scroll(0.0);
+                lib.set_songs_scroll(scroll);
             } else {
-                lib.set_albums_scroll(0.0);
+                lib.set_albums_scroll(scroll);
             }
         }
         self.lists.listing = listing.clone();
+        if let Some(loaded) = loaded {
+            self.lists.next = loaded.next;
+            if songs {
+                self.append_songs(loaded.songs);
+            } else {
+                self.lists.albums = loaded.albums;
+            }
+        } else {
+            self.fill_listing(listing);
+        }
+        self.relayout();
+        if let Some(app) = self.ui() {
+            app.global::<Library>().set_problem(false);
+        }
+        self.show_song_jumps();
+        self.show_count();
+        self.more();
+    }
+
+    /// Read the local library's `listing`, or have the server's asked from its start.
+    fn fill_listing(&mut self, listing: Listing) {
         let genre = |g: &Option<String>, name: &str| g.as_deref() == Some(name);
         match listing {
             _ if self.server.is_some() && !listing.local() => {
@@ -270,19 +409,19 @@ impl Desktop {
             Listing::Albums(list) => {
                 let mut albums = match list {
                     AlbumList::Recent => self.library.albums(Order::Added),
-                    AlbumList::Years => self.library.albums(Order::Year),
                     _ => self.library.albums(Order::Name),
                 };
-                let decade = self.lists.decade..self.lists.decade + 10;
                 match list {
                     AlbumList::Random => albums.shuffle(&mut rand::rng()),
                     AlbumList::Favorites => albums.retain(|a| a.starred.is_some()),
-                    AlbumList::Years => {
-                        albums.retain(|a| a.year.is_some_and(|y| decade.contains(&y)))
-                    }
                     _ => {}
                 }
                 self.lists.albums = albums;
+            }
+            Listing::Decade(from) => {
+                self.lists.albums = self.library.albums(Order::Year);
+                (self.lists.albums)
+                    .retain(|a| a.year.is_some_and(|y| (from..from + 10).contains(&y)));
             }
             Listing::Genre(g) => {
                 self.lists.albums = self.library.albums(Order::Name);
@@ -299,13 +438,6 @@ impl Desktop {
             Listing::Folder(id) => self.fill_folder(&id),
             Listing::ServerFolder(_) => {}
         }
-        self.relayout();
-        if let Some(app) = self.ui() {
-            app.global::<Library>().set_problem(false);
-        }
-        self.show_song_jumps();
-        self.show_count();
-        self.more();
     }
 
     /// The open list is scrolled near its end: ask for more of it, if there is more.
@@ -338,18 +470,18 @@ impl Desktop {
                 },
                 move |n, r| Msg::Lists(ListsMsg::Songs(n, offset, r)),
             ),
-            Listing::Albums(list) => {
-                let kind = match list {
-                    AlbumList::Random => ss::AlbumListType::Random,
-                    AlbumList::Favorites => ss::AlbumListType::Starred,
-                    AlbumList::Recent => ss::AlbumListType::Newest,
-                    AlbumList::Played => ss::AlbumListType::Recent,
-                    AlbumList::Frequent => ss::AlbumListType::Frequent,
-                    AlbumList::Highest => ss::AlbumListType::Highest,
-                    AlbumList::Years => ss::AlbumListType::ByYear {
-                        from: self.lists.decade + 9,
-                        to: self.lists.decade,
+            listing @ (Listing::Albums(_) | Listing::Decade(_)) => {
+                let kind = match listing {
+                    Listing::Decade(from) => ss::AlbumListType::ByYear {
+                        from: from + 9,
+                        to: from,
                     },
+                    Listing::Albums(AlbumList::Random) => ss::AlbumListType::Random,
+                    Listing::Albums(AlbumList::Favorites) => ss::AlbumListType::Starred,
+                    Listing::Albums(AlbumList::Recent) => ss::AlbumListType::Newest,
+                    Listing::Albums(AlbumList::Played) => ss::AlbumListType::Recent,
+                    Listing::Albums(AlbumList::Frequent) => ss::AlbumListType::Frequent,
+                    Listing::Albums(AlbumList::Highest) => ss::AlbumListType::Highest,
                     _ => ss::AlbumListType::AlphabeticalByName,
                 };
                 self.ask(

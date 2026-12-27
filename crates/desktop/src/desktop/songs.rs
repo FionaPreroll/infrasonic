@@ -80,6 +80,9 @@ impl Desktop {
         }
         self.session.mark_track_starred(id, on);
         let starred = on.then(|| "now".to_string());
+        for s in self.lists.left_songs().filter(|s| s.id == id) {
+            s.starred = starred.clone();
+        }
         for (songs, model) in self.lists_mut() {
             for (i, s) in songs.into_iter().flatten().enumerate() {
                 if s.id == id {

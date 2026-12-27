@@ -605,7 +605,7 @@ fn artists_and_genres() {
             .row_data(0)
             .and_then(|line| line.genres.row_data(0))
             .expect("a genre");
-        screen.desktop.borrow_mut().open_genre(&genre.name);
+        screen.desktop.borrow_mut().show_genre(&genre.name, false);
         assert_eq!(lib.get_view(), View::Genre);
         assert_eq!(lib.get_album_count(), genre.albums);
         screen.desktop.borrow_mut().genre_tab(true);

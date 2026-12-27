@@ -168,6 +168,9 @@ impl Desktop {
     /// Rate the songs picked, which are all the server's.
     pub fn rate_picked(&mut self, rating: u8) {
         let ids: Vec<String> = self.picked_songs().into_iter().map(|s| s.id).collect();
+        for s in self.lists.left_songs().filter(|s| ids.contains(&s.id)) {
+            s.user_rating = Some(rating);
+        }
         for (songs, _) in self.lists_mut() {
             for s in songs.into_iter().flatten().filter(|s| ids.contains(&s.id)) {
                 s.user_rating = Some(rating);

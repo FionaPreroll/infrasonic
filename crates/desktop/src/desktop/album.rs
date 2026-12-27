@@ -56,6 +56,11 @@ impl AlbumPage {
         lib.set_album_songs(ModelRc::from(Rc::clone(&self.songs)));
     }
 
+    /// Drop the answer still to come with an album to open.
+    pub(super) fn forget_asked(&mut self) {
+        self.asked = 0;
+    }
+
     /// The album open, if any.
     pub(super) fn open(&self) -> Option<&ss::Album> {
         self.open.as_ref()

@@ -98,6 +98,11 @@ impl Artists {
         lib.set_similar(ModelRc::from(Rc::clone(&self.similar)));
     }
 
+    /// Drop the answer still to come with an artist to open.
+    pub(super) fn forget_asked(&mut self) {
+        self.asked = 0;
+    }
+
     /// The open artist's albums.
     pub(super) fn albums(&self) -> &[ss::Album] {
         &self.open.artist.album
@@ -217,7 +222,7 @@ pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     let w = on();
     lib.on_sort_genres(move |i| with(&w, move |d| d.sort_genres(i)));
     let w = on();
-    lib.on_open_genre(move |name| with(&w, move |d| d.open_genre(&name)));
+    lib.on_open_genre(move |name| with(&w, move |d| d.show_genre(&name, false)));
     let w = on();
     lib.on_genre_tab(move |songs| with(&w, move |d| d.genre_tab(songs)));
     let w = on();
@@ -577,21 +582,20 @@ impl Desktop {
         lib.set_genre_count(self.artists.genres.len() as i32);
     }
 
-    /// Open the genre `name` on its albums.
-    pub fn open_genre(&mut self, name: &str) {
+    /// Open the genre `name` on its albums, or on its songs.
+    pub fn show_genre(&mut self, name: &str, songs: bool) {
         let g = self.artists.genres.iter().find(|g| g.value == name);
-        let (albums, songs) = g.map_or((0, 0), |g| {
+        let (albums, count) = g.map_or((0, 0), |g| {
             (g.album_count.unwrap_or(0), g.song_count.unwrap_or(0))
         });
         if let Some(app) = self.ui() {
             let lib = app.global::<Library>();
             lib.set_genre(name.into());
             lib.set_genre_albums(albums as i32);
-            lib.set_genre_song_count(songs as i32);
-            lib.set_genre_songs(false);
+            lib.set_genre_song_count(count as i32);
             lib.set_view(View::Genre);
         }
-        self.open_listing(Listing::Genre(name.to_string()));
+        self.genre_tab(songs);
     }
 
     /// Show the open genre's albums, or its songs.

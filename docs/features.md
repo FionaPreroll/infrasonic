@@ -27,6 +27,10 @@ in a side panel at the player.
   log is there (Troubleshooting).
 - **NAV-search**: search is always at hand: a field on top of the sidebar or the album page, `/` in
   the terminal.
+- **NAV-history**: back and forward go through the pages visited, on the desktop with the back and
+  forward buttons of a mouse, in the web player with the browser's. What covers the page (the
+  visualizer, a cover shown large, the queue where it has no room beside the page) goes first at
+  back; another server begins anew.
 - **NAV-songs**: Songs lists every song via `search3` with an empty query, page by page (Navidrome
   and gonic). The server decides the order.
 

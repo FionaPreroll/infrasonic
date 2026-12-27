@@ -6,6 +6,7 @@
 //!
 //! - `library`: the albums and the player bar, the album page, artists, genres and search, local folders, the tag
 //!   editor.
+//! - `history`: back and forward through the pages visited.
 //! - `player`: the queue, lyrics, equalizer and player menu; the visualizer; files the system opens with the player.
 //! - `settings`: the sidebar and the settings search, the keys, playback, troubleshooting and About.
 //! - `servers`: the servers of the end-to-end tests added through the form; podcasts and radio of a server of the
@@ -16,6 +17,7 @@
 
 mod clicks;
 mod controls;
+mod history;
 mod library;
 mod player;
 mod servers;

@@ -41,8 +41,8 @@ import { Radio, RadioPage, StationLine } from "radio.slint";
 export { Radio, StationLine }
 import { ShareDialog, ShareLine, ShareNote, Shares, SharesPage } from "shares.slint";
 export { ShareLine, Shares }
-import { AlbumList, ListRow, NavNames, NavRow, Section } from "nav.slint";
-export { AlbumList, ListRow, NavRow, Section }
+import { AlbumList, ListRow, NavNames, NavRow, Section, Visited } from "nav.slint";
+export { AlbumList, ListRow, NavRow, Section, Visited }
 import { SongSizes } from "library.slint";
 export { SongSizes }
 
@@ -927,6 +927,31 @@ export component App inherits Window {
         if !tags-open {
             keys.focus();
         }
+    }
+
+    property <View> view: Library.view;
+    changed view => { Visited.shown(); }
+    // The mouse's back (-1) and forward (1) buttons: through the pages visited. What covers the page goes first; a
+    // dialog waits for its answer, and a menu closes, as at any click beside it.
+    public function step(by: int) {
+        if Library.ask != Ask.none || Tags.open || Shares.editing != "" || root.keys-shown || Songs.menu || Columns.menu || Vis.menu || Vis.list-menu || Comfort.menu || Folders.menu || Podcasts.menu {
+            return;
+        }
+        if Library.zoom || Player.visualizer || (Queue.panel != Panel.closed && !root.beside) {
+            if by > 0 {
+                return;
+            }
+            if Library.zoom {
+                Library.zoom = false;
+                keys.focus();
+            } else if Queue.panel != Panel.closed && !root.beside {
+                Queue.panel = Panel.closed;
+            } else {
+                Player.visualizer = false;
+            }
+            return;
+        }
+        Visited.step(by);
     }
 
     // Placed, so that the window's size does not follow what the layout holds at that size.

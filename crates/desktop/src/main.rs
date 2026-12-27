@@ -41,6 +41,8 @@ use infrasonic_core::{Config, Paths};
 use infrasonic_visualizer::Visualizer;
 use slint::ComponentHandle;
 use slint::wgpu_30::WGPUConfiguration;
+use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
+use slint::winit_030::{EventResult, WinitWindowAccessor};
 
 use crate::desktop::Desktop;
 
@@ -161,6 +163,7 @@ fn main() -> anyhow::Result<()> {
     }
     preset_dirs.extend(presets);
     visualizer::attach(&app, &visualizer);
+    follow_window(&app, &visualizer);
 
     // The server chosen last, or the only one; none where the local library alone was chosen.
     let server = (!config.local.without_server)
@@ -231,6 +234,37 @@ fn main() -> anyhow::Result<()> {
         tracing::warn!("cannot save the queue on the server: {e}");
     }
     Ok(())
+}
+
+/// What the window tells before Slint takes it, which has room for one that listens: its new size, for the
+/// visualizer, and the mouse's back and forward buttons, which are the window's wherever the pointer is.
+fn follow_window(app: &App, visualizer: &Arc<Visualizer>) {
+    let vis = Arc::clone(visualizer);
+    let weak = app.as_weak();
+    app.window().on_winit_window_event(move |_, event| {
+        match event {
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                visualizer::hold_queue(&vis);
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button,
+                ..
+            } => {
+                let by = match button {
+                    MouseButton::Back => -1,
+                    MouseButton::Forward => 1,
+                    _ => return EventResult::Propagate,
+                };
+                if let Some(app) = weak.upgrade() {
+                    app.invoke_step(by);
+                }
+            }
+            _ => {}
+        }
+        // Slint closes an open menu at the click.
+        EventResult::Propagate
+    });
 }
 
 /// Where the player keeps the lock and socket that tell a second start of it from the first: the user's runtime

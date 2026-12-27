@@ -23,6 +23,16 @@ export struct ListRow {
     shown: bool,
 }
 
+// The pages visited (NAV-history), which the mouse's back and forward buttons go through.
+export global Visited {
+    // Another page shows.
+    callback shown;
+    // A page's own link back was clicked.
+    callback link-back;
+    // Go so many pages forward, or back where negative.
+    callback step(int);
+}
+
 export global NavNames {
     public pure function section(s: Section) -> string {
         return s == Section.albums ? @tr("Albums") : s == Section.artists ? @tr("Artists") : s == Section.songs ? @tr("Songs") : s == Section.genres ? @tr("Genres") : s == Section.playlists ? @tr("Playlists") : s == Section.folders ? @tr("Folders") : s == Section.local ? @tr("Local") : s == Section.podcasts ? @tr("Podcasts") : s == Section.radio ? @tr("Radio") : s == Section.shares ? @tr("Shares") : s == Section.bookmarks ? @tr("Bookmarks") : @tr("Offline");
