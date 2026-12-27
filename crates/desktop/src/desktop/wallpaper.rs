@@ -9,7 +9,6 @@ use std::sync::Arc;
 use infrasonic_core::engine::PlayState;
 use infrasonic_core::settings as shared;
 use infrasonic_visualizer::{Settings as VisSettings, Visualizer};
-use slint::ComponentHandle;
 use slint::winit_030::winit::dpi::{PhysicalPosition, PhysicalSize};
 use slint::winit_030::winit::event_loop::ActiveEventLoop;
 use slint::winit_030::winit::monitor::MonitorHandle;
@@ -18,7 +17,6 @@ use slint::winit_030::{invoke_from_active_event_loop, winit};
 
 use super::{Desktop, Msg};
 use crate::battery::Level;
-use crate::ui::Player;
 
 /// The wallpaper's visualizer, and its window while it shows.
 #[derive(Debug)]
@@ -225,32 +223,6 @@ impl Desktop {
                 State::Failed
             }
         };
-    }
-
-    /// The window was asked to close: whether the player goes on without it, for the live wallpaper. Then its own
-    /// visualizer rests.
-    pub fn close_window(&mut self) -> bool {
-        let v = &self.config.visualizer;
-        if self.wallpaper.is_none() || !v.wallpaper || !v.wallpaper_keeps_running {
-            return false;
-        }
-        if let (Some(app), Some(vis)) = (self.ui(), &self.vis) {
-            app.global::<Player>().set_visualizer(false);
-            vis.visualizer().detach();
-            // It lies on the graphics device of the window that goes.
-            app.set_picture(slint::Image::default());
-        }
-        true
-    }
-
-    /// Bring the window back after [`Self::close_window`].
-    pub(super) fn show_window(&self) {
-        if let Some(app) = self.ui()
-            && !app.window().is_visible()
-            && let Err(e) = app.show()
-        {
-            tracing::warn!("the window does not come back: {e}");
-        }
     }
 
     /// The player ends: so does the wallpaper.

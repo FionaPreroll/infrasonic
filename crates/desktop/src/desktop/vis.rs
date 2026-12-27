@@ -712,7 +712,6 @@ impl Desktop {
         ui.set_wallpaper(v.wallpaper);
         ui.set_wallpaper_rate(index(nearest(&RATES, v.wallpaper_fps)));
         ui.set_wallpaper_on_battery(v.wallpaper_on_battery);
-        ui.set_wallpaper_stays(v.wallpaper_keeps_running);
     }
 
     /// The screens there are now, to choose the ones for full screen and the live wallpaper; one chosen stays among
@@ -780,7 +779,6 @@ impl Desktop {
                 v.wallpaper_fps = RATES.get(at).copied().unwrap_or(v.wallpaper_fps);
             }
             VisSetting::WallpaperOnBattery => v.wallpaper_on_battery = i != 0,
-            VisSetting::WallpaperStays => v.wallpaper_keeps_running = i != 0,
             VisSetting::Battery => {
                 v.battery = [Show::Never, Show::Sometimes, Show::Always]
                     .get(at)

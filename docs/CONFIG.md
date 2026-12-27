@@ -201,7 +201,6 @@ shares; some only matter on a phone. Left out of the file while every value is i
 | `wallpaper_screen` | The screen it draws on, by name; empty for the main one. | `""` |
 | `wallpaper_fps` | Its frames a second. | `30` |
 | `wallpaper_on_battery` | It also draws while the Mac runs on its battery. | `false` |
-| `wallpaper_keeps_running` | While it is on, closing the window leaves the player running. | `true` |
 | `scope_view` | The oscilloscope: `"wave"`, `"stereo"` or `"xy"`. | `"wave"` |
 | `afterglow` | How long its trace glows: `"off"`, `"short"` or `"long"`. | `"short"` |
 | `grid`, `bold` | A grid behind the trace; a bold trace. | `false` |

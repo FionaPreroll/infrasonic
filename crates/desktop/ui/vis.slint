@@ -29,7 +29,7 @@ export struct PresetSource {
 
 // What the controls show and what they ask for.
 // A setting of Settings › Visualizer, which `Vis.set` changes.
-export enum VisSetting { change, blend, new-on-song, scenes-in-all, rate, hd, show-fps, delay, screen, timeout, title, updates, battery, saver, over-notch, wallpaper, wallpaper-screen, wallpaper-rate, wallpaper-on-battery, wallpaper-stays }
+export enum VisSetting { change, blend, new-on-song, scenes-in-all, rate, hd, show-fps, delay, screen, timeout, title, updates, battery, saver, over-notch, wallpaper, wallpaper-screen, wallpaper-rate, wallpaper-on-battery }
 
 // A collection of presets of one's own: a folder or a ZIP archive, and how many presets it holds.
 export struct CollectionRow {
@@ -93,7 +93,6 @@ export global Vis {
     in property <int> wallpaper-screen;
     in property <int> wallpaper-rate: 2;
     in property <bool> wallpaper-on-battery;
-    in property <bool> wallpaper-stays: true;
     callback set-full(bool);
     // Settings › Visualizer: how presets change (an index: by hand, then `vis::CHANGE`), the blend in tenths of a
     // second, the frame rate (Auto, then `vis::RATES`), the delay, the screens there are (the first "" for the
@@ -1498,16 +1497,6 @@ export component VisualizerGroup inherits VerticalLayout {
             y: (parent.height - self.height) / 2;
             on: Vis.wallpaper-on-battery;
             toggled(on) => { Vis.set(VisSetting.wallpaper-on-battery, on ? 1 : 0); }
-        }
-    }
-    if Vis.mac && Vis.wallpaper: SettingRow {
-        name: @tr("Keep running when the window closes");
-        hint: @tr("Music and wallpaper go on; the icon in the Dock brings the window back.");
-        Switch {
-            name: @tr("Keep running when the window closes");
-            y: (parent.height - self.height) / 2;
-            on: Vis.wallpaper-stays;
-            toggled(on) => { Vis.set(VisSetting.wallpaper-stays, on ? 1 : 0); }
         }
     }
     SettingsHeading {

@@ -139,7 +139,7 @@ device (`visualizer.rs`), which Slint shows as images. The live wallpaper on mac
 draws into a plain winit window below the desktop's icons (`macos.rs`), which is there only while
 music plays. Settings and servers are those of
 `config.toml`. Files the system opens with the player come as arguments, or on macOS as an
-Apple event (`macos.rs`, which also follows clicks on the Dock icon); a second start with the same `config.toml` hands its arguments to the
+Apple event (`macos.rs`); a second start with the same `config.toml` hands its arguments to the
 first over a local socket and ends (`instance.rs`).
 
 ## Web player

@@ -123,9 +123,6 @@ pub enum Msg {
     Battery(Option<crate::battery::Level>),
     /// The live wallpaper's window, or why there is none.
     Wallpaper(Result<wallpaper::Shown, String>),
-    /// The player was asked for again (its icon in the Dock): its window, if closed, comes back.
-    #[cfg(target_os = "macos")]
-    Reopen,
 }
 
 /// The server the library comes from.
@@ -332,10 +329,7 @@ impl Desktop {
             Msg::Artists(m) => self.artists_msg(m),
             Msg::Search(m) => self.search_msg(m),
             Msg::Play(Ok(songs)) => self.play(&songs, 0),
-            Msg::Open(paths) => {
-                self.show_window();
-                self.open_paths(paths);
-            }
+            Msg::Open(paths) => self.open_paths(paths),
             Msg::Opened(m) => self.opened_msg(m),
             Msg::Play(Err(e)) => tracing::warn!("cannot play: {e}"),
             Msg::EnqueueAlbum(id, Ok(songs)) => self.enqueue_songs_of(&id, &songs),
@@ -347,8 +341,6 @@ impl Desktop {
             Msg::Offline(m) => self.offline_msg(m),
             Msg::Battery(level) => self.battery(level),
             Msg::Wallpaper(opened) => self.wallpaper_opened(opened),
-            #[cfg(target_os = "macos")]
-            Msg::Reopen => self.show_window(),
             Msg::Comfort(m) => self.comfort_msg(m),
             Msg::Tags(m) => self.tags_msg(m),
             Msg::ServerFolders(m) => self.server_folders_msg(m),

@@ -625,9 +625,6 @@ msgstr "Favoriten offline behalten"
 msgid "Keep offline"
 msgstr "Offline behalten"
 
-msgid "Keep running when the window closes"
-msgstr "Beim Schließen des Fensters weiterlaufen"
-
 msgid "Kept in the system's keyring, not in the configuration file."
 msgstr "Liegt im Schlüsselbund des Systems, nicht in der Konfigurationsdatei."
 
@@ -777,9 +774,6 @@ msgstr "Meistgespielt"
 
 msgid "Moving the pointer brings them back."
 msgstr "Die Maus holt sie zurück."
-
-msgid "Music and wallpaper go on; the icon in the Dock brings the window back."
-msgstr "Musik und Hintergrund laufen weiter; das Symbol im Dock holt das Fenster zurück."
 
 msgid "Music has a speed of its own."
 msgstr "Musik hat ein eigenes Tempo."

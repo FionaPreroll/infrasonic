@@ -127,15 +127,9 @@ fn main() -> anyhow::Result<()> {
     #[cfg(target_os = "macos")]
     {
         let to = to.clone();
-        let again = to.clone();
-        macos::follow_app(
-            move |paths| {
-                let _ = to.send(desktop::Msg::Open(paths));
-            },
-            move || {
-                let _ = again.send(desktop::Msg::Reopen);
-            },
-        );
+        macos::open_files(move |paths| {
+            let _ = to.send(desktop::Msg::Open(paths));
+        });
     }
     let app = App::new()?;
     desktop::select_language(config.appearance.language);
@@ -227,20 +221,7 @@ fn main() -> anyhow::Result<()> {
         }
     });
 
-    // Closing the window ends the player, unless the live wallpaper goes on without it.
-    let d = Rc::downgrade(&desktop);
-    app.window().on_close_requested(move || {
-        let stays = d
-            .upgrade()
-            .and_then(|d| Some(d.try_borrow_mut().ok()?.close_window()));
-        if stays != Some(true) {
-            let _ = slint::quit_event_loop();
-        }
-        slint::CloseRequestResponse::HideWindow
-    });
-    app.show()?;
-    slint::run_event_loop_until_quit()?;
-    app.hide()?;
+    app.run()?;
     desktop.borrow_mut().close_wallpaper();
     visualizer.detach();
     let closing = desktop.borrow().closing();

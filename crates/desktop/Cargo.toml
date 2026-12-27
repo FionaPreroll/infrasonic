@@ -70,8 +70,8 @@ fontique = { version = "0.12", default-features = false, features = ["fontconfig
 raw-window-handle = "0.6"
 uds_windows = "1.2"
 
-# The files Finder opens with the player, its icon in the Dock and the live wallpaper's window, from AppKit (the
-# versions Slint's winit backend uses).
+# The files Finder opens with the player and the live wallpaper's window, from AppKit (the versions Slint's winit
+# backend uses).
 [target.'cfg(target_os = "macos")'.dependencies]
 raw-window-handle = "0.6"
 objc2 = "0.6"

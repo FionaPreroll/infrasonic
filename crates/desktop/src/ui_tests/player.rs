@@ -395,11 +395,10 @@ fn the_visualizer() {
             d.set_vis(VisSetting::Wallpaper, 1);
             d.set_vis(VisSetting::WallpaperRate, 1);
             d.set_vis(VisSetting::WallpaperOnBattery, 1);
-            d.set_vis(VisSetting::WallpaperStays, 0);
             d.set_vis(VisSetting::WallpaperScreen, 0);
         }
         let kept = Config::load(config_path).expect("config").visualizer;
-        assert!(kept.wallpaper && kept.wallpaper_on_battery && !kept.wallpaper_keeps_running);
+        assert!(kept.wallpaper && kept.wallpaper_on_battery);
         assert_eq!(
             (kept.wallpaper_fps, kept.wallpaper_screen.as_str()),
             (20, "")
@@ -408,11 +407,8 @@ fn the_visualizer() {
             let mut d = screen.desktop.borrow_mut();
             d.set_vis(VisSetting::WallpaperRate, 2);
             d.set_vis(VisSetting::WallpaperOnBattery, 0);
-            d.set_vis(VisSetting::WallpaperStays, 1);
         }
-        assert!(
-            vis.get_wallpaper() && vis.get_wallpaper_stays() && !vis.get_wallpaper_on_battery()
-        );
+        assert!(vis.get_wallpaper() && !vis.get_wallpaper_on_battery());
         assert_eq!(vis.get_wallpaper_rate(), 2);
         vis.set_mac(true);
         screen.shoot("settings-visualizer-wallpaper", 1280, 1900);

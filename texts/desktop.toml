@@ -506,11 +506,6 @@ wallpaper_battery_hint = [
     "Otherwise your own wallpaper shows until the Mac charges.",
     "Sonst siehst du dein eigenes Hintergrundbild, bis der Mac lädt.",
 ]
-wallpaper_stays = ["Keep running when the window closes", "Beim Schließen des Fensters weiterlaufen"]
-wallpaper_stays_hint = [
-    "Music and wallpaper go on; the icon in the Dock brings the window back.",
-    "Musik und Hintergrund laufen weiter; das Symbol im Dock holt das Fenster zurück.",
-]
 battery = ["Battery", "Akkuanzeige"]
 battery_hint = ["At the top right of full screen, on a laptop.", "Oben rechts im Vollbild, auf einem Laptop."]
 battery_low = ["Below 20 %", "Unter 20 %"]

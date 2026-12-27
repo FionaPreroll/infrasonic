@@ -474,8 +474,6 @@ pub struct Visualizer {
     pub wallpaper_fps: u32,
     /// It also draws while the laptop runs on its battery.
     pub wallpaper_on_battery: bool,
-    /// While it is on, closing the window leaves the player running.
-    pub wallpaper_keeps_running: bool,
     pub battery: Show,
     /// The battery of the Bluetooth output as well.
     pub bluetooth_battery: bool,
@@ -540,7 +538,6 @@ impl Default for Visualizer {
             wallpaper_screen: String::new(),
             wallpaper_fps: 30,
             wallpaper_on_battery: false,
-            wallpaper_keeps_running: true,
             battery: Show::Sometimes,
             bluetooth_battery: false,
             seconds: 30,

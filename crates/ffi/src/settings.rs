@@ -146,7 +146,6 @@ pub struct Visualizer {
     pub wallpaper_screen: String,
     pub wallpaper_fps: u32,
     pub wallpaper_on_battery: bool,
-    pub wallpaper_keeps_running: bool,
     pub battery: Show,
     pub bluetooth_battery: bool,
     pub seconds: u32,
