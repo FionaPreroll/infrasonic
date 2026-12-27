@@ -8,8 +8,8 @@ export { Tokens }
 import "../assets/figtree.ttf";
 import { Button, Find, Icon, IconButton, Icons, NavItem, SearchField, Segmented, SubItem, Tab } from "widgets.slint";
 export { Find }
-import { AlbumCard, AlbumGrid, AlbumInfo, AlbumPage, ColumnChoice, ColumnHead, ColumnMenu, Columns, CoverView, AlbumRow, Links, Page, PageTitle, Pick, PlaylistChoice, SearchPage, SongList, SongMenu, SongRow, Songs, Source } from "library.slint";
-export { AlbumCard, AlbumInfo, AlbumRow, ColumnChoice, ColumnHead, Columns, Links, SongRow }
+import { AlbumCard, AlbumGrid, AlbumInfo, AlbumPage, ColumnChoice, ColumnHead, ColumnMenu, Columns, CoverView, AlbumRow, Links, Page, PageTitle, Pick, PlaylistChoice, Queued, SearchPage, SongList, SongMenu, SongRow, Songs, Source } from "library.slint";
+export { AlbumCard, AlbumInfo, AlbumRow, ColumnChoice, ColumnHead, Columns, Links, Queued, SongRow }
 import { MiniPlayer, NowPlaying, Player, PlayerBar, Repeat, UnplayableNote } from "player.slint";
 export { NowPlaying, Player, Repeat }
 import { Panel, Queue, QueueRow, SidePanel } from "panel.slint";
@@ -94,6 +94,7 @@ export global Library {
     callback show-songs;
     callback open(string);
     callback play-album(string);
+    callback enqueue-album(string);
     callback shuffle-all;
     callback wants-cover(string);
     // The grid's lines hold this many covers now.
@@ -639,6 +640,7 @@ component AlbumsView inherits VerticalLayout {
         tile: root.tile;
         open(id) => { Library.open(id); }
         play(id) => { Library.play-album(id); }
+        enqueue(id) => { Library.enqueue-album(id); }
         wants-cover(id) => { Library.wants-cover(id); }
         more => { Library.more(); }
     }
@@ -723,6 +725,7 @@ component GenreView inherits VerticalLayout {
         tile: root.tile;
         open(id) => { Library.open(id); }
         play(id) => { Library.play-album(id); }
+        enqueue(id) => { Library.enqueue-album(id); }
         wants-cover(id) => { Library.wants-cover(id); }
         more => { Library.more(); }
     }
@@ -1197,6 +1200,7 @@ export component App inherits Window {
                     play-next(i) => { Library.artist-song-next(i); }
                     open-album(id) => { Library.open(id); }
                     play-album(id) => { Library.play-album(id); }
+                    enqueue-album(id) => { Library.enqueue-album(id); }
                     wants-cover(id) => { Library.wants-cover(id); }
                     open-artist(id) => { Library.open-artist(id); }
                     wants-artist-cover(id) => { Library.wants-artist-cover(id); }
@@ -1302,6 +1306,7 @@ export component App inherits Window {
                         }
                         open(id) => { Library.open(id); }
                         play-album(id) => { Library.play-album(id); }
+                        enqueue-album(id) => { Library.enqueue-album(id); }
                         wants-cover(id) => { Library.wants-cover(id); }
                         play(i) => { Library.found-play(i); }
                         star(i) => { Library.found-star(i); }

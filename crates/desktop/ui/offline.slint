@@ -52,6 +52,7 @@ export global Offline {
     callback retry;
     callback open(string);
     callback play-album(string);
+    callback enqueue-album(string);
     callback remove-album(string);
     callback wants-cover(string);
     callback play(int);
@@ -323,6 +324,7 @@ export component OfflinePage inherits Rectangle {
                         removable: true;
                         open => { Offline.open(card.id); }
                         play => { Offline.play-album(card.id); }
+                        enqueue => { Offline.enqueue-album(card.id); }
                         remove => { Offline.remove-album(card.id); }
                         wants-cover => { Offline.wants-cover(card.id); }
                     }

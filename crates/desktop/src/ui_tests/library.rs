@@ -8,12 +8,13 @@ use infrasonic_core::Config;
 use infrasonic_core::engine::PlayState;
 use infrasonic_core::settings::Column;
 use infrasonic_subsonic as ss;
+use slint::platform::WindowEvent;
 use slint::{ComponentHandle, Model};
 
-use super::{Fixture, Waves, stub, with_test_music};
+use super::{Fixture, Waves, album_named, stub, with_test_music};
 use crate::desktop::{AlbumMsg, Msg};
 use crate::ui::{
-    AlbumList, Columns, Folders, Group, Library, MbState, Panel, Player, Queue, Settings,
+    AlbumList, Columns, Folders, Group, Library, MbState, Panel, Player, Queue, Queued, Settings,
     TagProblem, Tags, View,
 };
 
@@ -103,6 +104,69 @@ fn albums_and_the_player_bar() {
         assert!(lib.get_album_count() > 0, "albums of the {last}s");
         screen.shoot("years", 1280, 800);
         screen.desktop.borrow_mut().show_list(AlbumList::All);
+    });
+}
+
+/// The button on an album's cover adds the album to the end of the queue and says so until the pointer goes, without
+/// opening it or changing what plays.
+#[test]
+fn an_album_queued_from_its_cover() {
+    with_test_music(|fx| {
+        let playing = album_named(&fx.library, "Sine Studies");
+        let Fixture {
+            screen,
+            ui,
+            library,
+            ..
+        } = fx;
+        let lib = ui.global::<Library>();
+        screen.desktop.borrow_mut().play_album(&playing.id);
+        let desktop = std::rc::Rc::clone(&screen.desktop);
+        screen.until("the album plays", || {
+            desktop.borrow().queued().len() == playing.song.len()
+        });
+        screen.settle(1280, 800);
+        let card = lib
+            .get_album_rows()
+            .row_data(0)
+            .and_then(|line| line.cards.row_data(0))
+            .expect("an album");
+        let button = || {
+            i_slint_backend_testing::ElementHandle::find_by_accessible_label(ui, "Add to queue")
+                .next()
+        };
+        let dispatch = |event| ui.window().dispatch_event(event);
+        assert!(button().is_none(), "only on hover");
+        let position = slint::LogicalPosition::new(340.0, 180.0);
+        dispatch(WindowEvent::PointerMoved { position });
+        screen.settle(1280, 800);
+        let (at, size) = {
+            let b = button().expect("the button");
+            (b.absolute_position(), b.size())
+        };
+        let position =
+            slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+        dispatch(WindowEvent::PointerMoved { position });
+        screen.shoot("albums-hover", 1280, 800);
+        let button = slint::platform::PointerEventButton::Left;
+        dispatch(WindowEvent::PointerPressed { position, button });
+        dispatch(WindowEvent::PointerReleased { position, button });
+        let album = library.album(&card.id).expect("the album");
+        let want: Vec<&str> = (playing.song.iter().chain(&album.song))
+            .map(|s| s.id.as_str())
+            .collect();
+        screen.until("the album queued", || {
+            desktop.borrow().queued().len() == want.len()
+        });
+        let queue = desktop.borrow().queued();
+        let queue: Vec<&str> = queue.iter().map(|e| e.track.id.as_str()).collect();
+        assert_eq!(queue, want);
+        assert_eq!(lib.get_view(), View::Albums, "the album stays closed");
+        assert_eq!(ui.global::<Queued>().get_album(), card.id);
+        screen.shoot("albums-queued", 1280, 800);
+        dispatch(WindowEvent::PointerExited);
+        screen.settle(1280, 800);
+        assert_eq!(ui.global::<Queued>().get_album(), "");
     });
 }
 
