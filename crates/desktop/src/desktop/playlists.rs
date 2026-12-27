@@ -71,6 +71,11 @@ impl Playlists {
         self.open = None;
     }
 
+    /// Drop the answer still to come with a playlist to open.
+    pub(super) fn forget_asked(&mut self) {
+        self.asked = 0;
+    }
+
     /// The playlist open, if any.
     pub(super) fn open(&self) -> Option<&ss::Playlist> {
         self.open.as_ref()

@@ -30,6 +30,7 @@ mod columns;
 mod comfort;
 mod equalizer;
 mod folders;
+mod history;
 mod keys;
 mod lists;
 mod nav;
@@ -173,6 +174,8 @@ pub struct Desktop {
     keymap: Vec<Vec<keys::Combo>>,
     /// The songs picked and the menu on them.
     picking: picked::Picking,
+    /// The pages visited.
+    history: history::History,
     /// The search: what is looked for and what was found.
     found: search::Found,
     /// The scan of the library folders.
@@ -268,6 +271,7 @@ impl Desktop {
             keymap,
             clipboard: None,
             picking: picked::Picking::default(),
+            history: history::History::default(),
             found: search::Found::default(),
             library_scan: folders::LibraryScan::default(),
             opening: opened::Opening::default(),
@@ -358,6 +362,7 @@ impl Desktop {
                 }
             }
         }
+        self.note_page();
     }
 
     fn ui(&self) -> Option<App> {
@@ -507,6 +512,7 @@ impl Desktop {
             View::Album => {}
             other => lib.set_view(other),
         }
+        self.forget_pages();
     }
 
     /// Save the queue on the server, where that is set.
@@ -811,6 +817,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     lib.on_columns(move |n| with(&w, move |d| d.set_columns(n.max(1) as usize)));
     album::wire(app, &on);
     search::wire(app, &on);
+    history::wire(app, &on);
     let w = on();
     lib.on_retry(move || {
         with(&w, |d| {
@@ -860,7 +867,7 @@ fn connect(this: &Rc<RefCell<Desktop>>, app: &App) {
     }
 }
 
-/// Run `f` on the player, now or, while it is busy, right after.
+/// Run `f` on the player, now or, while it is busy, right after, and note the page it leaves open.
 fn with(weak: &Weak<RefCell<Desktop>>, f: impl FnOnce(&mut Desktop) + 'static) {
     let Some(this) = weak.upgrade() else { return };
     let Ok(mut d) = this.try_borrow_mut() else {
@@ -869,6 +876,7 @@ fn with(weak: &Weak<RefCell<Desktop>>, f: impl FnOnce(&mut Desktop) + 'static) {
         return;
     };
     f(&mut d);
+    d.note_page();
 }
 
 /// Seconds as whole minutes, rounded up.

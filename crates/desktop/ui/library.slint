@@ -376,6 +376,15 @@ export component AlbumGrid inherits Rectangle {
     // Where the grid is scrolled to, kept while the page is away; it goes back there once the lines are made.
     in-out property <length> scroll;
     property <bool> placed;
+    // Another list came while the page stays: it goes to its place at once, or once it is as long as that takes.
+    changed scroll => {
+        if list.content-y != root.scroll {
+            root.placed = -root.scroll <= max(0px, list.content-height - list.visible-height);
+            if root.placed {
+                list.content-y = root.scroll;
+            }
+        }
+    }
     init => { root.place(); }
     list := ListView {
         changed content-y => {
@@ -661,6 +670,15 @@ export component SongList inherits Rectangle {
     // Where the list is scrolled to, kept while the page is away; it goes back there once the songs are made.
     in-out property <length> scroll;
     property <bool> placed;
+    // Another list came while the page stays: it goes to its place at once, or once it is as long as that takes.
+    changed scroll => {
+        if list.content-y != root.scroll {
+            root.placed = -root.scroll <= max(0px, list.content-height - list.visible-height);
+            if root.placed {
+                list.content-y = root.scroll;
+            }
+        }
+    }
     property <bool> jumping: root.jumps.length > 1 && root.width >= Tokens.layout-medium;
     // About as wide as the songs are, for their columns.
     property <length> room: root.width - 2 * root.pad;

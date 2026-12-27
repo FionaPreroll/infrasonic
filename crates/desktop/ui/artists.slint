@@ -6,6 +6,7 @@ import { ListView } from "std-widgets.slint";
 import { Tokens } from "tokens.slint";
 import { Button, Cover, Icon, IconButton, Icons, Jump, JumpBar, Segmented } from "widgets.slint";
 export { Jump }
+import { Visited } from "nav.slint";
 import { AlbumRow, AlbumTile, Page, PageTitle, SongHeads, SongItem, SongRow, Source } from "library.slint";
 
 export struct ArtistCard {
@@ -239,14 +240,18 @@ export component BackLink inherits HorizontalLayout {
     in property <string> to;
     callback clicked;
     alignment: start;
+    function go() {
+        Visited.link-back();
+        root.clicked();
+    }
     Rectangle {
         height: 32px;
         accessible-role: button;
         accessible-label: root.to;
-        accessible-action-default => { root.clicked(); }
+        accessible-action-default => { root.go(); }
         touch := TouchArea {
             mouse-cursor: pointer;
-            clicked => { root.clicked(); }
+            clicked => { root.go(); }
             HorizontalLayout {
                 spacing: 6px;
                 Icon {

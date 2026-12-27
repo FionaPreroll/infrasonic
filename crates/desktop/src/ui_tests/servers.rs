@@ -519,7 +519,7 @@ fn beside_the_local_library(fx: &mut Fixture, name: &str) {
         .row_data(0)
         .and_then(|line| line.genres.row_data(0))
         .expect("a genre");
-    screen.desktop.borrow_mut().open_genre(&genre.name);
+    screen.desktop.borrow_mut().show_genre(&genre.name, false);
     screen.settle(1280, 800);
     assert!(lib.get_album_count() > 0, "{name}: the genre's albums");
     screen.desktop.borrow_mut().genre_tab(true);

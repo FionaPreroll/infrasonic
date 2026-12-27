@@ -41,6 +41,23 @@ pub struct Browse {
     trail: Vec<(String, String)>,
 }
 
+/// The music folder and the way down from its index, to come back to a folder.
+pub(super) type Way = (Option<String>, Vec<(String, String)>);
+
+impl Browse {
+    /// The way to the folder shown.
+    pub(super) fn way(&self) -> Way {
+        (self.root.clone(), self.trail.clone())
+    }
+
+    /// Go the way `way`: the folder it ends at.
+    pub(super) fn go(&mut self, (root, trail): Way) -> String {
+        self.root = root;
+        self.trail = trail;
+        (self.trail.last()).map_or_else(String::new, |(id, _)| id.clone())
+    }
+}
+
 /// The songs in the server's folder `id` and the folders below it, as far as the limits go.
 async fn songs_below(c: ss::Client, id: String) -> Result<Vec<ss::Child>, String> {
     let mut songs = Vec::new();

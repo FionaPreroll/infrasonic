@@ -18,7 +18,8 @@ use super::{Desktop, Listing, Msg, with};
 use crate::about;
 use crate::server::{Checked, Field, Form};
 use crate::ui::{
-    App, Library, LogLine, Podcasts, Queue, Radio, ServerRow, Settings, Shares, Songs, Update,
+    AlbumList, App, Library, LogLine, Podcasts, Queue, Radio, ServerRow, Settings, Shares, Songs,
+    Update,
 };
 
 /// How often a scan on the server is asked about while it runs.
@@ -277,8 +278,11 @@ impl Desktop {
             }
         } else if was {
             // The library changed: show it anew.
-            if let Listing::Albums(list) = *self.lists.listing() {
-                self.show_list(list);
+            self.lists.forget_left();
+            match *self.lists.listing() {
+                Listing::Albums(list) => self.show_list(list),
+                Listing::Decade(_) => self.show_list(AlbumList::Years),
+                _ => {}
             }
         }
     }
