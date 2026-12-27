@@ -84,6 +84,22 @@ impl AlbumPage {
     }
 }
 
+/// The songs of an album as they are listed and played: where it is in several formats, one format after the other,
+/// with the name of each and the place of its first song.
+pub(super) fn by_format(songs: Vec<ss::Child>) -> (Vec<ss::Child>, Vec<(usize, String)>) {
+    let formats = formats::formats(&songs);
+    if formats.is_empty() {
+        return (songs, Vec::new());
+    }
+    let mut heads = Vec::new();
+    let mut sorted = Vec::with_capacity(songs.len());
+    for f in formats {
+        heads.push((sorted.len(), f.name));
+        sorted.extend(f.songs.iter().map(|&i| songs[i].clone()));
+    }
+    (sorted, heads)
+}
+
 /// The album page's callbacks.
 pub(super) fn wire(app: &App, on: &dyn Fn() -> Weak<RefCell<Desktop>>) {
     let lib = app.global::<Library>();
@@ -176,17 +192,8 @@ impl Desktop {
             offline: -1,
             kept: 0,
         });
-        // An album in several formats lists and plays them one after the other, each under its name.
-        let mut heads = Vec::new();
-        let formats = formats::formats(&album.song);
-        if !formats.is_empty() {
-            let mut songs = Vec::with_capacity(album.song.len());
-            for f in formats {
-                heads.push((songs.len(), f.name));
-                songs.extend(f.songs.iter().map(|&i| album.song[i].clone()));
-            }
-            album.song = songs;
-        }
+        let heads;
+        (album.song, heads) = by_format(album.song);
         let marks = self.marks();
         self.album.songs.set_vec(
             album

@@ -15,7 +15,7 @@ use super::{Fixture, album_named, stub, with_test_music};
 use crate::desktop::{Desktop, Msg};
 use crate::ui::*;
 
-fn with_stub(test: impl FnOnce(&mut Fixture, &wiremock::MockServer)) {
+pub(super) fn with_stub(test: impl FnOnce(&mut Fixture, &wiremock::MockServer)) {
     with_test_music(|fx| {
         let server = fx
             .rt

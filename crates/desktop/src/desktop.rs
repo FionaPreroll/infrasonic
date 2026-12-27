@@ -637,7 +637,7 @@ impl Desktop {
         self.with_songs_of(id, |songs| Msg::EnqueueAlbum(album, songs));
     }
 
-    /// Hand the songs of the album `id` on: of the local library now, of the server once it answers.
+    /// Hand the songs of the album `id` on, in the order of its page: of the local library now, of the server once it answers.
     fn with_songs_of(
         &mut self,
         id: &str,
@@ -645,14 +645,16 @@ impl Desktop {
     ) {
         if self.in_library(id) {
             let album = self.library.album(id);
-            self.handle(msg(album.map(|a| a.song).map_err(|e| e.to_string())));
+            self.handle(msg(album
+                .map(|a| album::by_format(a.song).0)
+                .map_err(|e| e.to_string())));
         } else {
             let (c, id) = (self.catalogue(), id.to_string());
             self.ask(
                 async move {
                     c.album(&id)
                         .await
-                        .map(|a| a.song)
+                        .map(|a| album::by_format(a.song).0)
                         .map_err(|e| e.to_string())
                 },
                 |_, r| msg(r),

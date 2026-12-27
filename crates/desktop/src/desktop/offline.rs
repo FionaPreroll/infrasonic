@@ -392,6 +392,7 @@ impl Desktop {
         for a in &mut albums {
             a.song
                 .sort_by_key(|s| (s.disc_number.unwrap_or(0), s.track.unwrap_or(0)));
+            a.song = super::album::by_format(std::mem::take(&mut a.song)).0;
         }
         self.kept.albums = albums;
         self.kept.singles = singles;
