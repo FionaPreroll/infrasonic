@@ -234,6 +234,17 @@ impl<W: wgpu::rwh::HasDisplayHandle> wgpu::rwh::HasDisplayHandle for DisplayOf<W
     }
 }
 
+/// The error for a panic of wgpu, which it answers some driver and handle failures with.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn panicked(panic: &(dyn std::any::Any + Send)) -> String {
+    let why = panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or_default();
+    format!("the renderer failed: {why}")
+}
+
 /// The surface of `window` on one of `backends`.
 #[cfg(not(target_arch = "wasm32"))]
 fn surface<W>(
@@ -282,7 +293,10 @@ impl Gpu {
     {
         let window = Arc::new(window);
         #[cfg(target_os = "macos")]
-        let surface = surface(&window, wgpu::Backends::METAL);
+        let surface = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            surface(&window, wgpu::Backends::METAL)
+        }))
+        .unwrap_or_else(|panic| Err(panicked(panic.as_ref())));
         #[cfg(target_os = "macos")]
         return move || {
             let (instance, surface) = surface?;

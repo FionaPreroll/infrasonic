@@ -577,15 +577,10 @@ impl Visualizer {
                     }
                 });
                 if let Err(panic) = std::panic::catch_unwind(run) {
-                    let why = panic
-                        .downcast_ref::<&str>()
-                        .map(|s| (*s).to_owned())
-                        .or_else(|| panic.downcast_ref::<String>().cloned())
-                        .unwrap_or_default();
                     let mut s = report.lock();
                     if s.session == session {
                         s.current = None;
-                        s.error = Some(format!("the renderer failed: {why}"));
+                        s.error = Some(render::panicked(panic.as_ref()));
                     }
                 }
             });
@@ -972,12 +967,11 @@ mod tests {
 
     use super::*;
 
-    /// A window whose first handle request blocks until the test lets it go, like a driver waiting for a buffer,
-    /// and then fails. `gone` tells when the render thread has dropped it, that is, ended.
+    /// A window without handles, held by a render thread that blocks until the test lets it go, like a driver waiting
+    /// for a buffer. `gone` tells when the render thread has dropped it, that is, ended.
     #[derive(Debug)]
     struct Stuck {
         release: Receiver<()>,
-        blocked: AtomicBool,
         gone: Arc<AtomicBool>,
     }
 
@@ -988,17 +982,13 @@ mod tests {
             let gone = Arc::new(AtomicBool::new(false));
             let window = Self {
                 release,
-                blocked: AtomicBool::new(false),
                 gone: Arc::clone(&gone),
             };
             (window, tx, gone)
         }
 
-        fn block(&self) -> HandleError {
-            if !self.blocked.swap(true, Ordering::AcqRel) {
-                let _ = self.release.recv();
-            }
-            HandleError::Unavailable
+        fn block(&self) {
+            let _ = self.release.recv();
         }
     }
 
@@ -1010,13 +1000,13 @@ mod tests {
 
     impl HasWindowHandle for Stuck {
         fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-            Err(self.block())
+            Err(HandleError::Unavailable)
         }
     }
 
     impl HasDisplayHandle for Stuck {
         fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
-            Err(self.block())
+            Err(HandleError::Unavailable)
         }
     }
 
@@ -1188,7 +1178,11 @@ mod tests {
     fn detach_does_not_wait_for_a_stuck_render_thread() {
         let v = Visualizer::new(Scope::new());
         let (window, release, gone) = Stuck::new();
-        v.attach(window, 64, 64);
+        // Stuck on the render thread itself: `attach` asks for the handles on the calling thread on macOS.
+        v.start(false, move || {
+            window.block();
+            Err("no window".into())
+        });
         v.detach();
         assert!(
             !gone.load(Ordering::Acquire),
@@ -1200,8 +1194,7 @@ mod tests {
         assert_eq!(v.error(), None);
         // A window that fails at once is reported (as a failed surface, or as wgpu's panic about the missing display
         // handle, depending on the platform).
-        let (window, release, _) = Stuck::new();
-        drop(release);
+        let (window, _release, _) = Stuck::new();
         v.attach(window, 64, 64);
         wait_until("the error", || v.error().is_some());
         v.detach();
