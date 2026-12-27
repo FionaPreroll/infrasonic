@@ -34,7 +34,7 @@ container in your own network.
 
 **Desktop player** for Linux, macOS and Windows: your server and your music folders side by side,
 a tag editor with MusicBrainz, podcasts, radio, shares, the equalizer and the visualizer in a
-window or full screen.
+window, full screen or, on macOS, as live wallpaper.
 
 **Terminal player** for Linux, macOS and Windows: everything from the keyboard, with STMPS's
 keys, a command palette, covers in Kitty, iTerm2 and Sixel terminals, and the local music. How to
@@ -213,7 +213,8 @@ with or without a server; so do the Android app and the terminal player.
 | Music in your own folders | ✓ | ✗ | ✓ | ✓ |
 | Tag editor, MusicBrainz | ✓ | ✗ | – | ✓ |
 | Visualizer (MilkDrop presets) | ✓ | ✓ | ✗ | ✓ |
-| TV, Android Auto, widget, live wallpaper | ✓ | ✗ | ✗ | ✗ |
+| Visualizer as live wallpaper | ✓ | ✗ | ✗ | ~ |
+| TV, Android Auto, widget | ✓ | ✗ | ✗ | ✗ |
 | Phone as a remote for the TV | ✓ | – | – | – |
 | Looks for updates | ✓ | ✗ | – | ✓ |
 | English and German | ✓ | ✓ | ✓ | ✓ |

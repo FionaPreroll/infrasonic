@@ -465,6 +465,15 @@ pub struct Visualizer {
     pub cover_in_full: bool,
     /// Full screen also fills the strip beside the camera notch of a MacBook (desktop player).
     pub over_notch: bool,
+    /// While music plays, the visualizer draws on the desktop, behind the windows and icons (desktop
+    /// player on macOS).
+    pub wallpaper: bool,
+    /// The screen it draws on, by its name; empty for the main one.
+    pub wallpaper_screen: String,
+    /// Its frames a second.
+    pub wallpaper_fps: u32,
+    /// It also draws while the laptop runs on its battery.
+    pub wallpaper_on_battery: bool,
     pub battery: Show,
     /// The battery of the Bluetooth output as well.
     pub bluetooth_battery: bool,
@@ -503,6 +512,7 @@ pub const TIMEOUT_SECS: RangeInclusive<u8> = 1..=60;
 pub const PRESET_SECONDS: RangeInclusive<u32> = 0..=3600;
 pub const BLEND_TENTHS: RangeInclusive<u32> = 0..=100;
 pub const FPS: RangeInclusive<u32> = 0..=120;
+pub const WALLPAPER_FPS: RangeInclusive<u32> = 1..=120;
 pub const DELAY_MS: RangeInclusive<u32> = 0..=500;
 pub const FALL_SECONDS: RangeInclusive<u32> = 1..=60;
 
@@ -524,6 +534,10 @@ impl Default for Visualizer {
             first_touch_shows: true,
             cover_in_full: false,
             over_notch: true,
+            wallpaper: false,
+            wallpaper_screen: String::new(),
+            wallpaper_fps: 30,
+            wallpaper_on_battery: false,
             battery: Show::Sometimes,
             bluetooth_battery: false,
             seconds: 30,
@@ -560,6 +574,7 @@ impl Visualizer {
             seconds: clamp(self.seconds, PRESET_SECONDS),
             blend: clamp(self.blend, BLEND_TENTHS),
             fps: clamp(self.fps, FPS),
+            wallpaper_fps: clamp(self.wallpaper_fps, WALLPAPER_FPS),
             delay_ms: clamp(self.delay_ms, DELAY_MS),
             fall_seconds: clamp(self.fall_seconds, FALL_SECONDS),
             ..self

@@ -50,6 +50,7 @@ mod shares;
 mod songs;
 mod tags;
 mod vis;
+mod wallpaper;
 
 use crate::covers::{Covers, Pixels};
 use crate::media::{Media, MediaAction};
@@ -120,6 +121,8 @@ pub enum Msg {
     Unplayable(String, bool),
     /// The laptop's battery changed, or is gone.
     Battery(Option<crate::battery::Level>),
+    /// The live wallpaper's window, or why there is none.
+    Wallpaper(Result<wallpaper::Shown, String>),
 }
 
 /// The server the library comes from.
@@ -197,6 +200,8 @@ pub struct Desktop {
     equalizer: equalizer::Equalizer,
     /// The visualizer and its presets, once attached.
     vis: Option<vis::Vis>,
+    /// The live wallpaper, on macOS.
+    wallpaper: Option<wallpaper::Wallpaper>,
     pub presets: presets::Presets,
     /// What is kept offline.
     kept: offline::Kept,
@@ -277,6 +282,7 @@ impl Desktop {
             scope: None,
             equalizer: equalizer::Equalizer::default(),
             vis: None,
+            wallpaper: None,
             presets: presets::Presets::default(),
             kept: offline::Kept::default(),
             comfort: comfort::Comforts::default(),
@@ -334,6 +340,7 @@ impl Desktop {
             Msg::Playlists(m) => self.playlists_msg(m),
             Msg::Offline(m) => self.offline_msg(m),
             Msg::Battery(level) => self.battery(level),
+            Msg::Wallpaper(opened) => self.wallpaper_opened(opened),
             Msg::Comfort(m) => self.comfort_msg(m),
             Msg::Tags(m) => self.tags_msg(m),
             Msg::ServerFolders(m) => self.server_folders_msg(m),
@@ -751,6 +758,7 @@ impl Desktop {
         let snapshot = self.session.snapshot();
         self.follow(&snapshot);
         self.follow_visualizer();
+        self.follow_wallpaper(snapshot.state);
         self.comfort_tick(&snapshot);
         self.show_position(snapshot.position);
         self.equalizer_tick();

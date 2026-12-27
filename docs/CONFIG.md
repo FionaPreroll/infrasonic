@@ -197,6 +197,10 @@ shares; some only matter on a phone. Left out of the file while every value is i
 | `cover_in_full` | A small cover beside the title in full screen. | `false` |
 | `battery` | When full screen shows the laptop's battery: `"never"`, `"sometimes"` (below 20 %) or `"always"`. | `"sometimes"` |
 | `over_notch` | macOS: full screen also fills the strip beside the camera notch. | `true` |
+| `wallpaper` | macOS: while music plays, the visualizer draws on the desktop, behind the windows and icons. | `false` |
+| `wallpaper_screen` | The screen it draws on, by name; empty for the main one. | `""` |
+| `wallpaper_fps` | Its frames a second. | `30` |
+| `wallpaper_on_battery` | It also draws while the Mac runs on its battery. | `false` |
 | `scope_view` | The oscilloscope: `"wave"`, `"stereo"` or `"xy"`. | `"wave"` |
 | `afterglow` | How long its trace glows: `"off"`, `"short"` or `"long"`. | `"short"` |
 | `grid`, `bold` | A grid behind the trace; a bold trace. | `false` |

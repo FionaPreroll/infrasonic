@@ -222,6 +222,7 @@ fn main() -> anyhow::Result<()> {
     });
 
     app.run()?;
+    desktop.borrow_mut().close_wallpaper();
     visualizer.detach();
     let closing = desktop.borrow().closing();
     if let Some(session) = closing

@@ -134,7 +134,10 @@ its fields private to it, with its own messages and callbacks (`desktop/queue.rs
 code but no state); work that waits (the server, the library, covers) runs on a Tokio runtime
 and comes back as messages to the event loop, each with the number of the question it answers, so a late answer to an old
 question is dropped. The visualizer renders with Lactea into a ring of textures on the window's own GPU
-device (`visualizer.rs`), which Slint shows as images. Settings and servers are those of
+device (`visualizer.rs`), which Slint shows as images. The live wallpaper on macOS
+(`desktop/wallpaper.rs`) is a second visualizer on the same audio, with a device of its own: it
+draws into a plain winit window below the desktop's icons (`macos.rs`), which is there only while
+music plays. Settings and servers are those of
 `config.toml`. Files the system opens with the player come as arguments, or on macOS as an
 Apple event (`macos.rs`); a second start with the same `config.toml` hands its arguments to the
 first over a local socket and ends (`instance.rs`).

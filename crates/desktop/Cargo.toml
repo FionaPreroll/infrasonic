@@ -70,11 +70,14 @@ fontique = { version = "0.12", default-features = false, features = ["fontconfig
 raw-window-handle = "0.6"
 uds_windows = "1.2"
 
-# The files Finder opens with the player, from AppKit (the versions Slint's winit backend uses).
+# The files Finder opens with the player and the live wallpaper's window, from AppKit (the versions Slint's winit
+# backend uses).
 [target.'cfg(target_os = "macos")'.dependencies]
+raw-window-handle = "0.6"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSURL", "NSString", "NSEnumerator"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSView", "NSWindow"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindowLevel"] }
 
 [build-dependencies]
 slint-build = "~1.19"

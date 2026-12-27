@@ -619,7 +619,7 @@ impl<'a> Clicker<'a> {
         }
     }
 
-    /// What was asked of the server that changes something there, and of the system.
+    /// What was asked of the server that changes something there or tries a failed download again, and of the system.
     fn asked(&self) -> usize {
         let of_server = self.server.map_or(0, |server| {
             let requests = self
@@ -631,6 +631,15 @@ impl<'a> Clicker<'a> {
                 .iter()
                 .filter(|r| {
                     let endpoint = r.url.path().rsplit('/').next().unwrap_or_default();
+                    // A download that fails at once may be over before the window shows it.
+                    let gone = || {
+                        r.url
+                            .query_pairs()
+                            .any(|(k, v)| k == "id" && v == stub::GONE)
+                    };
+                    if ["stream", "download"].contains(&endpoint) && gone() {
+                        return true;
+                    }
                     [
                         "create",
                         "update",

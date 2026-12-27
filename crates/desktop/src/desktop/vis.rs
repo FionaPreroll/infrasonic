@@ -24,6 +24,7 @@ use slint::{
 
 use super::Desktop;
 use super::settings::nearest;
+use super::wallpaper::Wallpaper;
 use crate::battery::Level;
 use crate::ui::{Ask, Library, Player, PresetRow, PresetSource, Vis as VisUi, VisSetting};
 
@@ -92,6 +93,15 @@ pub struct Vis {
 impl Vis {
     pub(super) fn visualizer(&self) -> Arc<Visualizer> {
         Arc::clone(&self.visualizer)
+    }
+
+    pub(super) fn battery(&self) -> Option<Level> {
+        self.battery
+    }
+
+    /// The preset on screen, while the visualizer shows.
+    pub(super) fn on_screen(&self) -> Option<String> {
+        self.now.0.clone().filter(|_| self.showing)
     }
 }
 
@@ -166,6 +176,12 @@ impl Desktop {
             }
             vis.visualizer.keep_auto_memory(dir.join("auto.json"));
         }
+        if cfg!(target_os = "macos") {
+            self.wallpaper = self
+                .scope
+                .clone()
+                .map(|scope| Wallpaper::new(Arc::new(Visualizer::new(scope))));
+        }
         self.show_vis_settings();
         self.show_collection_state();
         if let (Some(app), Some(vis)) = (self.ui(), &self.vis) {
@@ -185,12 +201,13 @@ impl Desktop {
         let v = &self.config.visualizer;
         let (oscilloscope, waterfall) = scenes(v, vis.cover);
         let saving = v.saver || vis.low_saving;
-        vis.visualizer.set_settings(VisSettings {
-            fps: match (saving, v.fps) {
-                (false, fps) => fps,
-                (true, 0) => SAVER_FPS,
-                (true, fps) => fps.min(SAVER_FPS),
-            },
+        let fps = |chosen: u32| match (saving, chosen) {
+            (false, fps) => fps,
+            (true, 0) => SAVER_FPS,
+            (true, fps) => fps.min(SAVER_FPS),
+        };
+        let settings = VisSettings {
+            fps: fps(v.fps),
             display_hz: vis.display_hz,
             preset_seconds: v.seconds as f32,
             transition_seconds: v.blend as f32 / 10.0,
@@ -202,7 +219,11 @@ impl Desktop {
                 (false, true) => 0,
                 (false, false) => MAX_SIDE,
             },
-        });
+        };
+        if let Some(wallpaper) = &self.wallpaper {
+            wallpaper.set_settings(&settings, fps(v.wallpaper_fps));
+        }
+        vis.visualizer.set_settings(settings);
     }
 
     /// The battery as it is now: shown in full screen, and saving energy while it runs low.
@@ -237,6 +258,9 @@ impl Desktop {
         let order = vis
             .library
             .order(&vis.all, self.config.visualizer.scenes_in_all);
+        if let Some(wallpaper) = &self.wallpaper {
+            wallpaper.visualizer().set_order(order.clone());
+        }
         vis.visualizer.set_order(order);
     }
 
@@ -475,6 +499,11 @@ impl Desktop {
         let Some(vis) = &mut self.vis else { return };
         vis.visualizer
             .song_playing(song.as_deref(), &vis.library, next);
+        if let Some(wallpaper) = self.wallpaper.as_ref().filter(|w| !w.following()) {
+            wallpaper
+                .visualizer()
+                .song_playing(song.as_deref(), &vis.library, next);
+        }
         self.show_presets();
     }
 
@@ -680,39 +709,42 @@ impl Desktop {
         ui.set_saving(v.saver || self.vis.as_ref().is_some_and(|vis| vis.low_saving));
         ui.set_mac(cfg!(target_os = "macos"));
         ui.set_over_notch(v.over_notch);
+        ui.set_wallpaper(v.wallpaper);
+        ui.set_wallpaper_rate(index(nearest(&RATES, v.wallpaper_fps)));
+        ui.set_wallpaper_on_battery(v.wallpaper_on_battery);
     }
 
-    /// The screens there are now, to choose the one for full screen; the one chosen stays among them while it is
-    /// away.
+    /// The screens there are now, to choose the ones for full screen and the live wallpaper; one chosen stays among
+    /// them while it is away.
     pub fn find_screens(&self) {
         let Some(app) = self.ui() else { return };
-        let mut names: Vec<String> = app
+        let names: Vec<String> = app
             .window()
             .with_winit_window(|w| w.available_monitors().filter_map(|m| m.name()).collect())
             .unwrap_or_default();
-        let chosen = &self.config.visualizer.screen;
-        if !chosen.is_empty() && !names.contains(chosen) {
-            names.push(chosen.clone());
-        }
-        names.insert(0, String::new());
-        let screen = names.iter().position(|n| n == chosen).unwrap_or(0);
         let ui = app.global::<VisUi>();
-        ui.set_screens(ModelRc::new(VecModel::from(
-            names
-                .into_iter()
-                .map(SharedString::from)
-                .collect::<Vec<_>>(),
-        )));
-        ui.set_screen(i32::try_from(screen).unwrap_or(0));
+        let v = &self.config.visualizer;
+        let (screens, screen) = screens(&names, &v.screen);
+        ui.set_screens(screens);
+        ui.set_screen(screen);
+        let (screens, screen) = self::screens(&names, &v.wallpaper_screen);
+        ui.set_wallpaper_screens(screens);
+        ui.set_wallpaper_screen(screen);
     }
 
     /// Change a setting of Settings › Visualizer: a choice by its index, a switch by 0 or 1, a stepper by its step.
     pub fn set_vis(&mut self, setting: VisSetting, i: i32) {
         let at = usize::try_from(i).unwrap_or(0);
-        let screen = (setting == VisSetting::Screen)
-            .then(|| self.ui())
-            .flatten()
-            .and_then(|app| app.global::<VisUi>().get_screens().row_data(at))
+        let screen = self
+            .ui()
+            .and_then(|app| {
+                let ui = app.global::<VisUi>();
+                match setting {
+                    VisSetting::Screen => ui.get_screens().row_data(at),
+                    VisSetting::WallpaperScreen => ui.get_wallpaper_screens().row_data(at),
+                    _ => None,
+                }
+            })
             .map(|s| s.to_string());
         if setting == VisSetting::Saver
             && let Some(vis) = &mut self.vis
@@ -741,6 +773,12 @@ impl Desktop {
             VisSetting::Updates => v.collection_updates = i != 0,
             VisSetting::Saver => v.saver = i != 0,
             VisSetting::OverNotch => v.over_notch = i != 0,
+            VisSetting::Wallpaper => v.wallpaper = i != 0,
+            VisSetting::WallpaperScreen => v.wallpaper_screen = screen.unwrap_or_default(),
+            VisSetting::WallpaperRate => {
+                v.wallpaper_fps = RATES.get(at).copied().unwrap_or(v.wallpaper_fps);
+            }
+            VisSetting::WallpaperOnBattery => v.wallpaper_on_battery = i != 0,
             VisSetting::Battery => {
                 v.battery = [Show::Never, Show::Sometimes, Show::Always]
                     .get(at)
@@ -756,6 +794,9 @@ impl Desktop {
         }
         self.config.visualizer = self.config.visualizer.clone().fixed();
         self.save();
+        if let Some(wallpaper) = &mut self.wallpaper {
+            wallpaper.retry();
+        }
         self.send_vis_settings();
         self.show_vis_settings();
         match setting {
@@ -763,7 +804,7 @@ impl Desktop {
                 self.send_order();
                 self.show_presets();
             }
-            VisSetting::Screen => self.find_screens(),
+            VisSetting::Screen | VisSetting::WallpaperScreen => self.find_screens(),
             _ => {}
         }
     }
@@ -868,6 +909,22 @@ impl Desktop {
             ui.set_remeasure_asked(false);
         }
     }
+}
+
+/// The screens `names` as a select shows them, with the one `chosen` also while it is away, after "" for the default;
+/// and which of them is chosen.
+fn screens(names: &[String], chosen: &str) -> (ModelRc<SharedString>, i32) {
+    let away = (!chosen.is_empty() && !names.iter().any(|n| n == chosen)).then_some(chosen);
+    let shown: Vec<SharedString> = std::iter::once("")
+        .chain(names.iter().map(String::as_str))
+        .chain(away)
+        .map(SharedString::from)
+        .collect();
+    let at = shown.iter().position(|n| n == chosen).unwrap_or(0);
+    (
+        ModelRc::new(VecModel::from(shown)),
+        i32::try_from(at).unwrap_or(0),
+    )
 }
 
 /// Whether the window is over a whole screen, also the macOS way that covers the notch.

@@ -234,9 +234,55 @@ impl<W: wgpu::rwh::HasDisplayHandle> wgpu::rwh::HasDisplayHandle for DisplayOf<W
     }
 }
 
+/// The error for a panic of wgpu, which it answers some driver and handle failures with.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn panicked(panic: &(dyn std::any::Any + Send)) -> String {
+    let why = panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or_default();
+    format!("the renderer failed: {why}")
+}
+
+/// The surface of `window` on one of `backends`.
+#[cfg(not(target_arch = "wasm32"))]
+fn surface<W>(
+    window: &Arc<W>,
+    backends: wgpu::Backends,
+) -> Result<(wgpu::Instance, wgpu::Surface<'static>), String>
+where
+    W: wgpu::rwh::HasWindowHandle
+        + wgpu::rwh::HasDisplayHandle
+        + std::fmt::Debug
+        + Send
+        + Sync
+        + 'static,
+{
+    let mut desc =
+        wgpu::InstanceDescriptor::new_with_display_handle(Box::new(DisplayOf(Arc::clone(window))));
+    desc.backends = backends;
+    // No shader debug info in any build, as in release builds: with it, naga puts the WGSL source into every
+    // SPIR-V module (OpSource language 10), which the Android emulator's SwiftShader crashed on.
+    let mut flags = wgpu::InstanceFlags::from_build_config().with_env();
+    flags.remove(wgpu::InstanceFlags::DEBUG);
+    desc.flags = flags;
+    let instance = wgpu::Instance::new(desc);
+    let surface = instance
+        .create_surface(Arc::clone(window))
+        .map_err(|e| format!("cannot create the surface: {e}"))?;
+    Ok((instance, surface))
+}
+
 impl Gpu {
+    /// What opens `window` on the render thread. On macOS the surface is made here already: AppKit gives a window's
+    /// view, and takes the layer to draw into, on the main thread alone.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn window<W>(window: W, width: u32, height: u32) -> Result<Self, String>
+    pub(crate) fn opener<W>(
+        window: W,
+        width: u32,
+        height: u32,
+    ) -> impl FnOnce() -> Result<Self, String> + Send + 'static
     where
         W: wgpu::rwh::HasWindowHandle
             + wgpu::rwh::HasDisplayHandle
@@ -246,47 +292,32 @@ impl Gpu {
             + 'static,
     {
         let window = Arc::new(window);
+        #[cfg(target_os = "macos")]
+        let surface = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            surface(&window, wgpu::Backends::METAL)
+        }))
+        .unwrap_or_else(|panic| Err(panicked(panic.as_ref())));
+        #[cfg(target_os = "macos")]
+        return move || {
+            let (instance, surface) = surface?;
+            pollster::block_on(Self::open(instance, surface, width, height))
+        };
         // One backend at a time: a Vulkan surface takes the window for itself on Android, and EGL
         // then cannot draw into it (`BadAlloc`, on a Fire TV whose Vulkan wgpu does not use).
-        let mut failed = String::new();
-        for backends in [wgpu::Backends::VULKAN, wgpu::Backends::GL] {
-            match Self::with_backends(Arc::clone(&window), width, height, backends) {
-                Ok(gpu) => return Ok(gpu),
-                Err(e) => failed = e,
+        #[cfg(not(target_os = "macos"))]
+        move || {
+            let mut failed = String::new();
+            for backends in [wgpu::Backends::VULKAN, wgpu::Backends::GL] {
+                let opened = surface(&window, backends).and_then(|(instance, surface)| {
+                    pollster::block_on(Self::open(instance, surface, width, height))
+                });
+                match opened {
+                    Ok(gpu) => return Ok(gpu),
+                    Err(e) => failed = e,
+                }
             }
+            Err(failed)
         }
-        Err(failed)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn with_backends<W>(
-        window: Arc<W>,
-        width: u32,
-        height: u32,
-        backends: wgpu::Backends,
-    ) -> Result<Self, String>
-    where
-        W: wgpu::rwh::HasWindowHandle
-            + wgpu::rwh::HasDisplayHandle
-            + std::fmt::Debug
-            + Send
-            + Sync
-            + 'static,
-    {
-        let mut desc = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(DisplayOf(
-            Arc::clone(&window),
-        )));
-        desc.backends = backends;
-        // No shader debug info in any build, as in release builds: with it, naga puts the WGSL source into every
-        // SPIR-V module (OpSource language 10), which the Android emulator's SwiftShader crashed on.
-        let mut flags = wgpu::InstanceFlags::from_build_config().with_env();
-        flags.remove(wgpu::InstanceFlags::DEBUG);
-        desc.flags = flags;
-        let instance = wgpu::Instance::new(desc);
-        let surface = instance
-            .create_surface(window)
-            .map_err(|e| format!("cannot create the surface: {e}"))?;
-        pollster::block_on(Self::open(instance, surface, width, height))
     }
 
     /// Textures of `width` x `height` on a host's `device` and `queue`, each handed to `show` once drawn
